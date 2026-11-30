@@ -119,7 +119,9 @@ fn both_lists_follow_vpcs_in_the_picker() {
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
     assert_eq!(at("VPC › Subnets"), at("VPC › VPCs") + 1);
-    assert_eq!(at("VPC › Security groups"), at("VPC › VPCs") + 2);
+    // The VPC console order: Route tables, Internet gateways and NAT gateways
+    // come between them.
+    assert_eq!(at("VPC › Security groups"), at("VPC › VPCs") + 5);
     assert_eq!(Service::VpcSubnets.name(), "VPC › Subnets");
     assert_eq!(Service::VpcSecurityGroups.name(), "VPC › Security groups");
 }

@@ -1,6 +1,7 @@
 //! The shared parts of the read-only VPC lists with no detail view (Subnets,
-//! Security groups): one spec table filled by one tab-owned read, bounded by
-//! 30s. Enter expands a row. See `crate::list_read` for the freshness rules.
+//! Security groups, Route tables, Internet gateways, NAT gateways): one spec
+//! table filled by one tab-owned read, bounded by 30s. Enter expands a row.
+//! See `crate::list_read` for the freshness rules.
 use crate::{
     app::App,
     async_read::{ReadScope, ReadStatus},
@@ -129,7 +130,7 @@ pub(crate) fn style(text: &str) -> Style {
         Some(Color::Green)
     } else if text.starts_with('⏳') || text == "Unavailable" {
         Some(Color::Yellow)
-    } else if text.starts_with("failed") || text == "unavailable" {
+    } else if text.starts_with("failed") || text == "Failed" || text == "unavailable" {
         Some(Color::Red)
     } else {
         None

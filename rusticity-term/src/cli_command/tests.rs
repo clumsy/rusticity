@@ -280,6 +280,13 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "ec2",
             "describe-security-groups",
         ),
+        (Service::VpcRouteTables, "ec2", "describe-route-tables"),
+        (
+            Service::VpcInternetGateways,
+            "ec2",
+            "describe-internet-gateways",
+        ),
+        (Service::VpcNatGateways, "ec2", "describe-nat-gateways"),
         (Service::Ec2Instances, "ec2", "describe-instances"),
         (Service::KmsKeys, "kms", "list-keys"),
         (Service::EfsFileSystems, "efs", "describe-file-systems"),

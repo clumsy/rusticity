@@ -128,6 +128,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::Ec2TargetGroups => "target groups",
         Service::VpcSubnets => "subnets",
         Service::VpcSecurityGroups => "security groups",
+        Service::VpcRouteTables => "route tables",
+        Service::VpcInternetGateways => "internet gateways",
+        Service::VpcNatGateways => "NAT gateways",
         Service::ResourceExplorerResources => "resources",
         Service::SqsQueues => "SQS queues",
         Service::LambdaFunctions => crate::lambda::detail::label(&app.lambda_state),
@@ -391,6 +394,9 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::Ec2TargetGroups
                 | Service::VpcSubnets
                 | Service::VpcSecurityGroups
+                | Service::VpcRouteTables
+                | Service::VpcInternetGateways
+                | Service::VpcNatGateways
         )
     {
         let mut hints = first_hint("↑↓", "scroll");

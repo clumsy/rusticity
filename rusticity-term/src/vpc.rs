@@ -1,7 +1,10 @@
 pub mod actions;
 pub mod columns;
+pub mod internet_gateways;
 pub mod inventory;
 pub(crate) mod list;
+pub mod nat_gateways;
+pub mod route_tables;
 pub mod security_groups;
 pub mod subnets;
 
@@ -9,12 +12,27 @@ use crate::console::{component, ConsoleUrl};
 use ratatui::style::Color;
 use std::collections::HashMap;
 
-/// A VPC or subnet state as the VPC lists show it.
+/// A VPC, subnet or NAT gateway state as the VPC lists show it.
 pub(crate) fn state_label(raw: &str) -> (String, Color) {
     match raw.to_ascii_lowercase().as_str() {
         "available" => ("✅ Available".into(), Color::Green),
         "pending" => ("⏳ Pending".into(), Color::Yellow),
+        "deleting" => ("⏳ Deleting".into(), Color::Yellow),
+        "deleted" => ("Deleted".into(), Color::White),
+        "failed" => ("Failed".into(), Color::Red),
         _ => (raw.to_string(), Color::White),
+    }
+}
+
+/// An internet gateway attachment state as the VPC console shows it: the
+/// API reports an attached gateway as `available`.
+pub(crate) fn attachment_label(raw: &str) -> String {
+    match raw.to_ascii_lowercase().as_str() {
+        "available" | "attached" => "✅ Attached".into(),
+        "attaching" => "⏳ Attaching".into(),
+        "detaching" => "⏳ Detaching".into(),
+        "detached" => "Detached".into(),
+        _ => raw.to_string(),
     }
 }
 
@@ -54,6 +72,8 @@ pub fn console_url(region: &str) -> String {
     console_url_list(region, "vpcs:")
 }
 
+#[cfg(test)]
+mod gateway_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]

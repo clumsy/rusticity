@@ -51,7 +51,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 🔀 **Step Functions**: State machines and Standard-workflow execution metadata (no execution input/output)
 - 📣 **SNS**: Topics
 - 📬 **SQS**: Queues with monitoring and Lambda triggers
-- 🌐 **VPC**: Read-only VPC inventory with IPv4/IPv6 CIDRs, default status, tenancy, owner and customizable columns; VPC details (details pane, CIDRs and tags) via Enter, finder and bookmarks; read-only subnets (state, CIDRs, available IPv4 addresses, Availability Zone and network border group, route table, network ACL, automated internet firewall connectivity type, auto-assign settings) and security groups (ID, name, VPC, description, owner, inbound and outbound rule counts)
+- 🌐 **VPC**: Read-only VPC inventory with IPv4/IPv6 CIDRs, default status, tenancy, owner and customizable columns; VPC details (details pane, CIDRs and tags) via Enter, finder and bookmarks; read-only subnets (state, CIDRs, available IPv4 addresses, Availability Zone and network border group, route table, network ACL, automated internet firewall connectivity type, auto-assign settings), route tables (explicit subnet and edge associations, main, VPC, owner), internet gateways (attachment state, VPC, owner), NAT gateways (zonal and regional, connectivity type, state and message, primary addresses and network interface, VPC, subnet, created and deleted times) and security groups (ID, name, VPC, description, owner, inbound and outbound rule counts)
 
 **Want to see support for another AWS service?** [Request it here](../../issues/new?template=feature_request.md) or upvote existing requests!
 
@@ -168,7 +168,7 @@ tab and Esc closes the picker.
 Tab-owned asynchronous loading currently covers ACM, CloudFormation
 stacks, EC2 (instances, load balancers, target groups and their details), ECR
 repositories, EFS and FSx file systems, EventBridge, KMS, RDS, S3 buckets,
-Secrets Manager, SNS, Step Functions, VPC (VPCs, subnets, security groups), Resource Explorer,
+Secrets Manager, SNS, Step Functions, VPC (VPCs, subnets, route tables, internet gateways, NAT gateways, security groups), Resource Explorer,
 Lambda (functions with their versions, aliases and metrics, and applications), the
 SQS queues and DynamoDB tables lists, and CLI output. The indicator to the right of each tab is a spinner while loading, `✓`
 after a successful read (including an empty result), or `!` after a failure.

@@ -785,6 +785,9 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
         Service::Ec2TargetGroups => crate::elb::render_target_groups(frame, app, area),
         Service::VpcSubnets => crate::vpc::subnets::render(frame, app, area),
         Service::VpcSecurityGroups => crate::vpc::security_groups::render(frame, app, area),
+        Service::VpcRouteTables => crate::vpc::route_tables::render(frame, app, area),
+        Service::VpcInternetGateways => crate::vpc::internet_gateways::render(frame, app, area),
+        Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
         Service::StepFunctionsStateMachines => {
             stepfunctions::render_state_machines(frame, app, area)
@@ -1270,6 +1273,9 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
         Service::Ec2TargetGroups => crate::elb::render_target_groups(frame, app, area),
         Service::VpcSubnets => crate::vpc::subnets::render(frame, app, area),
         Service::VpcSecurityGroups => crate::vpc::security_groups::render(frame, app, area),
+        Service::VpcRouteTables => crate::vpc::route_tables::render(frame, app, area),
+        Service::VpcInternetGateways => crate::vpc::internet_gateways::render(frame, app, area),
+        Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
         Service::StepFunctionsStateMachines => {
             stepfunctions::render_state_machines(frame, app, area)

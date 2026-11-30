@@ -1,9 +1,12 @@
 use crate::config::AwsConfig;
 use anyhow::Result;
 use aws_sdk_ec2::types::{
-    AvailabilityZone, Filter, IpPermission, NetworkAcl, RouteTable,
+    AvailabilityZone, Filter, IpPermission, NetworkAcl, RouteTable as SdkRouteTable,
     SecurityGroup as SdkSecurityGroup, Subnet as SdkSubnet, Tag, Vpc as SdkVpc,
 };
+
+mod gateways;
+pub use gateways::{InternetGateway, NatGateway, RouteTable};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Vpc {
@@ -292,7 +295,7 @@ fn resource_arn(partition: &str, region: &str, owner: &str, kind: &str, id: &str
 }
 
 /// The explicit route table of each subnet, else the main one of its VPC.
-fn apply_subnet_route_tables(subnets: &mut [Subnet], routes: &[RouteTable]) {
+fn apply_subnet_route_tables(subnets: &mut [Subnet], routes: &[SdkRouteTable]) {
     for subnet in subnets {
         let explicit = routes.iter().find(|route| {
             route
@@ -451,7 +454,7 @@ fn tag_from_sdk(tag: &aws_sdk_ec2::types::TagDescription) -> (String, String) {
     )
 }
 
-fn apply_main_route_tables(vpcs: &mut [Vpc], routes: &[RouteTable]) {
+fn apply_main_route_tables(vpcs: &mut [Vpc], routes: &[SdkRouteTable]) {
     for vpc in vpcs {
         vpc.main_route_table = routes
             .iter()
@@ -778,17 +781,17 @@ mod subnet_tests {
             subnet("subnet-c", "vpc-missing"),
         ];
         let routes = [
-            RouteTable::builder()
+            SdkRouteTable::builder()
                 .route_table_id("rtb-main-other")
                 .vpc_id("vpc-other")
                 .associations(RouteTableAssociation::builder().main(true).build())
                 .build(),
-            RouteTable::builder()
+            SdkRouteTable::builder()
                 .route_table_id("rtb-main")
                 .vpc_id("vpc-a")
                 .associations(RouteTableAssociation::builder().main(true).build())
                 .build(),
-            RouteTable::builder()
+            SdkRouteTable::builder()
                 .route_table_id("rtb-public")
                 .vpc_id("vpc-a")
                 .associations(
@@ -942,17 +945,17 @@ mod property_tests {
             },
         ];
         let routes = [
-            RouteTable::builder()
+            SdkRouteTable::builder()
                 .route_table_id("rtb-custom")
                 .vpc_id("vpc-a")
                 .associations(RouteTableAssociation::builder().main(false).build())
                 .build(),
-            RouteTable::builder()
+            SdkRouteTable::builder()
                 .route_table_id("rtb-b")
                 .vpc_id("vpc-b")
                 .associations(RouteTableAssociation::builder().main(true).build())
                 .build(),
-            RouteTable::builder()
+            SdkRouteTable::builder()
                 .route_table_id("rtb-a")
                 .vpc_id("vpc-a")
                 .associations(RouteTableAssociation::builder().main(true).build())

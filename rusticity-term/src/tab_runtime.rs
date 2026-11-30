@@ -83,6 +83,9 @@ enum Snapshot {
     Ec2TargetGroups(Box<crate::elb::target_groups::State>, ViewMode),
     VpcSubnets(Box<crate::vpc::subnets::State>, ViewMode),
     VpcSecurityGroups(Box<crate::vpc::security_groups::State>, ViewMode),
+    VpcRouteTables(Box<crate::vpc::route_tables::State>, ViewMode),
+    VpcInternetGateways(Box<crate::vpc::internet_gateways::State>, ViewMode),
+    VpcNatGateways(Box<crate::vpc::nat_gateways::State>, ViewMode),
     ResourceExplorerResources(Box<crate::resource_explorer::State>, ViewMode),
     StepFunctionsStateMachines(Box<crate::ui::stepfunctions::State>, ViewMode),
     SqsQueues(Box<crate::app::SqsState>, ViewMode),
@@ -122,6 +125,9 @@ impl Snapshot {
             Snapshot::Ec2TargetGroups(..) => Service::Ec2TargetGroups,
             Snapshot::VpcSubnets(..) => Service::VpcSubnets,
             Snapshot::VpcSecurityGroups(..) => Service::VpcSecurityGroups,
+            Snapshot::VpcRouteTables(..) => Service::VpcRouteTables,
+            Snapshot::VpcInternetGateways(..) => Service::VpcInternetGateways,
+            Snapshot::VpcNatGateways(..) => Service::VpcNatGateways,
             Snapshot::ResourceExplorerResources(..) => Service::ResourceExplorerResources,
             Snapshot::StepFunctionsStateMachines(..) => Service::StepFunctionsStateMachines,
             Snapshot::SqsQueues(..) => Service::SqsQueues,
@@ -202,6 +208,18 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::VpcSecurityGroups => Snapshot::VpcSecurityGroups(
             Box::new(std::mem::take(&mut app.security_groups_state)),
+            view_mode,
+        ),
+        Service::VpcRouteTables => Snapshot::VpcRouteTables(
+            Box::new(std::mem::take(&mut app.route_tables_state)),
+            view_mode,
+        ),
+        Service::VpcInternetGateways => Snapshot::VpcInternetGateways(
+            Box::new(std::mem::take(&mut app.internet_gateways_state)),
+            view_mode,
+        ),
+        Service::VpcNatGateways => Snapshot::VpcNatGateways(
+            Box::new(std::mem::take(&mut app.nat_gateways_state)),
             view_mode,
         ),
         Service::ResourceExplorerResources => Snapshot::ResourceExplorerResources(
@@ -321,6 +339,18 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::VpcSecurityGroups(s, vm) => {
             app.security_groups_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::VpcRouteTables(s, vm) => {
+            app.route_tables_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::VpcInternetGateways(s, vm) => {
+            app.internet_gateways_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::VpcNatGateways(s, vm) => {
+            app.nat_gateways_state = *s;
             app.view_mode = vm;
         }
         Snapshot::ResourceExplorerResources(s, vm) => {
@@ -629,6 +659,9 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::Ec2TargetGroups => crate::elb::target_groups::request(app),
         Service::VpcSubnets => crate::vpc::subnets::request(app),
         Service::VpcSecurityGroups => crate::vpc::security_groups::request(app),
+        Service::VpcRouteTables => crate::vpc::route_tables::request(app),
+        Service::VpcInternetGateways => crate::vpc::internet_gateways::request(app),
+        Service::VpcNatGateways => crate::vpc::nat_gateways::request(app),
         Service::ResourceExplorerResources => crate::resource_explorer::request(app),
         Service::SqsQueues => crate::sqs::inventory::request(app),
         Service::LambdaFunctions => crate::lambda::inventory::request(app),
@@ -735,6 +768,9 @@ fn is_managed(service: Service) -> bool {
             | Service::Ec2TargetGroups
             | Service::VpcSubnets
             | Service::VpcSecurityGroups
+            | Service::VpcRouteTables
+            | Service::VpcInternetGateways
+            | Service::VpcNatGateways
             | Service::ResourceExplorerResources
             | Service::RdsInstances
             | Service::VpcVpcs
@@ -791,6 +827,9 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::Ec2TargetGroups => app.target_groups_state.load_status(),
         Service::VpcSubnets => app.subnets_state.load_status(),
         Service::VpcSecurityGroups => app.security_groups_state.load_status(),
+        Service::VpcRouteTables => app.route_tables_state.load_status(),
+        Service::VpcInternetGateways => app.internet_gateways_state.load_status(),
+        Service::VpcNatGateways => app.nat_gateways_state.load_status(),
         Service::ResourceExplorerResources => app.resource_explorer_state.load_status(),
         Service::VpcVpcs => app.vpc_state.load_status(),
         Service::Ec2Instances => app.ec2_state.load_status(),
@@ -822,6 +861,9 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::Ec2TargetGroups(s, _) => s.load_status(),
         Snapshot::VpcSubnets(s, _) => s.load_status(),
         Snapshot::VpcSecurityGroups(s, _) => s.load_status(),
+        Snapshot::VpcRouteTables(s, _) => s.load_status(),
+        Snapshot::VpcInternetGateways(s, _) => s.load_status(),
+        Snapshot::VpcNatGateways(s, _) => s.load_status(),
         Snapshot::ResourceExplorerResources(s, _) => s.load_status(),
         Snapshot::VpcVpcs(s, _) => s.load_status(),
         Snapshot::Ec2Instances(s, _) => s.load_status(),
@@ -1034,6 +1076,9 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::Ec2TargetGroups => crate::elb::target_groups::poll(app).await,
         Service::VpcSubnets => crate::vpc::subnets::poll(app).await,
         Service::VpcSecurityGroups => crate::vpc::security_groups::poll(app).await,
+        Service::VpcRouteTables => crate::vpc::route_tables::poll(app).await,
+        Service::VpcInternetGateways => crate::vpc::internet_gateways::poll(app).await,
+        Service::VpcNatGateways => crate::vpc::nat_gateways::poll(app).await,
         Service::ResourceExplorerResources => crate::resource_explorer::poll(app).await,
         Service::RdsInstances => {
             let inventory = crate::rds::inventory::poll(app).await;

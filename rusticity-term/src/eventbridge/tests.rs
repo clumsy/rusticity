@@ -465,8 +465,6 @@ fn bus_columns_follow_the_console() {
         [
             "Name",
             "Type",
-            "Status",
-            "ID",
             "Amazon Resource Name (ARN)",
             "Schema discovery",
             "Description",
@@ -485,5 +483,4 @@ fn bus_columns_follow_the_console() {
     assert_eq!(cell("Type"), "Custom Event Bus - Classic");
     assert_eq!(cell("Schema discovery"), "Started");
     assert_eq!(cell("Owner account"), "123456789012");
-    assert!(cell("Status").is_empty() && cell("ID").is_empty());
 }

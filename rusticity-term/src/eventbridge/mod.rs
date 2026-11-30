@@ -19,13 +19,11 @@ pub use view::render;
 
 pub(crate) use crate::spec_table::{Spec, Table};
 
-/// Console columns. Status and ID belong to Custom Event Bus (V2) buses,
-/// which ListEventBuses does not return, so they stay empty for these rows.
+/// Console columns. The console Status and ID columns belong to Custom Event
+/// Bus (V2) buses, which ListEventBuses does not return, so they are not shown.
 pub(crate) const BUS_COLUMNS: Spec<EventBus> = &[
     ("Name", |b| b.name.clone()),
     ("Type", |b| b.bus_type().into()),
-    ("Status", |_| String::new()),
-    ("ID", |_| String::new()),
     ("Amazon Resource Name (ARN)", |b| b.arn.clone()),
     ("Schema discovery", |b| view::discovery(&b.schema_discovery)),
     ("Description", |b| b.description.clone()),

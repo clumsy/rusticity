@@ -188,6 +188,7 @@ pub fn filtered_log_groups(app: &App) -> Vec<&LogGroup> {
     let mut rows = filtered_log_groups_unsorted(app);
     app.log_groups_state.sort.apply(
         &mut rows,
+        default_sort(),
         &app.cw_log_group_visible_column_ids,
         |row, id| crate::sort::cell(LogGroupColumn::from_id(id), row),
     );
@@ -1133,11 +1134,16 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
 
 /// Header of the order in effect: the chosen column, else the table default.
 fn log_group_sort_header(app: &App) -> (String, SortDirection) {
-    app.log_groups_state.sort.header(
-        &app.cw_log_group_visible_column_ids,
-        |id| crate::sort::name::<LogGroup, _>(LogGroupColumn::from_id(id)),
-        ("", SortDirection::Asc),
-    )
+    app.log_groups_state
+        .sort
+        .header(default_sort(), &app.cw_log_group_visible_column_ids, |id| {
+            crate::sort::name::<LogGroup, _>(LogGroupColumn::from_id(id))
+        })
+}
+
+/// The order until a column is chosen in Sort by: by log group name.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(LogGroupColumn::LogGroup.id(), SortDirection::Asc)
 }
 
 #[cfg(test)]

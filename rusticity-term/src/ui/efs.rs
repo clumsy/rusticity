@@ -252,11 +252,12 @@ pub fn filtered_efs_file_systems(app: &App) -> Vec<&EfsFileSystem> {
         &app.efs_state.file_systems.filter,
         |fs| [&fs.name, &fs.file_system_id, &fs.availability_zone],
     );
-    app.efs_state
-        .sort
-        .apply(&mut rows, &app.efs_visible_column_ids, |row, id| {
-            crate::sort::cell(crate::efs::fs::Column::from_id(id), row)
-        });
+    app.efs_state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &app.efs_visible_column_ids,
+        |row, id| crate::sort::cell(crate::efs::fs::Column::from_id(id), row),
+    );
     rows
 }
 
@@ -813,10 +814,18 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
 
 /// Header of the order in effect: the chosen column, else the table default.
 fn fs_sort_header(app: &App) -> (String, SortDirection) {
-    app.efs_state.sort.header(
-        &app.efs_visible_column_ids,
-        |id| crate::sort::name::<EfsFileSystem, _>(crate::efs::fs::Column::from_id(id)),
-        ("Creation time", SortDirection::Desc),
+    app.efs_state
+        .sort
+        .header(default_sort(), &app.efs_visible_column_ids, |id| {
+            crate::sort::name::<EfsFileSystem, _>(crate::efs::fs::Column::from_id(id))
+        })
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(
+        crate::efs::fs::Column::CreationTime.id(),
+        SortDirection::Desc,
     )
 }
 

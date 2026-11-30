@@ -174,11 +174,12 @@ pub fn filtered_apis(app: &App) -> Vec<&RestApi> {
         &app.apig_state.apis.filter,
         |a| &a.name,
     );
-    app.apig_state
-        .sort
-        .apply(&mut rows, &app.apig_api_visible_column_ids, |row, id| {
-            crate::sort::cell(crate::apig::api::Column::from_id(id), row)
-        });
+    app.apig_state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &app.apig_api_visible_column_ids,
+        |row, id| crate::sort::cell(crate::apig::api::Column::from_id(id), row),
+    );
     rows
 }
 
@@ -837,9 +838,14 @@ fn matches_filter<T: TreeItem + Clone>(
 
 /// Header of the order in effect: the chosen column, else the table default.
 fn api_sort_header(app: &App) -> (String, SortDirection) {
-    app.apig_state.sort.header(
-        &app.apig_api_visible_column_ids,
-        |id| crate::sort::name::<RestApi, _>(crate::apig::api::Column::from_id(id)),
-        ("Name", SortDirection::Asc),
-    )
+    app.apig_state
+        .sort
+        .header(default_sort(), &app.apig_api_visible_column_ids, |id| {
+            crate::sort::name::<RestApi, _>(crate::apig::api::Column::from_id(id))
+        })
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(crate::apig::api::Column::Name.id(), SortDirection::Asc)
 }

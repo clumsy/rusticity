@@ -30,9 +30,9 @@ pub(crate) struct Table<T: 'static> {
     pub(crate) visible: Vec<crate::common::ColumnId>,
     pub(crate) focus: InputFocus,
     pub(crate) sort: crate::sort::Choice,
-    /// The order when no column is chosen. `None` keeps the read order and
-    /// offers "Default order" in Sort by; a fixed order is marked there.
-    default_sort: Option<SortOrder>,
+    /// The order until a column is chosen: the first column ascending,
+    /// unless the view sets its own with `sorted_by`.
+    default_sort: SortOrder,
     /// Text the filter also matches that is not a column, such as a Name tag.
     search: Option<fn(&T) -> String>,
     /// Lines an expanded row shows after its columns.
@@ -65,7 +65,7 @@ impl<T: 'static> Table<T> {
             visible: spec.iter().map(|(id, ..)| *id).collect(),
             focus: InputFocus::Filter,
             sort: Default::default(),
-            default_sort: None,
+            default_sort: SortOrder::new(spec[0].0, SortDirection::Asc),
             search: None,
             details: None,
             query: false,
@@ -126,7 +126,7 @@ impl<T: 'static> Table<T> {
 
     /// A table that is always ordered: `order` until another column is chosen.
     pub(crate) fn sorted_by(mut self, order: SortOrder) -> Self {
-        self.default_sort = Some(order);
+        self.default_sort = order;
         self
     }
 
@@ -146,23 +146,14 @@ impl<T: 'static> Table<T> {
     }
 
     /// The order applied: the chosen column while it is visible, else the
-    /// fixed default, else none (the read order).
-    pub(crate) fn order(&self) -> Option<SortOrder> {
-        self.sort.effective(&self.visible).or(self.default_sort)
+    /// fixed default.
+    pub(crate) fn order(&self) -> SortOrder {
+        self.sort.order(self.default_sort, &self.visible)
     }
 
     /// Space on a "Sort by" row of this table.
     pub(crate) fn toggle_sort(&mut self, value: &'static str) {
-        let Some(default) = self.default_sort else {
-            self.sort.toggle(value, &self.visible);
-            return;
-        };
-        let mut order = self.order().unwrap_or(default);
-        order.toggle(value, default, &self.visible);
-        self.sort = crate::sort::Choice {
-            column: Some(order.column),
-            direction: order.direction,
-        };
+        self.sort.toggle(value, self.default_sort, &self.visible);
     }
 
     /// Every column id, and the visible ones.
@@ -192,14 +183,12 @@ impl<T: 'static> Table<T> {
             })
             .collect();
         let spec = self.spec;
-        if let Some(order) = self.order() {
-            crate::sort::apply(&mut rows, order, |row, id| {
-                spec.iter()
-                    .find(|(name, ..)| *name == id)
-                    .map(|(_, cell)| cell(row))
-                    .unwrap_or_default()
-            });
-        }
+        crate::sort::apply(&mut rows, self.order(), |row, id| {
+            spec.iter()
+                .find(|(name, ..)| *name == id)
+                .map(|(_, cell)| cell(row))
+                .unwrap_or_default()
+        });
         rows
     }
 
@@ -218,8 +207,8 @@ pub(crate) trait AnyTable {
     fn page_size(&self) -> crate::common::PageSize;
     fn set_page_size(&mut self, size: crate::common::PageSize);
     fn sort(&self) -> crate::sort::Choice;
-    /// The fixed order of an always-ordered table, if it is one.
-    fn default_sort(&self) -> Option<SortOrder>;
+    /// The order until a column is chosen.
+    fn default_sort(&self) -> SortOrder;
     /// Space on a "Sort by" row.
     fn toggle_sort(&mut self, value: &'static str);
     /// Back to the first row, as after a new order.
@@ -242,7 +231,7 @@ impl<T: 'static> AnyTable for Table<T> {
     fn sort(&self) -> crate::sort::Choice {
         self.sort
     }
-    fn default_sort(&self) -> Option<SortOrder> {
+    fn default_sort(&self) -> SortOrder {
         self.default_sort
     }
     fn toggle_sort(&mut self, value: &'static str) {
@@ -420,12 +409,8 @@ pub(crate) fn render<T: 'static>(
         })
         .collect();
     let details = table.details;
-    let sort_header = table
-        .order()
-        .filter(|o| table.visible.contains(&o.column))
-        .map_or((String::new(), SortDirection::Asc), |o| {
-            (o.column.to_string(), o.direction)
-        });
+    let order = table.order();
+    let sort_header = (order.column.to_string(), order.direction);
     render_table(
         frame,
         TableConfig {

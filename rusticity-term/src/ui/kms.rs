@@ -138,11 +138,12 @@ pub fn filtered_kms_keys(app: &App) -> Vec<&KmsKey> {
         .filter(|k| text_filter.matches_any([&k.alias, &k.key_id, &k.description]))
         .collect();
     let state = &app.kms_state;
-    state
-        .sort
-        .apply(&mut rows, state.visible_column_ids(), |row, id| {
-            crate::sort::cell(crate::kms::key::Column::from_id(id), row)
-        });
+    state.sort.apply(
+        &mut rows,
+        default_sort(),
+        state.visible_column_ids(),
+        |row, id| crate::sort::cell(crate::kms::key::Column::from_id(id), row),
+    );
     rows
 }
 
@@ -200,11 +201,12 @@ pub fn render_keys(frame: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
 
-    let sort_header = app.kms_state.sort.header(
-        app.kms_state.visible_column_ids(),
-        |id| crate::sort::name::<KmsKey, _>(key::Column::from_id(id)),
-        ("Alias", SortDirection::Asc),
-    );
+    let sort_header =
+        app.kms_state
+            .sort
+            .header(default_sort(), app.kms_state.visible_column_ids(), |id| {
+                crate::sort::name::<KmsKey, _>(key::Column::from_id(id))
+            });
     let config = TableConfig {
         items: view.items,
         selected_index: view.selected_index,
@@ -237,6 +239,11 @@ pub fn render_keys(frame: &mut Frame, app: &App, area: Rect) {
                 .any(|key| app.kms_state.tab.includes_key(key)),
         },
     );
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(crate::kms::key::Column::Alias.id(), SortDirection::Asc)
 }
 
 #[cfg(test)]

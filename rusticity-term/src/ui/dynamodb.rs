@@ -306,11 +306,12 @@ pub fn filtered_dynamodb_tables(app: &App) -> Vec<&DdbTable> {
         &app.dynamodb_state.tables.filter,
         |t| [&t.name, &t.status, &t.partition_key],
     );
-    app.dynamodb_state
-        .sort
-        .apply(&mut rows, &app.dynamodb_visible_column_ids, |row, id| {
-            crate::sort::cell(crate::dynamodb::table::Column::from_id(id), row)
-        });
+    app.dynamodb_state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &app.dynamodb_visible_column_ids,
+        |row, id| crate::sort::cell(crate::dynamodb::table::Column::from_id(id), row),
+    );
     rows
 }
 
@@ -1337,11 +1338,12 @@ pub fn render_tables_list(frame: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
 
-    let sort_header = app.dynamodb_state.sort.header(
-        &app.dynamodb_visible_column_ids,
-        |id| crate::sort::name::<DdbTable, _>(crate::dynamodb::table::Column::from_id(id)),
-        ("Name", SortDirection::Asc),
-    );
+    let sort_header =
+        app.dynamodb_state
+            .sort
+            .header(default_sort(), &app.dynamodb_visible_column_ids, |id| {
+                crate::sort::name::<DdbTable, _>(crate::dynamodb::table::Column::from_id(id))
+            });
     let config = TableConfig {
         items: view.items,
         selected_index: view.selected_index,
@@ -1366,6 +1368,14 @@ pub fn render_tables_list(frame: &mut Frame, app: &App, area: Rect) {
             has_unfiltered_items: !app.dynamodb_state.tables.items.is_empty(),
         },
     );
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(
+        crate::dynamodb::table::Column::Name.id(),
+        SortDirection::Asc,
+    )
 }
 
 #[cfg(test)]
@@ -2406,7 +2416,7 @@ mod tests {
     }
 
     #[test]
-    fn tables_filter_searches_name_status_partition_key_in_source_order() {
+    fn tables_filter_searches_name_status_and_partition_key() {
         let mut app = App::new_without_client("default".to_string(), None);
         app.dynamodb_state.tables.items = vec![
             make_table("zeta", "pk_z (S)"),
@@ -2426,13 +2436,12 @@ mod tests {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].name, "alpha");
 
-        // Empty filter keeps every row in source order (so the renderer's own
-        // column sort still decides display order).
+        // An empty filter keeps every row, in the default order: Name, ascending.
         app.dynamodb_state.tables.filter = String::new();
         let f = filtered_dynamodb_tables(&app);
         assert_eq!(
             f.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
-            ["zeta", "alpha"]
+            ["alpha", "zeta"]
         );
     }
 

@@ -71,13 +71,16 @@ pub fn filtered_topics(app: &App) -> Vec<&SnsTopic> {
     );
     rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     let state = &app.sns_state;
-    state
-        .sort
-        .apply(&mut rows, &state.visible_column_ids, |row, id| {
+    state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &state.visible_column_ids,
+        |row, id| {
             Column::from_id(id)
                 .map(|c| c.render(row).0)
                 .unwrap_or_default()
-        });
+        },
+    );
     rows
 }
 pub fn render_topics(frame: &mut Frame, app: &App, area: Rect) {
@@ -113,11 +116,12 @@ pub fn render_topics(frame: &mut Frame, app: &App, area: Rect) {
         .into_iter()
         .map(Column::into_table_column)
         .collect();
-    let sort_header = app.sns_state.sort.header(
-        &app.sns_state.visible_column_ids,
-        |id| Column::from_id(id).map(|c| c.name()),
-        ("Name", SortDirection::Asc),
-    );
+    let sort_header =
+        app.sns_state
+            .sort
+            .header(default_sort(), &app.sns_state.visible_column_ids, |id| {
+                Column::from_id(id).map(|c| c.name())
+            });
     render_table(
         frame,
         TableConfig {
@@ -142,6 +146,11 @@ pub fn render_topics(frame: &mut Frame, app: &App, area: Rect) {
             has_unfiltered_items: !state.topics.items.is_empty(),
         },
     );
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(Column::Name.id(), SortDirection::Asc)
 }
 
 #[cfg(test)]

@@ -64,8 +64,6 @@ pub struct State {
     pub current_stack: Option<String>,
     pub detail_tab: DetailTab,
     pub overview_scroll: u16,
-    pub sort_column: CfnColumn,
-    pub sort_direction: SortDirection,
     pub template_body: String,
     pub template_scroll: usize,
     pub parameters: TableState<StackParameter>,
@@ -109,8 +107,6 @@ impl State {
             current_stack: None,
             detail_tab: DetailTab::StackInfo,
             overview_scroll: 0,
-            sort_column: CfnColumn::CreatedTime,
-            sort_direction: SortDirection::Desc,
             template_body: String::new(),
             template_scroll: 0,
             parameters: TableState::new(),
@@ -389,13 +385,16 @@ pub fn filtered_cloudformation_stacks(app: &App) -> Vec<&CfnStack> {
     if !app.cfn_state.view_nested {
         // The nested view keeps its parent-child order; the flat one sorts.
         let mut rows: Vec<&CfnStack> = items.iter().filter(|s| passes_filter(s)).collect();
-        app.cfn_state
-            .sort
-            .apply(&mut rows, &app.cfn_visible_column_ids, |row, id| {
+        app.cfn_state.sort.apply(
+            &mut rows,
+            default_sort(),
+            &app.cfn_visible_column_ids,
+            |row, id| {
                 crate::cfn::Column::from_id(id)
                     .map(|c| c.to_column().render(&row).0)
                     .unwrap_or_default()
-            });
+            },
+        );
         return rows;
     }
 
@@ -1014,18 +1013,19 @@ fn render_git_sync(frame: &mut Frame, _app: &App, _stack: &CfnStack, area: Rect)
 
 /// Header of the order in effect; the nested view keeps its own order.
 fn stack_sort_header(app: &App) -> (String, SortDirection) {
-    let fallback = (
-        app.cfn_state.sort_column.default_name(),
-        app.cfn_state.sort_direction,
-    );
+    let name = |id| crate::cfn::Column::from_id(id).map(|c| c.default_name().to_string());
     if app.cfn_state.view_nested {
-        return (fallback.0.to_string(), fallback.1);
+        let order = default_sort();
+        return (name(order.column).unwrap_or_default(), order.direction);
     }
-    app.cfn_state.sort.header(
-        &app.cfn_visible_column_ids,
-        |id| crate::cfn::Column::from_id(id).map(|c| c.default_name().to_string()),
-        fallback,
-    )
+    app.cfn_state
+        .sort
+        .header(default_sort(), &app.cfn_visible_column_ids, name)
+}
+
+/// The order until a column is chosen in Sort by: newest stacks first.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(CfnColumn::CreatedTime.id(), SortDirection::Desc)
 }
 
 #[cfg(test)]

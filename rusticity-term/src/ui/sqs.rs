@@ -248,11 +248,12 @@ pub fn filtered_queues<'a>(queues: &'a [Queue], filter: &str) -> Vec<&'a Queue> 
 /// The queue list as shown: prefix filter, then the chosen order.
 pub fn visible_queues(app: &App) -> Vec<&Queue> {
     let mut rows = filtered_queues(&app.sqs_state.queues.items, &app.sqs_state.queues.filter);
-    app.sqs_state
-        .sort
-        .apply(&mut rows, &app.sqs_visible_column_ids, |row, id| {
-            crate::sort::cell(SqsColumn::from_id(id), row)
-        });
+    app.sqs_state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &app.sqs_visible_column_ids,
+        |row, id| crate::sort::cell(SqsColumn::from_id(id), row),
+    );
     rows
 }
 
@@ -1205,10 +1206,14 @@ fn render_dlq_redrive_tasks_tab(
     }
 }
 
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(SqsColumn::Name.id(), SortDirection::Asc)
+}
+
 fn render_queue_list(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude::Rect) {
     use ratatui::prelude::*;
     use ratatui::widgets::Clear;
-    use SortDirection;
 
     frame.render_widget(Clear, area);
 
@@ -1263,11 +1268,12 @@ fn render_queue_list(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelu
         }
     });
 
-    let sort_header = app.sqs_state.sort.header(
-        &app.sqs_visible_column_ids,
-        |id| crate::sort::name::<Queue, _>(SqsColumn::from_id(id)),
-        ("Name", SortDirection::Asc),
-    );
+    let sort_header =
+        app.sqs_state
+            .sort
+            .header(default_sort(), &app.sqs_visible_column_ids, |id| {
+                crate::sort::name::<Queue, _>(SqsColumn::from_id(id))
+            });
     let config = TableConfig {
         items: paginated,
         selected_index: app.sqs_state.queues.selected % page_size,

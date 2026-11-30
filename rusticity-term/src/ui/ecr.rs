@@ -78,11 +78,12 @@ pub fn filtered_ecr_repositories(app: &App) -> Vec<&EcrRepository> {
         &app.ecr_state.repositories.filter,
         |r| &r.name,
     );
-    app.ecr_state
-        .sort
-        .apply(&mut rows, &app.ecr_repo_visible_column_ids, |row, id| {
-            crate::sort::cell(crate::ecr::repo::Column::from_id(id), row)
-        });
+    app.ecr_state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &app.ecr_repo_visible_column_ids,
+        |row, id| crate::sort::cell(crate::ecr::repo::Column::from_id(id), row),
+    );
     rows
 }
 
@@ -228,11 +229,16 @@ pub fn render_images(frame: &mut Frame, app: &App, area: Rect) {
 
 /// Header of the order in effect: the chosen column, else the table default.
 fn repo_sort_header(app: &App) -> (String, SortDirection) {
-    app.ecr_state.sort.header(
-        &app.ecr_repo_visible_column_ids,
-        |id| crate::sort::name::<EcrRepository, _>(crate::ecr::repo::Column::from_id(id)),
-        ("Repository name", SortDirection::Asc),
-    )
+    app.ecr_state
+        .sort
+        .header(default_sort(), &app.ecr_repo_visible_column_ids, |id| {
+            crate::sort::name::<EcrRepository, _>(crate::ecr::repo::Column::from_id(id))
+        })
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(crate::ecr::repo::Column::Name.id(), SortDirection::Asc)
 }
 
 #[cfg(test)]

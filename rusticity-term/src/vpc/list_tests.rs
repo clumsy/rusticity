@@ -6,7 +6,6 @@ use crate::async_read::ReadStatus;
 use crate::common::SortDirection;
 use crate::keymap::{handle_key, Action, Mode};
 use crate::preferences::{bindings, PreferenceRow, Preferences};
-use crate::sort::DEFAULT_VALUE;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::vpc::{SecurityGroup, Subnet};
@@ -254,8 +253,9 @@ fn sort_by_marks_the_fixed_column_and_offers_no_default_order() {
     ] {
         let mut app = app(service);
         let rows = sort_rows(&bindings::model_for(&app, service));
-        assert!(
-            rows.iter().all(|(v, ..)| *v != DEFAULT_VALUE),
+        assert_eq!(
+            rows.iter().filter(|(_, selected, _)| *selected).count(),
+            1,
             "{service:?}"
         );
         assert_eq!(
@@ -280,10 +280,10 @@ fn sort_by_marks_the_fixed_column_and_offers_no_default_order() {
 }
 
 #[test]
-fn a_spec_table_without_a_fixed_order_keeps_default_order() {
+fn a_spec_table_without_its_own_order_sorts_by_its_first_column() {
     let app = app(Service::Ec2TargetGroups);
     let rows = sort_rows(&bindings::model_for(&app, Service::Ec2TargetGroups));
-    assert_eq!(rows[0], (DEFAULT_VALUE, true, None));
+    assert_eq!(rows[0], ("Name", true, Some(SortDirection::Asc)));
 }
 
 #[test]

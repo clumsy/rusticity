@@ -1307,11 +1307,12 @@ pub fn filtered_iam_users(app: &App) -> Vec<&IamUser> {
         &app.iam_state.users.filter,
         |u| &u.user_name,
     );
-    app.iam_state
-        .users_sort
-        .apply(&mut rows, &app.iam_user_visible_column_ids, |row, id| {
-            crate::sort::cell(crate::iam::UserColumn::from_id(id), &row)
-        });
+    app.iam_state.users_sort.apply(
+        &mut rows,
+        users_default_sort(),
+        &app.iam_user_visible_column_ids,
+        |row, id| crate::sort::cell(crate::iam::UserColumn::from_id(id), &row),
+    );
     rows
 }
 
@@ -1321,11 +1322,12 @@ pub fn filtered_iam_roles(app: &App) -> Vec<&IamRole> {
         &app.iam_state.roles.filter,
         |r| &r.role_name,
     );
-    app.iam_state
-        .roles_sort
-        .apply(&mut rows, &app.iam_role_visible_column_ids, |row, id| {
-            crate::sort::cell(crate::iam::RoleColumn::from_id(id), row)
-        });
+    app.iam_state.roles_sort.apply(
+        &mut rows,
+        roles_default_sort(),
+        &app.iam_role_visible_column_ids,
+        |row, id| crate::sort::cell(crate::iam::RoleColumn::from_id(id), row),
+    );
     rows
 }
 
@@ -1605,19 +1607,29 @@ pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
 /// Header of the order in effect: the chosen column, else the table default.
 fn user_sort_header(app: &App) -> (String, SortDirection) {
     app.iam_state.users_sort.header(
+        users_default_sort(),
         &app.iam_user_visible_column_ids,
         |id| crate::sort::name::<&IamUser, _>(crate::iam::UserColumn::from_id(id)),
-        ("User name", SortDirection::Asc),
     )
 }
 
 /// Header of the order in effect: the chosen column, else the table default.
 fn role_sort_header(app: &App) -> (String, SortDirection) {
     app.iam_state.roles_sort.header(
+        roles_default_sort(),
         &app.iam_role_visible_column_ids,
         |id| crate::sort::name::<IamRole, _>(crate::iam::RoleColumn::from_id(id)),
-        ("Role name", SortDirection::Asc),
     )
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn users_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(crate::iam::UserColumn::UserName.id(), SortDirection::Asc)
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn roles_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(crate::iam::RoleColumn::RoleName.id(), SortDirection::Asc)
 }
 
 #[cfg(test)]

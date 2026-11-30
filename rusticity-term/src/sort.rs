@@ -49,13 +49,9 @@ fn flip(direction: SortDirection) -> SortDirection {
     }
 }
 
-/// The value of the "Default order" row: keep the order the table had
-/// before any choice, which is each view's own order.
-pub(crate) const DEFAULT_VALUE: &str = "default";
-
-/// A user choice for a table whose default order is its own: no column
-/// means that order is kept. Used by every table except the five lists
-/// that have an explicit `SortOrder` default.
+/// The column chosen in Preferences for a table, if any. Every table also
+/// has a fixed default order, which applies until a column is chosen and
+/// whenever the chosen column is hidden; rows are always ordered.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Choice {
     pub column: Option<ColumnId>,
@@ -63,71 +59,46 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// The order to apply, if any: a chosen column that is still visible.
-    pub fn effective(self, visible: &[&str]) -> Option<SortOrder> {
-        self.column
-            .filter(|c| visible.contains(c))
-            .map(|column| SortOrder::new(column, self.direction))
-    }
-
-    /// Space on a "Sort by" row: "Default order" clears the choice, the
-    /// column in effect flips direction, any other column starts ascending.
-    pub fn toggle(&mut self, value: &'static str, visible: &[&str]) {
-        *self = if value == DEFAULT_VALUE {
-            Choice::default()
-        } else if self.effective(visible).is_some_and(|o| o.column == value) {
-            Choice {
-                column: Some(value),
-                direction: flip(self.direction),
-            }
-        } else {
-            Choice {
-                column: Some(value),
-                direction: SortDirection::Asc,
-            }
-        };
-    }
-
-    /// Sort `rows` when a column is in effect; otherwise leave them as they are.
-    pub fn apply<T>(
-        self,
-        rows: &mut Vec<&T>,
-        visible: &[&str],
-        cell: impl Fn(&T, ColumnId) -> String,
-    ) {
-        if let Some(order) = self.effective(visible) {
-            apply(rows, order, cell);
+    /// The order applied: the chosen column while it is visible, else `default`.
+    pub fn order(self, default: SortOrder, visible: &[&str]) -> SortOrder {
+        match self.column {
+            Some(column) if visible.contains(&column) => SortOrder::new(column, self.direction),
+            _ => default,
         }
     }
 
-    /// Header name and direction to show: the chosen column, else `fallback`.
+    /// Space on a "Sort by" row: the column in effect flips direction, any
+    /// other column becomes the order, ascending.
+    pub fn toggle(&mut self, value: &'static str, default: SortOrder, visible: &[&str]) {
+        let mut order = self.order(default, visible);
+        order.toggle(value, default, visible);
+        *self = Choice {
+            column: Some(order.column),
+            direction: order.direction,
+        };
+    }
+
+    /// Sort `rows` by the order in effect.
+    pub fn apply<T>(
+        self,
+        rows: &mut Vec<&T>,
+        default: SortOrder,
+        visible: &[&str],
+        cell: impl Fn(&T, ColumnId) -> String,
+    ) {
+        apply(rows, self.order(default, visible), cell);
+    }
+
+    /// Header name and direction of the order in effect.
     pub fn header(
         self,
+        default: SortOrder,
         visible: &[&str],
         name: impl Fn(ColumnId) -> Option<String>,
-        fallback: (&str, SortDirection),
     ) -> (String, SortDirection) {
-        self.effective(visible)
-            .and_then(|o| name(o.column).map(|n| (n, o.direction)))
-            .unwrap_or((fallback.0.to_string(), fallback.1))
+        let order = self.order(default, visible);
+        (name(order.column).unwrap_or_default(), order.direction)
     }
-}
-
-/// "Sort by" with a "Default order" row first, then the visible columns.
-/// The column in effect shows its direction.
-pub(crate) fn with_choice(
-    prefs: Preferences,
-    columns: &[(ColumnId, &'static str)],
-    choice: Choice,
-    visible: &[&str],
-) -> Preferences {
-    let mut choices = vec![(DEFAULT_VALUE, "Default order")];
-    choices.extend_from_slice(columns);
-    let selected = match choice.effective(visible) {
-        Some(order) => (order.column, Some(order.direction)),
-        None => (DEFAULT_VALUE, None),
-    };
-    prefs.sort_group(&choices, selected)
 }
 
 /// The text a table column shows for `row`; empty for an unknown column.
@@ -272,20 +243,25 @@ mod tests {
     }
 
     #[test]
-    fn choice_default_row_clears_and_columns_flip() {
-        let visible = ["name"];
+    fn a_choice_starts_at_the_default_and_never_clears() {
+        let default = SortOrder::new("name", SortDirection::Desc);
+        let visible = ["name", "size"];
         let mut choice = Choice::default();
-        choice.toggle("name", &visible);
+        assert_eq!(choice.order(default, &visible), default);
+        // The default column in effect flips first.
+        choice.toggle("name", default, &visible);
         assert_eq!(
-            choice.effective(&visible),
-            Some(SortOrder::new("name", SortDirection::Asc))
+            choice.order(default, &visible),
+            SortOrder::new("name", SortDirection::Asc)
         );
-        choice.toggle("name", &visible);
+        choice.toggle("size", default, &visible);
         assert_eq!(
-            choice.effective(&visible),
-            Some(SortOrder::new("name", SortDirection::Desc))
+            choice.order(default, &visible),
+            SortOrder::new("size", SortDirection::Asc)
         );
-        choice.toggle(DEFAULT_VALUE, &visible);
-        assert_eq!(choice.effective(&visible), None);
+        // A hidden choice gives way to the default.
+        assert_eq!(choice.order(default, &["name"]), default);
+        let header = choice.header(default, &visible, |id| Some(id.to_uppercase()));
+        assert_eq!(header, ("SIZE".to_string(), SortDirection::Asc));
     }
 }

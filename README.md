@@ -142,7 +142,9 @@ explicitly. Output tabs are not saved in sessions; their in-memory results may
 contain sensitive AWS metadata and are discarded on close or AWS context change.
 
 Press `p` in a table for its preferences. `Sort by` lists the visible columns;
-Space on a column sorts by it, and Space again flips the direction.
+Space on a column sorts by it, and Space again flips the direction. Every table
+starts in a fixed order (by name for most lists, newest first for stacks, file
+systems, Lambda functions and events), and `Sort by` marks the column in effect.
 
 ## Regions and tabs
 

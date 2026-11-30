@@ -48,7 +48,7 @@ pub enum PreferenceRow {
         value: &'static str,
         label: &'static str,
         selected: bool,
-        /// Shown as ↑ or ↓ on the selected column; none for "Default order".
+        /// Shown as ↑ or ↓ on the selected column; none on the others.
         direction: Option<crate::common::SortDirection>,
     },
 }

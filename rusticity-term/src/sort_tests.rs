@@ -5,7 +5,6 @@ use crate::app::{App, Service};
 use crate::common::SortDirection;
 use crate::keymap::{Action, Mode};
 use crate::preferences::{bindings, PreferenceRow};
-use crate::sort::DEFAULT_VALUE;
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::rds::RdsInstance;
 
@@ -183,10 +182,10 @@ fn every_table_offers_one_sort_section_that_toggles() {
         let model = bindings::model_for(&app, service);
         let values = sort_values(&model);
         let column = *values
-            .iter()
-            .find(|v| **v != DEFAULT_VALUE)
+            .first()
             .unwrap_or_else(|| panic!("{service:?} lists its columns"));
         let before = selected(&model).unwrap();
+        assert!(before.1.is_some(), "{service:?} marks its default order");
         sort_by(&mut app, column);
         let after = selected(&bindings::model_for(&app, service)).unwrap();
         let expected = if before.0 == column {
@@ -238,28 +237,132 @@ fn ec2_selection_and_screen_use_one_list() {
     assert_eq!(ids(&app), ["i-0b"], "filter by key pair name, as on screen");
 }
 
+#[test]
+fn every_list_starts_in_its_default_order_and_marks_it() {
+    use SortDirection::{Asc, Desc};
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    for (service, column, direction) in [
+        (
+            Service::SqsQueues,
+            crate::sqs::queue::Column::Name.id(),
+            Asc,
+        ),
+        (
+            Service::LambdaFunctions,
+            crate::lambda::FunctionColumn::LastModified.id(),
+            Desc,
+        ),
+        (
+            Service::LambdaApplications,
+            crate::lambda::ApplicationColumn::LastModified.id(),
+            Desc,
+        ),
+        (
+            Service::DynamoDbTables,
+            crate::dynamodb::table::Column::Name.id(),
+            Asc,
+        ),
+        (Service::KmsKeys, crate::kms::key::Column::Alias.id(), Asc),
+        (
+            Service::SnsTopics,
+            crate::sns::columns::Column::Name.id(),
+            Asc,
+        ),
+        (
+            Service::StepFunctionsStateMachines,
+            crate::stepfunctions::columns::Column::Name.id(),
+            Asc,
+        ),
+        (
+            Service::EcrRepositories,
+            crate::ecr::repo::Column::Name.id(),
+            Asc,
+        ),
+        (
+            Service::EfsFileSystems,
+            crate::efs::fs::Column::CreationTime.id(),
+            Desc,
+        ),
+        (
+            Service::FsxFileSystems,
+            crate::fsx::fs::Column::CreationTime.id(),
+            Desc,
+        ),
+        (
+            Service::CloudWatchLogGroups,
+            crate::cw::logs::LogGroupColumn::LogGroup.id(),
+            Asc,
+        ),
+        (
+            Service::ApiGatewayApis,
+            crate::apig::api::Column::Name.id(),
+            Asc,
+        ),
+        (
+            Service::CloudFormationStacks,
+            crate::cfn::Column::CreatedTime.id(),
+            Desc,
+        ),
+        (
+            Service::IamUsers,
+            crate::iam::UserColumn::UserName.id(),
+            Asc,
+        ),
+        (
+            Service::IamRoles,
+            crate::iam::RoleColumn::RoleName.id(),
+            Asc,
+        ),
+        (Service::EventBridgeEventBuses, "Name", Asc),
+        (Service::Ec2LoadBalancers, "Name", Asc),
+        (Service::Ec2TargetGroups, "Name", Asc),
+    ] {
+        app.current_service = service;
+        let model = bindings::model_for(&app, service);
+        assert_eq!(
+            selected(&model),
+            Some((column, Some(direction))),
+            "{service:?}"
+        );
+        assert!(
+            model.rows().iter().all(|row| !matches!(
+                row,
+                PreferenceRow::Sort { label, .. } if *label == "Default order"
+            )),
+            "{service:?} offers no Default order row"
+        );
+    }
+}
+
 mod choice_tables {
     use super::*;
 
     #[test]
-    fn default_order_comes_first_and_clears_the_choice() {
+    fn sort_by_marks_the_default_and_offers_no_default_order_row() {
         let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
         app.service_selected = true;
         app.current_service = Service::SqsQueues;
         app.mode = Mode::Normal;
+        let name = crate::sqs::queue::Column::Name.id();
         let model = bindings::model_for(&app, Service::SqsQueues);
-        assert_eq!(sort_values(&model)[0], DEFAULT_VALUE);
-        assert_eq!(selected(&model), Some((DEFAULT_VALUE, None)));
-        sort_by(&mut app, crate::sqs::queue::Column::Name.id());
-        sort_by(&mut app, DEFAULT_VALUE);
+        assert_eq!(sort_values(&model)[0], name);
+        assert_eq!(selected(&model), Some((name, Some(SortDirection::Asc))));
+        assert!(model.rows().iter().all(|row| !matches!(
+            row,
+            PreferenceRow::Sort { label, .. } if *label == "Default order"
+        )));
+        sort_by(&mut app, name);
         assert_eq!(
             selected(&bindings::model_for(&app, Service::SqsQueues)),
-            Some((DEFAULT_VALUE, None))
+            Some((name, Some(SortDirection::Desc))),
+            "the default column in effect flips"
         );
     }
 
     #[test]
-    fn sqs_queues_follow_the_choice_and_return_to_their_order() {
+    fn sqs_queues_start_by_name_and_follow_the_choice() {
         use crate::sqs::queue::Queue;
         let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
         app.current_service = Service::SqsQueues;
@@ -280,20 +383,19 @@ mod choice_tables {
         };
         assert_eq!(
             order(&app),
-            ["orders-10", "orders-2", "audit"],
-            "API order kept"
+            ["audit", "orders-2", "orders-10"],
+            "the default order: Name, ascending"
         );
-        sort_by(&mut app, crate::sqs::queue::Column::Name.id());
-        assert_eq!(order(&app), ["audit", "orders-2", "orders-10"]);
         assert!(screen(&app).contains("Name ↑"));
         sort_by(&mut app, crate::sqs::queue::Column::Name.id());
         assert_eq!(order(&app), ["orders-10", "orders-2", "audit"]);
+        assert!(screen(&app).contains("Name ↓"));
         app.sqs_visible_column_ids
             .retain(|id| *id != crate::sqs::queue::Column::Name.id());
         assert_eq!(
             order(&app),
-            ["orders-10", "orders-2", "audit"],
-            "hidden: own order"
+            ["audit", "orders-2", "orders-10"],
+            "a hidden choice gives way to the default"
         );
     }
 
@@ -318,7 +420,7 @@ mod choice_tables {
                 ..Default::default()
             })
             .collect();
-        sort_by(&mut app, "Name");
+        // Name ascending is the default, so one press flips it.
         sort_by(&mut app, "Name");
         let names: Vec<_> = app
             .eventbridge_state

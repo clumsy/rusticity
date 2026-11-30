@@ -1177,3 +1177,41 @@ mod console_tabs {
         );
     }
 }
+
+#[test]
+fn detail_tables_sort_by_their_first_column_and_events_newest_first() {
+    use crate::common::SortDirection;
+    use crate::sort::SortOrder;
+    assert_eq!(
+        Table::new(Slot::Events).default_sort(),
+        SortOrder::new("Time", SortDirection::Desc)
+    );
+    assert_eq!(
+        Table::new(Slot::Logs).default_sort(),
+        SortOrder::new("Name", SortDirection::Asc)
+    );
+    let mut events = Table::new(Slot::Events);
+    events.rows.items = [
+        "2026-11-01T10:00:00Z",
+        "2026-11-03T10:00:00Z",
+        "2026-11-02T10:00:00Z",
+    ]
+    .into_iter()
+    .map(|time| Row {
+        cells: vec![time.into(), "note".into()],
+    })
+    .collect();
+    let times: Vec<_> = events
+        .filtered()
+        .iter()
+        .map(|r| r.cells[0].clone())
+        .collect();
+    assert_eq!(
+        times,
+        [
+            "2026-11-03T10:00:00Z",
+            "2026-11-02T10:00:00Z",
+            "2026-11-01T10:00:00Z"
+        ]
+    );
+}

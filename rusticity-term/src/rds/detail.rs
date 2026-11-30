@@ -237,18 +237,32 @@ pub(crate) struct Table {
     pub(crate) visible_column_ids: Vec<crate::common::ColumnId>,
     focus: InputFocus,
     pub(crate) sort: crate::sort::Choice,
+    /// The order until a column is chosen.
+    default: crate::sort::SortOrder,
     columns: &'static [(&'static str, u16)],
 }
 
 impl Table {
     fn new(slot: Slot) -> Self {
+        // Events read newest first, as in the console.
+        let default = match slot {
+            Slot::Events => crate::sort::SortOrder::new("Time", crate::common::SortDirection::Desc),
+            _ => {
+                crate::sort::SortOrder::new(slot.columns()[0].0, crate::common::SortDirection::Asc)
+            }
+        };
         Self {
             rows: TableState::new(),
             visible_column_ids: slot.columns().iter().map(|(id, _)| *id).collect(),
             focus: InputFocus::Filter,
             sort: Default::default(),
+            default,
             columns: slot.columns(),
         }
+    }
+
+    pub(crate) fn default_sort(&self) -> crate::sort::SortOrder {
+        self.default
     }
 
     pub(crate) fn filtered(&self) -> Vec<&Row> {
@@ -266,14 +280,18 @@ impl Table {
             })
             .collect();
         let columns = self.columns;
-        self.sort
-            .apply(&mut rows, &self.visible_column_ids, |row, id| {
+        self.sort.apply(
+            &mut rows,
+            self.default,
+            &self.visible_column_ids,
+            |row, id| {
                 columns
                     .iter()
                     .position(|(name, _)| *name == id)
                     .and_then(|i| row.cells.get(i).cloned())
                     .unwrap_or_default()
-            });
+            },
+        );
         rows
     }
 }

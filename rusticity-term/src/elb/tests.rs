@@ -57,7 +57,14 @@ fn app(service: Service) -> App {
         vec![tg("web-tg", TG, "instance"), tg("ip-tg", IP_TG, "ip")];
     let scope = ReadScope::from_app(&app, "elb:target-groups");
     app.target_groups_state.inventory.mark_loaded(scope);
+    // Both lists sort by Name, so `web` and `web-tg` are second; select them.
+    select(&mut app.load_balancers_state.list, |l| l.name == "web");
+    select(&mut app.target_groups_state.list, |t| t.name == "web-tg");
     app
+}
+
+fn select<T>(list: &mut crate::spec_table::Table<T>, row: impl Fn(&T) -> bool) {
+    list.rows.selected = list.filtered().iter().position(|r| row(r)).unwrap();
 }
 
 fn press(app: &mut App, key: KeyCode) {
@@ -294,6 +301,7 @@ async fn the_list_never_claims_empty_before_success_and_refresh_clears_it() {
 fn enter_opens_the_exact_filtered_row_and_queues_its_read() {
     let mut app = app(Service::Ec2LoadBalancers);
     app.load_balancers_state.list.rows.filter = "edge".into();
+    app.load_balancers_state.list.rows.reset();
     press(&mut app, KeyCode::Enter);
     let view = app.load_balancers_state.view.as_ref().unwrap();
     assert_eq!(view.source.arn, NLB);
@@ -500,10 +508,13 @@ async fn the_sort_chooser_orders_a_detail_table() {
     d.tags = Ok(vec![("b".into(), "2".into()), ("a".into(), "1".into())]);
     finish_lb(&mut app, Ok(d)).await;
     goto_lb(&mut app, load_balancers::Tab::Tags);
+    let keys = |app: &App| -> Vec<String> {
+        let view = app.load_balancers_state.view.as_ref().unwrap();
+        view.tags.filtered().iter().map(|t| t.key.clone()).collect()
+    };
+    assert_eq!(keys(&app), ["a", "b"], "Key, ascending, by default");
     crate::sort_tests::sort_by(&mut app, "Key");
-    let view = app.load_balancers_state.view.as_ref().unwrap();
-    let keys: Vec<_> = view.tags.filtered().iter().map(|t| t.key.clone()).collect();
-    assert_eq!(keys, ["a", "b"]);
+    assert_eq!(keys(&app), ["b", "a"]);
 }
 
 #[tokio::test]
@@ -562,6 +573,7 @@ async fn target_groups_list_then_targets_with_health_and_counts() {
 async fn ip_targets_are_headed_by_ip_address() {
     let mut app = app(Service::Ec2TargetGroups);
     app.target_groups_state.list.rows.filter = "ip-tg".into();
+    app.target_groups_state.list.rows.reset();
     press(&mut app, KeyCode::Enter);
     let mut d = tg_detail();
     d.target_group = tg("ip-tg", IP_TG, "ip");

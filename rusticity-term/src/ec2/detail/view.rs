@@ -2,7 +2,7 @@
 //! the console tabs, each tab pane, the Monitoring charts and the tables.
 use super::*;
 use crate::{
-    common::{render_pagination_text, SortDirection},
+    common::render_pagination_text,
     table::TableWindow,
     tags::{TagSort, TagsConfig},
     ui::{
@@ -640,11 +640,11 @@ fn render_table_tab(frame: &mut Frame, app: &App, area: Rect) {
     };
     let spec = focused.columns();
     let columns = columns(spec, &table.visible_column_ids);
-    let sort_header = table.sort.header(
-        &table.visible_column_ids,
-        |id| Some(id.to_string()),
-        ("", SortDirection::Asc),
-    );
+    let sort_header = table
+        .sort
+        .header(table.default_sort(), &table.visible_column_ids, |id| {
+            Some(id.to_string())
+        });
     render_table(
         frame,
         TableConfig {

@@ -77,13 +77,16 @@ pub fn filtered_machines(app: &App) -> Vec<&StateMachineMetadata> {
     );
     rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     let state = &app.stepfunctions_state;
-    state
-        .sort
-        .apply(&mut rows, &state.visible_column_ids, |row, id| {
+    state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &state.visible_column_ids,
+        |row, id| {
             Column::from_id(id)
                 .map(|c| c.render(row).0)
                 .unwrap_or_default()
-        });
+        },
+    );
     rows
 }
 
@@ -121,9 +124,9 @@ pub fn render_state_machines(frame: &mut Frame, app: &App, area: Rect) {
         .map(Column::into_table_column)
         .collect();
     let sort_header = app.stepfunctions_state.sort.header(
+        default_sort(),
         &app.stepfunctions_state.visible_column_ids,
         |id| Column::from_id(id).map(|c| c.name()),
-        ("Name", SortDirection::Asc),
     );
     render_table(
         frame,
@@ -149,6 +152,11 @@ pub fn render_state_machines(frame: &mut Frame, app: &App, area: Rect) {
             has_unfiltered_items: !state.machines.items.is_empty(),
         },
     );
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(Column::Name.id(), SortDirection::Asc)
 }
 
 #[cfg(test)]

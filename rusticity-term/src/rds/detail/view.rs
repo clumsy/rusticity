@@ -3,7 +3,7 @@
 //! interactive table tabs.
 use super::*;
 use crate::{
-    common::{render_pagination_text, SortDirection},
+    common::render_pagination_text,
     table::TableWindow,
     ui::{
         self,
@@ -617,11 +617,11 @@ fn render_slot(
         .prepare_view(table.filtered(), TableWindow::SelectedPage);
     let spec = slot.columns();
     let columns = columns(spec, &table.visible_column_ids);
-    let sort_header = table.sort.header(
-        &table.visible_column_ids,
-        |id| Some(id.to_string()),
-        ("", SortDirection::Asc),
-    );
+    let sort_header = table
+        .sort
+        .header(table.default_sort(), &table.visible_column_ids, |id| {
+            Some(id.to_string())
+        });
     render_table(
         frame,
         TableConfig {

@@ -360,7 +360,7 @@ async fn sort_by_marks_identifier_and_offers_no_default_order() {
             })
             .collect();
     assert_eq!(rows[0], ("Identifier", true));
-    assert!(rows.iter().all(|(v, _)| *v != crate::sort::DEFAULT_VALUE));
+    assert_eq!(rows.iter().filter(|(_, selected)| *selected).count(), 1);
     crate::sort_tests::sort_by(&mut app, "Identifier");
     assert_eq!(identifiers(&app), ["i-0b", "i-0a"]);
 }

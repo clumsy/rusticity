@@ -386,9 +386,9 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let sort_header = app.lambda_state.sort.header(
+        default_sort(),
         &app.lambda_state.function_visible_column_ids,
         |id| crate::sort::name::<LambdaFunction, _>(LambdaColumn::from_id(id)),
-        ("Last modified", SortDirection::Desc),
     );
     let config = TableConfig {
         items: view.items,
@@ -1325,11 +1325,11 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let app_sort_header = app.lambda_application_state.sort.header(
+        applications_default_sort(),
         &app.lambda_application_visible_column_ids,
         |id| {
             crate::sort::name::<LambdaApplication, _>(crate::lambda::ApplicationColumn::from_id(id))
         },
-        ("Last modified", SortDirection::Desc),
     );
     let config = TableConfig {
         items: view.items,
@@ -1357,11 +1357,12 @@ pub fn filtered_lambda_functions(app: &App) -> Vec<&LambdaFunction> {
         |f| [&f.name, &f.description, &f.runtime],
     );
     let state = &app.lambda_state;
-    state
-        .sort
-        .apply(&mut rows, &state.function_visible_column_ids, |row, id| {
-            crate::sort::cell(LambdaColumn::from_id(id), row)
-        });
+    state.sort.apply(
+        &mut rows,
+        default_sort(),
+        &state.function_visible_column_ids,
+        |row, id| crate::sort::cell(LambdaColumn::from_id(id), row),
+    );
     rows
 }
 
@@ -1373,6 +1374,7 @@ pub fn filtered_lambda_applications(app: &App) -> Vec<&LambdaApplication> {
     );
     app.lambda_application_state.sort.apply(
         &mut rows,
+        applications_default_sort(),
         &app.lambda_application_visible_column_ids,
         |row, id| crate::sort::cell(crate::lambda::ApplicationColumn::from_id(id), row),
     );
@@ -2086,6 +2088,19 @@ fn render_lambda_monitoring_charts(frame: &mut Frame, app: &App, area: Rect) {
         ],
         app.lambda_state.monitoring_scroll,
     );
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(LambdaColumn::LastModified.id(), SortDirection::Desc)
+}
+
+/// The order of Lambda › Applications until a column is chosen.
+pub fn applications_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(
+        crate::lambda::ApplicationColumn::LastModified.id(),
+        SortDirection::Desc,
+    )
 }
 
 #[cfg(test)]

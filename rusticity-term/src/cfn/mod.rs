@@ -345,8 +345,12 @@ mod tests {
         assert_eq!(state.current_stack, None);
         assert_eq!(state.detail_tab, DetailTab::StackInfo);
         assert_eq!(state.overview_scroll, 0);
-        assert_eq!(state.sort_column, Column::CreatedTime);
-        assert_eq!(state.sort_direction, SortDirection::Desc);
+        assert_eq!(state.sort, crate::sort::Choice::default());
+        assert_eq!(
+            crate::ui::cfn::default_sort(),
+            crate::sort::SortOrder::new(Column::CreatedTime.id(), SortDirection::Desc),
+            "newest stacks first until a column is chosen"
+        );
     }
 
     #[test]

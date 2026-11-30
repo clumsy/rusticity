@@ -2,13 +2,13 @@
 //! order. Preferences reads `extend` to draw "Sort by" and calls `choose`
 //! when Space is pressed on one of its rows.
 //!
-//! Two kinds of table: the lists with a fixed default column (RDS, EC2, VPC
-//! with its Tags tab, subnets, security groups, Secrets Manager, ACM) mark
-//! that column; every other table keeps a `Choice`, whose "Default order"
-//! row is the order it already had. S3
-//! buckets (a prefix tree), CloudTrail events (time-ordered pages) and the
-//! CloudFormation nested view keep their own structure and are not offered.
-use super::{Choice, SortOrder, DEFAULT_VALUE};
+//! Every table has a fixed default order, and Sort by always marks the
+//! column in effect. Some tables keep a `SortOrder` that starts at the
+//! default; the others keep a `Choice` that is empty until a column is
+//! chosen. S3 buckets (a prefix tree), CloudTrail events (time-ordered pages)
+//! and the CloudFormation nested view keep their own structure and are not
+//! offered.
+use super::{Choice, SortOrder};
 use crate::app::{App, Service};
 use crate::common::ColumnId;
 use crate::preferences::Preferences;
@@ -25,21 +25,17 @@ fn columns(
         .collect()
 }
 
-/// How a table keeps its order.
-#[derive(Clone, Copy)]
-enum Kind {
-    Order(SortOrder, SortOrder),
-    Choice(Choice),
-}
-
 /// One sortable table on screen.
 struct Described {
     columns: Vec<(ColumnId, &'static str)>,
     visible: Vec<ColumnId>,
-    kind: Kind,
+    /// The order in effect.
+    order: SortOrder,
+    default: SortOrder,
 }
 
 impl Described {
+    /// A table that keeps a `SortOrder`.
     fn order(
         columns: Vec<(ColumnId, &'static str)>,
         visible: &[ColumnId],
@@ -49,39 +45,35 @@ impl Described {
         Self {
             columns,
             visible: visible.to_vec(),
-            kind: Kind::Order(order, default),
+            order: order.effective(default, visible),
+            default,
         }
     }
 
+    /// A table that keeps a `Choice`.
     fn choice(
         columns: Vec<(ColumnId, &'static str)>,
         visible: &[ColumnId],
         choice: Choice,
+        default: SortOrder,
     ) -> Self {
         Self {
             columns,
             visible: visible.to_vec(),
-            kind: Kind::Choice(choice),
+            order: choice.order(default, visible),
+            default,
         }
     }
 }
 
-fn choice_of<T: 'static>(t: &crate::eventbridge::Table<T>) -> Described {
-    let all: Vec<ColumnId> = t.spec().iter().map(|(id, ..)| *id).collect();
-    Described::choice(columns(&all, &t.visible, Some), &t.visible, t.sort)
-}
-
-/// A spec table: a fixed default order marks its column; else "Default order".
 fn spec_dyn(t: &dyn crate::spec_table::AnyTable) -> Described {
     let (all, visible) = t.columns();
-    let columns = columns(&all, &visible, Some);
-    match t.default_sort() {
-        Some(default) => {
-            let order = t.sort().effective(&visible).unwrap_or(default);
-            Described::order(columns, &visible, order, default)
-        }
-        None => Described::choice(columns, &visible, t.sort()),
-    }
+    Described::choice(
+        columns(&all, &visible, Some),
+        &visible,
+        t.sort(),
+        t.default_sort(),
+    )
 }
 
 /// The sortable table on screen for `service`, if any.
@@ -97,6 +89,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 columns(&all, &table.visible_column_ids, Some),
                 &table.visible_column_ids,
                 table.sort,
+                table.default_sort(),
             )
         }
         Service::RdsInstances => {
@@ -169,6 +162,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 columns(&all, &table.visible_column_ids, Some),
                 &table.visible_column_ids,
                 table.sort,
+                table.default_sort(),
             )
         }
         Service::Ec2Instances if app.ec2_state.current_instance.is_none() => Described::order(
@@ -188,6 +182,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 ),
                 &app.ecr_repo_visible_column_ids,
                 app.ecr_state.sort,
+                crate::ui::ecr::default_sort(),
             )
         }
         Service::EfsFileSystems if app.efs_state.current_file_system.is_none() => {
@@ -197,6 +192,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 }),
                 &app.efs_visible_column_ids,
                 app.efs_state.sort,
+                crate::ui::efs::default_sort(),
             )
         }
         Service::FsxFileSystems if app.fsx_state.current_file_system.is_none() => {
@@ -206,6 +202,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 }),
                 &app.fsx_visible_column_ids,
                 app.fsx_state.sort,
+                crate::ui::fsx::default_sort(),
             )
         }
         Service::CloudWatchLogGroups if app.view_mode == crate::app::ViewMode::List => {
@@ -217,6 +214,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 ),
                 &app.cw_log_group_visible_column_ids,
                 app.log_groups_state.sort,
+                crate::ui::cw::logs::default_sort(),
             )
         }
         Service::ApiGatewayApis if app.apig_state.current_api.is_none() => Described::choice(
@@ -227,6 +225,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             ),
             &app.apig_api_visible_column_ids,
             app.apig_state.sort,
+            crate::ui::apig::default_sort(),
         ),
         Service::CloudFormationStacks
             if app.cfn_state.current_stack.is_none() && !app.cfn_state.view_nested =>
@@ -237,6 +236,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 }),
                 &app.cfn_visible_column_ids,
                 app.cfn_state.sort,
+                crate::ui::cfn::default_sort(),
             )
         }
         Service::IamUsers if app.iam_state.current_user.is_none() => Described::choice(
@@ -247,6 +247,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             ),
             &app.iam_user_visible_column_ids,
             app.iam_state.users_sort,
+            crate::ui::iam::users_default_sort(),
         ),
         Service::IamRoles if app.iam_state.current_role.is_none() => Described::choice(
             columns(
@@ -256,6 +257,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             ),
             &app.iam_role_visible_column_ids,
             app.iam_state.roles_sort,
+            crate::ui::iam::roles_default_sort(),
         ),
         Service::SqsQueues if app.sqs_state.current_queue.is_none() => Described::choice(
             columns(&app.sqs_column_ids, &app.sqs_visible_column_ids, |id| {
@@ -263,6 +265,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             }),
             &app.sqs_visible_column_ids,
             app.sqs_state.sort,
+            crate::ui::sqs::default_sort(),
         ),
         Service::LambdaFunctions if app.lambda_state.current_function.is_none() => {
             let s = &app.lambda_state;
@@ -274,6 +277,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 ),
                 &s.function_visible_column_ids,
                 s.sort,
+                crate::ui::lambda::default_sort(),
             )
         }
         Service::LambdaApplications
@@ -287,6 +291,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 ),
                 &app.lambda_application_visible_column_ids,
                 app.lambda_application_state.sort,
+                crate::ui::lambda::applications_default_sort(),
             )
         }
         Service::DynamoDbTables if app.dynamodb_state.current_table.is_none() => Described::choice(
@@ -297,6 +302,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             ),
             &app.dynamodb_visible_column_ids,
             app.dynamodb_state.sort,
+            crate::ui::dynamodb::default_sort(),
         ),
         Service::KmsKeys if !crate::kms::detail::active(app) => {
             let s = &app.kms_state;
@@ -308,6 +314,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 ),
                 s.visible_column_ids(),
                 s.sort,
+                crate::ui::kms::default_sort(),
             )
         }
         Service::SnsTopics if app.sns_state.subscriptions.topic.is_none() => {
@@ -318,6 +325,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 }),
                 &s.visible_column_ids,
                 s.sort,
+                crate::ui::sns::default_sort(),
             )
         }
         Service::StepFunctionsStateMachines
@@ -330,6 +338,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 }),
                 &s.visible_column_ids,
                 s.sort,
+                crate::ui::stepfunctions::default_sort(),
             )
         }
         Service::Ec2LoadBalancers => spec_dyn(crate::elb::load_balancers::table(app)?),
@@ -340,10 +349,10 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::EventBridgeEventBuses => {
             let state = &app.eventbridge_state;
             match (crate::eventbridge::level(app), &state.bus) {
-                (Level::Buses, _) => choice_of(&state.buses),
-                (Level::Rules, Some(bus)) => choice_of(&bus.rules),
-                (Level::Rule(Tab::Targets), Some(bus)) => choice_of(&bus.rule.as_ref()?.targets),
-                (Level::Rule(Tab::Tags), Some(bus)) => choice_of(&bus.rule.as_ref()?.tags),
+                (Level::Buses, _) => spec_dyn(&state.buses),
+                (Level::Rules, Some(bus)) => spec_dyn(&bus.rules),
+                (Level::Rule(Tab::Targets), Some(bus)) => spec_dyn(&bus.rule.as_ref()?.targets),
+                (Level::Rule(Tab::Tags), Some(bus)) => spec_dyn(&bus.rule.as_ref()?.tags),
                 _ => return None,
             }
         }
@@ -362,14 +371,7 @@ pub(crate) fn extend(app: &App, service: Service, prefs: Preferences) -> Prefere
     if table.columns.is_empty() {
         return prefs;
     }
-    match table.kind {
-        Kind::Order(order, default) => super::with_sort(
-            prefs,
-            &table.columns,
-            order.effective(default, &table.visible),
-        ),
-        Kind::Choice(choice) => super::with_choice(prefs, &table.columns, choice, &table.visible),
-    }
+    super::with_sort(prefs, &table.columns, table.order)
 }
 
 /// Space on a "Sort by" row of the table on screen; shows the first row of
@@ -382,10 +384,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
     let toggle_order = |order: &mut SortOrder, default: SortOrder| {
         order.toggle(value, default, &visible);
     };
-    let toggle_choice = |choice: &mut Choice| choice.toggle(value, &visible);
-    if value == DEFAULT_VALUE && matches!(table.kind, Kind::Order(..)) {
-        return false;
-    }
+    let toggle_choice = |choice: &mut Choice| choice.toggle(value, table.default, &visible);
     use crate::eventbridge::{Level, Tab};
     let level = crate::eventbridge::level(app);
     match service {
@@ -517,7 +516,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             macro_rules! pick {
                 ($t:expr) => {{
                     let t = $t;
-                    toggle_choice(&mut t.sort);
+                    t.toggle_sort(value);
                     t.rows.reset();
                 }};
             }

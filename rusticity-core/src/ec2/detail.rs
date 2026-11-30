@@ -55,6 +55,10 @@ pub struct Ec2SecurityGroupRule {
     /// The rule `Name` tag.
     pub name: String,
     pub rule_id: String,
+    /// `IPv4` or `IPv6` for a CIDR peer; empty for a group or prefix list.
+    pub ip_version: String,
+    /// The console rule type: `SSH`, `HTTPS`, `All traffic`, `Custom TCP`.
+    pub rule_type: String,
     pub port_range: String,
     pub protocol: String,
     /// Source of an inbound rule, destination of an outbound one.
@@ -476,7 +480,11 @@ async fn alarms(config: &AwsConfig, id: &str) -> Result<Vec<Ec2Alarm>> {
     Ok(rows)
 }
 
-async fn rules(config: &AwsConfig, group_ids: &[String]) -> Result<Vec<SecurityGroupRule>> {
+/// Every rule of `group_ids`, read-only, across all pages.
+pub(crate) async fn rules(
+    config: &AwsConfig,
+    group_ids: &[String],
+) -> Result<Vec<SecurityGroupRule>> {
     if group_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -508,14 +516,115 @@ fn protocol(raw: &str) -> String {
     }
 }
 
-/// `22`, `0 - 65535`, or `All` for every port.
+/// `tcp`, `udp`, `icmp`, `icmpv6` or `-1`, whether the API named the
+/// protocol or numbered it.
+fn protocol_name(raw: &str) -> &str {
+    match raw {
+        "6" => "tcp",
+        "17" => "udp",
+        "1" => "icmp",
+        "58" => "icmpv6",
+        other => other,
+    }
+}
+
+/// `22`, `0 - 65535`, or `All` for every port. An ICMP rule holds the type
+/// and code instead; a code of -1 is every code of that type.
 fn port_range(rule: &SecurityGroupRule) -> String {
+    let icmp = matches!(
+        protocol_name(rule.ip_protocol().unwrap_or_default()),
+        "icmp" | "icmpv6"
+    );
     match (rule.from_port(), rule.to_port()) {
         _ if rule.ip_protocol() == Some("-1") => "All".into(),
         (Some(-1), _) | (None, _) => "All".into(),
+        (Some(from), Some(-1)) if icmp => from.to_string(),
         (Some(from), Some(to)) if from == to => from.to_string(),
         (Some(from), Some(to)) => format!("{from} - {to}"),
         (Some(from), None) => from.to_string(),
+    }
+}
+
+/// The console rule type of a protocol and port range.
+fn rule_type(rule: &SecurityGroupRule) -> String {
+    let (from, to) = (rule.from_port(), rule.to_port());
+    let single = |port: i32| from == Some(port) && to == Some(port);
+    let every = from.is_none_or(|p| p == -1);
+    let known_tcp = [
+        (22, "SSH"),
+        (25, "SMTP"),
+        (53, "DNS (TCP)"),
+        (80, "HTTP"),
+        (110, "POP3"),
+        (143, "IMAP"),
+        (389, "LDAP"),
+        (443, "HTTPS"),
+        (445, "SMB"),
+        (465, "SMTPS"),
+        (993, "IMAPS"),
+        (995, "POP3S"),
+        (1433, "MSSQL"),
+        (1521, "Oracle-RDS"),
+        (2007, "Elastic Graphics"),
+        (2049, "NFS"),
+        (3306, "MYSQL/Aurora"),
+        (3389, "RDP"),
+        (5432, "PostgreSQL"),
+        (5439, "Redshift"),
+        (5985, "WinRM-HTTP"),
+        (5986, "WinRM-HTTPS"),
+    ];
+    let all_ports = from == Some(0) && to == Some(65535);
+    match protocol_name(rule.ip_protocol().unwrap_or_default()) {
+        "-1" => "All traffic",
+        "tcp" if all_ports => "All TCP",
+        "udp" if all_ports => "All UDP",
+        "tcp" => known_tcp
+            .iter()
+            .find(|(port, _)| single(*port))
+            .map_or("Custom TCP", |(_, name)| name),
+        "udp" if single(53) => "DNS (UDP)",
+        "udp" => "Custom UDP",
+        "icmp" if every => "All ICMP - IPv4",
+        "icmp" => "Custom ICMP - IPv4",
+        "icmpv6" if every => "All ICMP - IPv6",
+        "icmpv6" => "Custom ICMP - IPv6",
+        _ => "Custom protocol",
+    }
+    .into()
+}
+
+/// One rule as the console tables show it; `security_group` names the group
+/// that holds it.
+pub(crate) fn rule_row(r: &SecurityGroupRule, security_group: &str) -> Ec2SecurityGroupRule {
+    let text = |v: Option<&str>| v.unwrap_or_default().to_string();
+    let peer = r
+        .cidr_ipv4()
+        .or(r.cidr_ipv6())
+        .or(r.prefix_list_id())
+        .or(r.referenced_group_info().and_then(|g| g.group_id()));
+    let ip_version = if r.cidr_ipv4().is_some() {
+        "IPv4"
+    } else if r.cidr_ipv6().is_some() {
+        "IPv6"
+    } else {
+        ""
+    };
+    Ec2SecurityGroupRule {
+        name: r
+            .tags()
+            .iter()
+            .find(|t| t.key() == Some("Name"))
+            .map(|t| text(t.value()))
+            .unwrap_or_default(),
+        rule_id: text(r.security_group_rule_id()),
+        ip_version: ip_version.into(),
+        rule_type: rule_type(r),
+        port_range: port_range(r),
+        protocol: protocol(r.ip_protocol().unwrap_or_default()),
+        peer: text(peer),
+        security_group: security_group.into(),
+        description: text(r.description()),
     }
 }
 
@@ -524,7 +633,6 @@ pub(crate) fn rule_rows(
     rules: &[SecurityGroupRule],
     groups: &[(String, String)],
 ) -> (Vec<Ec2SecurityGroupRule>, Vec<Ec2SecurityGroupRule>) {
-    let text = |v: Option<&str>| v.unwrap_or_default().to_string();
     let (mut inbound, mut outbound) = (Vec::new(), Vec::new());
     for r in rules {
         let Some((_, group_name)) = groups
@@ -533,25 +641,7 @@ pub(crate) fn rule_rows(
         else {
             continue;
         };
-        let peer = r
-            .cidr_ipv4()
-            .or(r.cidr_ipv6())
-            .or(r.prefix_list_id())
-            .or(r.referenced_group_info().and_then(|g| g.group_id()));
-        let row = Ec2SecurityGroupRule {
-            name: r
-                .tags()
-                .iter()
-                .find(|t| t.key() == Some("Name"))
-                .map(|t| text(t.value()))
-                .unwrap_or_default(),
-            rule_id: text(r.security_group_rule_id()),
-            port_range: port_range(r),
-            protocol: protocol(r.ip_protocol().unwrap_or_default()),
-            peer: text(peer),
-            security_group: group_name.clone(),
-            description: text(r.description()),
-        };
+        let row = rule_row(r, group_name);
         if r.is_egress() == Some(true) {
             outbound.push(row);
         } else {

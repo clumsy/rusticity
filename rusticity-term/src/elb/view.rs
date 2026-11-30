@@ -25,7 +25,7 @@ fn field(label: &str, text: String) -> Line<'static> {
     }
 }
 
-fn summary<'a, L: AsRef<str>>(title: &'a str, fields: Vec<(L, String)>) -> Summary<'a> {
+pub(crate) fn summary<'a, L: AsRef<str>>(title: &'a str, fields: Vec<(L, String)>) -> Summary<'a> {
     Summary::new(
         title,
         fields
@@ -36,7 +36,11 @@ fn summary<'a, L: AsRef<str>>(title: &'a str, fields: Vec<(L, String)>) -> Summa
 }
 
 /// A field from the fresh read, with a placeholder until then.
-fn fresh<D>(status: ReadStatus, detail: Option<&D>, read: impl Fn(&D) -> String) -> String {
+pub(crate) fn fresh<D>(
+    status: ReadStatus,
+    detail: Option<&D>,
+    read: impl Fn(&D) -> String,
+) -> String {
     match (status, detail) {
         (ReadStatus::Ready, Some(d)) => read(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
@@ -218,7 +222,7 @@ fn render_monitoring(frame: &mut Frame, section: &Section<Metric>, scroll: usize
 
 /// A table tab: the read status, or a failed section after a good read.
 #[allow(clippy::too_many_arguments)]
-fn tab_table<T: 'static>(
+pub(crate) fn tab_table<T: 'static>(
     frame: &mut Frame,
     app: &App,
     table: &Table<T>,
@@ -236,7 +240,7 @@ fn tab_table<T: 'static>(
 }
 
 /// The fixed Details pane, the ribbon, then the body area.
-fn frame_detail(
+pub(crate) fn frame_detail(
     frame: &mut Frame,
     header: Summary<'_>,
     tabs: &[(&str, usize)],

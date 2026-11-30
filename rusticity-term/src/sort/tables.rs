@@ -344,7 +344,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::Ec2LoadBalancers => spec_dyn(crate::elb::load_balancers::table(app)?),
         Service::Ec2TargetGroups => spec_dyn(crate::elb::target_groups::table(app)?),
         Service::VpcSubnets => spec_dyn(&app.subnets_state.list),
-        Service::VpcSecurityGroups => spec_dyn(&app.security_groups_state.list),
+        Service::VpcSecurityGroups => spec_dyn(crate::vpc::security_groups::table(app)),
         Service::VpcRouteTables => spec_dyn(&app.route_tables_state.list),
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
         Service::VpcNatGateways => spec_dyn(&app.nat_gateways_state.list),
@@ -511,7 +511,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
                 Service::VpcNatGateways => Some(&mut app.nat_gateways_state.list),
                 Service::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
-                _ => Some(&mut app.security_groups_state.list),
+                _ => Some(crate::vpc::security_groups::table_mut(app)),
             };
             let Some(table) = table else {
                 return false;

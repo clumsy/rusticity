@@ -509,7 +509,7 @@ impl Source {
                 .map(|t| t.page_size())
                 .unwrap_or(app.target_groups_state.list.rows.page_size),
             Self::VpcSubnets => app.subnets_state.list.rows.page_size,
-            Self::VpcSecurityGroups => app.security_groups_state.list.rows.page_size,
+            Self::VpcSecurityGroups => crate::vpc::security_groups::table(app).page_size(),
             Self::VpcRouteTables => app.route_tables_state.list.rows.page_size,
             Self::VpcInternetGateways => app.internet_gateways_state.list.rows.page_size,
             Self::VpcNatGateways => app.nat_gateways_state.list.rows.page_size,
@@ -659,7 +659,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
     match source {
         Source::Ec2LoadBalancers => crate::elb::load_balancers::table(app),
         Source::VpcSubnets => Some(&app.subnets_state.list),
-        Source::VpcSecurityGroups => Some(&app.security_groups_state.list),
+        Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table(app)),
         Source::VpcRouteTables => Some(&app.route_tables_state.list),
         Source::VpcInternetGateways => Some(&app.internet_gateways_state.list),
         Source::VpcNatGateways => Some(&app.nat_gateways_state.list),
@@ -672,7 +672,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
     match source {
         Source::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
         Source::VpcSubnets => Some(&mut app.subnets_state.list),
-        Source::VpcSecurityGroups => Some(&mut app.security_groups_state.list),
+        Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table_mut(app)),
         Source::VpcRouteTables => Some(&mut app.route_tables_state.list),
         Source::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
         Source::VpcNatGateways => Some(&mut app.nat_gateways_state.list),

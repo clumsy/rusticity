@@ -6,7 +6,9 @@ use aws_sdk_ec2::types::{
 };
 
 mod gateways;
+mod security_group;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
+pub use security_group::SecurityGroupDetail;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Vpc {

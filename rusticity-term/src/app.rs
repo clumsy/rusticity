@@ -2953,7 +2953,9 @@ impl App {
             Service::Ec2LoadBalancers => parts.extend(crate::elb::load_balancers::breadcrumb(self)),
             Service::Ec2TargetGroups => parts.extend(crate::elb::target_groups::breadcrumb(self)),
             Service::VpcSubnets => parts.extend(crate::vpc::subnets::breadcrumb()),
-            Service::VpcSecurityGroups => parts.extend(crate::vpc::security_groups::breadcrumb()),
+            Service::VpcSecurityGroups => {
+                parts.extend(crate::vpc::security_groups::breadcrumb(self))
+            }
             Service::VpcRouteTables => parts.extend(crate::vpc::route_tables::breadcrumb()),
             Service::VpcInternetGateways => {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())

@@ -127,6 +127,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         }
         Service::Ec2TargetGroups => "target groups",
         Service::VpcSubnets => "subnets",
+        Service::VpcSecurityGroups if app.security_groups_state.view.is_some() => {
+            "security group details"
+        }
         Service::VpcSecurityGroups => "security groups",
         Service::VpcRouteTables => "route tables",
         Service::VpcInternetGateways => "internet gateways",
@@ -339,7 +342,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::secretsmanager::detail::active(app)
             || crate::rds::detail::active(app)
             || crate::ec2::detail::active(app)
-            || crate::elb::detail_active(app))
+            || crate::elb::detail_active(app)
+            || crate::vpc::security_groups::detail_active(app))
     {
         let mut hints = first_hint("⇤⇥", "tabs");
         if let Some(label) = crate::rds::detail::table_focus_hint(app)
@@ -431,6 +435,9 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             hints.extend(hint("←→", "toggle"));
         } else if app.current_service == Service::SecretsManagerSecrets {
             hints.extend(hint("⏎", "secret details"));
+            hints.extend(hint("←→", "toggle"));
+        } else if app.current_service == Service::VpcSecurityGroups {
+            hints.extend(hint("⏎", "security group details"));
             hints.extend(hint("←→", "toggle"));
         } else {
             hints.extend(hint("⏎ / ←→", "toggle"));

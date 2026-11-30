@@ -1,7 +1,8 @@
-//! The shared parts of the read-only VPC lists with no detail view (Subnets,
-//! Security groups, Route tables, Internet gateways, NAT gateways): one spec
-//! table filled by one tab-owned read, bounded by 30s. Enter expands a row.
-//! See `crate::list_read` for the freshness rules.
+//! The shared parts of the read-only VPC lists (Subnets, Route tables,
+//! Internet gateways, NAT gateways, and Security groups, which also opens a
+//! detail page): one spec table filled by one tab-owned read, bounded by
+//! 30s. Enter expands a row of a list with no detail page. See
+//! `crate::list_read` for the freshness rules.
 use crate::{
     app::App,
     async_read::{ReadScope, ReadStatus},
@@ -55,17 +56,31 @@ impl<T: Send + 'static> State<T> {
     where
         F: Future<Output = anyhow::Result<Vec<T>>> + Send + 'static,
     {
-        let timeout = format!("{what} timed out after {READ_TIMEOUT:?}");
-        let failed = format!("{what} failed");
-        self.inventory
-            .drive(&mut self.list.rows, scope, &failed, || async move {
-                match tokio::time::timeout(READ_TIMEOUT, read).await {
-                    Ok(result) => result.map_err(|e| format!("{e:#}")),
-                    Err(_) => Err(timeout),
-                }
-            })
-            .await
+        drive(&mut self.inventory, &mut self.list, scope, what, read).await
     }
+}
+
+/// [`State::drive`] for a list kept beside a detail view.
+pub(crate) async fn drive<T: Send + 'static, F>(
+    inventory: &mut ListRead<T>,
+    list: &mut Table<T>,
+    scope: &ReadScope,
+    what: &str,
+    read: F,
+) -> bool
+where
+    F: Future<Output = anyhow::Result<Vec<T>>> + Send + 'static,
+{
+    let timeout = format!("{what} timed out after {READ_TIMEOUT:?}");
+    let failed = format!("{what} failed");
+    inventory
+        .drive(&mut list.rows, scope, &failed, || async move {
+            match tokio::time::timeout(READ_TIMEOUT, read).await {
+                Ok(result) => result.map_err(|e| format!("{e:#}")),
+                Err(_) => Err(timeout),
+            }
+        })
+        .await
 }
 
 /// A list that opens on the given columns, ordered by `column` ascending.

@@ -77,4 +77,6 @@ mod gateway_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
+mod security_group_tests;
+#[cfg(test)]
 mod tests;

@@ -15,7 +15,7 @@ use std::future::Future;
 
 pub mod load_balancers;
 pub mod target_groups;
-mod view;
+pub(crate) mod view;
 pub use view::{render_load_balancers, render_target_groups};
 
 #[derive(Clone, Debug)]

@@ -82,12 +82,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
-        Service::VpcSecurityGroups => Ok(Some(view(
-            "ec2 describe-security-groups",
-            json!({}),
-            None,
-            None,
-        ))),
+        Service::VpcSecurityGroups => Ok(Some(security_groups(app))),
         Service::VpcRouteTables => Ok(Some(view(
             "ec2 describe-route-tables",
             json!({}),
@@ -392,6 +387,26 @@ fn load_balancers(app: &App) -> Option<Target> {
         Tab::Tags => ("elbv2 describe-tags", json!({ "ResourceArns": [arn] })),
     };
     Some(view(operation, input, None, None))
+}
+
+// Security groups table → describe-security-groups. Entered group: each
+// tab → the read behind it, scoped to the group.
+fn security_groups(app: &App) -> Target {
+    use crate::vpc::security_groups::Tab;
+    let Some(group) = app.security_groups_state.view.as_ref() else {
+        return view("ec2 describe-security-groups", json!({}), None, None);
+    };
+    let id = &group.source.group_id;
+    let (operation, name) = match group.tab {
+        Tab::InboundRules | Tab::OutboundRules => ("ec2 describe-security-group-rules", "group-id"),
+        Tab::Tags => ("ec2 describe-tags", "resource-id"),
+    };
+    view(
+        operation,
+        json!({ "Filters": [{ "Name": name, "Values": [id] }] }),
+        None,
+        None,
+    )
 }
 
 // Target groups table → describe-target-groups. Entered target group: each tab

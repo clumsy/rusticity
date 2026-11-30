@@ -1,13 +1,16 @@
 //! Resource Explorer › Resources: the console Resource search page. The
-//! filter line holds the query, which Resource Explorer runs with the
-//! default view of the tab's Region; a dropdown in the same line applies a
-//! console query template. Read-only.
+//! filter line holds the query, which Resource Explorer runs with a view of
+//! the tab's Region (its default view until another is chosen); dropdowns in
+//! the same line apply a console query template and choose the view.
+//! Read-only.
 //!
-//! The tab searches when it opens (an empty query: everything the view holds,
-//! up to 1,000 resources). Enter in the filter searches the typed query, Esc
-//! puts back the query on screen, and Ctrl+R runs that query again. Every
-//! search clears the results at once, and a change of the tab's AWS context
-//! searches again, so no result outlives the context it was read in.
+//! The tab searches when it opens (an empty query: everything the view
+//! holds). Enter in the filter searches the typed query, Esc puts back the
+//! query on screen, and Ctrl+R runs that query again. A query of filters
+//! only is listed past 1,000 resources; one with keywords stops at 1,000.
+//! Every search clears the results at once and reads the views again, and a
+//! change of the tab's AWS context goes back to the default view and searches
+//! again, so no result or view outlives the context it was read in.
 use crate::{
     app::{App, Service},
     async_read::{ReadScope, ReadStatus},
@@ -20,6 +23,11 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::resource_explorer::{self, ExplorerResource, ResourceSearch};
+
+/// The query template dropdown.
+pub(crate) const TEMPLATE: &str = "ResourceExplorerTemplate";
+/// The view dropdown; its options come from the last read.
+pub(crate) const VIEW: &str = "ResourceExplorerView";
 
 /// The console result columns, in console order.
 pub(crate) const COLUMNS: Spec<ExplorerResource> = &[
@@ -86,6 +94,8 @@ fn details(r: &ExplorerResource) -> Vec<String> {
 pub struct State {
     /// The query of the results on screen; Ctrl+R runs it again.
     pub(crate) query: String,
+    /// The chosen view; None is the default view of the Region.
+    pub(crate) view: Option<String>,
     /// None until the tab first searches.
     pub(crate) read: Option<DetailRead<ResourceSearch>>,
     /// Its filter text is the query being typed.
@@ -96,10 +106,12 @@ impl Default for State {
     fn default() -> Self {
         Self {
             query: String::new(),
+            view: None,
             read: None,
             list: Table::new(COLUMNS)
                 .querying()
-                .with_dropdown("Query template", TEMPLATES)
+                .with_dropdown(TEMPLATE, "Query template", TEMPLATES)
+                .with_dropdown(VIEW, "View", &[])
                 .sorted_by(SortOrder::new("Identifier", SortDirection::Asc))
                 .detailing(details),
         }
@@ -117,14 +129,20 @@ pub fn active(app: &App) -> bool {
 }
 
 pub(crate) fn scope(app: &App) -> ReadScope {
-    ReadScope::from_app(app, "resource-explorer")
+    let view = app
+        .resource_explorer_state
+        .view
+        .as_deref()
+        .unwrap_or("default");
+    ReadScope::from_app(app, format!("resource-explorer:{view}"))
 }
 
-/// Clear the results at once and queue a search for `query`.
+/// Clear the results and views at once and queue a search for `query`.
 fn search(app: &mut App, query: String) {
     let scope = scope(app);
     let state = &mut app.resource_explorer_state;
     state.list.clear();
+    state.list.set_dropdown(VIEW, "View".into(), Vec::new(), 0);
     state.list.rows.filter = query.clone();
     state.list.focus = InputFocus::Filter;
     state.query = query;
@@ -164,6 +182,62 @@ fn apply_template(app: &mut App, index: usize) {
     search(app, query);
 }
 
+/// Enter on the view list: search the typed query in that view.
+fn apply_view(app: &mut App, index: usize) {
+    let state = &app.resource_explorer_state;
+    let Some(view) = state
+        .read
+        .as_ref()
+        .and_then(|r| r.detail())
+        .and_then(|found| choices(found).into_iter().nth(index))
+    else {
+        return;
+    };
+    let query = state.list.rows.filter.trim().to_string();
+    app.resource_explorer_state.view = Some(view.arn);
+    app.mode = Mode::Normal;
+    search(app, query);
+}
+
+/// The views to choose from: every view of the Region, else the one that
+/// answered when the views could not be listed.
+fn choices(found: &ResourceSearch) -> Vec<resource_explorer::ExplorerView> {
+    if !found.views.is_empty() || found.view_arn.is_empty() {
+        return found.views.clone();
+    }
+    vec![resource_explorer::ExplorerView {
+        name: resource_explorer::view_name(&found.view_arn),
+        arn: found.view_arn.clone(),
+        default: false,
+    }]
+}
+
+/// The view dropdown after a read: `View: name` of the view that answered,
+/// and each view, the default one marked.
+fn fill_views(list: &mut Table<ExplorerResource>, found: &ResourceSearch) {
+    let views = choices(found);
+    let label = if found.view_arn.is_empty() {
+        "View".to_string()
+    } else {
+        format!("View: {}", resource_explorer::view_name(&found.view_arn))
+    };
+    let options = views
+        .iter()
+        .map(|v| {
+            if v.default {
+                format!("{} (default)", v.name)
+            } else {
+                v.name.clone()
+            }
+        })
+        .collect();
+    let current = views
+        .iter()
+        .position(|v| v.arn == found.view_arn)
+        .unwrap_or(0);
+    list.set_dropdown(VIEW, label, options, current);
+}
+
 /// The ARN `y` copies.
 pub(crate) fn selected_arn(app: &App) -> Option<String> {
     let list = &app.resource_explorer_state.list;
@@ -197,9 +271,16 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         Mode::FilterInput => match action {
             Action::ApplyFilter => {
                 let state = &app.resource_explorer_state;
-                if let Some(index) = state.list.dropdown_choice() {
-                    apply_template(app, index);
-                    return true;
+                match state.list.dropdown_choice() {
+                    Some((TEMPLATE, index)) => {
+                        apply_template(app, index);
+                        return true;
+                    }
+                    Some((_, index)) => {
+                        apply_view(app, index);
+                        return true;
+                    }
+                    None => {}
                 }
                 if state.list.focus == InputFocus::Filter {
                     let query = state.list.rows.filter.trim().to_string();
@@ -239,17 +320,20 @@ pub async fn poll(app: &mut App) -> bool {
         return false;
     };
     if !read.matches_scope(&scope) {
-        // The profile, Region, account or role moved: search again in it.
+        // The profile, Region, account or role moved: search again in it,
+        // with its default view, as a view belongs to one Region.
+        app.resource_explorer_state.view = None;
         request(app);
         return true;
     }
     let config = app.aws.config.clone();
     let query = app.resource_explorer_state.query.clone();
+    let view = app.resource_explorer_state.view.clone();
     let state = &mut app.resource_explorer_state;
     let read = state.read.as_mut().unwrap();
     let (moved, arrived) = read
         .drive(&scope, "Resource search failed", || async move {
-            resource_explorer::search(&config, &query)
+            resource_explorer::search(&config, &query, view.as_deref())
                 .await
                 .map(Box::new)
                 .map_err(|e| format!("{e:#}"))
@@ -258,10 +342,9 @@ pub async fn poll(app: &mut App) -> bool {
     if arrived {
         state.list.clear();
         if let Some(found) = state.read.as_ref().and_then(|r| r.detail()) {
-            let rows = found.resources.clone();
-            let partial = !found.complete;
-            state.list.rows.items = rows;
-            state.list.partial = partial;
+            state.list.rows.items = found.resources.clone();
+            state.list.partial = !found.complete;
+            fill_views(&mut state.list, found);
         }
     }
     moved
@@ -279,9 +362,27 @@ pub fn console_url(app: &App) -> String {
         .finish()
 }
 
-/// The query on screen as one `search` call.
-pub(crate) fn cli_input(app: &App) -> serde_json::Value {
-    serde_json::json!({ "QueryString": app.resource_explorer_state.query })
+/// The query on screen as the call that reads it: `list-resources` for a
+/// query of filters only, else `search`, in the chosen view.
+pub(crate) fn cli_target(app: &App) -> (&'static str, serde_json::Value) {
+    let state = &app.resource_explorer_state;
+    let (operation, mut input) = if resource_explorer::filter_only(&state.query) {
+        let input = if state.query.trim().is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::json!({ "Filters": { "FilterString": state.query } })
+        };
+        ("resource-explorer-2 list-resources", input)
+    } else {
+        (
+            "resource-explorer-2 search",
+            serde_json::json!({ "QueryString": state.query }),
+        )
+    };
+    if let Some(view) = &state.view {
+        input["ViewArn"] = serde_json::json!(view);
+    }
+    (operation, input)
 }
 
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {

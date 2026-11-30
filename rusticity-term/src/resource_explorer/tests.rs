@@ -24,8 +24,28 @@ fn resource(id: &str, tags: Option<&[(&str, &str)]>) -> ExplorerResource {
     }
 }
 
+const DEFAULT_VIEW: &str = "arn:aws:resource-explorer-2:us-east-2:123456789012:view/default/1";
+const TEAM_VIEW: &str = "arn:aws:resource-explorer-2:us-east-2:123456789012:view/team/2";
+
+fn views() -> Vec<resource_explorer::ExplorerView> {
+    vec![
+        resource_explorer::ExplorerView {
+            arn: DEFAULT_VIEW.into(),
+            name: "default".into(),
+            default: true,
+        },
+        resource_explorer::ExplorerView {
+            arn: TEAM_VIEW.into(),
+            name: "team".into(),
+            default: false,
+        },
+    ]
+}
+
 fn found() -> ResourceSearch {
     ResourceSearch {
+        view_arn: DEFAULT_VIEW.into(),
+        views: views(),
         resources: vec![
             ExplorerResource {
                 application: "Billing".into(),
@@ -209,13 +229,19 @@ async fn a_template_without_a_value_searches_at_once() {
     let mut app = searched().await;
     press(&mut app, KeyCode::Char('i'));
     press(&mut app, KeyCode::Tab);
-    assert_eq!(app.resource_explorer_state.list.dropdown_choice(), Some(0));
+    assert_eq!(
+        app.resource_explorer_state.list.dropdown_choice(),
+        Some((TEMPLATE, 0))
+    );
     let text = screen(&app);
     for name in TEMPLATES {
         assert!(text.contains(name), "the open list shows {name}");
     }
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.resource_explorer_state.list.dropdown_choice(), Some(1));
+    assert_eq!(
+        app.resource_explorer_state.list.dropdown_choice(),
+        Some((TEMPLATE, 1))
+    );
     typed(&mut app, "x");
     press(&mut app, KeyCode::Enter);
     let state = &app.resource_explorer_state;
@@ -379,13 +405,118 @@ async fn copy_console_and_cli_follow_the_query() {
     press(&mut app, KeyCode::Char('i'));
     typed(&mut app, "-tag:none");
     assert_eq!(
-        cli_input(&app),
-        serde_json::json!({"QueryString": ""}),
+        cli_target(&app),
+        ("resource-explorer-2 list-resources", serde_json::json!({})),
         "the command is the query on screen, not the typed one"
     );
     press(&mut app, KeyCode::Enter);
     assert_eq!(
-        cli_input(&app),
-        serde_json::json!({"QueryString": "-tag:none"})
+        cli_target(&app),
+        (
+            "resource-explorer-2 list-resources",
+            serde_json::json!({"Filters": {"FilterString": "-tag:none"}})
+        ),
+        "filters only: listed past 1,000"
     );
+    press(&mut app, KeyCode::Char('i'));
+    typed(&mut app, " web");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        cli_target(&app),
+        (
+            "resource-explorer-2 search",
+            serde_json::json!({"QueryString": "-tag:none web"})
+        ),
+        "a keyword needs Search"
+    );
+}
+
+#[tokio::test]
+async fn the_view_dropdown_lists_the_views_and_searches_in_the_chosen_one() {
+    let mut app = searched().await;
+    let text = screen(&app);
+    assert!(text.contains("View: default"), "{text}");
+    press(&mut app, KeyCode::Char('i'));
+    typed(&mut app, "service:ec2");
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(
+        app.resource_explorer_state.list.dropdown_choice(),
+        Some((VIEW, 0)),
+        "the view that answered is highlighted"
+    );
+    let text = screen(&app);
+    assert!(
+        text.contains("default (default)") && text.contains("team"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let state = &app.resource_explorer_state;
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(state.view.as_deref(), Some(TEAM_VIEW));
+    assert_eq!(state.query, "service:ec2", "the typed query, in that view");
+    assert!(state.list.rows.items.is_empty() && busy(&app));
+    let text = screen(&app);
+    assert!(
+        !text.contains("View: default") && !text.contains("i-0b"),
+        "{text}"
+    );
+    assert_eq!(
+        cli_target(&app).1,
+        serde_json::json!({"Filters": {"FilterString": "service:ec2"}, "ViewArn": TEAM_VIEW})
+    );
+
+    finish(
+        &mut app,
+        Ok(ResourceSearch {
+            view_arn: TEAM_VIEW.into(),
+            ..found()
+        }),
+    )
+    .await;
+    assert!(screen(&app).contains("View: team"));
+    ctrl(&mut app, 'r');
+    assert_eq!(
+        app.resource_explorer_state.view.as_deref(),
+        Some(TEAM_VIEW),
+        "Ctrl+R keeps the view"
+    );
+}
+
+#[tokio::test]
+async fn a_new_aws_context_goes_back_to_the_default_view() {
+    let mut app = searched().await;
+    app.resource_explorer_state.view = Some(TEAM_VIEW.into());
+    request(&mut app);
+    finish(&mut app, Ok(found())).await;
+    app.aws.config.region = "eu-west-1".into();
+    assert!(poll(&mut app).await);
+    assert_eq!(app.resource_explorer_state.view, None);
+    assert!(busy(&app));
+}
+
+#[tokio::test]
+async fn without_the_views_read_the_view_that_answered_is_the_only_choice() {
+    let mut app = app();
+    request(&mut app);
+    finish(
+        &mut app,
+        Ok(ResourceSearch {
+            views: Vec::new(),
+            views_error: Some("AccessDeniedException".into()),
+            ..found()
+        }),
+    )
+    .await;
+    press(&mut app, KeyCode::Char('i'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(
+        app.resource_explorer_state.list.dropdown_choice(),
+        Some((VIEW, 0))
+    );
+    let text = screen(&app);
+    assert!(text.contains("View: default"), "{text}");
+    assert!(!text.contains("team"));
 }

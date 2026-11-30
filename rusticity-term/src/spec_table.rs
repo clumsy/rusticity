@@ -39,24 +39,23 @@ pub(crate) struct Table<T: 'static> {
     details: Option<fn(&T) -> Vec<String>>,
     /// The filter text is a query the service runs, not a local filter.
     query: bool,
-    /// A menu in the filter line, between the text and the pages.
-    dropdown: Option<Dropdown>,
+    /// Menus in the filter line, between the text and the pages, in order.
+    dropdowns: Vec<Dropdown>,
     /// The rows are the first part of a larger result.
     pub(crate) partial: bool,
     spec: Spec<T>,
 }
 
-/// A menu of fixed choices in the filter line. Tab reaches it, arrows or
-/// Space move the highlight while the list is open, and the owner acts on
-/// Enter with `dropdown_choice`.
+/// A menu in the filter line. Tab reaches it, arrows or Space move the
+/// highlight while the list is open, and the owner acts on Enter with
+/// `dropdown_choice`. Its label and options may change after a read.
 pub(crate) struct Dropdown {
-    label: &'static str,
-    options: &'static [&'static str],
+    /// Also its focus: `InputFocus::Dropdown(id)`.
+    id: &'static str,
+    label: String,
+    options: Vec<String>,
     highlighted: usize,
 }
-
-/// The focus of a table dropdown.
-pub(crate) const DROPDOWN: InputFocus = InputFocus::Dropdown("SpecTableDropdown");
 
 impl<T: 'static> Table<T> {
     pub(crate) fn new(spec: Spec<T>) -> Self {
@@ -69,7 +68,7 @@ impl<T: 'static> Table<T> {
             search: None,
             details: None,
             query: false,
-            dropdown: None,
+            dropdowns: Vec::new(),
             partial: false,
             spec,
         }
@@ -82,32 +81,54 @@ impl<T: 'static> Table<T> {
         self
     }
 
-    /// A `label` menu of `options` in the filter line.
-    pub(crate) fn with_dropdown(
-        mut self,
-        label: &'static str,
-        options: &'static [&'static str],
-    ) -> Self {
-        self.dropdown = Some(Dropdown {
-            label,
-            options,
+    /// A `label` menu of `options` in the filter line, after any added
+    /// before it; `id` names it and its focus.
+    pub(crate) fn with_dropdown(mut self, id: &'static str, label: &str, options: &[&str]) -> Self {
+        self.dropdowns.push(Dropdown {
+            id,
+            label: label.into(),
+            options: options.iter().map(|o| o.to_string()).collect(),
             highlighted: 0,
         });
         self
     }
 
-    /// The highlighted option while the dropdown has focus.
-    pub(crate) fn dropdown_choice(&self) -> Option<usize> {
-        let dropdown = self.dropdown.as_ref()?;
-        (self.focus == DROPDOWN).then_some(dropdown.highlighted)
+    /// Replace the label and options of dropdown `id`, highlighting
+    /// `highlighted` (kept in range).
+    pub(crate) fn set_dropdown(
+        &mut self,
+        id: &str,
+        label: String,
+        options: Vec<String>,
+        highlighted: usize,
+    ) {
+        if let Some(dropdown) = self.dropdowns.iter_mut().find(|d| d.id == id) {
+            dropdown.highlighted = highlighted.min(options.len().saturating_sub(1));
+            dropdown.label = label;
+            dropdown.options = options;
+        }
+    }
+
+    /// The dropdown with focus and its highlighted option, if it has any.
+    pub(crate) fn dropdown_choice(&self) -> Option<(&'static str, usize)> {
+        self.dropdowns
+            .iter()
+            .find(|d| self.focus == InputFocus::Dropdown(d.id))
+            .filter(|d| !d.options.is_empty())
+            .map(|d| (d.id, d.highlighted))
+    }
+
+    fn focused_dropdown(&mut self) -> Option<&mut Dropdown> {
+        let focus = self.focus;
+        self.dropdowns
+            .iter_mut()
+            .find(|d| focus == InputFocus::Dropdown(d.id))
     }
 
     /// The filter line controls, in Tab order.
     fn controls(&self) -> Vec<InputFocus> {
         let mut controls = vec![InputFocus::Filter];
-        if self.dropdown.is_some() {
-            controls.push(DROPDOWN);
-        }
+        controls.extend(self.dropdowns.iter().map(|d| InputFocus::Dropdown(d.id)));
         controls.push(InputFocus::Pagination);
         controls
     }
@@ -275,8 +296,8 @@ pub(crate) fn input<T: 'static>(table: &mut Table<T>, keys: Keys<'_>, action: &A
         page_input.clear();
         return true;
     }
-    if *mode == Mode::FilterInput && table.focus == DROPDOWN {
-        if let Some(dropdown) = table.dropdown.as_mut() {
+    if *mode == Mode::FilterInput {
+        if let Some(dropdown) = table.focused_dropdown() {
             let len = dropdown.options.len().max(1);
             match action {
                 Action::NextItem | Action::ToggleFilterCheckbox => {
@@ -366,13 +387,14 @@ pub(crate) fn render<T: 'static>(
         .rows
         .prepare_view(table.filtered(), TableWindow::SelectedPage);
     let pagination = render_pagination_text(prepared.current_page, prepared.total_pages);
-    let mut controls = Vec::new();
-    if let Some(dropdown) = &table.dropdown {
-        controls.push(FilterControl {
-            text: dropdown.label.to_string(),
-            is_focused: table.focus == DROPDOWN,
-        });
-    }
+    let mut controls: Vec<FilterControl> = table
+        .dropdowns
+        .iter()
+        .map(|dropdown| FilterControl {
+            text: dropdown.label.clone(),
+            is_focused: table.focus == InputFocus::Dropdown(dropdown.id),
+        })
+        .collect();
     controls.push(FilterControl {
         text: pagination.clone(),
         is_focused: table.focus == InputFocus::Pagination,
@@ -448,17 +470,32 @@ pub(crate) fn render<T: 'static>(
         },
     );
     // The open list, drawn last so it lies over the table.
-    if let Some(dropdown) = &table.dropdown {
-        if app.mode == Mode::FilterInput && table.focus == DROPDOWN {
-            // Right of the list: the separator, the pages and the border.
-            let after = 3 + pagination.chars().count() as u16 + 2;
-            crate::common::render_dropdown(
-                frame,
-                dropdown.options,
-                dropdown.highlighted,
-                parts[0],
-                after,
-            );
-        }
+    if app.mode != Mode::FilterInput {
+        return;
     }
+    let Some(at) = table
+        .dropdowns
+        .iter()
+        .position(|d| table.focus == InputFocus::Dropdown(d.id))
+    else {
+        return;
+    };
+    let dropdown = &table.dropdowns[at];
+    if dropdown.options.is_empty() {
+        return;
+    }
+    // Right of the list: a separator before each later control, the pages
+    // and the border.
+    let later: u16 = table.dropdowns[at + 1..]
+        .iter()
+        .map(|d| 3 + d.label.chars().count() as u16)
+        .sum();
+    let after = later + 3 + pagination.chars().count() as u16 + 2;
+    crate::common::render_dropdown(
+        frame,
+        &dropdown.options,
+        dropdown.highlighted,
+        parts[0],
+        after,
+    );
 }

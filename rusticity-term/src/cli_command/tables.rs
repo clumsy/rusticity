@@ -76,12 +76,10 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         // Flat Region lists, never a row.
         Service::VpcSubnets => Ok(Some(view("ec2 describe-subnets", json!({}), None, None))),
         // The query on screen, in the tab's Region.
-        Service::ResourceExplorerResources => Ok(Some(view(
-            "resource-explorer-2 search",
-            crate::resource_explorer::cli_input(app),
-            None,
-            None,
-        ))),
+        Service::ResourceExplorerResources => {
+            let (operation, input) = crate::resource_explorer::cli_target(app);
+            Ok(Some(view(operation, input, None, None)))
+        }
         Service::VpcSecurityGroups => Ok(Some(security_groups(app))),
         Service::VpcRouteTables => Ok(Some(view(
             "ec2 describe-route-tables",

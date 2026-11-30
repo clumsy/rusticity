@@ -1154,6 +1154,7 @@ impl App {
                     self.prev_item();
                 }
             }
+            Action::PageUp | Action::PageDown if self.page_picker(action == Action::PageDown) => {}
             Action::PageUp => self.page_up(),
             Action::PageDown => self.page_down(),
             Action::NextPane => self.next_pane(),
@@ -3404,6 +3405,46 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// `Ctrl+D` / `Ctrl+U` in a popup picker: move the list selection a page
+    /// while the list has focus. Returns false outside a picker.
+    fn page_picker(&mut self, down: bool) -> bool {
+        use crate::picker::{can_navigate, page};
+        match self.mode {
+            Mode::ServicePicker => {
+                if can_navigate(self.service_picker.filter_active) {
+                    let len = self.filtered_services().len();
+                    self.service_picker.selected = page(self.service_picker.selected, len, down);
+                }
+            }
+            Mode::RegionPicker => {
+                if can_navigate(self.region_filter_active) {
+                    let len = self.get_filtered_regions().len();
+                    self.region_picker_selected = page(self.region_picker_selected, len, down);
+                }
+            }
+            Mode::SessionPicker => {
+                if can_navigate(self.session_filter_active) {
+                    let len = self.get_filtered_sessions().len();
+                    self.session_picker_selected = page(self.session_picker_selected, len, down);
+                }
+            }
+            Mode::ProfilePicker => {
+                if can_navigate(self.profile_filter_active) {
+                    let len = self.get_filtered_profiles().len();
+                    self.profile_picker_selected = page(self.profile_picker_selected, len, down);
+                }
+            }
+            Mode::TabPicker => {
+                if can_navigate(self.tab_filter_active) {
+                    let len = self.get_filtered_tabs().len();
+                    self.tab_picker_selected = page(self.tab_picker_selected, len, down);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn page_down(&mut self) {

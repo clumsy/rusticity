@@ -1123,12 +1123,15 @@ fn render_service_picker(frame: &mut Frame, app: &App, area: Rect) {
         .highlight_style(Style::default().bg(Color::DarkGray))
         .highlight_symbol("► ");
 
-    let mut state = ListState::default();
-    state.select(Some(app.service_picker.selected));
-
     frame.render_widget(Clear, popup_area);
     frame.render_widget(filter, chunks[0]);
-    frame.render_stateful_widget(list, chunks[1], &mut state);
+    crate::picker::render_list(
+        frame,
+        chunks[1],
+        list,
+        filtered.len(),
+        app.service_picker.selected,
+    );
 }
 
 fn render_tab_picker(frame: &mut Frame, app: &App, area: Rect) {
@@ -1199,11 +1202,14 @@ fn render_tab_picker(frame: &mut Frame, app: &App, area: Rect) {
         .highlight_style(Style::default().bg(Color::DarkGray))
         .highlight_symbol("► ");
 
-    let mut state = ListState::default();
-    state.select(Some(app.tab_picker_selected));
-
     frame.render_widget(Clear, chunks[0]);
-    frame.render_stateful_widget(list, chunks[0], &mut state);
+    crate::picker::render_list(
+        frame,
+        chunks[0],
+        list,
+        filtered_tabs.len(),
+        app.tab_picker_selected,
+    );
 
     // Preview pane
     frame.render_widget(Clear, chunks[1]);
@@ -1470,10 +1476,12 @@ fn render_region_selector(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(Clear, popup_area);
     frame.render_widget(filter, chunks[0]);
-    frame.render_stateful_widget(
-        list,
+    crate::picker::render_list(
+        frame,
         chunks[1],
-        &mut ratatui::widgets::ListState::default().with_selected(Some(app.region_picker_selected)),
+        list,
+        filtered.len(),
+        app.region_picker_selected,
     );
 }
 

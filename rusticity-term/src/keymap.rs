@@ -23,6 +23,16 @@ pub enum Mode {
     ViewerSearch,
 }
 
+/// A key that types its character: a chord with Ctrl or Alt is a command
+/// (`Ctrl+D` pages, `Ctrl+W` deletes a word) and never text, unbound or not.
+/// Ctrl and Alt together are AltGr on some keyboards (`@`, `{`), so that
+/// still types.
+fn is_text(key: &KeyEvent) -> bool {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    ctrl == alt
+}
+
 pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
     if key.code == KeyCode::Char('b') && key.modifiers == KeyModifiers::CONTROL {
         return matches!(mode, Mode::Normal | Mode::ResourceFinder)
@@ -116,13 +126,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
                 Some(Action::DeleteWord)
             }
             KeyCode::Char('c') if key.modifiers == KeyModifiers::CONTROL => Some(Action::CloseMenu),
-            KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                Some(Action::FilterInput(c))
-            }
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
         Mode::SpaceMenu => match key.code {
@@ -157,13 +161,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
                 Some(Action::DeleteWord)
             }
             KeyCode::Char('c') if key.modifiers == KeyModifiers::CONTROL => Some(Action::CloseMenu),
-            KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                Some(Action::FilterInput(c))
-            }
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
         Mode::ServicePicker => match key.code {
@@ -176,7 +174,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             }
             KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => Some(Action::WordLeft),
             KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => Some(Action::WordRight),
-            KeyCode::Char(c) => Some(Action::FilterInput(c)),
+            KeyCode::Char('d') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageDown),
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageUp),
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             KeyCode::Backspace => Some(Action::FilterBackspace),
             _ => None,
         },
@@ -285,7 +285,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             }
             KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => Some(Action::Refresh),
             KeyCode::Backspace => Some(Action::FilterBackspace),
-            KeyCode::Char(c) => Some(Action::FilterInput(c)),
+            KeyCode::Char('d') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageDown),
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageUp),
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
         Mode::CalendarPicker => match key.code {
@@ -306,7 +308,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Up => Some(Action::PrevItem),
             KeyCode::Enter => Some(Action::Select),
             KeyCode::Backspace => Some(Action::FilterBackspace),
-            KeyCode::Char(c) => Some(Action::FilterInput(c)),
+            KeyCode::Char('d') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageDown),
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageUp),
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
         Mode::SessionPicker => match key.code {
@@ -316,7 +320,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Enter => Some(Action::LoadSession),
             KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => Some(Action::Refresh),
             KeyCode::Backspace => Some(Action::FilterBackspace),
-            KeyCode::Char(c) => Some(Action::FilterInput(c)),
+            KeyCode::Char('d') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageDown),
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageUp),
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
         Mode::BookmarkPicker => match key.code {
@@ -332,13 +338,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Delete => Some(Action::DeleteBookmark),
             KeyCode::Backspace => Some(Action::FilterBackspace),
             KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => Some(Action::Refresh),
-            KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                Some(Action::FilterInput(c))
-            }
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
         Mode::ProfilePicker => match key.code {
@@ -348,7 +348,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Enter => Some(Action::Select),
             KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => Some(Action::Refresh),
             KeyCode::Backspace => Some(Action::FilterBackspace),
-            KeyCode::Char(c) => Some(Action::FilterInput(c)),
+            KeyCode::Char('d') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageDown),
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => Some(Action::PageUp),
+            KeyCode::Char(c) if is_text(&key) => Some(Action::FilterInput(c)),
             _ => None,
         },
     }

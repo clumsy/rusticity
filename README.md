@@ -158,9 +158,11 @@ after its tab. Sessions save the Region of every tab.
 `Space`, then `b` or `t`, opens the tab picker, which lists every tab with its
 Region. Every popup picker (service, tab, Region, profile and session) shares
 one focus model: the list has focus first, typing or `i` moves focus to the
-filter, Enter or Esc in the filter returns to the list, arrows and Enter act
-only on the list, and the filter keeps rows whose text holds every typed word
-in any case (`ec2 west`, `cloudwatch logs`). In the tab picker, Enter opens the
+filter, Enter or Esc in the filter returns to the list, arrows, Enter and
+`Ctrl+D`/`Ctrl+U` (page) act only on the list, Ctrl and Alt chords never type
+into the filter, and the filter keeps rows whose text holds every typed word
+in any case (`ec2 west`, `cloudwatch logs`). A picker whose rows do not fit
+shows a scrollbar on its right border. In the tab picker, Enter opens the
 tab and Esc closes the picker.
 
 ## Loading and freshness

@@ -4,8 +4,11 @@
 //! filter keeps rows whose text holds every typed word in any case. Service,
 //! tab, Region, profile and session pickers all route through these helpers so
 //! their key handling and filtering cannot drift apart again.
+use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
+use ratatui::widgets::{List, ListState};
+use ratatui::Frame;
 
 /// A character typed while the picker is open.
 pub(crate) fn typed(filter: &mut String, active: &mut bool, selected: &mut usize, c: char) {
@@ -42,6 +45,18 @@ pub(crate) fn exit_filter(active: &mut bool) -> bool {
 /// Arrows and Enter act on the list only while the filter lacks focus.
 pub(crate) fn can_navigate(active: bool) -> bool {
     !active
+}
+
+/// Rows `Ctrl+D` and `Ctrl+U` move the selection, as in preferences.
+pub(crate) const PAGE: usize = 10;
+
+/// The selection one page down or up a list of `len` rows, kept in range.
+pub(crate) fn page(selected: usize, len: usize, down: bool) -> usize {
+    if down {
+        (selected + PAGE).min(len.saturating_sub(1))
+    } else {
+        selected.saturating_sub(PAGE)
+    }
 }
 
 /// Word filter: every whitespace-separated word must appear, in any case.
@@ -88,3 +103,27 @@ pub(crate) fn list_border(filter_active: bool) -> Style {
         Color::Green
     })
 }
+
+/// Draw a bordered picker list of `total` one-line rows with `selected`
+/// highlighted. When the rows do not fit, a scrollbar on the right border
+/// shows the selection, as in the table pickers (sessions, profiles).
+pub(crate) fn render_list(
+    frame: &mut Frame,
+    area: Rect,
+    list: List<'_>,
+    total: usize,
+    selected: usize,
+) {
+    let mut state = ListState::default().with_selected(Some(selected));
+    frame.render_stateful_widget(list, area, &mut state);
+    let track = area.inner(Margin {
+        vertical: 1,
+        horizontal: 0,
+    });
+    if total > track.height as usize {
+        crate::common::render_scrollbar(frame, track, total, selected);
+    }
+}
+
+#[cfg(test)]
+mod tests;

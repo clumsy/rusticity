@@ -632,6 +632,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::ResourceExplorerResources => crate::resource_explorer::request(app),
         Service::SqsQueues => crate::sqs::inventory::request(app),
         Service::LambdaFunctions => crate::lambda::inventory::request(app),
+        Service::LambdaApplications => crate::lambda::application_inventory::request(app),
         Service::DynamoDbTables => crate::dynamodb::inventory::request(app),
         Service::S3Buckets => crate::s3::inventory::request(app),
         Service::EcrRepositories => crate::ecr::inventory::request(app),
@@ -740,6 +741,7 @@ fn is_managed(service: Service) -> bool {
             | Service::Ec2Instances
             | Service::SqsQueues
             | Service::LambdaFunctions
+            | Service::LambdaApplications
             | Service::DynamoDbTables
             | Service::S3Buckets
             | Service::EcrRepositories
@@ -795,6 +797,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::RdsInstances => app.rds_state.load_status(),
         Service::SqsQueues => app.sqs_state.load_status(),
         Service::LambdaFunctions => app.lambda_state.load_status(),
+        Service::LambdaApplications => app.lambda_application_state.load_status(),
         Service::DynamoDbTables => app.dynamodb_state.load_status(),
         Service::S3Buckets => app.s3_state.load_status(),
         Service::EcrRepositories => app.ecr_state.load_status(),
@@ -825,6 +828,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::RdsInstances(s, _) => s.load_status(),
         Snapshot::SqsQueues(s, _) => s.load_status(),
         Snapshot::LambdaFunctions(s, _) => s.load_status(),
+        Snapshot::LambdaApplications(s, _) => s.load_status(),
         Snapshot::DynamoDbTables(s, _) => s.load_status(),
         Snapshot::S3Buckets(s, _) => s.load_status(),
         Snapshot::EcrRepositories(s, _) => s.load_status(),
@@ -865,7 +869,13 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
             crate::secretsmanager::inventory::handle_action(app, action)
         }
         Service::SqsQueues => crate::sqs::inventory::handle_action(app, action),
-        Service::LambdaFunctions => crate::lambda::inventory::handle_action(app, action),
+        Service::LambdaFunctions => {
+            crate::lambda::detail::handle_action(app, action)
+                || crate::lambda::inventory::handle_action(app, action)
+        }
+        Service::LambdaApplications => {
+            crate::lambda::application_inventory::handle_action(app, action)
+        }
         Service::DynamoDbTables => crate::dynamodb::inventory::handle_action(app, action),
         Service::S3Buckets => crate::s3::inventory::handle_action(app, action),
         Service::EcrRepositories => crate::ecr::inventory::handle_action(app, action),
@@ -1030,7 +1040,11 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
             crate::rds::detail::poll(app).await || inventory
         }
         Service::SqsQueues => crate::sqs::inventory::poll(app).await,
-        Service::LambdaFunctions => crate::lambda::inventory::poll(app).await,
+        Service::LambdaFunctions => {
+            let inventory = crate::lambda::inventory::poll(app).await;
+            crate::lambda::detail::poll(app).await || inventory
+        }
+        Service::LambdaApplications => crate::lambda::application_inventory::poll(app).await,
         Service::DynamoDbTables => crate::dynamodb::inventory::poll(app).await,
         Service::S3Buckets => crate::s3::inventory::poll(app).await,
         Service::EcrRepositories => crate::ecr::inventory::poll(app).await,

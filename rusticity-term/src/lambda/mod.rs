@@ -1,4 +1,6 @@
+pub mod application_inventory;
 pub mod applications;
+pub mod detail;
 pub mod functions;
 pub mod inventory;
 

@@ -130,7 +130,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcSecurityGroups => "security groups",
         Service::ResourceExplorerResources => "resources",
         Service::SqsQueues => "SQS queues",
-        Service::LambdaFunctions => "Lambda functions",
+        Service::LambdaFunctions => crate::lambda::detail::label(&app.lambda_state),
+        Service::LambdaApplications => "Lambda applications",
         Service::DynamoDbTables => "DynamoDB tables",
         Service::CliOutput(_) => "CLI JSON",
         _ => return None,
@@ -684,7 +685,6 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         || app.ecr_state.repositories.loading
         || app.cfn_state.table.loading
         || app.lambda_state.table.loading
-        || app.lambda_application_state.table.loading
         || app.alarms_state.table.loading
         || app.cloudtrail_state.table.loading
         || app.apig_state.apis.loading
@@ -1052,7 +1052,6 @@ mod tests {
             || app.ec2_state.table.loading
             || app.cfn_state.table.loading
             || app.lambda_state.table.loading
-            || app.lambda_application_state.table.loading
             || app.alarms_state.table.loading
             || app.cloudtrail_state.table.loading
             || app.apig_state.apis.loading

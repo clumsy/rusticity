@@ -310,9 +310,9 @@ pub fn prev_detail_tab(app: &mut App) {
     app.lambda_application_state.detail_tab = app.lambda_application_state.detail_tab.prev();
 }
 
-pub fn refresh(app: &mut App) {
-    app.lambda_application_state.table.loading = true;
-}
+/// The application list refresh is owned by `lambda::application_inventory`;
+/// an entered application has no read to reload.
+pub fn refresh(_app: &mut App) {}
 
 // ── Column preferences ────────────────────────────────────────────────────────
 

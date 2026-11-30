@@ -1,8 +1,9 @@
 use crate::app::App;
 use crate::common::{CyclicEnum, InputFocus};
 use crate::keymap::Mode;
-use crate::ui::lambda::{filtered_lambda_functions, DetailTab as LambdaDetailTab, FILTER_CONTROLS};
-use crate::ui::monitoring::MonitoringState;
+use crate::ui::lambda::{
+    filtered_lambda_functions, DetailTab as LambdaDetailTab, VersionDetailTab, FILTER_CONTROLS,
+};
 
 // ── Navigation ────────────────────────────────────────────────────────────────
 
@@ -224,8 +225,7 @@ pub fn scroll_up(app: &mut App) {
         && app.lambda_state.detail_tab == LambdaDetailTab::Monitor
         && !app.lambda_state.is_metrics_loading()
     {
-        app.lambda_state
-            .set_monitoring_scroll(app.lambda_state.monitoring_scroll().saturating_sub(1));
+        app.lambda_state.monitoring_scroll = app.lambda_state.monitoring_scroll.saturating_sub(1);
     }
 }
 
@@ -234,8 +234,7 @@ pub fn scroll_down(app: &mut App) {
         && app.lambda_state.detail_tab == LambdaDetailTab::Monitor
         && !app.lambda_state.is_metrics_loading()
     {
-        app.lambda_state
-            .set_monitoring_scroll((app.lambda_state.monitoring_scroll() + 1).min(9));
+        app.lambda_state.monitoring_scroll = (app.lambda_state.monitoring_scroll + 1).min(9);
     }
 }
 
@@ -446,6 +445,8 @@ pub fn select_item(app: &mut App) {
             if let Some(version) = paginated.get(page_index) {
                 app.lambda_state.current_version = Some(version.version.clone());
                 app.lambda_state.detail_tab = LambdaDetailTab::Code;
+                app.lambda_state.version_detail_tab = VersionDetailTab::Code;
+                crate::lambda::detail::show(app);
             }
         } else {
             if app.lambda_state.version_table.expanded_item
@@ -483,64 +484,53 @@ pub fn select_item(app: &mut App) {
         if let Some(func) = app.lambda_state.table.get_selected(&filtered) {
             app.lambda_state.current_function = Some(func.name.clone());
             app.lambda_state.detail_tab = LambdaDetailTab::Code;
+            crate::lambda::detail::show(app);
             app.update_current_tab_breadcrumb();
         }
     }
 }
 
+/// Back from a version or an alias reads its tab again; back from the
+/// function drops every read of it.
 pub fn go_back(app: &mut App) {
     if app.lambda_state.current_version.is_some() {
         app.lambda_state.current_version = None;
         app.lambda_state.detail_tab = LambdaDetailTab::Versions;
+        crate::lambda::detail::show(app);
     } else if app.lambda_state.current_alias.is_some() {
         app.lambda_state.current_alias = None;
         app.lambda_state.detail_tab = LambdaDetailTab::Aliases;
+        crate::lambda::detail::show(app);
     } else if app.lambda_state.current_function.is_some() {
         app.lambda_state.current_function = None;
+        crate::lambda::detail::close(&mut app.lambda_state);
         app.update_current_tab_breadcrumb();
     }
 }
 
+/// A tab change queues a fresh read of what the new tab shows.
 pub fn next_detail_tab(app: &mut App) {
     if app.lambda_state.current_version.is_some() {
         app.lambda_state.version_detail_tab = app.lambda_state.version_detail_tab.next();
         app.lambda_state.detail_tab = app.lambda_state.version_detail_tab.to_detail_tab();
-        if app.lambda_state.detail_tab == LambdaDetailTab::Monitor {
-            app.lambda_state.set_metrics_loading(true);
-            app.lambda_state.set_monitoring_scroll(0);
-            app.lambda_state.clear_metrics();
-        }
     } else {
         app.lambda_state.detail_tab = app.lambda_state.detail_tab.next();
-        if app.lambda_state.detail_tab == LambdaDetailTab::Monitor {
-            app.lambda_state.set_metrics_loading(true);
-            app.lambda_state.set_monitoring_scroll(0);
-            app.lambda_state.clear_metrics();
-        }
     }
+    crate::lambda::detail::show(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     if app.lambda_state.current_version.is_some() {
         app.lambda_state.version_detail_tab = app.lambda_state.version_detail_tab.prev();
         app.lambda_state.detail_tab = app.lambda_state.version_detail_tab.to_detail_tab();
-        if app.lambda_state.detail_tab == LambdaDetailTab::Monitor {
-            app.lambda_state.set_metrics_loading(true);
-            app.lambda_state.set_monitoring_scroll(0);
-            app.lambda_state.clear_metrics();
-        }
     } else {
         app.lambda_state.detail_tab = app.lambda_state.detail_tab.prev();
-        if app.lambda_state.detail_tab == LambdaDetailTab::Monitor {
-            app.lambda_state.set_metrics_loading(true);
-            app.lambda_state.set_monitoring_scroll(0);
-            app.lambda_state.clear_metrics();
-        }
     }
+    crate::lambda::detail::show(app);
 }
 
-/// Root inventory refresh is owned by `lambda::inventory`; an entered
-/// function has no list to reload, so this never leaves a spinner running.
+/// Root inventory refresh is owned by `lambda::inventory` and the reads of an
+/// entered function by `lambda::detail`; nothing is left to reload here.
 pub fn refresh(_app: &mut App) {}
 
 pub fn yank(app: &App) {

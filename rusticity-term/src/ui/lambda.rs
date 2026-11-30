@@ -12,7 +12,6 @@ use crate::lambda::{
 };
 use crate::table::{TableState, TableWindow};
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
-use crate::ui::monitoring::MonitoringState;
 use crate::ui::table::{
     expanded_from_columns, plain_expanded_content, render_table, Column as TableColumn, TableConfig,
 };
@@ -68,7 +67,8 @@ pub struct State {
     pub metric_data_destination_delivery_failures: Vec<(i64, f64)>,
     pub metric_data_dead_letter_errors: Vec<(i64, f64)>,
     pub metric_data_iterator_age: Vec<(i64, f64)>,
-    pub metrics_loading: bool,
+    /// Tab-owned reads of the entered function: Versions, Aliases, Monitor.
+    pub(crate) detail: crate::lambda::detail::Reads,
 }
 
 impl Default for State {
@@ -78,10 +78,15 @@ impl Default for State {
 }
 
 impl State {
-    /// Tab indicator status: the root inventory read, which stays the
-    /// owner of the rows an entered detail is opened from.
+    /// Tab indicator status: the read the entered function shows, else the
+    /// root inventory read, which owns the rows a function is opened from.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        self.inventory.status(&self.table)
+        crate::lambda::detail::status(self).unwrap_or_else(|| self.inventory.status(&self.table))
+    }
+
+    /// A Monitor read is queued or running.
+    pub(crate) fn is_metrics_loading(&self) -> bool {
+        crate::lambda::detail::metrics_busy(self)
     }
 
     pub fn new() -> Self {
@@ -145,29 +150,13 @@ impl State {
             metric_data_destination_delivery_failures: Vec::new(),
             metric_data_dead_letter_errors: Vec::new(),
             metric_data_iterator_age: Vec::new(),
-            metrics_loading: false,
+            detail: Default::default(),
         }
     }
-}
 
-impl MonitoringState for State {
-    fn is_metrics_loading(&self) -> bool {
-        self.metrics_loading
-    }
-
-    fn set_metrics_loading(&mut self, loading: bool) {
-        self.metrics_loading = loading;
-    }
-
-    fn monitoring_scroll(&self) -> usize {
-        self.monitoring_scroll
-    }
-
-    fn set_monitoring_scroll(&mut self, scroll: usize) {
-        self.monitoring_scroll = scroll;
-    }
-
-    fn clear_metrics(&mut self) {
+    /// Drop every Monitor chart series and scroll back to the first chart.
+    pub(crate) fn clear_metrics(&mut self) {
+        self.monitoring_scroll = 0;
         self.metric_data_invocations.clear();
         self.metric_data_duration_min.clear();
         self.metric_data_duration_avg.clear();
@@ -262,6 +251,8 @@ pub struct ApplicationState {
     /// Chosen in Preferences; see `crate::sort::Choice`.
     pub sort: crate::sort::Choice,
     pub table: TableState<LambdaApplication>,
+    /// Tab-owned background read backing `table`.
+    pub(crate) inventory: crate::inventory_read::OwnedInventory<LambdaApplication>,
     pub input_focus: InputFocus,
     pub current_application: Option<String>,
     pub detail_tab: ApplicationDetailTab,
@@ -297,10 +288,16 @@ impl Default for ApplicationState {
 }
 
 impl ApplicationState {
+    /// Tab indicator status of the application list read.
+    pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
+        self.inventory.status(&self.table)
+    }
+
     pub fn new() -> Self {
         Self {
             sort: Default::default(),
             table: TableState::new(),
+            inventory: Default::default(),
             input_focus: InputFocus::Filter,
             current_application: None,
             detail_tab: ApplicationDetailTab::Overview,
@@ -610,7 +607,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
             }
         }
     } else if app.lambda_state.detail_tab == DetailTab::Monitor {
-        render_lambda_monitoring_charts(frame, app, chunks[2]);
+        render_monitor(frame, app, chunks[2]);
     } else if app.lambda_state.detail_tab == DetailTab::Configuration {
         // Configuration tab
         if let Some(func_name) = &app.lambda_state.current_function {
@@ -736,7 +733,16 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
             is_active: app.mode != Mode::FilterInput,
         };
 
-        render_table(frame, config);
+        render_detail_table(
+            frame,
+            app,
+            config,
+            "Versions",
+            crate::ui::loading::EmptyState {
+                no_items: "No versions for this function.",
+                has_unfiltered_items: !app.lambda_state.version_table.items.is_empty(),
+            },
+        );
     } else if app.lambda_state.detail_tab == DetailTab::Aliases {
         // Aliases tab
         let alias_chunks = vertical(
@@ -815,7 +821,16 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
             is_active: app.mode != Mode::FilterInput,
         };
 
-        render_table(frame, config);
+        render_detail_table(
+            frame,
+            app,
+            config,
+            "Aliases",
+            crate::ui::loading::EmptyState {
+                no_items: "No aliases for this function.",
+                has_unfiltered_items: !app.lambda_state.alias_table.items.is_empty(),
+            },
+        );
     } else {
         // Placeholder for other tabs
         let content = Paragraph::new(format!(
@@ -1145,21 +1160,7 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
             }
         }
     } else if app.lambda_state.detail_tab == DetailTab::Monitor {
-        // Monitor tab - render same charts as function detail
-        if app.lambda_state.metrics_loading {
-            let loading_block = Block::default()
-                .title(format_title("Monitor"))
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded);
-            let loading_text = Paragraph::new("Loading metrics...")
-                .block(loading_block)
-                .alignment(ratatui::layout::Alignment::Center);
-            frame.render_widget(loading_text, chunks[2]);
-            return;
-        }
-
-        // Reuse the same monitoring rendering logic
-        render_lambda_monitoring_charts(frame, app, chunks[2]);
+        render_monitor(frame, app, chunks[2]);
     } else if app.lambda_state.detail_tab == DetailTab::Configuration {
         if let Some(func_name) = &app.lambda_state.current_function {
             if let Some(func) = app
@@ -1273,7 +1274,22 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                         is_active: app.mode != Mode::FilterInput,
                     };
 
-                    render_table(frame, config);
+                    let for_version = app
+                        .lambda_state
+                        .alias_table
+                        .items
+                        .iter()
+                        .any(|a| a.versions.contains(version_num));
+                    render_detail_table(
+                        frame,
+                        app,
+                        config,
+                        "Aliases",
+                        crate::ui::loading::EmptyState {
+                            no_items: "No aliases for this version.",
+                            has_unfiltered_items: for_version,
+                        },
+                    );
                 }
             }
         }
@@ -1346,7 +1362,48 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
         is_active: app.mode != Mode::FilterInput,
     };
 
-    render_table(frame, config);
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        app.lambda_application_state.load_status(),
+        "Applications",
+        app.lambda_application_state.inventory.error(),
+        crate::ui::loading::EmptyState {
+            no_items: "No applications in this Region.",
+            has_unfiltered_items: !app.lambda_application_state.table.items.is_empty(),
+        },
+    );
+}
+
+/// A Versions or Aliases table of the entered function, with the state of
+/// the read that fills it in place of its rows until that read succeeds.
+fn render_detail_table<T>(
+    frame: &mut Frame,
+    app: &App,
+    config: TableConfig<T>,
+    label: &str,
+    empty: crate::ui::loading::EmptyState<'_>,
+) {
+    let state = &app.lambda_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        crate::lambda::detail::status(state).unwrap_or_default(),
+        label,
+        crate::lambda::detail::error(state),
+        empty,
+    );
+}
+
+/// The Monitor charts once a fresh read has filled them; until then the
+/// pane shows the state of that read and no chart.
+fn render_monitor(frame: &mut Frame, app: &App, area: Rect) {
+    let state = &app.lambda_state;
+    let status = crate::lambda::detail::status(state).unwrap_or_default();
+    let error = crate::lambda::detail::error(state);
+    if !crate::ui::loading::render(frame, area, status, "metrics", error) {
+        render_lambda_monitoring_charts(frame, app, area);
+    }
 }
 
 // Lambda-specific helper functions
@@ -1431,9 +1488,12 @@ pub(crate) fn function_rows(
     functions
 }
 
-pub async fn load_lambda_applications(app: &mut App) -> anyhow::Result<()> {
-    let applications = app.aws.lambda_client.list_applications().await?;
-    let mut applications: Vec<LambdaApplication> = applications
+/// Map the core application list onto table rows; the table applies the
+/// order chosen in Preferences.
+pub(crate) fn application_rows(
+    applications: Vec<rusticity_core::lambda::LambdaApplication>,
+) -> Vec<LambdaApplication> {
+    applications
         .into_iter()
         .map(|a| LambdaApplication {
             name: a.name,
@@ -1442,190 +1502,7 @@ pub async fn load_lambda_applications(app: &mut App) -> anyhow::Result<()> {
             status: a.status,
             last_modified: a.last_modified,
         })
-        .collect();
-    applications.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
-    app.lambda_application_state.table.items = applications;
-    Ok(())
-}
-
-pub async fn load_lambda_versions(app: &mut App, function_name: &str) -> anyhow::Result<()> {
-    let versions = app.aws.lambda_client.list_versions(function_name).await?;
-    let mut versions: Vec<Version> = versions
-        .into_iter()
-        .map(|v| Version {
-            version: v.version,
-            aliases: v.aliases,
-            description: v.description,
-            last_modified: v.last_modified,
-            architecture: v.architecture,
-        })
-        .collect();
-
-    // Sort by version DESC (numeric sort)
-    versions.sort_by(|a, b| {
-        let a_num = a.version.parse::<i32>().unwrap_or(0);
-        let b_num = b.version.parse::<i32>().unwrap_or(0);
-        b_num.cmp(&a_num)
-    });
-
-    app.lambda_state.version_table.items = versions;
-    Ok(())
-}
-
-pub async fn load_lambda_aliases(app: &mut App, function_name: &str) -> anyhow::Result<()> {
-    let aliases = app.aws.lambda_client.list_aliases(function_name).await?;
-    let mut aliases: Vec<Alias> = aliases
-        .into_iter()
-        .map(|a| Alias {
-            name: a.name,
-            versions: a.versions,
-            description: a.description,
-        })
-        .collect();
-
-    // Sort by name ASC
-    aliases.sort_by(|a, b| a.name.cmp(&b.name));
-
-    app.lambda_state.alias_table.items = aliases;
-    Ok(())
-}
-
-pub async fn load_lambda_metrics(
-    app: &mut App,
-    function_name: &str,
-    version: Option<&str>,
-) -> anyhow::Result<()> {
-    use rusticity_core::lambda::Statistic;
-
-    // Build resource string if version is provided (e.g., "function_name:1")
-    let resource = version.map(|v| format!("{}:{}", function_name, v));
-    let resource_ref = resource.as_deref();
-
-    let invocations = app
-        .aws
-        .lambda_client
-        .get_invocations_metric(function_name, resource_ref)
-        .await?;
-    app.lambda_state.metric_data_invocations = invocations.clone();
-
-    let duration_min = app
-        .aws
-        .lambda_client
-        .get_duration_metric(function_name, Statistic::Minimum)
-        .await?;
-    app.lambda_state.metric_data_duration_min = duration_min;
-
-    let duration_avg = app
-        .aws
-        .lambda_client
-        .get_duration_metric(function_name, Statistic::Average)
-        .await?;
-    app.lambda_state.metric_data_duration_avg = duration_avg;
-
-    let duration_max = app
-        .aws
-        .lambda_client
-        .get_duration_metric(function_name, Statistic::Maximum)
-        .await?;
-    app.lambda_state.metric_data_duration_max = duration_max;
-
-    let errors = app
-        .aws
-        .lambda_client
-        .get_errors_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_errors = errors.clone();
-
-    let mut success_rate = Vec::new();
-    for (timestamp, error_count) in &errors {
-        if let Some((_, invocation_count)) = invocations.iter().find(|(ts, _)| ts == timestamp) {
-            let max_val = error_count.max(*invocation_count);
-            if max_val > 0.0 {
-                let rate = 100.0 - 100.0 * error_count / max_val;
-                success_rate.push((*timestamp, rate));
-            }
-        }
-    }
-    app.lambda_state.metric_data_success_rate = success_rate;
-
-    let throttles = app
-        .aws
-        .lambda_client
-        .get_throttles_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_throttles = throttles;
-
-    let concurrent_executions = app
-        .aws
-        .lambda_client
-        .get_concurrent_executions_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_concurrent_executions = concurrent_executions;
-
-    let recursive_invocations_dropped = app
-        .aws
-        .lambda_client
-        .get_recursive_invocations_dropped_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_recursive_invocations_dropped = recursive_invocations_dropped;
-
-    let async_event_age_min = app
-        .aws
-        .lambda_client
-        .get_async_event_age_metric(function_name, Statistic::Minimum)
-        .await?;
-    app.lambda_state.metric_data_async_event_age_min = async_event_age_min;
-
-    let async_event_age_avg = app
-        .aws
-        .lambda_client
-        .get_async_event_age_metric(function_name, Statistic::Average)
-        .await?;
-    app.lambda_state.metric_data_async_event_age_avg = async_event_age_avg;
-
-    let async_event_age_max = app
-        .aws
-        .lambda_client
-        .get_async_event_age_metric(function_name, Statistic::Maximum)
-        .await?;
-    app.lambda_state.metric_data_async_event_age_max = async_event_age_max;
-
-    let async_events_received = app
-        .aws
-        .lambda_client
-        .get_async_events_received_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_async_events_received = async_events_received;
-
-    let async_events_dropped = app
-        .aws
-        .lambda_client
-        .get_async_events_dropped_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_async_events_dropped = async_events_dropped;
-
-    let destination_delivery_failures = app
-        .aws
-        .lambda_client
-        .get_destination_delivery_failures_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_destination_delivery_failures = destination_delivery_failures;
-
-    let dead_letter_errors = app
-        .aws
-        .lambda_client
-        .get_dead_letter_errors_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_dead_letter_errors = dead_letter_errors;
-
-    let iterator_age = app
-        .aws
-        .lambda_client
-        .get_iterator_age_metric(function_name)
-        .await?;
-    app.lambda_state.metric_data_iterator_age = iterator_age;
-
-    Ok(())
+        .collect()
 }
 
 pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {

@@ -71,6 +71,7 @@ pub async fn poll(app: &mut App) -> bool {
             state.current_function = None;
             state.current_version = None;
             state.current_alias = None;
+            crate::lambda::detail::close(state);
             true
         }
     }

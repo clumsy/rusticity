@@ -85,7 +85,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
             || app.cfn_state.detail_loading
             || app.s3_state.sync_pending
             || app.lambda_state.table.loading
-            || app.lambda_application_state.table.loading
             || app.alarms_state.table.loading
             || app.cloudtrail_state.table.loading
             || app.apig_state.apis.loading
@@ -221,7 +220,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // not by the generic CloudWatch refresh/reconnect path.
                         let items_view = app.current_service == Service::DynamoDbTables
                             && is_items_tab(&app);
-                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::DynamoDbTables);
+                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables);
                         // This loader only refreshes CloudWatch Logs views. Every other
                         // service refreshes through its own handler; running this for
                         // them reloaded log groups (KMS Ctrl+R did that).
@@ -239,8 +238,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         let prev_service = app.current_service;
                         let prev_current_role = app.iam_state.current_role.clone();
                         let prev_current_group = app.iam_state.current_group.clone();
-                        let prev_lambda_function = app.lambda_state.current_function.clone();
-                        let prev_lambda_tab = app.lambda_state.detail_tab;
                         // Save tabs before handle_action — region change clears them
                         let prev_tabs = app.tabs.clone();
                         let prev_current_tab = app.current_tab;
@@ -847,21 +844,9 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             app.apig_state.apis.loading = false;
                         }
 
-                        // Lambda functions load as a tab-owned background read (tab_runtime).
-
-                        // Load Lambda applications
-                        if app.service_selected && app.current_service == Service::LambdaApplications
-                            && ((!prev_service_selected || opened_new_tab || prev_service != Service::LambdaApplications)
-                                || app.lambda_application_state.table.loading) {
-                            app.lambda_application_state.table.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = rusticity_term::ui::lambda::load_lambda_applications(&mut app).await {
-                                app.error_message = Some(format!("Failed to load Lambda applications: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.lambda_application_state.table.loading = false;
-                        }
+                        // Lambda functions, their versions, aliases and metrics, and
+                        // Lambda applications load as tab-owned background reads
+                        // (tab_runtime).
 
                         // CloudFormation stacks load as a tab-owned background read
                         // (tab_runtime). Stack detail tabs keep inline loaders,
@@ -1000,61 +985,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                                 app.mode = rusticity_term::keymap::Mode::ErrorModal;
                             }
                             app.iam_state.group_users.loading = false;
-                        }
-
-                        // Load Lambda versions when entering Versions tab
-                        if app.current_service == Service::LambdaFunctions
-                            && app.lambda_state.current_function.is_some()
-                            && app.lambda_state.detail_tab == rusticity_term::app::LambdaDetailTab::Versions
-                            && (prev_lambda_function != app.lambda_state.current_function
-                                || prev_lambda_tab != app.lambda_state.detail_tab)
-                        {
-                            let function_name = app.lambda_state.current_function.clone().unwrap();
-                            app.lambda_state.version_table.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = rusticity_term::ui::lambda::load_lambda_versions(&mut app, &function_name).await {
-                                app.error_message = Some(format!("Failed to load Lambda versions: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.lambda_state.version_table.loading = false;
-                        }
-
-                        // Load Lambda aliases when entering Aliases tab
-                        if app.current_service == Service::LambdaFunctions
-                            && app.lambda_state.current_function.is_some()
-                            && app.lambda_state.detail_tab == rusticity_term::app::LambdaDetailTab::Aliases
-                            && (prev_lambda_function != app.lambda_state.current_function
-                                || prev_lambda_tab != app.lambda_state.detail_tab)
-                        {
-                            let function_name = app.lambda_state.current_function.clone().unwrap();
-                            app.lambda_state.alias_table.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = rusticity_term::ui::lambda::load_lambda_aliases(&mut app, &function_name).await {
-                                app.error_message = Some(format!("Failed to load Lambda aliases: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.lambda_state.alias_table.loading = false;
-                        }
-
-                        // Load Lambda metrics when entering Monitoring tab
-                        if app.current_service == Service::LambdaFunctions
-                            && app.lambda_state.current_function.is_some()
-                            && app.lambda_state.detail_tab == rusticity_term::app::LambdaDetailTab::Monitor
-                            && app.lambda_state.metrics_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(function) = app.lambda_state.table.items.iter().find(|f| Some(&f.name) == app.lambda_state.current_function.as_ref()) {
-                                let function_name = function.name.clone();
-                                let version = app.lambda_state.current_version.clone();
-                                if let Err(e) = rusticity_term::ui::lambda::load_lambda_metrics(&mut app, &function_name, version.as_deref()).await {
-                                    app.error_message = Some(format!("Failed to load metrics: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.lambda_state.metrics_loading = false;
                         }
 
                         // Load tags when switching to Tags tab

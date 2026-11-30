@@ -12137,12 +12137,19 @@ mod region_latency_tests {
         assert_eq!(app.lambda_state.current_alias, Some("prod".to_string()));
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Aliases);
 
-        // Go back
+        // Go back: the Aliases tab reads again and shows no older rows
+        let rows = app.lambda_state.alias_table.items.clone();
         app.handle_action(Action::GoBack);
         assert_eq!(app.lambda_state.current_alias, None);
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Aliases);
+        assert!(app.lambda_state.alias_table.items.is_empty());
+        assert!(matches!(
+            app.lambda_state.load_status(),
+            crate::async_read::ReadStatus::Loading { .. }
+        ));
 
-        // Select second alias
+        // Select second alias of the fresh rows
+        app.lambda_state.alias_table.items = rows;
         app.lambda_state.alias_table.selected = 1;
         app.handle_action(Action::Select);
         assert_eq!(app.lambda_state.current_alias, Some("staging".to_string()));
@@ -15470,11 +15477,11 @@ mod lambda_version_tab_tests {
         // Code -> Monitor
         app.handle_action(Action::NextDetailTab);
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Monitor);
-        assert!(app.lambda_state.metrics_loading);
+        assert!(app.lambda_state.is_metrics_loading());
 
-        // Monitor -> Configuration
-        app.lambda_state.metrics_loading = false;
+        // Monitor -> Configuration drops the Monitor read
         app.handle_action(Action::NextDetailTab);
+        assert!(!app.lambda_state.is_metrics_loading());
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Configuration);
 
         // Configuration -> Code
@@ -15497,10 +15504,9 @@ mod lambda_version_tab_tests {
         // Configuration -> Monitor
         app.handle_action(Action::PrevDetailTab);
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Monitor);
-        assert!(app.lambda_state.metrics_loading);
+        assert!(app.lambda_state.is_metrics_loading());
 
         // Monitor -> Code
-        app.lambda_state.metrics_loading = false;
         app.handle_action(Action::PrevDetailTab);
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Code);
     }
@@ -15521,7 +15527,7 @@ mod lambda_version_tab_tests {
         app.handle_action(Action::NextDetailTab);
 
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Monitor);
-        assert!(app.lambda_state.metrics_loading);
+        assert!(app.lambda_state.is_metrics_loading());
         assert_eq!(app.lambda_state.monitoring_scroll, 0);
         assert!(app.lambda_state.metric_data_invocations.is_empty());
     }

@@ -121,7 +121,7 @@ impl VpcClient {
 }
 
 impl RouteTable {
-    fn from_sdk(table: &SdkRouteTable, region: &str, partition: &str) -> Self {
+    pub(super) fn from_sdk(table: &SdkRouteTable, region: &str, partition: &str) -> Self {
         let route_table_id = table.route_table_id().unwrap_or_default().to_string();
         let owner_id = table.owner_id().unwrap_or_default().to_string();
         // A disassociated or failed association no longer routes anything.

@@ -81,12 +81,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             Ok(Some(view(operation, input, None, None)))
         }
         Service::VpcSecurityGroups => Ok(Some(security_groups(app))),
-        Service::VpcRouteTables => Ok(Some(view(
-            "ec2 describe-route-tables",
-            json!({}),
-            None,
-            None,
-        ))),
+        Service::VpcRouteTables => Ok(Some(route_tables(app))),
         Service::VpcInternetGateways => Ok(Some(view(
             "ec2 describe-internet-gateways",
             json!({}),
@@ -385,6 +380,30 @@ fn load_balancers(app: &App) -> Option<Target> {
         Tab::Tags => ("elbv2 describe-tags", json!({ "ResourceArns": [arn] })),
     };
     Some(view(operation, input, None, None))
+}
+
+// Route tables table → describe-route-tables. Entered table: the subnet
+// associations tables → describe-subnets of its VPC; every other tab → the
+// table itself.
+fn route_tables(app: &App) -> Target {
+    use crate::vpc::route_tables::Tab;
+    let Some(table) = app.route_tables_state.view.as_ref() else {
+        return view("ec2 describe-route-tables", json!({}), None, None);
+    };
+    match table.tab {
+        Tab::SubnetAssociations => view(
+            "ec2 describe-subnets",
+            json!({ "Filters": [{ "Name": "vpc-id", "Values": [table.source.vpc_id] }] }),
+            None,
+            None,
+        ),
+        Tab::Routes | Tab::EdgeAssociations | Tab::Tags => view(
+            "ec2 describe-route-tables",
+            json!({ "RouteTableIds": [table.source.route_table_id] }),
+            None,
+            None,
+        ),
+    }
 }
 
 // Security groups table → describe-security-groups. Entered group: each

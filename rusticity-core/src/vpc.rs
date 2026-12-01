@@ -6,8 +6,10 @@ use aws_sdk_ec2::types::{
 };
 
 mod gateways;
+mod route_table;
 mod security_group;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
+pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

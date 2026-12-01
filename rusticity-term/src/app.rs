@@ -2939,7 +2939,7 @@ impl App {
             Service::VpcSecurityGroups => {
                 parts.extend(crate::vpc::security_groups::breadcrumb(self))
             }
-            Service::VpcRouteTables => parts.extend(crate::vpc::route_tables::breadcrumb()),
+            Service::VpcRouteTables => parts.extend(crate::vpc::route_tables::breadcrumb(self)),
             Service::VpcInternetGateways => {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())
             }

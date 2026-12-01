@@ -221,7 +221,9 @@ pub(crate) fn style(text: &str) -> Style {
         "Active" | "Healthy" | "On" | "Enabled" => Some(Color::Green),
         "Provisioning" | "Active impaired" | "Initial" | "Draining" | "Unused" | "Off"
         | "Disabled" => Some(Color::Yellow),
-        "Failed" | "Unhealthy" | "Unhealthy (draining)" | "Unavailable" => Some(Color::Red),
+        "Failed" | "Unhealthy" | "Unhealthy (draining)" | "Unavailable" | "Blackhole" => {
+            Some(Color::Red)
+        }
         _ => None,
     };
     color.map_or_else(Style::default, |c| Style::default().fg(c))

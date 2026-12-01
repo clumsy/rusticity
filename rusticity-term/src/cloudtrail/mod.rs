@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod events;
+pub mod inventory;
 pub mod resources;
 
 pub use events::{CloudTrailEvent, CloudTrailEventColumn};

@@ -58,7 +58,7 @@ pub use crate::ui::cfn::{
     EventsView as CfnEventsView, State as CfnState, StatusFilter as CfnStatusFilter,
 };
 pub use crate::ui::cw::alarms::{
-    AlarmDetailTab, AlarmTab, AlarmViewMode, FILTER_CONTROLS as ALARM_FILTER_CONTROLS,
+    AlarmTab, AlarmViewMode, FILTER_CONTROLS as ALARM_FILTER_CONTROLS,
 };
 pub use crate::ui::cw::logs::{
     filtered_log_events, filtered_log_groups, filtered_log_streams, selected_log_group,
@@ -285,14 +285,15 @@ pub struct CloudWatchAlarmsState {
     pub table: TableState<Alarm>,
     pub current_alarm: Option<String>,
     pub alarm_tab: AlarmTab,
-    pub detail_tab: AlarmDetailTab,
     pub view_as: AlarmViewMode,
     pub wrap_lines: bool,
     pub sort_column: String,
     pub sort_direction: SortDirection,
     pub input_focus: InputFocus,
-    pub metric_data: Vec<(i64, f64)>,
-    pub metrics_loading: bool,
+    /// The list read (see `crate::cw::alarm_inventory`).
+    pub(crate) inventory: crate::inventory_read::OwnedInventory<Alarm>,
+    /// The chart read of the entered alarm.
+    pub(crate) metrics: Option<crate::elb::DetailRead<Vec<(i64, f64)>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -305,6 +306,8 @@ pub struct CloudTrailState {
     pub resources_expanded_index: Option<usize>,
     /// The EventName filter currently applied via API (set on Enter, cleared on empty filter).
     pub active_event_name_filter: Option<String>,
+    /// The event read (see `crate::cloudtrail::inventory`).
+    pub(crate) inventory: crate::inventory_read::PagedInventory<CloudTrailEvent>,
 }
 
 impl CloudTrailState {
@@ -319,6 +322,7 @@ impl CloudTrailState {
             detail_focus: CloudTrailDetailFocus::Resources,
             resources_expanded_index: None,
             active_event_name_filter: None,
+            inventory: Default::default(),
         }
     }
 }
@@ -681,15 +685,7 @@ impl App {
             log_groups_state: CloudWatchLogGroupsState::new(),
             insights_state: CloudWatchInsightsState::new(),
             alarms_state: CloudWatchAlarmsState::new(),
-            cloudtrail_state: CloudTrailState {
-                table: TableState::new(),
-                input_focus: InputFocus::Filter,
-                current_event: None,
-                event_json_scroll: 0,
-                detail_focus: CloudTrailDetailFocus::Resources,
-                resources_expanded_index: None,
-                active_event_name_filter: None,
-            },
+            cloudtrail_state: CloudTrailState::new(),
             s3_state: S3State::new(),
             sqs_state: SqsState::new(),
             sns_state: SnsState::default(),
@@ -2429,10 +2425,6 @@ impl App {
                     && ddb_actions::is_items_tab(self)
                 {
                     ddb_actions::reload_items(self);
-                } else if self.current_service == Service::CloudWatchAlarms
-                    && self.alarms_state.current_alarm.is_some()
-                {
-                    crate::cw::actions::alarms_refresh(self);
                 } else if self.current_service == Service::CloudWatchInsights
                     && !self.insights_state.insights.selected_log_groups.is_empty()
                 {
@@ -2560,12 +2552,8 @@ impl App {
                     } else {
                         Some(filter_text)
                     };
-                    // Clear existing items and trigger reload from API
-                    self.cloudtrail_state.table.items.clear();
-                    self.cloudtrail_state.table.next_token = None;
-                    self.cloudtrail_state.table.selected = 0;
-                    self.cloudtrail_state.table.scroll_offset = 0;
-                    self.cloudtrail_state.table.loading = true;
+                    // Read again from the first page with the new filter.
+                    crate::cloudtrail::inventory::request(self);
                     self.mode = Mode::Normal;
                 } else if self.mode == Mode::InsightsInput {
                     use crate::app::InsightsFocus;
@@ -4366,162 +4354,11 @@ impl App {
         Ok(())
     }
 
+    /// In-line list read for a finder open; the tab read is
+    /// `crate::cw::alarm_inventory`.
     pub async fn load_alarms(&mut self) -> anyhow::Result<()> {
         let alarm_data = self.aws.alarms_client.list_alarms().await?;
-        self.alarms_state.table.items = alarm_data
-            .into_iter()
-            .map(|d| Alarm {
-                name: d.name,
-                state: d.state,
-                state_updated_timestamp: d.state_updated,
-                description: d.description,
-                metric_name: d.metric_name,
-                namespace: d.namespace,
-                statistic: d.statistic,
-                period: d.period,
-                comparison_operator: d.comparison,
-                threshold: d.threshold,
-                actions_enabled: d.actions_enabled,
-                state_reason: d.state_reason,
-                resource: d.resource,
-                dimensions: d.dimensions,
-                expression: d.expression,
-                alarm_type: d.alarm_type,
-                cross_account: d.cross_account,
-                alarm_arn: d.alarm_arn,
-                datapoints_to_alarm: d.datapoints_to_alarm,
-                evaluation_periods: d.evaluation_periods,
-                treat_missing_data: d.treat_missing_data,
-                evaluate_low_sample_percentile: d.evaluate_low_sample_percentile,
-                sub_metrics: d.sub_metrics,
-            })
-            .collect();
-        Ok(())
-    }
-
-    /// Fetch metric data for a metric math alarm using GetMetricData.
-    pub async fn load_alarm_metric_math_data(&mut self, alarm_name: &str) -> anyhow::Result<()> {
-        if let Some(alarm) = self
-            .alarms_state
-            .table
-            .items
-            .iter()
-            .find(|a| a.name == alarm_name)
-        {
-            if alarm.sub_metrics.is_empty() {
-                return Ok(());
-            }
-            let sub_metrics = alarm.sub_metrics.clone();
-            let end_time = chrono::Utc::now();
-            let start_time = end_time - chrono::TimeDelta::hours(72);
-            let data = self
-                .aws
-                .alarms_client
-                .get_metric_math_data(&sub_metrics, start_time, end_time)
-                .await?;
-            self.alarms_state.metric_data = data;
-        }
-        Ok(())
-    }
-
-    pub async fn load_cloudtrail_events(&mut self) -> anyhow::Result<()> {
-        let filter = self.cloudtrail_state.active_event_name_filter.clone();
-        let (events, next_token) = self
-            .aws
-            .cloudtrail_client
-            .lookup_events(None, None, filter)
-            .await?;
-        self.cloudtrail_state.table.items = events
-            .into_iter()
-            .map(
-                |(
-                    event_name,
-                    event_time,
-                    username,
-                    event_source,
-                    resource_type,
-                    resource_name,
-                    read_only,
-                    aws_region,
-                    event_id,
-                    access_key_id,
-                    source_ip_address,
-                    error_code,
-                    request_id,
-                    event_type,
-                    cloud_trail_event_json,
-                )| CloudTrailEvent {
-                    event_name,
-                    event_time,
-                    username,
-                    event_source,
-                    resource_type,
-                    resource_name,
-                    read_only,
-                    aws_region,
-                    event_id,
-                    access_key_id,
-                    source_ip_address,
-                    error_code,
-                    request_id,
-                    event_type,
-                    cloud_trail_event_json,
-                },
-            )
-            .collect();
-        self.cloudtrail_state.table.next_token = next_token;
-        Ok(())
-    }
-
-    pub async fn load_more_cloudtrail_events(&mut self) -> anyhow::Result<()> {
-        if let Some(token) = self.cloudtrail_state.table.next_token.clone() {
-            let filter = self.cloudtrail_state.active_event_name_filter.clone();
-            // Just load the next batch of events
-            let (events, next_token) = self
-                .aws
-                .cloudtrail_client
-                .lookup_events(None, Some(token), filter)
-                .await?;
-            self.cloudtrail_state
-                .table
-                .items
-                .extend(events.into_iter().map(
-                    |(
-                        event_name,
-                        event_time,
-                        username,
-                        event_source,
-                        resource_type,
-                        resource_name,
-                        read_only,
-                        aws_region,
-                        event_id,
-                        access_key_id,
-                        source_ip_address,
-                        error_code,
-                        request_id,
-                        event_type,
-                        cloud_trail_event_json,
-                    )| CloudTrailEvent {
-                        event_name,
-                        event_time,
-                        username,
-                        event_source,
-                        resource_type,
-                        resource_name,
-                        read_only,
-                        aws_region,
-                        event_id,
-                        access_key_id,
-                        source_ip_address,
-                        error_code,
-                        request_id,
-                        event_type,
-                        cloud_trail_event_json,
-                    },
-                ));
-            self.cloudtrail_state.table.next_token = next_token;
-        }
+        self.alarms_state.table.items = crate::cw::alarm_inventory::alarm_rows(alarm_data);
         Ok(())
     }
 
@@ -5432,14 +5269,14 @@ impl CloudWatchAlarmsState {
             table: TableState::new(),
             current_alarm: None,
             alarm_tab: AlarmTab::AllAlarms,
-            detail_tab: AlarmDetailTab::Details,
             view_as: AlarmViewMode::Table,
             wrap_lines: false,
-            sort_column: "Last state update".to_string(),
+            // The list read sorts rows by name.
+            sort_column: "Name".to_string(),
             sort_direction: SortDirection::Asc,
             input_focus: InputFocus::Filter,
-            metric_data: Vec::new(),
-            metrics_loading: false,
+            inventory: Default::default(),
+            metrics: None,
         }
     }
 }
@@ -20470,9 +20307,9 @@ mod lambda_version_tab_tests {
 
         assert!(app.alarms_state.current_alarm.is_none());
         assert_eq!(app.view_mode, ViewMode::List);
-        assert!(!app.alarms_state.metrics_loading);
+        assert!(app.alarms_state.metrics.is_none());
 
-        // Press Enter - should drill into alarm and trigger metrics loading
+        // Press Enter - should drill into alarm and queue its chart read
         app.handle_action(Action::Select);
 
         assert_eq!(
@@ -20481,51 +20318,12 @@ mod lambda_version_tab_tests {
         );
         assert_eq!(app.view_mode, ViewMode::Detail);
         assert!(
-            app.alarms_state.metrics_loading,
-            "Should trigger metrics loading"
+            matches!(
+                crate::cw::alarm_inventory::metrics_status(&app.alarms_state),
+                crate::async_read::ReadStatus::Loading { .. }
+            ),
+            "Should queue the chart read"
         );
-    }
-
-    #[test]
-    fn test_cloudwatch_alarms_metric_data_renders() {
-        let mut app = test_app();
-        app.mode = Mode::Normal;
-        app.current_service = Service::CloudWatchAlarms;
-        app.service_selected = true;
-        app.view_mode = ViewMode::Detail;
-
-        // Add test alarm
-        app.alarms_state.table.items = vec![Alarm {
-            name: "test-alarm".to_string(),
-            state: "ALARM".to_string(),
-            state_updated_timestamp: "2024-01-01 12:00:00".to_string(),
-            description: "Test alarm".to_string(),
-            metric_name: "CPUUtilization".to_string(),
-            namespace: "AWS/EC2".to_string(),
-            statistic: "Average".to_string(),
-            period: 300,
-            comparison_operator: "GreaterThanThreshold".to_string(),
-            threshold: 80.0,
-            actions_enabled: true,
-            state_reason: "Threshold crossed".to_string(),
-            resource: "".to_string(),
-            dimensions: "".to_string(),
-            expression: "".to_string(),
-            alarm_type: "MetricAlarm".to_string(),
-            cross_account: "".to_string(),
-            ..Default::default()
-        }];
-
-        app.alarms_state.current_alarm = Some("test-alarm".to_string());
-
-        // Add metric data
-        app.alarms_state.metric_data = vec![(1000, 50.0), (2000, 60.0), (3000, 70.0)];
-        app.alarms_state.metrics_loading = false;
-
-        // Verify metric data is present and will be rendered
-        assert!(!app.alarms_state.metric_data.is_empty());
-        assert_eq!(app.alarms_state.metric_data.len(), 3);
-        assert!(!app.alarms_state.metrics_loading);
     }
 
     #[test]
@@ -20536,43 +20334,48 @@ mod lambda_version_tab_tests {
         app.service_selected = true;
         app.view_mode = ViewMode::Detail;
 
-        // Set up alarm detail view with metrics
+        // Alarm detail view with a finished chart read
         app.alarms_state.current_alarm = Some("test-alarm".to_string());
-        app.alarms_state.metric_data = vec![(1000, 50.0), (2000, 60.0)];
+        crate::cw::alarm_inventory::enter(&mut app);
+        app.alarms_state.metrics.as_mut().unwrap().cancel();
 
-        assert!(!app.alarms_state.metric_data.is_empty());
-
-        // Go back
+        // Esc with nothing running goes back
         app.handle_action(Action::GoBack);
 
-        // Should clear current alarm and metrics
+        // Should clear current alarm and its chart
         assert!(app.alarms_state.current_alarm.is_none());
-        assert!(app.alarms_state.metric_data.is_empty());
+        assert!(app.alarms_state.metrics.is_none());
         assert_eq!(app.view_mode, ViewMode::List);
     }
 
     #[test]
-    fn test_cloudwatch_alarms_refresh_reloads_metrics() {
+    fn test_cloudwatch_alarms_refresh_rereads_list_and_chart() {
         let mut app = test_app();
         app.mode = Mode::Normal;
         app.current_service = Service::CloudWatchAlarms;
         app.service_selected = true;
         app.view_mode = ViewMode::Detail;
-
-        // Set up alarm detail view with old metrics
+        app.alarms_state.table.items = vec![Alarm {
+            name: "test-alarm".to_string(),
+            ..Default::default()
+        }];
         app.alarms_state.current_alarm = Some("test-alarm".to_string());
-        app.alarms_state.metric_data = vec![(1000, 50.0), (2000, 60.0)];
-        app.alarms_state.metrics_loading = false;
-
-        assert!(!app.alarms_state.metric_data.is_empty());
-        assert!(!app.alarms_state.metrics_loading);
+        crate::cw::alarm_inventory::enter(&mut app);
 
         // Refresh with Ctrl+R
         app.handle_action(Action::Refresh);
 
-        // Should keep old metrics visible until new data arrives
-        assert!(!app.alarms_state.metric_data.is_empty());
-        assert!(app.alarms_state.metrics_loading);
+        // Nothing older stays on screen while the list reads again
+        assert!(app.alarms_state.table.items.is_empty());
+        assert!(app.alarms_state.metrics.is_none());
+        assert_eq!(
+            app.alarms_state.current_alarm.as_deref(),
+            Some("test-alarm")
+        );
+        assert!(matches!(
+            app.alarms_state.load_status(),
+            crate::async_read::ReadStatus::Loading { .. }
+        ));
     }
 
     #[test]
@@ -20829,7 +20632,7 @@ mod lambda_version_tab_tests {
             "Metric math alarm must have empty metric_name"
         );
         // Verify the guard condition: statistic.is_empty() || metric_name.is_empty()
-        // This is the condition checked in main.rs before calling get_metric_statistics
+        // This is the condition checked in cw::alarm_inventory before calling get_metric_statistics
         let should_skip = alarm.statistic.is_empty() || alarm.metric_name.is_empty();
         assert!(
             should_skip,

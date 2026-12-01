@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod alarm_inventory;
 pub mod alarms;
 pub mod insights;
 pub mod logs;

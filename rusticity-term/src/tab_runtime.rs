@@ -672,6 +672,8 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::EfsFileSystems => crate::efs::inventory::request(app),
         Service::FsxFileSystems => crate::fsx::inventory::request(app),
         Service::CloudFormationStacks => crate::cfn::inventory::request(app),
+        Service::CloudWatchAlarms => crate::cw::alarm_inventory::request(app),
+        Service::CloudTrailEvents => crate::cloudtrail::inventory::request(app),
         _ => {}
     }
 }
@@ -784,6 +786,8 @@ fn is_managed(service: Service) -> bool {
             | Service::EfsFileSystems
             | Service::FsxFileSystems
             | Service::CloudFormationStacks
+            | Service::CloudWatchAlarms
+            | Service::CloudTrailEvents
     )
 }
 
@@ -843,6 +847,11 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::EfsFileSystems => app.efs_state.load_status(),
         Service::FsxFileSystems => app.fsx_state.load_status(),
         Service::CloudFormationStacks => app.cfn_state.load_status(),
+        Service::CloudWatchAlarms => app.alarms_state.load_status(),
+        Service::CloudTrailEvents => {
+            let state = &app.cloudtrail_state;
+            state.inventory.status(&state.table)
+        }
         _ => ReadStatus::Idle,
     }
 }
@@ -877,6 +886,8 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::EfsFileSystems(s, _) => s.load_status(),
         Snapshot::FsxFileSystems(s, _) => s.load_status(),
         Snapshot::CloudFormationStacks(s, _) => s.load_status(),
+        Snapshot::CloudWatchAlarms(s, _) => s.load_status(),
+        Snapshot::CloudTrailEvents(s, _) => s.inventory.status(&s.table),
         _ => ReadStatus::Idle,
     }
 }
@@ -929,6 +940,8 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
         Service::EfsFileSystems => crate::efs::inventory::handle_action(app, action),
         Service::FsxFileSystems => crate::fsx::inventory::handle_action(app, action),
         Service::CloudFormationStacks => crate::cfn::inventory::handle_action(app, action),
+        Service::CloudWatchAlarms => crate::cw::alarm_inventory::handle_action(app, action),
+        Service::CloudTrailEvents => crate::cloudtrail::inventory::handle_action(app, action),
         _ => false,
     }
 }
@@ -1105,6 +1118,8 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::EfsFileSystems => crate::efs::inventory::poll(app).await,
         Service::FsxFileSystems => crate::fsx::inventory::poll(app).await,
         Service::CloudFormationStacks => crate::cfn::inventory::poll(app).await,
+        Service::CloudWatchAlarms => crate::cw::alarm_inventory::poll(app).await,
+        Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,
         _ => false,
     }
 }

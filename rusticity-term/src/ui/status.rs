@@ -139,6 +139,15 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::LambdaFunctions => crate::lambda::detail::label(&app.lambda_state),
         Service::LambdaApplications => "Lambda applications",
         Service::DynamoDbTables => "DynamoDB tables",
+        Service::CloudWatchAlarms
+            if app.alarms_state.current_alarm.is_some()
+                && app.alarms_state.inventory.status(&app.alarms_state.table)
+                    == crate::async_read::ReadStatus::Ready =>
+        {
+            "metrics"
+        }
+        Service::CloudWatchAlarms => "CloudWatch alarms",
+        Service::CloudTrailEvents => "CloudTrail events",
         Service::CliOutput(_) => "CLI JSON",
         _ => return None,
     };
@@ -698,8 +707,6 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         || app.ecr_state.repositories.loading
         || app.cfn_state.table.loading
         || app.lambda_state.table.loading
-        || app.alarms_state.table.loading
-        || app.cloudtrail_state.table.loading
         || app.apig_state.apis.loading
         || app.efs_state.file_systems.loading
         || app.sqs_state.queues.loading;

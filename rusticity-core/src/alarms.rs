@@ -65,158 +65,165 @@ impl AlarmsClient {
         Self { config }
     }
 
+    /// Every metric alarm of the Region, over all DescribeAlarms pages.
     pub async fn list_alarms(&self) -> Result<Vec<AlarmData>> {
         let client = self.config.cloudwatch_client();
-        let resp = client.describe_alarms().send().await?;
+        let mut pages = client
+            .describe_alarms()
+            .max_records(100)
+            .into_paginator()
+            .send();
         let mut alarms = Vec::new();
-
-        for alarm in resp.metric_alarms() {
-            let name = alarm.alarm_name().unwrap_or("").to_string();
-            let state = alarm
-                .state_value()
-                .map(|s| s.as_str())
-                .unwrap_or("INSUFFICIENT_DATA")
-                .to_string();
-            let state_updated = alarm
-                .state_updated_timestamp()
-                .map(|t| {
-                    let dt = chrono::DateTime::parse_from_rfc3339(&t.to_string())
-                        .unwrap_or_else(|_| chrono::Utc::now().into());
-                    dt.format("%Y-%m-%d %H:%M:%S").to_string()
-                })
-                .unwrap_or_default();
-            let description = alarm.alarm_description().unwrap_or("").to_string();
-            let metric_name = alarm.metric_name().unwrap_or("").to_string();
-            let namespace = alarm.namespace().unwrap_or("").to_string();
-            let statistic = alarm
-                .statistic()
-                .map(|s| s.as_str())
-                .unwrap_or("")
-                .to_string();
-            let period = alarm.period().unwrap_or(0) as u32;
-            let comparison = alarm
-                .comparison_operator()
-                .map(|c| c.as_str())
-                .unwrap_or("")
-                .to_string();
-            let threshold = alarm.threshold().unwrap_or(0.0);
-            let actions_enabled = alarm.actions_enabled().unwrap_or(false);
-            let state_reason = alarm.state_reason().unwrap_or("").to_string();
-            let resource = alarm
-                .dimensions()
-                .iter()
-                .map(|d| format!("{}={}", d.name().unwrap_or(""), d.value().unwrap_or("")))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let dimensions = resource.clone();
-            let expression = if !alarm.metrics().is_empty() {
-                "Expression".to_string()
-            } else {
-                String::new()
-            };
-            let alarm_type = if !alarm.metrics().is_empty() {
-                "Metric math"
-            } else {
-                "Metric"
-            }
-            .to_string();
-            let alarm_arn = alarm.alarm_arn().unwrap_or("").to_string();
-            let datapoints_to_alarm = alarm.datapoints_to_alarm().unwrap_or(0) as u32;
-            let evaluation_periods = alarm.evaluation_periods().unwrap_or(0) as u32;
-            let treat_missing_data = alarm
-                .treat_missing_data()
-                .map(|s| s.to_string())
-                .unwrap_or_default();
-            let evaluate_low_sample_percentile = alarm
-                .evaluate_low_sample_count_percentile()
-                .unwrap_or("")
-                .to_string();
-
-            // Extract sub-metrics for metric math alarms
-            let sub_metrics: Vec<SubMetric> = alarm
-                .metrics()
-                .iter()
-                .map(|mq| {
-                    let id = mq.id().unwrap_or("").to_string();
-                    let label = mq.label().unwrap_or("").to_string();
-                    let expr = mq.expression().map(|s| s.to_string());
-                    let (ns, mn, dims, period, stat) = if let Some(ms) = mq.metric_stat() {
-                        let ns = ms
-                            .metric()
-                            .and_then(|m| m.namespace())
-                            .unwrap_or("")
-                            .to_string();
-                        let mn = ms
-                            .metric()
-                            .and_then(|m| m.metric_name())
-                            .unwrap_or("")
-                            .to_string();
-                        let dims: Vec<(String, String)> = ms
-                            .metric()
-                            .map(|m| {
-                                m.dimensions()
-                                    .iter()
-                                    .map(|d| {
-                                        (
-                                            d.name().unwrap_or("").to_string(),
-                                            d.value().unwrap_or("").to_string(),
-                                        )
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        let period = ms.period().unwrap_or(60);
-                        let stat = ms.stat().unwrap_or("Average").to_string();
-                        (Some(ns), Some(mn), dims, period, stat)
-                    } else {
-                        // Expression entry — read period directly from MetricDataQuery if set
-                        let period = mq.period().unwrap_or(60);
-                        (None, None, vec![], period, String::new())
-                    };
-                    SubMetric {
-                        id,
-                        label,
-                        expression: expr,
-                        namespace: ns,
-                        metric_name: mn,
-                        dimensions: dims,
-                        period,
-                        stat,
-                        return_data: mq.return_data().unwrap_or(false),
-                    }
-                })
-                .collect();
-
-            alarms.push(AlarmData {
-                name,
-                state,
-                state_updated,
-                description,
-                metric_name,
-                namespace,
-                statistic,
-                period,
-                comparison,
-                threshold,
-                actions_enabled,
-                state_reason,
-                resource,
-                dimensions,
-                expression,
-                alarm_type,
-                cross_account: String::new(),
-                alarm_arn,
-                datapoints_to_alarm,
-                evaluation_periods,
-                treat_missing_data,
-                evaluate_low_sample_percentile,
-                sub_metrics,
-            });
+        while let Some(page) = pages.next().await {
+            alarms.extend(page?.metric_alarms().iter().map(alarm_data));
         }
-
         Ok(alarms)
     }
+}
 
+fn alarm_data(alarm: &aws_sdk_cloudwatch::types::MetricAlarm) -> AlarmData {
+    let name = alarm.alarm_name().unwrap_or("").to_string();
+    let state = alarm
+        .state_value()
+        .map(|s| s.as_str())
+        .unwrap_or("INSUFFICIENT_DATA")
+        .to_string();
+    // The API time itself: an unreadable time stays empty.
+    let state_updated = alarm
+        .state_updated_timestamp()
+        .and_then(|t| chrono::DateTime::from_timestamp(t.secs(), 0))
+        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_default();
+    let description = alarm.alarm_description().unwrap_or("").to_string();
+    let metric_name = alarm.metric_name().unwrap_or("").to_string();
+    let namespace = alarm.namespace().unwrap_or("").to_string();
+    let statistic = alarm
+        .statistic()
+        .map(|s| s.as_str())
+        .unwrap_or("")
+        .to_string();
+    let period = alarm.period().unwrap_or(0) as u32;
+    let comparison = alarm
+        .comparison_operator()
+        .map(|c| c.as_str())
+        .unwrap_or("")
+        .to_string();
+    let threshold = alarm.threshold().unwrap_or(0.0);
+    let actions_enabled = alarm.actions_enabled().unwrap_or(false);
+    let state_reason = alarm.state_reason().unwrap_or("").to_string();
+    let resource = alarm
+        .dimensions()
+        .iter()
+        .map(|d| format!("{}={}", d.name().unwrap_or(""), d.value().unwrap_or("")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let dimensions = resource.clone();
+    let expression = if !alarm.metrics().is_empty() {
+        "Expression".to_string()
+    } else {
+        String::new()
+    };
+    let alarm_type = if !alarm.metrics().is_empty() {
+        "Metric math"
+    } else {
+        "Metric"
+    }
+    .to_string();
+    let alarm_arn = alarm.alarm_arn().unwrap_or("").to_string();
+    let datapoints_to_alarm = alarm.datapoints_to_alarm().unwrap_or(0) as u32;
+    let evaluation_periods = alarm.evaluation_periods().unwrap_or(0) as u32;
+    let treat_missing_data = alarm
+        .treat_missing_data()
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    let evaluate_low_sample_percentile = alarm
+        .evaluate_low_sample_count_percentile()
+        .unwrap_or("")
+        .to_string();
+
+    // Extract sub-metrics for metric math alarms
+    let sub_metrics: Vec<SubMetric> = alarm
+        .metrics()
+        .iter()
+        .map(|mq| {
+            let id = mq.id().unwrap_or("").to_string();
+            let label = mq.label().unwrap_or("").to_string();
+            let expr = mq.expression().map(|s| s.to_string());
+            let (ns, mn, dims, period, stat) = if let Some(ms) = mq.metric_stat() {
+                let ns = ms
+                    .metric()
+                    .and_then(|m| m.namespace())
+                    .unwrap_or("")
+                    .to_string();
+                let mn = ms
+                    .metric()
+                    .and_then(|m| m.metric_name())
+                    .unwrap_or("")
+                    .to_string();
+                let dims: Vec<(String, String)> = ms
+                    .metric()
+                    .map(|m| {
+                        m.dimensions()
+                            .iter()
+                            .map(|d| {
+                                (
+                                    d.name().unwrap_or("").to_string(),
+                                    d.value().unwrap_or("").to_string(),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let period = ms.period().unwrap_or(60);
+                let stat = ms.stat().unwrap_or("Average").to_string();
+                (Some(ns), Some(mn), dims, period, stat)
+            } else {
+                // Expression entry — read period directly from MetricDataQuery if set
+                let period = mq.period().unwrap_or(60);
+                (None, None, vec![], period, String::new())
+            };
+            SubMetric {
+                id,
+                label,
+                expression: expr,
+                namespace: ns,
+                metric_name: mn,
+                dimensions: dims,
+                period,
+                stat,
+                return_data: mq.return_data().unwrap_or(false),
+            }
+        })
+        .collect();
+
+    AlarmData {
+        name,
+        state,
+        state_updated,
+        description,
+        metric_name,
+        namespace,
+        statistic,
+        period,
+        comparison,
+        threshold,
+        actions_enabled,
+        state_reason,
+        resource,
+        dimensions,
+        expression,
+        alarm_type,
+        cross_account: String::new(),
+        alarm_arn,
+        datapoints_to_alarm,
+        evaluation_periods,
+        treat_missing_data,
+        evaluate_low_sample_percentile,
+        sub_metrics,
+    }
+}
+
+impl AlarmsClient {
     /// Fetch the time series for a metric math alarm by calling GetMetricData with the
     /// alarm's sub-metric queries. Returns (timestamps_ms, values) for the visible expression.
     pub async fn get_metric_math_data(

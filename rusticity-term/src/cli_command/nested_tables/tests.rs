@@ -4,7 +4,7 @@
 //! cases. No command is executed and no AWS client is created.
 use super::*;
 use crate::app::{App, Service, ViewMode};
-use crate::ui::cw::alarms::{AlarmDetailTab, AlarmTab};
+use crate::ui::cw::alarms::AlarmTab;
 use crate::ui::cw::logs::DetailTab as LogsDetailTab;
 use crate::ui::dynamodb::{DetailTab as DdbDetailTab, ItemOperation, ItemProjection};
 use crate::ui::iam::{GroupTab, RoleTab, UserTab};
@@ -189,7 +189,6 @@ fn alarms_all_and_in_alarm_tabs_scope_describe_alarms_server_side() {
 fn alarms_detail_tab_is_not_owned() {
     let mut app = self::app(Service::CloudWatchAlarms);
     app.alarms_state.current_alarm = Some("my-alarm".into());
-    app.alarms_state.detail_tab = AlarmDetailTab::Details;
     assert!(is_unowned(&app));
 }
 

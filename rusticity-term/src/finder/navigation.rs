@@ -462,6 +462,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             app.alarms_state.current_alarm = None;
             app.alarms_state.alarm_tab = ui::cw::alarms::AlarmTab::AllAlarms;
             app.load_alarms().await?;
+            crate::cw::alarm_inventory::mark_loaded(app);
             focus!(app.alarms_state.table, name, alarm_arn);
         }
     }

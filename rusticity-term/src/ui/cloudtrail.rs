@@ -171,7 +171,18 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    let state = &app.cloudtrail_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        state.inventory.status(&state.table),
+        "CloudTrail Events",
+        state.inventory.error(),
+        crate::ui::loading::EmptyState {
+            no_items: "No events in this Region.",
+            has_unfiltered_items: !state.table.items.is_empty(),
+        },
+    );
 }
 
 fn render_event_detail(frame: &mut Frame, app: &App, area: Rect) {

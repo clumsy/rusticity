@@ -2,10 +2,10 @@ use crate::app::App;
 use crate::common::{ColumnId, CyclicEnum, InputFocus};
 use crate::cw::{Alarm, AlarmColumn};
 use crate::keymap::Mode;
-use crate::ui::table::{render_table, Column, TableConfig};
+use crate::ui::table::{Column, TableConfig};
 use crate::ui::{
     calculate_dynamic_height, format_title, labeled_field, render_fields_with_dynamic_columns,
-    render_json_highlighted, render_tabs, titled_block, vertical,
+    render_json_highlighted, titled_block, vertical,
 };
 use ratatui::{prelude::*, widgets::*};
 
@@ -100,27 +100,6 @@ pub enum AlarmViewMode {
     Table,
     Detail,
     Cards,
-}
-
-/// Detail tabs shown in the alarm detail view (ribbon below chart).
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-/// The alarm page tabs Rusticity reads. Tags, Mute rules, Actions, History
-/// and Parent alarms are not read, so they are not shown.
-pub enum AlarmDetailTab {
-    #[default]
-    Details,
-}
-
-impl CyclicEnum for AlarmDetailTab {
-    const ALL: &'static [Self] = &[Self::Details];
-}
-
-impl AlarmDetailTab {
-    pub fn name(&self) -> &'static str {
-        match self {
-            AlarmDetailTab::Details => "Details",
-        }
-    }
 }
 
 const COLOR_ORANGE: Color = Color::Rgb(255, 165, 0);
@@ -238,17 +217,21 @@ fn format_comparison(
     )
 }
 
+/// The alarm page: metric, state, chart and the Details pane. The console
+/// tabs (Tags, Mute rules, Actions, History, Parent alarms) are not read, so
+/// there is no tab ribbon.
 fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
-    use crate::app::AlarmDetailTab;
-
-    let alarm_name = app.alarms_state.current_alarm.as_ref().unwrap();
-    let Some(alarm) = app
-        .alarms_state
-        .table
-        .items
-        .iter()
-        .find(|a| &a.name == alarm_name)
-    else {
+    let state = &app.alarms_state;
+    let alarm_name = state.current_alarm.as_ref().unwrap();
+    let Some(alarm) = state.table.items.iter().find(|a| &a.name == alarm_name) else {
+        // The list is reading again: the page waits for a fresh row.
+        let status = state.inventory.status(&state.table);
+        if !crate::ui::loading::render(frame, area, status, "alarm", state.inventory.error()) {
+            frame.render_widget(
+                Paragraph::new(format!("Alarm {alarm_name} no longer exists.")),
+                area,
+            );
+        }
         return;
     };
 
@@ -256,14 +239,13 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
     // Row 0: metric name (1 line)
     // Row 1: state tabs + threshold condition (1 line)
     // Row 2: chart
-    // Row 3: detail tab ribbon (1 line)
-    // Row 4: detail content
+    // Row 3: Details pane
     let total_height = area.height as usize;
     // render_monitoring_tab renders each chart at max 20 lines.
     // Cap chart_height to 20 to avoid blank space below the chart.
     let chart_height = total_height.saturating_sub(20).clamp(14, 20) as u16;
     let detail_height = total_height
-        .saturating_sub(3 + chart_height as usize)
+        .saturating_sub(2 + chart_height as usize)
         .max(8) as u16;
 
     let chunks = vertical(
@@ -271,8 +253,7 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
             Constraint::Length(1),             // header: metric name
             Constraint::Length(1),             // state tabs + threshold
             Constraint::Length(chart_height),  // chart
-            Constraint::Length(1),             // detail tab ribbon
-            Constraint::Length(detail_height), // detail content
+            Constraint::Length(detail_height), // Details pane
         ],
         area,
     );
@@ -355,21 +336,16 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(Line::from(state_spans)), chunks[1]);
 
     // ── Chart ─────────────────────────────────────────────────────────────────
-    // For metric math alarms metric_data is empty (we skip GetMetricStatistics);
-    // show the chart area regardless — the component handles empty data gracefully.
+    // Only a fresh read fills the chart; until then its area shows the read.
     let chart_title = if alarm.metric_name.is_empty() {
         alarm.name.as_str()
     } else {
         alarm.metric_name.as_str()
     };
-    if app.alarms_state.metrics_loading {
-        frame.render_widget(
-            Paragraph::new("Loading metric data…")
-                .block(Block::default().borders(Borders::ALL))
-                .alignment(Alignment::Center),
-            chunks[2],
-        );
-    } else {
+    let status = crate::cw::alarm_inventory::metrics_status(state);
+    let error = crate::cw::alarm_inventory::metrics_error(state);
+    let drawn = crate::ui::loading::render(frame, chunks[2], status, "metrics", error);
+    if let (false, Some(data)) = (drawn, crate::cw::alarm_inventory::metric_data(state)) {
         let chart_threshold = if alarm.comparison_operator.is_empty() {
             None
         } else {
@@ -377,7 +353,7 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
         };
         let chart = crate::ui::monitoring::MetricChart {
             title: chart_title,
-            data: &app.alarms_state.metric_data,
+            data,
             y_axis_label: "",
             x_axis_label: None,
             threshold: chart_threshold,
@@ -385,28 +361,8 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
         crate::ui::monitoring::render_monitoring_tab(frame, chunks[2], &[chart], &[], &[], &[], 0);
     }
 
-    // ── Detail tab ribbon ─────────────────────────────────────────────────────
-    let detail_tabs: Vec<(&str, AlarmDetailTab)> =
-        AlarmDetailTab::ALL.iter().map(|t| (t.name(), *t)).collect();
-    // Indent by 1 to avoid being clipped by adjacent block borders
-    let ribbon_area = Rect {
-        x: chunks[3].x + 1,
-        width: chunks[3].width.saturating_sub(1),
-        ..chunks[3]
-    };
-    render_tabs(
-        frame,
-        ribbon_area,
-        &detail_tabs,
-        &app.alarms_state.detail_tab,
-    );
-
-    // ── Detail content ────────────────────────────────────────────────────────
-    match app.alarms_state.detail_tab {
-        AlarmDetailTab::Details => {
-            render_alarm_details_tab(frame, alarm, effective_period, chunks[4])
-        }
-    }
+    // ── Details pane ──────────────────────────────────────────────────────────
+    render_alarm_details_tab(frame, alarm, effective_period, chunks[3]);
 }
 
 fn render_alarm_details_tab(frame: &mut Frame, alarm: &Alarm, effective_period: u32, area: Rect) {
@@ -681,7 +637,18 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    let state = &app.alarms_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        state.inventory.status(&state.table),
+        "Alarms",
+        state.inventory.error(),
+        crate::ui::loading::EmptyState {
+            no_items: "No alarms in this Region.",
+            has_unfiltered_items: !state.table.items.is_empty(),
+        },
+    );
 }
 
 #[cfg(test)]
@@ -804,13 +771,6 @@ mod tests {
     }
 
     #[test]
-    fn test_alarm_detail_shows_only_tabs_that_are_read() {
-        use crate::common::CyclicEnum;
-        assert_eq!(AlarmDetailTab::ALL, [AlarmDetailTab::Details]);
-        assert_eq!(AlarmDetailTab::Details.next(), AlarmDetailTab::Details);
-    }
-
-    #[test]
     fn test_format_period_produces_human_readable() {
         assert_eq!(format_period(60), "1 minute");
         assert_eq!(format_period(300), "5 minutes");
@@ -840,21 +800,49 @@ mod tests {
     }
 
     #[test]
-    fn test_alarms_next_detail_tab_cycles_detail_tabs_in_detail_view() {
+    fn test_alarms_next_detail_tab_does_nothing_on_an_alarm_page() {
         use crate::app::{App, Service};
         let mut app = App::new_without_client("default".to_string(), None);
         app.current_service = Service::CloudWatchAlarms;
         app.service_selected = true;
         app.alarms_state.current_alarm = Some("my-alarm".to_string());
-        app.alarms_state.detail_tab = AlarmDetailTab::Details;
 
         crate::cw::actions::alarms_next_detail_tab(&mut app);
+        crate::cw::actions::alarms_prev_detail_tab(&mut app);
         assert_eq!(
-            app.alarms_state.detail_tab,
-            AlarmDetailTab::Details,
-            "Tab in detail view stays on its one tab, not the list tabs"
+            app.alarms_state.alarm_tab,
+            crate::app::AlarmTab::AllAlarms,
+            "The alarm page has no tabs, and the list tabs stay as they were"
         );
-        assert_eq!(app.alarms_state.alarm_tab, crate::app::AlarmTab::AllAlarms);
+    }
+
+    #[test]
+    fn test_alarm_page_has_no_tab_ribbon() {
+        use crate::app::{App, Service};
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut app = App::new_without_client("default".to_string(), None);
+        app.current_service = Service::CloudWatchAlarms;
+        app.service_selected = true;
+        app.alarms_state.table.items = vec![test_alarm()];
+        app.alarms_state.current_alarm = Some("TestAlarm".to_string());
+        let mut terminal = Terminal::new(TestBackend::new(120, 50)).unwrap();
+        terminal.draw(|f| render(f, &app, f.area())).unwrap();
+        let lines: Vec<String> = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(120)
+            .map(|row| row.iter().map(|c| c.symbol()).collect())
+            .collect();
+        assert_eq!(
+            lines.iter().filter(|l| l.contains("Details")).count(),
+            1,
+            "Details is only the pane title, not also a tab"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("╭─ Details ")),
+            "the Details pane border carries the title"
+        );
     }
 
     #[test]
@@ -872,11 +860,6 @@ mod tests {
             app.alarms_state.alarm_tab,
             AlarmTab::InAlarm,
             "Tab in list view must cycle list tabs"
-        );
-        assert_eq!(
-            app.alarms_state.detail_tab,
-            AlarmDetailTab::Details,
-            "detail_tab must be unaffected when in list view"
         );
     }
 }

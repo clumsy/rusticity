@@ -21,7 +21,7 @@
 //! read commands can still incur normal AWS read charges.
 
 use crate::app::{App, Service, ViewMode};
-use crate::ui::cw::alarms::{AlarmDetailTab, AlarmTab};
+use crate::ui::cw::alarms::AlarmTab;
 use crate::ui::cw::logs::DetailTab as LogsDetailTab;
 use crate::ui::dynamodb::{self, DetailTab as DdbDetailTab, ItemOperation, ItemProjection};
 use crate::ui::iam::{GroupTab, RoleTab, UserTab};
@@ -215,11 +215,9 @@ fn insights() -> Result<Option<Target>, String> {
 
 fn alarms(app: &App) -> Result<Option<Target>, String> {
     let state = &app.alarms_state;
-    // A detail view is open: its Details tab is not a collection table.
+    // An alarm page is open: its Details pane is not a collection table.
     if state.current_alarm.is_some() {
-        return match state.detail_tab {
-            AlarmDetailTab::Details => Ok(None),
-        };
+        return Ok(None);
     }
     // Top inventory: the alarms table. The "In alarm" tab is the same
     // describe-alarms narrowed by state; keep that server-side scope.

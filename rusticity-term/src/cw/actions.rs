@@ -39,12 +39,9 @@ pub fn alarms_start_filter(app: &mut App) {
     let _ = app; // caller sets mode
 }
 
+/// Tab in the list cycles the list tabs; the alarm page has no tabs.
 pub fn alarms_next_detail_tab(app: &mut App) {
-    if app.alarms_state.current_alarm.is_some() {
-        // In alarm detail view — cycle detail tabs
-        use crate::common::CyclicEnum;
-        app.alarms_state.detail_tab = app.alarms_state.detail_tab.next();
-    } else {
+    if app.alarms_state.current_alarm.is_none() {
         // In alarm list view — cycle alarm list tabs (AllAlarms / InAlarm)
         use crate::app::AlarmTab;
         app.alarms_state.alarm_tab = match app.alarms_state.alarm_tab {
@@ -56,10 +53,7 @@ pub fn alarms_next_detail_tab(app: &mut App) {
 }
 
 pub fn alarms_prev_detail_tab(app: &mut App) {
-    if app.alarms_state.current_alarm.is_some() {
-        use crate::common::CyclicEnum;
-        app.alarms_state.detail_tab = app.alarms_state.detail_tab.prev();
-    } else {
+    if app.alarms_state.current_alarm.is_none() {
         use crate::app::AlarmTab;
         app.alarms_state.alarm_tab = match app.alarms_state.alarm_tab {
             AlarmTab::AllAlarms => AlarmTab::InAlarm,
@@ -156,8 +150,7 @@ pub fn alarms_select_item(app: &mut App) {
             .map(|alarm| alarm.name.clone());
         if let Some(name) = selected_name {
             app.alarms_state.current_alarm = Some(name);
-            app.alarms_state.metrics_loading = true;
-            app.alarms_state.detail_tab = crate::app::AlarmDetailTab::Details;
+            crate::cw::alarm_inventory::enter(app);
             app.view_mode = ViewMode::Detail;
             app.update_current_tab_breadcrumb();
         }
@@ -177,7 +170,7 @@ pub fn alarms_collapse_row(app: &mut App) {
 /// GoBack: leave alarm detail, return to list.
 pub fn alarms_go_back(app: &mut App) {
     app.alarms_state.current_alarm = None;
-    app.alarms_state.metric_data.clear();
+    app.alarms_state.metrics = None;
     app.view_mode = ViewMode::List;
     app.update_current_tab_breadcrumb();
 }
@@ -187,11 +180,6 @@ pub fn alarms_go_back_list(app: &mut App) {
     if app.alarms_state.table.has_expanded_item() {
         app.alarms_state.table.collapse();
     }
-}
-
-/// Refresh: mark metrics as loading to trigger a reload.
-pub fn alarms_refresh(app: &mut App) {
-    app.alarms_state.metrics_loading = true;
 }
 
 pub fn alarms_column_selector_max(app: &App) -> usize {

@@ -2935,7 +2935,7 @@ impl App {
             Service::EventBridgeEventBuses => parts.extend(crate::eventbridge::breadcrumb(self)),
             Service::Ec2LoadBalancers => parts.extend(crate::elb::load_balancers::breadcrumb(self)),
             Service::Ec2TargetGroups => parts.extend(crate::elb::target_groups::breadcrumb(self)),
-            Service::VpcSubnets => parts.extend(crate::vpc::subnets::breadcrumb()),
+            Service::VpcSubnets => parts.extend(crate::vpc::subnets::breadcrumb(self)),
             Service::VpcSecurityGroups => {
                 parts.extend(crate::vpc::security_groups::breadcrumb(self))
             }

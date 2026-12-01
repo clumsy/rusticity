@@ -74,7 +74,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::Ec2LoadBalancers => Ok(load_balancers(app)),
         Service::Ec2TargetGroups => Ok(target_groups(app)),
         // Flat Region lists, never a row.
-        Service::VpcSubnets => Ok(Some(view("ec2 describe-subnets", json!({}), None, None))),
+        Service::VpcSubnets => Ok(Some(subnets(app))),
         // The query on screen, in the tab's Region.
         Service::ResourceExplorerResources => {
             let (operation, input) = crate::resource_explorer::cli_target(app);
@@ -375,6 +375,36 @@ fn load_balancers(app: &App) -> Option<Target> {
         Tab::Tags => ("elbv2 describe-tags", json!({ "ResourceArns": [arn] })),
     };
     Some(view(operation, input, None, None))
+}
+
+// Subnets table → describe-subnets. Entered subnet: Route table → the route
+// tables of its VPC, Network ACL → its network ACL, Tags → the subnet itself.
+fn subnets(app: &App) -> Target {
+    use crate::vpc::subnets::Tab;
+    let Some(subnet) = app.subnets_state.view.as_ref() else {
+        return view("ec2 describe-subnets", json!({}), None, None);
+    };
+    let id = &subnet.source.subnet_id;
+    match subnet.tab {
+        Tab::RouteTable => view(
+            "ec2 describe-route-tables",
+            json!({ "Filters": [{ "Name": "vpc-id", "Values": [subnet.source.vpc_id] }] }),
+            None,
+            None,
+        ),
+        Tab::NetworkAcl => view(
+            "ec2 describe-network-acls",
+            json!({ "Filters": [{ "Name": "association.subnet-id", "Values": [id] }] }),
+            None,
+            None,
+        ),
+        Tab::Tags => view(
+            "ec2 describe-subnets",
+            json!({ "SubnetIds": [id] }),
+            None,
+            None,
+        ),
+    }
 }
 
 // NAT gateways table → describe-nat-gateways. Entered gateway: every tab →

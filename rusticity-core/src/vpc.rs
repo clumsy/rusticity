@@ -9,10 +9,12 @@ mod gateways;
 mod nat_gateway;
 mod route_table;
 mod security_group;
+mod subnet;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
+pub use subnet::{NetworkAclRule, SubnetDetail};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Vpc {

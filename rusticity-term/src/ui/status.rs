@@ -126,6 +126,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "target group details"
         }
         Service::Ec2TargetGroups => "target groups",
+        Service::VpcSubnets if app.subnets_state.view.is_some() => "subnet details",
         Service::VpcSubnets => "subnets",
         Service::VpcSecurityGroups if app.security_groups_state.view.is_some() => {
             "security group details"
@@ -380,12 +381,14 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::elb::detail_active(app)
             || crate::vpc::security_groups::detail_active(app)
             || crate::vpc::route_tables::detail_active(app)
-            || crate::vpc::nat_gateways::detail_active(app))
+            || crate::vpc::nat_gateways::detail_active(app)
+            || crate::vpc::subnets::detail_active(app))
     {
         let mut hints = first_hint("⇤⇥", "tabs");
         if let Some(label) = crate::rds::detail::table_focus_hint(app)
             .or_else(|| crate::ec2::detail::table_focus_hint(app))
             .or_else(|| crate::vpc::route_tables::table_focus_hint(app))
+            .or_else(|| crate::vpc::subnets::table_focus_hint(app))
         {
             hints.extend(hint("f/F", label));
         }

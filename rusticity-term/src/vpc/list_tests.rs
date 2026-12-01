@@ -155,7 +155,7 @@ fn subnets_show_console_columns_ordered_by_subnet_id() {
 }
 
 #[test]
-fn every_subnet_column_is_in_preferences_and_enter_expands_all_fields() {
+fn every_subnet_column_is_in_preferences_and_expanding_shows_all_fields() {
     let mut app = app(Service::VpcSubnets);
     let model = bindings::model_for(&app, Service::VpcSubnets);
     let column = |id: &str| model.columns().find(|c| c.id == id).unwrap().visible;
@@ -191,7 +191,7 @@ fn every_subnet_column_is_in_preferences_and_enter_expands_all_fields() {
     );
     assert!(column("Subnet ID") && !column("Owner ID") && !column("Enable DNS64"));
     app.subnets_state.list.rows.items[1].network_border_group = "us-east-2".into();
-    press(&mut app, KeyCode::Enter);
+    app.handle_action(Action::ExpandRow);
     assert_eq!(app.subnets_state.list.rows.expanded_item, Some(0));
     let text = screen(&app);
     assert!(text.contains("Network border group: us-east-2"), "{text}");

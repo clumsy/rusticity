@@ -199,6 +199,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-tags",
     "ec2 describe-security-groups",
     "ec2 describe-route-tables",
+    "ec2 describe-network-acls",
     "ec2 describe-internet-gateways",
     "ec2 describe-nat-gateways",
     "elbv2 describe-load-balancers",

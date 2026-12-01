@@ -76,7 +76,7 @@ fn current(state: Option<&RouteTableAssociationStateCode>) -> bool {
     )
 }
 
-fn route(route: &SdkRoute) -> Route {
+pub(super) fn route(route: &SdkRoute) -> Route {
     let destination = route
         .destination_cidr_block()
         .or(route.destination_ipv6_cidr_block())

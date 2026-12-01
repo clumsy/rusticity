@@ -343,7 +343,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         }
         Service::Ec2LoadBalancers => spec_dyn(crate::elb::load_balancers::table(app)?),
         Service::Ec2TargetGroups => spec_dyn(crate::elb::target_groups::table(app)?),
-        Service::VpcSubnets => spec_dyn(&app.subnets_state.list),
+        Service::VpcSubnets => spec_dyn(crate::vpc::subnets::table(app)),
         Service::VpcSecurityGroups => spec_dyn(crate::vpc::security_groups::table(app)),
         Service::VpcRouteTables => spec_dyn(crate::vpc::route_tables::table(app)),
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
@@ -506,7 +506,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             let table: Option<&mut dyn crate::spec_table::AnyTable> = match service {
                 Service::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
                 Service::Ec2TargetGroups => crate::elb::target_groups::table_mut(app),
-                Service::VpcSubnets => Some(&mut app.subnets_state.list),
+                Service::VpcSubnets => Some(crate::vpc::subnets::table_mut(app)),
                 Service::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
                 Service::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),

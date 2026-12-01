@@ -83,4 +83,6 @@ mod route_table_tests;
 #[cfg(test)]
 mod security_group_tests;
 #[cfg(test)]
+mod subnet_tests;
+#[cfg(test)]
 mod tests;

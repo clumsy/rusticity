@@ -22,7 +22,10 @@ use ratatui::prelude::*;
 
 /// A column: (id and header, cell). Its width fits the header and the rows
 /// on screen; the last visible column takes the remaining space.
-pub(crate) type Spec<T> = &'static [(&'static str, fn(&T) -> String)];
+pub(crate) type Spec<T> = &'static [Cell<T>];
+
+/// A column id and how a row reads under it.
+pub(crate) type Cell<T> = (&'static str, fn(&T) -> String);
 
 /// One table with its filter focus and visible columns.
 pub(crate) struct Table<T: 'static> {
@@ -43,6 +46,8 @@ pub(crate) struct Table<T: 'static> {
     dropdowns: Vec<Dropdown>,
     /// The rows are the first part of a larger result.
     pub(crate) partial: bool,
+    /// Columns that sort by a key other than the text they show.
+    sort_keys: Vec<Cell<T>>,
     spec: Spec<T>,
 }
 
@@ -70,8 +75,16 @@ impl<T: 'static> Table<T> {
             query: false,
             dropdowns: Vec::new(),
             partial: false,
+            sort_keys: Vec::new(),
             spec,
         }
+    }
+
+    /// Sort `column` by `key` instead of the text it shows, such as the
+    /// default network ACL rule `*`, which comes after every number.
+    pub(crate) fn sorting(mut self, column: &'static str, key: fn(&T) -> String) -> Self {
+        self.sort_keys.push((column, key));
+        self
     }
 
     /// The filter text is a query for the service: rows are never matched
@@ -203,11 +216,16 @@ impl<T: 'static> Table<T> {
                         .is_some_and(|text| text(row).to_lowercase().contains(&filter))
             })
             .collect();
-        let spec = self.spec;
+        let (spec, keys) = (self.spec, &self.sort_keys);
         crate::sort::apply(&mut rows, self.order(), |row, id| {
-            spec.iter()
-                .find(|(name, ..)| *name == id)
-                .map(|(_, cell)| cell(row))
+            keys.iter()
+                .find(|(name, _)| *name == id)
+                .map(|(_, key)| key(row))
+                .or_else(|| {
+                    spec.iter()
+                        .find(|(name, ..)| *name == id)
+                        .map(|(_, cell)| cell(row))
+                })
                 .unwrap_or_default()
         });
         rows

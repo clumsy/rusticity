@@ -508,7 +508,7 @@ pub(crate) async fn rules(
 }
 
 /// `tcp` -> `TCP`, `-1` -> `All`.
-fn protocol(raw: &str) -> String {
+pub(crate) fn protocol(raw: &str) -> String {
     match raw {
         "-1" => "All".into(),
         "icmpv6" => "ICMPv6".into(),
@@ -518,7 +518,7 @@ fn protocol(raw: &str) -> String {
 
 /// `tcp`, `udp`, `icmp`, `icmpv6` or `-1`, whether the API named the
 /// protocol or numbered it.
-fn protocol_name(raw: &str) -> &str {
+pub(crate) fn protocol_name(raw: &str) -> &str {
     match raw {
         "6" => "tcp",
         "17" => "udp",
@@ -531,12 +531,19 @@ fn protocol_name(raw: &str) -> &str {
 /// `22`, `0 - 65535`, or `All` for every port. An ICMP rule holds the type
 /// and code instead; a code of -1 is every code of that type.
 fn port_range(rule: &SecurityGroupRule) -> String {
-    let icmp = matches!(
-        protocol_name(rule.ip_protocol().unwrap_or_default()),
-        "icmp" | "icmpv6"
-    );
-    match (rule.from_port(), rule.to_port()) {
-        _ if rule.ip_protocol() == Some("-1") => "All".into(),
+    port_range_of(
+        rule.ip_protocol().unwrap_or_default(),
+        rule.from_port(),
+        rule.to_port(),
+    )
+}
+
+/// [`port_range`] of a protocol and its port range (ICMP: type and code),
+/// shared with network ACL entries.
+pub(crate) fn port_range_of(protocol: &str, from: Option<i32>, to: Option<i32>) -> String {
+    let icmp = matches!(protocol_name(protocol), "icmp" | "icmpv6");
+    match (from, to) {
+        _ if protocol == "-1" => "All".into(),
         (Some(-1), _) | (None, _) => "All".into(),
         (Some(from), Some(-1)) if icmp => from.to_string(),
         (Some(from), Some(to)) if from == to => from.to_string(),
@@ -547,7 +554,16 @@ fn port_range(rule: &SecurityGroupRule) -> String {
 
 /// The console rule type of a protocol and port range.
 fn rule_type(rule: &SecurityGroupRule) -> String {
-    let (from, to) = (rule.from_port(), rule.to_port());
+    rule_type_of(
+        rule.ip_protocol().unwrap_or_default(),
+        rule.from_port(),
+        rule.to_port(),
+    )
+}
+
+/// [`rule_type`] of a protocol and port range, shared with network ACL
+/// entries.
+pub(crate) fn rule_type_of(protocol: &str, from: Option<i32>, to: Option<i32>) -> String {
     let single = |port: i32| from == Some(port) && to == Some(port);
     let every = from.is_none_or(|p| p == -1);
     let known_tcp = [
@@ -575,7 +591,7 @@ fn rule_type(rule: &SecurityGroupRule) -> String {
         (5986, "WinRM-HTTPS"),
     ];
     let all_ports = from == Some(0) && to == Some(65535);
-    match protocol_name(rule.ip_protocol().unwrap_or_default()) {
+    match protocol_name(protocol) {
         "-1" => "All traffic",
         "tcp" if all_ports => "All TCP",
         "udp" if all_ports => "All UDP",

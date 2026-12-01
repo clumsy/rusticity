@@ -50,6 +50,7 @@ enum Source {
     VpcRouteTables,
     VpcInternetGateways,
     VpcNatGateways,
+    VpcNetworkAcls,
     ResourceExplorerResources,
     EventBridge,
 }
@@ -187,6 +188,7 @@ impl Source {
             Service::VpcRouteTables => Self::VpcRouteTables,
             Service::VpcInternetGateways => Self::VpcInternetGateways,
             Service::VpcNatGateways => Self::VpcNatGateways,
+            Service::VpcNetworkAcls => Self::VpcNetworkAcls,
             Service::ResourceExplorerResources => Self::ResourceExplorerResources,
             _ => return None,
         })
@@ -388,6 +390,7 @@ impl Source {
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
             | Self::VpcNatGateways
+            | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources => {
                 // Panes carry no columns.
                 let Some(table) = spec_table_of(app, self) else {
@@ -513,6 +516,7 @@ impl Source {
             Self::VpcRouteTables => crate::vpc::route_tables::table(app).page_size(),
             Self::VpcInternetGateways => app.internet_gateways_state.list.rows.page_size,
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
+            Self::VpcNetworkAcls => app.network_acls_state.list.rows.page_size,
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
             Self::RdsInstanceDetails => rds_detail(app).active_table().rows.page_size,
             Self::Ec2InstanceDetails => ec2_detail(app).rows.page_size,
@@ -578,6 +582,7 @@ impl Source {
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
             | Self::VpcNatGateways
+            | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources => {
                 if let Some(table) = spec_table_mut(app, self) {
                     table.set_page_size(size);
@@ -642,6 +647,7 @@ impl Source {
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
             | Self::VpcNatGateways
+            | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources => {
                 return spec_table_mut(app, self).map(|t| t.visible_mut())
             }
@@ -663,6 +669,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table(app)),
         Source::VpcInternetGateways => Some(&app.internet_gateways_state.list),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
+        Source::VpcNetworkAcls => Some(&app.network_acls_state.list),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
         _ => crate::elb::target_groups::table(app),
     }
@@ -676,6 +683,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
         Source::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
+        Source::VpcNetworkAcls => Some(&mut app.network_acls_state.list),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
         _ => crate::elb::target_groups::table_mut(app),
     }

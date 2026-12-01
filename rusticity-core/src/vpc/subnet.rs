@@ -10,7 +10,7 @@ use super::{
 };
 use crate::ec2::detail::{port_range_of, protocol, protocol_name, rule_type_of, Section};
 use anyhow::{anyhow, Result};
-use aws_sdk_ec2::types::{Filter, NetworkAcl, NetworkAclEntry, RuleAction};
+use aws_sdk_ec2::types::{Filter, NetworkAcl as SdkNetworkAcl, NetworkAclEntry, RuleAction};
 use std::time::Duration;
 
 /// Bound on each of the reads.
@@ -83,7 +83,7 @@ fn rule(entry: &NetworkAclEntry) -> NetworkAclRule {
 
 /// The inbound and outbound rules of `acl`, each by rule number with the
 /// default rule last, as the ACL evaluates them.
-fn rules(acl: &NetworkAcl) -> (Vec<NetworkAclRule>, Vec<NetworkAclRule>) {
+fn rules(acl: &SdkNetworkAcl) -> (Vec<NetworkAclRule>, Vec<NetworkAclRule>) {
     let mut entries: Vec<&NetworkAclEntry> = acl.entries().iter().collect();
     entries.sort_by_key(|e| e.rule_number().unwrap_or_default());
     let (mut inbound, mut outbound) = (Vec::new(), Vec::new());

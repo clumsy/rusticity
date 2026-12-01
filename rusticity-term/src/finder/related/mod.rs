@@ -51,6 +51,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::VpcRouteTables
         | Service::VpcInternetGateways
         | Service::VpcNatGateways
+        | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => None,
         // ── Services with explicit detail parent tracking ──
         Service::DynamoDbTables => {

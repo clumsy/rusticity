@@ -88,6 +88,12 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
+        Service::VpcNetworkAcls => Ok(Some(view(
+            "ec2 describe-network-acls",
+            json!({}),
+            None,
+            None,
+        ))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
         Service::EfsFileSystems => efs(app),

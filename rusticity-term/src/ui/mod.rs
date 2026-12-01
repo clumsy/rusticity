@@ -788,6 +788,7 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
         Service::VpcRouteTables => crate::vpc::route_tables::render(frame, app, area),
         Service::VpcInternetGateways => crate::vpc::internet_gateways::render(frame, app, area),
         Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
+        Service::VpcNetworkAcls => crate::vpc::network_acls::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
         Service::StepFunctionsStateMachines => {
             stepfunctions::render_state_machines(frame, app, area)
@@ -1282,6 +1283,7 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
         Service::VpcRouteTables => crate::vpc::route_tables::render(frame, app, area),
         Service::VpcInternetGateways => crate::vpc::internet_gateways::render(frame, app, area),
         Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
+        Service::VpcNetworkAcls => crate::vpc::network_acls::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
         Service::StepFunctionsStateMachines => {
             stepfunctions::render_state_machines(frame, app, area)

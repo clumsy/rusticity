@@ -4,6 +4,7 @@ pub mod internet_gateways;
 pub mod inventory;
 pub(crate) mod list;
 pub mod nat_gateways;
+pub mod network_acls;
 pub mod route_tables;
 pub mod security_groups;
 pub mod subnets;
@@ -78,6 +79,8 @@ mod gateway_tests;
 mod list_tests;
 #[cfg(test)]
 mod nat_gateway_tests;
+#[cfg(test)]
+mod network_acl_tests;
 #[cfg(test)]
 mod route_table_tests;
 #[cfg(test)]

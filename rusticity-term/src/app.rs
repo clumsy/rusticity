@@ -162,6 +162,7 @@ pub struct App {
     pub route_tables_state: crate::vpc::route_tables::State,
     pub internet_gateways_state: crate::vpc::internet_gateways::State,
     pub nat_gateways_state: crate::vpc::nat_gateways::State,
+    pub network_acls_state: crate::vpc::network_acls::State,
     pub resource_explorer_state: crate::resource_explorer::State,
     pub stepfunctions_state: crate::ui::stepfunctions::State,
     pub ec2_state: Ec2State,
@@ -402,6 +403,7 @@ pub enum Service {
     VpcRouteTables,
     VpcInternetGateways,
     VpcNatGateways,
+    VpcNetworkAcls,
     ResourceExplorerResources,
     Ec2Instances,
     Ec2LoadBalancers,
@@ -442,6 +444,7 @@ impl Service {
             Service::VpcRouteTables => "VPC › Route tables",
             Service::VpcInternetGateways => "VPC › Internet gateways",
             Service::VpcNatGateways => "VPC › NAT gateways",
+            Service::VpcNetworkAcls => "VPC › Network ACLs",
             Service::ResourceExplorerResources => "Resource Explorer › Resources",
             Service::Ec2Instances => "EC2 › Instances",
             Service::Ec2LoadBalancers => "EC2 › Load balancers",
@@ -699,6 +702,7 @@ impl App {
             route_tables_state: Default::default(),
             internet_gateways_state: Default::default(),
             nat_gateways_state: Default::default(),
+            network_acls_state: Default::default(),
             resource_explorer_state: Default::default(),
             stepfunctions_state: crate::ui::stepfunctions::State::default(),
             ec2_state: Ec2State::default(),
@@ -1010,6 +1014,7 @@ impl App {
             || crate::vpc::route_tables::handle_action(self, &action)
             || crate::vpc::internet_gateways::handle_action(self, &action)
             || crate::vpc::nat_gateways::handle_action(self, &action)
+            || crate::vpc::network_acls::handle_action(self, &action)
             || crate::resource_explorer::handle_action(self, &action)
         {
             return;
@@ -2944,6 +2949,7 @@ impl App {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())
             }
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
+            Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb()),
             Service::ResourceExplorerResources => {
                 parts.extend(crate::resource_explorer::breadcrumb())
             }
@@ -3052,6 +3058,7 @@ impl App {
             Service::VpcRouteTables => crate::vpc::route_tables::console_url(self),
             Service::VpcInternetGateways => crate::vpc::internet_gateways::console_url(self),
             Service::VpcNatGateways => crate::vpc::nat_gateways::console_url(self),
+            Service::VpcNetworkAcls => crate::vpc::network_acls::console_url(self),
             Service::ResourceExplorerResources => crate::resource_explorer::console_url(self),
             Service::DynamoDbTables => ddb_actions::console_url(self),
             Service::LambdaFunctions => crate::lambda::functions::console_url(self),
@@ -4162,6 +4169,7 @@ impl App {
                     "VPC › Route tables" => Service::VpcRouteTables,
                     "VPC › Internet gateways" => Service::VpcInternetGateways,
                     "VPC › NAT gateways" => Service::VpcNatGateways,
+                    "VPC › Network ACLs" => Service::VpcNetworkAcls,
                     "Resource Explorer › Resources" => Service::ResourceExplorerResources,
                     "DynamoDB › Tables" => Service::DynamoDbTables,
                     "IAM › Users" => Service::IamUsers,
@@ -5350,6 +5358,7 @@ impl ServicePickerState {
                 "VPC › Route tables",
                 "VPC › Internet gateways",
                 "VPC › NAT gateways",
+                "VPC › Network ACLs",
                 "VPC › Security groups",
             ],
         }
@@ -5385,6 +5394,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcRouteTables" => Some(Service::VpcRouteTables),
         "VpcInternetGateways" => Some(Service::VpcInternetGateways),
         "VpcNatGateways" => Some(Service::VpcNatGateways),
+        "VpcNetworkAcls" => Some(Service::VpcNetworkAcls),
         "ResourceExplorerResources" => Some(Service::ResourceExplorerResources),
         "DynamoDbTables" => Some(Service::DynamoDbTables),
         "LambdaFunctions" => Some(Service::LambdaFunctions),

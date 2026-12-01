@@ -1,17 +1,20 @@
 use crate::config::AwsConfig;
 use anyhow::Result;
 use aws_sdk_ec2::types::{
-    AvailabilityZone, Filter, IpPermission, NetworkAcl, RouteTable as SdkRouteTable,
-    SecurityGroup as SdkSecurityGroup, Subnet as SdkSubnet, Tag, Vpc as SdkVpc,
+    AvailabilityZone, Filter, IpPermission, NetworkAcl as SdkNetworkAcl,
+    RouteTable as SdkRouteTable, SecurityGroup as SdkSecurityGroup, Subnet as SdkSubnet, Tag,
+    Vpc as SdkVpc,
 };
 
 mod gateways;
 mod nat_gateway;
+mod network_acl;
 mod route_table;
 mod security_group;
 mod subnet;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};
+pub use network_acl::NetworkAcl;
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
 pub use subnet::{NetworkAclRule, SubnetDetail};
@@ -325,7 +328,7 @@ fn apply_subnet_route_tables(subnets: &mut [Subnet], routes: &[SdkRouteTable]) {
     }
 }
 
-fn apply_subnet_network_acls(subnets: &mut [Subnet], acls: &[NetworkAcl]) {
+fn apply_subnet_network_acls(subnets: &mut [Subnet], acls: &[SdkNetworkAcl]) {
     for subnet in subnets {
         subnet.network_acl = acls
             .iter()
@@ -476,7 +479,7 @@ fn apply_main_route_tables(vpcs: &mut [Vpc], routes: &[SdkRouteTable]) {
     }
 }
 
-fn apply_main_network_acls(vpcs: &mut [Vpc], acls: &[NetworkAcl]) {
+fn apply_main_network_acls(vpcs: &mut [Vpc], acls: &[SdkNetworkAcl]) {
     for vpc in vpcs {
         vpc.main_network_acl = acls
             .iter()
@@ -810,7 +813,7 @@ mod subnet_tests {
                 .build(),
         ];
         let acls = [
-            NetworkAcl::builder()
+            SdkNetworkAcl::builder()
                 .network_acl_id("acl-a")
                 .associations(
                     NetworkAclAssociation::builder()
@@ -823,7 +826,7 @@ mod subnet_tests {
                         .build(),
                 )
                 .build(),
-            NetworkAcl::builder()
+            SdkNetworkAcl::builder()
                 .network_acl_id("acl-c")
                 .associations(
                     NetworkAclAssociation::builder()
@@ -970,17 +973,17 @@ mod property_tests {
                 .build(),
         ];
         let acls = [
-            NetworkAcl::builder()
+            SdkNetworkAcl::builder()
                 .network_acl_id("acl-custom")
                 .vpc_id("vpc-a")
                 .is_default(false)
                 .build(),
-            NetworkAcl::builder()
+            SdkNetworkAcl::builder()
                 .network_acl_id("acl-b")
                 .vpc_id("vpc-b")
                 .is_default(true)
                 .build(),
-            NetworkAcl::builder()
+            SdkNetworkAcl::builder()
                 .network_acl_id("acl-a")
                 .vpc_id("vpc-a")
                 .is_default(true)

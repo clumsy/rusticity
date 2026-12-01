@@ -348,6 +348,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcRouteTables => spec_dyn(crate::vpc::route_tables::table(app)),
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
         Service::VpcNatGateways => spec_dyn(crate::vpc::nat_gateways::table(app)),
+        Service::VpcNetworkAcls => spec_dyn(&app.network_acls_state.list),
         Service::ResourceExplorerResources => spec_dyn(&app.resource_explorer_state.list),
         Service::EventBridgeEventBuses => {
             let state = &app.eventbridge_state;
@@ -502,6 +503,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcRouteTables
         | Service::VpcInternetGateways
         | Service::VpcNatGateways
+        | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => {
             let table: Option<&mut dyn crate::spec_table::AnyTable> = match service {
                 Service::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
@@ -510,6 +512,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
                 Service::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
+                Service::VpcNetworkAcls => Some(&mut app.network_acls_state.list),
                 Service::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
                 _ => Some(crate::vpc::security_groups::table_mut(app)),
             };

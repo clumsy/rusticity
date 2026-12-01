@@ -208,6 +208,11 @@ fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.nat_gateways_state.list.rows.selected,
         ),
         (
+            Service::VpcNetworkAcls,
+            |a| fill(&mut a.network_acls_state.list.rows),
+            |a| a.network_acls_state.list.rows.selected,
+        ),
+        (
             Service::VpcSecurityGroups,
             |a| fill(&mut a.security_groups_state.list.rows),
             |a| a.security_groups_state.list.rows.selected,

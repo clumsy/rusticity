@@ -137,6 +137,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcInternetGateways => "internet gateways",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
+        Service::VpcNetworkAcls => "network ACLs",
         Service::ResourceExplorerResources => "resources",
         Service::SqsQueues
             if app.sqs_state.inventory.status(&app.sqs_state.queues)
@@ -442,6 +443,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcRouteTables
                 | Service::VpcInternetGateways
                 | Service::VpcNatGateways
+                | Service::VpcNetworkAcls
         )
     {
         let mut hints = first_hint("↑↓", "scroll");

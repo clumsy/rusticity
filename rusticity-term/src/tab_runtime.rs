@@ -674,6 +674,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::CloudFormationStacks => crate::cfn::inventory::request(app),
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::request(app),
         Service::CloudTrailEvents => crate::cloudtrail::inventory::request(app),
+        Service::ApiGatewayApis => crate::apig::inventory::request(app),
         _ => {}
     }
 }
@@ -788,6 +789,7 @@ fn is_managed(service: Service) -> bool {
             | Service::CloudFormationStacks
             | Service::CloudWatchAlarms
             | Service::CloudTrailEvents
+            | Service::ApiGatewayApis
     )
 }
 
@@ -848,6 +850,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::FsxFileSystems => app.fsx_state.load_status(),
         Service::CloudFormationStacks => app.cfn_state.load_status(),
         Service::CloudWatchAlarms => app.alarms_state.load_status(),
+        Service::ApiGatewayApis => app.apig_state.load_status(),
         Service::CloudTrailEvents => {
             let state = &app.cloudtrail_state;
             state.inventory.status(&state.table)
@@ -887,6 +890,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::FsxFileSystems(s, _) => s.load_status(),
         Snapshot::CloudFormationStacks(s, _) => s.load_status(),
         Snapshot::CloudWatchAlarms(s, _) => s.load_status(),
+        Snapshot::ApiGatewayApis(s, _) => s.load_status(),
         Snapshot::CloudTrailEvents(s, _) => s.inventory.status(&s.table),
         _ => ReadStatus::Idle,
     }
@@ -921,7 +925,10 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
         Service::SecretsManagerSecrets => {
             crate::secretsmanager::inventory::handle_action(app, action)
         }
-        Service::SqsQueues => crate::sqs::inventory::handle_action(app, action),
+        Service::SqsQueues => {
+            crate::sqs::detail::handle_action(app, action)
+                || crate::sqs::inventory::handle_action(app, action)
+        }
         Service::LambdaFunctions => {
             crate::lambda::detail::handle_action(app, action)
                 || crate::lambda::inventory::handle_action(app, action)
@@ -948,6 +955,10 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
         Service::CloudFormationStacks => crate::cfn::inventory::handle_action(app, action),
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::handle_action(app, action),
         Service::CloudTrailEvents => crate::cloudtrail::inventory::handle_action(app, action),
+        Service::ApiGatewayApis => {
+            crate::apig::detail::handle_action(app, action)
+                || crate::apig::inventory::handle_action(app, action)
+        }
         _ => false,
     }
 }
@@ -1108,7 +1119,10 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
             let inventory = crate::rds::inventory::poll(app).await;
             crate::rds::detail::poll(app).await || inventory
         }
-        Service::SqsQueues => crate::sqs::inventory::poll(app).await,
+        Service::SqsQueues => {
+            let inventory = crate::sqs::inventory::poll(app).await;
+            crate::sqs::detail::poll(app).await || inventory
+        }
         Service::LambdaFunctions => {
             let inventory = crate::lambda::inventory::poll(app).await;
             crate::lambda::detail::poll(app).await || inventory
@@ -1132,6 +1146,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::CloudFormationStacks => crate::cfn::inventory::poll(app).await,
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::poll(app).await,
         Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,
+        Service::ApiGatewayApis => crate::apig::inventory::poll(app).await,
         _ => false,
     }
 }

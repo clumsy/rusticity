@@ -394,11 +394,12 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::Api => {
             app.apig_state.current_api = None;
             app.load_apis().await?;
+            crate::apig::inventory::mark_loaded(app);
             focus!(app.apig_state.apis, id);
         }
         ResourceKind::Queue => {
             app.sqs_state.current_queue = None;
-            ui::sqs::load_sqs_queues(app).await?;
+            ui::sqs::load_sqs_queues(app, &resource.id).await?;
             crate::sqs::inventory::mark_loaded(app);
             focus!(app.sqs_state.queues, name);
             app.sqs_state.queues.selected =

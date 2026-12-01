@@ -69,7 +69,10 @@ macro_rules! inventory_contract {
             }
 
             async fn finish(app: &mut App, result: Result<Vec<$ty>, String>) {
-                assert!(app.$state.inventory.start_for_test(async move { result }));
+                assert!(app
+                    .$state
+                    .inventory
+                    .start_rows_for_test(async move { result }));
                 tokio::task::yield_now().await;
                 assert!(tab_runtime::poll(app).await);
             }
@@ -124,7 +127,7 @@ macro_rules! inventory_contract {
             #[tokio::test]
             async fn esc_cancels_a_busy_read_with_a_retry_hint() {
                 let (mut app, id) = app_with_tab($service);
-                assert!(app.$state.inventory.start_for_test(async {
+                assert!(app.$state.inventory.start_rows_for_test(async {
                     std::future::pending::<Result<Vec<$ty>, String>>().await
                 }));
                 app.handle_action(Action::GoBack);
@@ -140,7 +143,7 @@ macro_rules! inventory_contract {
                 assert!(app
                     .$state
                     .inventory
-                    .start_for_test(async move { rx.await.unwrap() }));
+                    .start_rows_for_test(async move { rx.await.unwrap() }));
                 let second = TabId::new();
                 app.tabs.push(Tab {
                     id: second,

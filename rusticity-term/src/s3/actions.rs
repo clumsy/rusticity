@@ -41,14 +41,14 @@ pub fn is_pagination_focused(app: &App) -> bool {
 
 pub fn page_down_filter_input(app: &mut App) {
     if app.s3_state.input_focus == InputFocus::Pagination {
-        bucket_page_jump(app, true);
+        bucket_page_jump(app, true, Jump::Page);
         app.s3_state.bucket_scroll_offset = app.s3_state.selected_row;
     }
 }
 
 pub fn page_up_filter_input(app: &mut App) {
     if app.s3_state.input_focus == InputFocus::Pagination {
-        bucket_page_jump(app, false);
+        bucket_page_jump(app, false, Jump::Page);
         app.s3_state.bucket_scroll_offset = app.s3_state.selected_row;
     }
 }
@@ -193,7 +193,7 @@ pub fn prev_item(app: &mut App) {
 
 pub fn page_down_normal(app: &mut App) {
     if app.s3_state.current_bucket.is_none() {
-        bucket_page_jump(app, true);
+        bucket_page_jump(app, true, Jump::Rows);
     } else {
         let total_rows = crate::ui::s3::calculate_total_object_rows(app);
         app.s3_state.selected_object = app
@@ -210,7 +210,7 @@ pub fn page_down_normal(app: &mut App) {
 
 pub fn page_up_normal(app: &mut App) {
     if app.s3_state.current_bucket.is_none() {
-        bucket_page_jump(app, false);
+        bucket_page_jump(app, false, Jump::Rows);
     } else {
         app.s3_state.selected_object = app.s3_state.selected_object.saturating_sub(10);
         if app.s3_state.selected_object < app.s3_state.object_scroll_offset {
@@ -221,7 +221,14 @@ pub fn page_up_normal(app: &mut App) {
 
 /// Jump the bucket list selection forward or backward by `page_size` top-level buckets,
 /// ignoring expanded child rows. Keeps `selected_row` on a top-level bucket visual row.
-fn bucket_page_jump(app: &mut App, forward: bool) {
+/// How far a bucket list jump goes.
+#[derive(Clone, Copy)]
+enum Jump {
+    Rows,
+    Page,
+}
+
+fn bucket_page_jump(app: &mut App, forward: bool, jump: Jump) {
     let buckets =
         crate::ui::s3::filtered_buckets(&app.s3_state.buckets.items, &app.s3_state.buckets.filter);
 
@@ -262,11 +269,27 @@ fn bucket_page_jump(app: &mut App, forward: bool) {
         .rposition(|&r| r <= cur_row)
         .unwrap_or(0);
 
-    let page = 10usize;
-    let target_idx = if forward {
-        (cur_idx + page).min(buckets.len() - 1)
-    } else {
-        cur_idx.saturating_sub(page)
+    let target_idx = match jump {
+        // Ctrl+D / Ctrl+U: ten buckets, as ten rows in other tables.
+        Jump::Rows => {
+            if forward {
+                (cur_idx + 10).min(buckets.len() - 1)
+            } else {
+                cur_idx.saturating_sub(10)
+            }
+        }
+        // The pagination control: the first bucket of the next or previous
+        // page, as the paginator counts pages.
+        Jump::Page => {
+            let page = app.s3_state.buckets.page_size.value().max(1);
+            let last_page_start = (buckets.len() - 1) / page * page;
+            let current_page_start = cur_idx / page * page;
+            if forward {
+                (current_page_start + page).min(last_page_start)
+            } else {
+                current_page_start.saturating_sub(page)
+            }
+        }
     };
 
     let target_row = bucket_start_rows[target_idx];

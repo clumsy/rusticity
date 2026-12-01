@@ -11,6 +11,7 @@ pub fn init(i18n: &mut HashMap<String, String>) {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Default))]
 pub struct Key {
     pub key_id: String,
     pub key_arn: String,

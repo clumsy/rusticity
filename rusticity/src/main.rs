@@ -85,7 +85,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
             || app.cfn_state.detail_loading
             || app.s3_state.sync_pending
             || app.lambda_state.table.loading
-            || app.apig_state.apis.loading
             || app.sns_state.topics.loading
             || app.kms_state.detail.busy()
             || app.sns_state.subscriptions.busy()
@@ -217,7 +216,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // not by the generic CloudWatch refresh/reconnect path.
                         let items_view = app.current_service == Service::DynamoDbTables
                             && is_items_tab(&app);
-                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcNatGateways | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents);
+                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcNatGateways | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis);
                         // This loader only refreshes CloudWatch Logs views. Every other
                         // service refreshes through its own handler; running this for
                         // them reloaded log groups (KMS Ctrl+R did that).
@@ -307,121 +306,14 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
 
                         // SQS queues load as a tab-owned background read (tab_runtime).
 
-                        // Load Lambda triggers when viewing queue detail on triggers tab
-                        if app.current_service == Service::SqsQueues
-                            && app.sqs_state.current_queue.is_some()
-                            && app.sqs_state.detail_tab == rusticity_term::ui::sqs::QueueDetailTab::LambdaTriggers
-                            && app.sqs_state.triggers.loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(queue_url) = &app.sqs_state.current_queue.clone() {
-                                if let Err(e) = rusticity_term::ui::sqs::load_lambda_triggers(&mut app, queue_url).await {
-                                    app.error_message = Some(format!("Failed to load Lambda triggers: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.sqs_state.triggers.loading = false;
-                        }
+                        // SQS queue detail tabs load as tab-owned background reads
+                        // (tab_runtime).
 
-                        // Load API Gateway routes when viewing API detail
-                        if app.current_service == Service::ApiGatewayApis
-                            && app.apig_state.current_api.is_some()
-                            && app.apig_state.routes.loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(api) = &app.apig_state.current_api.clone() {
-                                // Only load routes for HTTP/WebSocket APIs (v2), not REST APIs (v1)
-                                let protocol = api.protocol_type.to_uppercase();
-                                if protocol == "HTTP" || protocol == "WEBSOCKET" {
-                                    if let Err(e) = rusticity_term::ui::apig::load_routes(&mut app, &api.id).await {
-                                        app.error_message = Some(format!("Failed to load routes: {:#}", e));
-                                        app.error_scroll = 0;
-                                        app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                    }
-                                } else {
-                                    // REST APIs don't have routes - show message
-                                    app.apig_state.routes.items.clear();
-                                }
-                            }
-                            app.apig_state.routes.loading = false;
-                        }
-
-                        // Load API Gateway resources for REST APIs
-                        if app.current_service == Service::ApiGatewayApis
-                            && app.apig_state.current_api.is_some()
-                            && app.apig_state.resources.loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(api) = &app.apig_state.current_api.clone() {
-                                let protocol = api.protocol_type.to_uppercase();
-                                if protocol == "REST" {
-                                    if let Err(e) = rusticity_term::ui::apig::load_resources(&mut app, &api.id).await {
-                                        app.error_message = Some(format!("Failed to load resources: {:#}", e));
-                                        app.error_scroll = 0;
-                                        app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                    }
-                                } else {
-                                    app.apig_state.resources.items.clear();
-                                }
-                            }
-                            app.apig_state.resources.loading = false;
-                        }
-
-                        // Load metrics when viewing queue detail on monitoring tab
-                        if app.current_service == Service::SqsQueues
-                            && app.sqs_state.current_queue.is_some()
-                            && app.sqs_state.detail_tab == rusticity_term::ui::sqs::QueueDetailTab::Monitoring
-                            && app.sqs_state.metrics_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(queue) = app.sqs_state.queues.items.iter().find(|q| Some(&q.url) == app.sqs_state.current_queue.as_ref()) {
-                                let queue_name = queue.name.clone();
-                                if let Err(e) = rusticity_term::ui::sqs::load_metrics(&mut app, &queue_name).await {
-                                    app.error_message = Some(format!("Failed to load metrics: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.sqs_state.metrics_loading = false;
-                        }
+                        // API Gateway APIs and the tree of an entered API load as
+                        // tab-owned background reads (tab_runtime).
 
                         // EFS detail tabs load as tab-owned background reads
                         // (tab_runtime).
-
-                        // Load EventBridge Pipes when tab is switched
-                        if app.current_service == Service::SqsQueues
-                            && app.sqs_state.current_queue.is_some()
-                            && app.sqs_state.detail_tab == rusticity_term::ui::sqs::QueueDetailTab::EventBridgePipes
-                            && app.sqs_state.pipes.loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(queue_url) = &app.sqs_state.current_queue.clone() {
-                                if let Err(e) = rusticity_term::ui::sqs::load_pipes(&mut app, queue_url).await {
-                                    app.error_message = Some(format!("Failed to load EventBridge Pipes: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.sqs_state.pipes.loading = false;
-                        }
-
-                        // Load Tags when tab is switched
-                        if app.current_service == Service::SqsQueues
-                            && app.sqs_state.current_queue.is_some()
-                            && app.sqs_state.detail_tab == rusticity_term::ui::sqs::QueueDetailTab::Tagging
-                            && app.sqs_state.tags.loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(queue_url) = &app.sqs_state.current_queue.clone() {
-                                if let Err(e) = rusticity_term::ui::sqs::load_tags(&mut app, queue_url).await {
-                                    app.error_message = Some(format!("Failed to load tags: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.sqs_state.tags.loading = false;
-                        }
 
                         // Load CloudWatch Log Group tags when tab is switched
                         if app.current_service == Service::CloudWatchLogGroups
@@ -600,21 +492,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
 
                         // The FSx Backups tab loads as a tab-owned background read
                         // (tab_runtime).
-
-                        // Load API Gateway APIs when service is switched to, empty, or loading
-                        if app.service_selected && app.current_service == Service::ApiGatewayApis
-                            && ((!prev_service_selected || opened_new_tab || prev_service != Service::ApiGatewayApis)
-                                || app.apig_state.apis.loading)
-                        {
-                            app.apig_state.apis.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = app.load_apis().await {
-                                app.error_message = Some(format!("Failed to load APIs: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.apig_state.apis.loading = false;
-                        }
 
                         // Lambda functions, their versions, aliases and metrics, and
                         // Lambda applications load as tab-owned background reads

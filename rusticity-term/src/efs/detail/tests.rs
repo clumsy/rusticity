@@ -116,7 +116,7 @@ async fn leaving_a_tab_drops_its_rows_and_coming_back_reads_again() {
     show(&mut app, DetailTab::Network);
     show(&mut app, DetailTab::Replication);
     show(&mut app, DetailTab::MeteredSize);
-    assert!(poll(&mut app).await, "the read and its rows go");
+    // Leaving drops the read and its rows at once, before any poll.
     assert!(app.efs_state.tab_read.is_none());
     assert!(app.efs_state.access_points.items.is_empty());
 

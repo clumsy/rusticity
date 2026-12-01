@@ -103,7 +103,7 @@ async fn backups_show_only_a_fresh_read_of_the_file_system() {
 
     // Leaving the tab drops the rows; coming back reads again.
     crate::fsx::actions::next_detail_tab(&mut app);
-    assert!(poll(&mut app).await);
+    // Leaving drops the read and its rows at once, before any poll.
     assert!(app.fsx_state.backups.items.is_empty());
     assert!(app.fsx_state.backups_read.is_none());
 }

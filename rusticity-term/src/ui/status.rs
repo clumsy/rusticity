@@ -135,6 +135,12 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcInternetGateways => "internet gateways",
         Service::VpcNatGateways => "NAT gateways",
         Service::ResourceExplorerResources => "resources",
+        Service::SqsQueues
+            if app.sqs_state.inventory.status(&app.sqs_state.queues)
+                == crate::async_read::ReadStatus::Ready =>
+        {
+            crate::sqs::detail::label(app)
+        }
         Service::SqsQueues => "SQS queues",
         Service::LambdaFunctions => crate::lambda::detail::label(&app.lambda_state),
         Service::LambdaApplications => "Lambda applications",
@@ -147,6 +153,10 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "metrics"
         }
         Service::CloudWatchAlarms => "CloudWatch alarms",
+        Service::ApiGatewayApis if app.apig_state.current_api.is_some() => {
+            crate::apig::detail::label(&app.apig_state)
+        }
+        Service::ApiGatewayApis => "APIs",
         Service::EfsFileSystems
             if app.efs_state.inventory.status(&app.efs_state.file_systems)
                 == crate::async_read::ReadStatus::Ready =>
@@ -721,7 +731,6 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         || app.ecr_state.repositories.loading
         || app.cfn_state.table.loading
         || app.lambda_state.table.loading
-        || app.apig_state.apis.loading
         || app.efs_state.file_systems.loading
         || app.sqs_state.queues.loading;
 

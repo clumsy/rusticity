@@ -1,0 +1,280 @@
+//! Every list with a pagination control in its filter line pages with Left
+//! and Right once that control has focus (`i`, then Tab until it does),
+//! exactly as the keymap maps Left to PageUp and Right to PageDown there.
+use crate::{
+    app::{App, Service},
+    keymap::{handle_key, Action, Mode},
+    table::TableState,
+};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// Three pages at the default page size of 50.
+const ROWS: usize = 120;
+const PAGE: usize = 50;
+
+fn fill<T: Default>(table: &mut TableState<T>) {
+    table.items = (0..ROWS).map(|_| T::default()).collect();
+}
+
+type Seed = fn(&mut App);
+type Selected = fn(&App) -> usize;
+
+fn cases() -> Vec<(Service, Seed, Selected)> {
+    vec![
+        (
+            Service::AcmCertificates,
+            |a| fill(&mut a.acm_state.certificates),
+            |a| a.acm_state.certificates.selected,
+        ),
+        (
+            Service::ApiGatewayApis,
+            |a| fill(&mut a.apig_state.apis),
+            |a| a.apig_state.apis.selected,
+        ),
+        (
+            Service::EventBridgeEventBuses,
+            |a| fill(&mut a.eventbridge_state.buses.rows),
+            |a| a.eventbridge_state.buses.rows.selected,
+        ),
+        (
+            Service::CloudWatchLogGroups,
+            |a| {
+                a.log_groups_state.log_groups.items = (0..ROWS)
+                    .map(|i| rusticity_core::LogGroup {
+                        name: format!("/group/{i:03}"),
+                        creation_time: None,
+                        stored_bytes: None,
+                        retention_days: None,
+                        log_class: None,
+                        arn: None,
+                        log_group_arn: None,
+                        deletion_protection_enabled: None,
+                        kms_key_id: None,
+                        metric_filter_count: None,
+                    })
+                    .collect()
+            },
+            |a| a.log_groups_state.log_groups.selected,
+        ),
+        (
+            Service::CloudWatchAlarms,
+            |a| fill(&mut a.alarms_state.table),
+            |a| a.alarms_state.table.selected,
+        ),
+        (
+            Service::CloudTrailEvents,
+            |a| fill(&mut a.cloudtrail_state.table),
+            |a| a.cloudtrail_state.table.selected,
+        ),
+        (
+            Service::CloudFormationStacks,
+            |a| fill(&mut a.cfn_state.table),
+            |a| a.cfn_state.table.selected,
+        ),
+        (
+            Service::Ec2Instances,
+            |a| fill(&mut a.ec2_state.table),
+            |a| a.ec2_state.table.selected,
+        ),
+        (
+            Service::Ec2LoadBalancers,
+            |a| fill(&mut a.load_balancers_state.list.rows),
+            |a| a.load_balancers_state.list.rows.selected,
+        ),
+        (
+            Service::Ec2TargetGroups,
+            |a| fill(&mut a.target_groups_state.list.rows),
+            |a| a.target_groups_state.list.rows.selected,
+        ),
+        (
+            Service::EcrRepositories,
+            |a| fill(&mut a.ecr_state.repositories),
+            |a| a.ecr_state.repositories.selected,
+        ),
+        (
+            Service::IamUsers,
+            |a| fill(&mut a.iam_state.users),
+            |a| a.iam_state.users.selected,
+        ),
+        (
+            Service::IamRoles,
+            |a| fill(&mut a.iam_state.roles),
+            |a| a.iam_state.roles.selected,
+        ),
+        (
+            Service::IamUserGroups,
+            |a| fill(&mut a.iam_state.groups),
+            |a| a.iam_state.groups.selected,
+        ),
+        (
+            Service::KmsKeys,
+            |a| {
+                fill(&mut a.kms_state.keys);
+                // Rows of the tab on screen.
+                let manager = match a.kms_state.tab {
+                    crate::ui::kms::Tab::AwsManaged => "Aws",
+                    crate::ui::kms::Tab::CustomerManaged => "Customer",
+                };
+                for key in &mut a.kms_state.keys.items {
+                    key.key_manager = manager.into();
+                }
+            },
+            |a| a.kms_state.keys.selected,
+        ),
+        (
+            Service::EfsFileSystems,
+            |a| fill(&mut a.efs_state.file_systems),
+            |a| a.efs_state.file_systems.selected,
+        ),
+        (
+            Service::FsxFileSystems,
+            |a| fill(&mut a.fsx_state.file_systems),
+            |a| a.fsx_state.file_systems.selected,
+        ),
+        (
+            Service::DynamoDbTables,
+            |a| fill(&mut a.dynamodb_state.tables),
+            |a| a.dynamodb_state.tables.selected,
+        ),
+        (
+            Service::LambdaFunctions,
+            |a| fill(&mut a.lambda_state.table),
+            |a| a.lambda_state.table.selected,
+        ),
+        (
+            Service::LambdaApplications,
+            |a| fill(&mut a.lambda_application_state.table),
+            |a| a.lambda_application_state.table.selected,
+        ),
+        (
+            Service::RdsInstances,
+            |a| fill(&mut a.rds_state.instances),
+            |a| a.rds_state.instances.selected,
+        ),
+        (
+            Service::ResourceExplorerResources,
+            |a| fill(&mut a.resource_explorer_state.list.rows),
+            |a| a.resource_explorer_state.list.rows.selected,
+        ),
+        (
+            Service::S3Buckets,
+            |a| fill(&mut a.s3_state.buckets),
+            // The bucket list moves its own row cursor.
+            |a| a.s3_state.selected_row,
+        ),
+        (
+            Service::SecretsManagerSecrets,
+            |a| fill(&mut a.secretsmanager_state.secrets),
+            |a| a.secretsmanager_state.secrets.selected,
+        ),
+        (
+            Service::StepFunctionsStateMachines,
+            |a| fill(&mut a.stepfunctions_state.machines),
+            |a| a.stepfunctions_state.machines.selected,
+        ),
+        (
+            Service::SnsTopics,
+            |a| fill(&mut a.sns_state.topics),
+            |a| a.sns_state.topics.selected,
+        ),
+        (
+            Service::SqsQueues,
+            |a| fill(&mut a.sqs_state.queues),
+            |a| a.sqs_state.queues.selected,
+        ),
+        (
+            Service::VpcVpcs,
+            |a| fill(&mut a.vpc_state.vpcs),
+            |a| a.vpc_state.vpcs.selected,
+        ),
+        (
+            Service::VpcSubnets,
+            |a| fill(&mut a.subnets_state.list.rows),
+            |a| a.subnets_state.list.rows.selected,
+        ),
+        (
+            Service::VpcRouteTables,
+            |a| fill(&mut a.route_tables_state.list.rows),
+            |a| a.route_tables_state.list.rows.selected,
+        ),
+        (
+            Service::VpcInternetGateways,
+            |a| fill(&mut a.internet_gateways_state.list.rows),
+            |a| a.internet_gateways_state.list.rows.selected,
+        ),
+        (
+            Service::VpcNatGateways,
+            |a| fill(&mut a.nat_gateways_state.list.rows),
+            |a| a.nat_gateways_state.list.rows.selected,
+        ),
+        (
+            Service::VpcSecurityGroups,
+            |a| fill(&mut a.security_groups_state.list.rows),
+            |a| a.security_groups_state.list.rows.selected,
+        ),
+    ]
+}
+
+fn press(app: &mut App, code: KeyCode) {
+    let action = handle_key(KeyEvent::new(code, KeyModifiers::NONE), app.mode)
+        .unwrap_or_else(|| panic!("{code:?} is bound in {:?}", app.mode));
+    app.handle_action(action);
+}
+
+/// `i`, then Tab until Right moves a whole page; Left moves it back.
+fn pages_with_arrows(service: Service, seed: Seed, selected: Selected) -> Result<(), String> {
+    let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+    app.current_service = service;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    seed(&mut app);
+    app.handle_action(Action::StartFilter);
+    if app.mode != Mode::FilterInput {
+        return Err(format!("`i` left the mode at {:?}", app.mode));
+    }
+    for _ in 0..6 {
+        press(&mut app, KeyCode::Tab);
+        let before = selected(&app);
+        press(&mut app, KeyCode::Right);
+        let after = selected(&app);
+        if after == before + PAGE {
+            press(&mut app, KeyCode::Left);
+            return match selected(&app) {
+                back if back == before => Ok(()),
+                back => Err(format!("Left went to row {back}, not back to {before}")),
+            };
+        }
+        if after != before {
+            // Not the pagination control: put the cursor back.
+            press(&mut app, KeyCode::Left);
+        }
+    }
+    Err("Right never moved a whole page".into())
+}
+
+#[test]
+fn left_and_right_page_every_list_from_its_pagination_control() {
+    let failures: Vec<String> = cases()
+        .into_iter()
+        .filter_map(|(service, seed, selected)| {
+            pages_with_arrows(service, seed, selected)
+                .err()
+                .map(|why| format!("{}: {why}", service.name()))
+        })
+        .collect();
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
+fn every_service_picker_list_is_covered() {
+    let cases = cases();
+    let covered: Vec<&str> = cases.iter().map(|(s, _, _)| s.name()).collect();
+    let app = App::new_without_client("test".into(), Some("us-east-1".into()));
+    for name in &app.service_picker.services {
+        // Logs Insights has a query, not a paged list.
+        if *name == "CloudWatch › Logs Insights" {
+            continue;
+        }
+        assert!(covered.contains(name), "{name} has no pagination case");
+    }
+}

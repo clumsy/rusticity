@@ -74,6 +74,7 @@ mod console_url_tests {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Default))]
 pub struct Bucket {
     pub name: String,
     pub region: String,

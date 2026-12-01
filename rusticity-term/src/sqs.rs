@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod detail;
 pub mod inventory;
 pub mod pipe;
 pub mod queue;

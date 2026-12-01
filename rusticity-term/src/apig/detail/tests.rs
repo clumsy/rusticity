@@ -1,0 +1,183 @@
+use super::*;
+use crate::apig::api::RestApi;
+use crate::app::Tab;
+use crate::tab_runtime::{self, TabId};
+use tokio::sync::oneshot;
+
+type Reply = oneshot::Sender<Result<Tree, String>>;
+
+fn api(id: &str, protocol: &str) -> RestApi {
+    RestApi {
+        id: id.into(),
+        name: format!("{id}-api"),
+        description: String::new(),
+        created_date: String::new(),
+        api_key_source: String::new(),
+        endpoint_configuration: String::new(),
+        protocol_type: protocol.into(),
+        disable_execute_api_endpoint: false,
+        status: "AVAILABLE".into(),
+    }
+}
+
+/// An API Gateway tab with `apis` read.
+fn opened(apis: Vec<RestApi>) -> App {
+    let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+    app.tabs.push(Tab {
+        id: TabId::new(),
+        service: Service::ApiGatewayApis,
+        title: "API Gateway › APIs".into(),
+        breadcrumb: "API Gateway › APIs".into(),
+    });
+    app.current_tab = 0;
+    app.current_service = Service::ApiGatewayApis;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    tab_runtime::sync_active(&mut app);
+    app.apig_state.apis.items = apis;
+    crate::apig::inventory::mark_loaded(&mut app);
+    app
+}
+
+/// Keep the read on the entered API and start it with a stand-in for AWS.
+async fn start(app: &mut App) -> Reply {
+    let (id, kind) = shown(&app.apig_state).expect("an entered API");
+    let scope = scope(app, &id, kind);
+    if !app
+        .apig_state
+        .tree_read
+        .as_ref()
+        .is_some_and(|read| read.matches_scope(&scope))
+    {
+        request(app);
+    }
+    let (tx, rx) = oneshot::channel::<Result<Tree, String>>();
+    let read = app.apig_state.tree_read.as_mut().unwrap();
+    let (started, done) = read
+        .drive(&scope, "API read failed", move || async move {
+            rx.await.unwrap().map(Box::new)
+        })
+        .await;
+    assert!(started && !done);
+    tx
+}
+
+async fn settle(app: &mut App) -> bool {
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    poll(app).await
+}
+
+fn screen(app: &App) -> String {
+    use ratatui::{backend::TestBackend, Terminal};
+    let mut terminal = Terminal::new(TestBackend::new(160, 30)).unwrap();
+    terminal
+        .draw(|frame| crate::ui::render(frame, app))
+        .unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
+}
+
+fn route(key: &str) -> Route {
+    Route {
+        route_id: format!("id-{key}"),
+        route_key: key.into(),
+        target: String::new(),
+        authorization_type: "NONE".into(),
+        api_key_required: false,
+        display_name: key.into(),
+        arn: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn the_list_reads_in_the_background() {
+    let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+    app.tabs.push(Tab {
+        id: TabId::new(),
+        service: Service::ApiGatewayApis,
+        title: "API Gateway › APIs".into(),
+        breadcrumb: "API Gateway › APIs".into(),
+    });
+    app.current_service = Service::ApiGatewayApis;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    tab_runtime::sync_active(&mut app);
+    assert!(matches!(
+        app.apig_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    let text = screen(&app);
+    assert!(text.contains("Loading…") && text.contains("Loading APIs"));
+    // Esc cancels the list read and Ctrl+R reads it again.
+    app.handle_action(Action::GoBack);
+    assert_eq!(app.apig_state.load_status(), ReadStatus::Failed);
+    app.handle_action(Action::Refresh);
+    assert!(matches!(
+        app.apig_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+}
+
+#[tokio::test]
+async fn an_entered_api_shows_only_a_fresh_tree() {
+    let mut app = opened(vec![api("http1", "HTTP")]);
+    app.handle_action(Action::Select);
+    let tx = start(&mut app).await;
+    assert!(matches!(
+        app.apig_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    let text = screen(&app);
+    assert!(text.contains("Loading…") && text.contains("Loading routes"));
+    assert!(!text.contains("No routes found"));
+
+    let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
+    tx.send(Ok(Tree::Routes(roots, children))).unwrap();
+    assert!(settle(&mut app).await);
+    assert_eq!(app.apig_state.load_status(), ReadStatus::Ready);
+    assert!(screen(&app).contains("/orders"));
+
+    // Leaving drops the tree; another API reads its own.
+    app.handle_action(Action::GoBack);
+    assert!(poll(&mut app).await);
+    assert!(app.apig_state.routes.items.is_empty());
+    assert!(app.apig_state.tree_read.is_none());
+}
+
+#[tokio::test]
+async fn a_failed_tree_read_never_claims_there_are_no_resources() {
+    let mut app = opened(vec![api("rest1", "REST")]);
+    app.handle_action(Action::Select);
+    let tx = start(&mut app).await;
+    tx.send(Err("TooManyRequestsException".into())).unwrap();
+    assert!(settle(&mut app).await);
+    assert_eq!(app.apig_state.load_status(), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(text.contains("TooManyRequestsException"));
+    assert!(!text.contains("No resources found"));
+}
+
+#[tokio::test]
+async fn esc_cancels_the_tree_read_then_goes_back_and_refresh_reads_again() {
+    let mut app = opened(vec![api("ws1", "WEBSOCKET")]);
+    app.handle_action(Action::Select);
+    let _tx = start(&mut app).await;
+    app.handle_action(Action::GoBack);
+    assert!(app.apig_state.current_api.is_some(), "first Esc cancels");
+    assert!(screen(&app).contains("Cancelled"));
+
+    app.handle_action(Action::Refresh);
+    assert!(matches!(
+        app.apig_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    assert_eq!(app.apig_state.apis.items.len(), 1, "the list rows stay");
+    app.handle_action(Action::GoBack);
+    app.handle_action(Action::GoBack);
+    assert!(app.apig_state.current_api.is_none());
+}

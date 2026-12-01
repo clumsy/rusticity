@@ -220,6 +220,7 @@ pub fn select_item(app: &mut App) {
             app.fsx_state.current_file_system = Some(fs.file_system_id.clone());
             app.fsx_state.detail_tab = DetailTab::NetworkSecurity;
             reset_detail_tables(app);
+            crate::fsx::backups::show(app);
         }
     }
 }
@@ -232,11 +233,13 @@ pub fn go_back(app: &mut App) {
 pub fn next_detail_tab(app: &mut App) {
     app.fsx_state.detail_tab = app.fsx_state.detail_tab.next();
     reset_detail_tables(app);
+    crate::fsx::backups::show(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     app.fsx_state.detail_tab = app.fsx_state.detail_tab.prev();
     reset_detail_tables(app);
+    crate::fsx::backups::show(app);
 }
 
 fn reset_detail_tables(app: &mut App) {

@@ -82,7 +82,12 @@ fn clear(state: &mut State) {
     state.monitoring_scroll = 0;
 }
 
-/// Clear the tab on screen and queue its read.
+/// Clear the tab on screen and queue its read. Input-handler safe: the
+/// tab changed, the page was entered, or what the read covers changed.
+pub(crate) fn show(app: &mut App) {
+    request(app);
+}
+
 fn request(app: &mut App) {
     clear(&mut app.efs_state);
     if let Some((id, kind)) = shown(&app.efs_state) {

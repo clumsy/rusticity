@@ -1,6 +1,5 @@
 use crate::app::{App, ViewMode};
 use crate::common::{CyclicEnum, InputFocus};
-use crate::ui::monitoring::MonitoringState;
 use crate::ui::sqs::{
     filtered_eventbridge_pipes, filtered_lambda_triggers, filtered_subscriptions, filtered_tags,
     QueueDetailTab as SqsQueueDetailTab, FILTER_CONTROLS, SUBSCRIPTION_FILTER_CONTROLS,
@@ -110,9 +109,14 @@ pub fn next_item(app: &mut App) {
             app.sqs_state.subscriptions.next_item(filtered.len());
         }
     } else {
-        let filtered = crate::ui::sqs::visible_queues(app);
-        if !filtered.is_empty() {
-            app.sqs_state.queues.next_item(filtered.len());
+        let shown = crate::ui::sqs::visible_queues(app).len();
+        let selected = app.sqs_state.queues.selected;
+        if shown == 0 || selected >= shown {
+            // Nothing shown yet, or the next page is loading.
+        } else if selected + 1 == shown && crate::sqs::inventory::step_past_end(app) {
+            // Down on the last row read moves onto the next page.
+        } else {
+            app.sqs_state.queues.next_item(shown);
         }
     }
 }
@@ -143,10 +147,9 @@ pub fn prev_item(app: &mut App) {
 pub fn scroll_down_detail(app: &mut App) {
     if app.sqs_state.current_queue.is_some() {
         if app.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring {
-            app.sqs_state
-                .set_monitoring_scroll((app.sqs_state.monitoring_scroll() + 1).min(8));
+            app.sqs_state.monitoring_scroll = (app.sqs_state.monitoring_scroll + 1).min(8);
         } else {
-            let lines = app.sqs_state.policy_document.lines().count();
+            let lines = policy_lines(app);
             let max_scroll = lines.saturating_sub(1);
             app.sqs_state.policy_scroll = (app.sqs_state.policy_scroll + 1).min(max_scroll);
         }
@@ -157,10 +160,9 @@ pub fn scroll_down_detail(app: &mut App) {
 pub fn scroll_down_fast(app: &mut App) {
     if app.sqs_state.current_queue.is_some() {
         if app.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring {
-            app.sqs_state
-                .set_monitoring_scroll((app.sqs_state.monitoring_scroll() + 1).min(8));
+            app.sqs_state.monitoring_scroll = (app.sqs_state.monitoring_scroll + 1).min(8);
         } else {
-            let lines = app.sqs_state.policy_document.lines().count();
+            let lines = policy_lines(app);
             let max_scroll = lines.saturating_sub(1);
             app.sqs_state.policy_scroll = (app.sqs_state.policy_scroll + 10).min(max_scroll);
         }
@@ -171,8 +173,7 @@ pub fn scroll_down_fast(app: &mut App) {
 pub fn scroll_up_fast(app: &mut App) {
     if app.sqs_state.current_queue.is_some() {
         if app.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring {
-            app.sqs_state
-                .set_monitoring_scroll(app.sqs_state.monitoring_scroll().saturating_sub(1));
+            app.sqs_state.monitoring_scroll = app.sqs_state.monitoring_scroll.saturating_sub(1);
         } else {
             app.sqs_state.policy_scroll = app.sqs_state.policy_scroll.saturating_sub(10);
         }
@@ -180,8 +181,15 @@ pub fn scroll_up_fast(app: &mut App) {
 }
 
 pub fn page_down_normal(app: &mut App) {
-    let filtered = crate::ui::sqs::visible_queues(app);
-    app.sqs_state.queues.page_down(filtered.len());
+    let shown = crate::ui::sqs::visible_queues(app).len();
+    let selected = app.sqs_state.queues.selected;
+    if selected >= shown {
+        return; // the next page is loading
+    }
+    if selected + 10 >= shown && crate::sqs::inventory::step_past_end(app) {
+        return;
+    }
+    app.sqs_state.queues.page_down(shown);
 }
 
 pub fn page_up_normal(app: &mut App) {
@@ -190,6 +198,10 @@ pub fn page_up_normal(app: &mut App) {
 
 pub fn go_to_page(app: &mut App, page: usize) {
     let filtered_count = crate::ui::sqs::visible_queues(app).len();
+    let read_pages = filtered_count.div_ceil(app.sqs_state.queues.page_size.value());
+    if page == read_pages + 1 && crate::sqs::inventory::step_past_end(app) {
+        return; // the page after the ones read
+    }
     app.sqs_state.queues.goto_page(page, filtered_count);
 }
 
@@ -245,30 +257,22 @@ pub fn collapse_row(app: &mut App) {
 
 // ── Detail tabs ───────────────────────────────────────────────────────────────
 
+/// The tab read follows the tab on screen (see `crate::sqs::detail`).
 pub fn next_detail_tab(app: &mut App) {
     app.sqs_state.detail_tab = app.sqs_state.detail_tab.next();
-    if app.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring {
-        app.sqs_state.set_metrics_loading(true);
-        app.sqs_state.set_monitoring_scroll(0);
-        app.sqs_state.clear_metrics();
-    } else if app.sqs_state.detail_tab == SqsQueueDetailTab::LambdaTriggers {
-        app.sqs_state.triggers.loading = true;
-    } else if app.sqs_state.detail_tab == SqsQueueDetailTab::EventBridgePipes {
-        app.sqs_state.pipes.loading = true;
-    } else if app.sqs_state.detail_tab == SqsQueueDetailTab::Tagging {
-        app.sqs_state.tags.loading = true;
-    } else if app.sqs_state.detail_tab == SqsQueueDetailTab::SnsSubscriptions {
-        app.sqs_state.subscriptions.loading = true;
-    }
+    crate::sqs::detail::show(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     app.sqs_state.detail_tab = app.sqs_state.detail_tab.prev();
-    if app.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring {
-        app.sqs_state.set_metrics_loading(true);
-        app.sqs_state.set_monitoring_scroll(0);
-        app.sqs_state.clear_metrics();
-    }
+    crate::sqs::detail::show(app);
+}
+
+/// Lines of the access policy on the Queue policies tab.
+fn policy_lines(app: &App) -> usize {
+    app.sqs_state
+        .queue()
+        .map_or(0, |queue| queue.policy.lines().count())
 }
 
 // ── Select / go back ──────────────────────────────────────────────────────────
@@ -278,17 +282,8 @@ pub fn select_item(app: &mut App) {
         let filtered = crate::ui::sqs::visible_queues(app);
         if let Some(queue) = app.sqs_state.queues.get_selected(&filtered) {
             app.sqs_state.current_queue = Some(queue.url.clone());
-            if app.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring {
-                app.sqs_state.metrics_loading = true;
-            } else if app.sqs_state.detail_tab == SqsQueueDetailTab::LambdaTriggers {
-                app.sqs_state.triggers.loading = true;
-            } else if app.sqs_state.detail_tab == SqsQueueDetailTab::EventBridgePipes {
-                app.sqs_state.pipes.loading = true;
-            } else if app.sqs_state.detail_tab == SqsQueueDetailTab::Tagging {
-                app.sqs_state.tags.loading = true;
-            } else if app.sqs_state.detail_tab == SqsQueueDetailTab::SnsSubscriptions {
-                app.sqs_state.subscriptions.loading = true;
-            }
+            app.sqs_state.policy_scroll = 0;
+            crate::sqs::detail::show(app);
         }
     }
 }

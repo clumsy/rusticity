@@ -441,11 +441,7 @@ fn related_app() -> App {
         messages_delayed: String::new(),
         redrive_allow_policy: String::new(),
         redrive_policy: String::new(),
-        redrive_task_id: String::new(),
-        redrive_task_start_time: String::new(),
-        redrive_task_status: String::new(),
-        redrive_task_percent: String::new(),
-        redrive_task_destination: String::new(),
+        policy: String::new(),
     });
     open_related(&mut app);
     app

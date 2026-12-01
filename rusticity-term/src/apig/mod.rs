@@ -1,5 +1,7 @@
 pub mod actions;
 pub mod api;
+pub mod detail;
+pub mod inventory;
 pub mod resource;
 pub mod route;
 use crate::console::{component, ConsoleUrl};

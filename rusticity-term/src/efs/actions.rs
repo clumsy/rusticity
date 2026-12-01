@@ -256,6 +256,7 @@ pub fn select_item(app: &mut App) {
         if let Some(fs) = app.efs_state.file_systems.get_selected(&filtered) {
             app.efs_state.current_file_system = Some(fs.file_system_id.clone());
             app.efs_state.detail_tab = crate::ui::efs::DetailTab::MeteredSize;
+            crate::efs::detail::show(app);
         }
     }
 }
@@ -269,11 +270,13 @@ pub fn go_back(app: &mut App) {
 pub fn next_detail_tab(app: &mut App) {
     use crate::common::CyclicEnum;
     app.efs_state.detail_tab = app.efs_state.detail_tab.next();
+    crate::efs::detail::show(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     use crate::common::CyclicEnum;
     app.efs_state.detail_tab = app.efs_state.detail_tab.prev();
+    crate::efs::detail::show(app);
 }
 
 /// Number of charts in the EFS Monitoring tab; the last scrollable index is

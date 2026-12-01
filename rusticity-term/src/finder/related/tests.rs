@@ -1028,11 +1028,7 @@ fn sqs_queue(name: &str) -> crate::sqs::queue::Queue {
         messages_delayed: "0".to_string(),
         redrive_allow_policy: "-".to_string(),
         redrive_policy: String::new(),
-        redrive_task_id: "-".to_string(),
-        redrive_task_start_time: "-".to_string(),
-        redrive_task_status: "-".to_string(),
-        redrive_task_percent: "-".to_string(),
-        redrive_task_destination: "-".to_string(),
+        policy: String::new(),
     }
 }
 

@@ -130,6 +130,7 @@ mod console_url_tests {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(Default))]
 pub struct IamUser {
     pub user_name: String,
     pub path: String,
@@ -148,6 +149,7 @@ pub struct IamUser {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(Default))]
 pub struct IamRole {
     pub role_name: String,
     pub path: String,
@@ -160,6 +162,7 @@ pub struct IamRole {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(Default))]
 pub struct IamGroup {
     pub group_name: String,
     pub path: String,

@@ -144,7 +144,11 @@ fn text(app: &App, kind: Kind) -> &str {
             .view()
             .and_then(|view| view.policy())
             .unwrap_or_default(),
-        Kind::SqsPolicy => &app.sqs_state.policy_document,
+        Kind::SqsPolicy => app
+            .sqs_state
+            .queue()
+            .map(|queue| queue.policy.as_str())
+            .unwrap_or_default(),
         Kind::EfsPolicy => &app.efs_state.policy_document,
         Kind::IamTrustPolicy => &app.iam_state.trust_policy_document,
         Kind::IamPolicyDocument => &app.iam_state.policy_document,

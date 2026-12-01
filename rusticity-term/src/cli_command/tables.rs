@@ -730,7 +730,12 @@ fn ecr(app: &App) -> Result<Option<Target>, String> {
 fn sqs(app: &App) -> Result<Option<Target>, String> {
     use crate::ui::sqs::QueueDetailTab;
     let Some(queue) = &app.sqs_state.current_queue else {
-        return Ok(Some(view("sqs list-queues", json!({}), None, None)));
+        // The page the list reads: a page-size ListQueues with its prefix.
+        let mut input = json!({ "MaxResults": app.sqs_state.queues.page_size.value() });
+        if !app.sqs_state.queue_prefix.is_empty() {
+            input["QueueNamePrefix"] = json!(app.sqs_state.queue_prefix);
+        }
+        return Ok(Some(view("sqs list-queues", input, None, None)));
     };
     let row = app
         .sqs_state

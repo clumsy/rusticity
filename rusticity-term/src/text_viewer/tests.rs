@@ -297,9 +297,13 @@ fn search_state_resets_for_another_viewer() {
     app.current_tab = 1;
     app.current_service = Service::SqsQueues;
     crate::tab_runtime::sync_active(&mut app);
+    app.sqs_state.queues.items = vec![crate::sqs::Queue {
+        url: "https://sqs.example/q".into(),
+        policy: long_policy(),
+        ..Default::default()
+    }];
     app.sqs_state.current_queue = Some("https://sqs.example/q".into());
     app.sqs_state.detail_tab = crate::ui::sqs::QueueDetailTab::QueuePolicies;
-    app.sqs_state.policy_document = long_policy();
     press(&mut app, KeyCode::Char('n'));
     assert_eq!(app.text_viewer.hscroll, 0);
     assert!(!screen(&app).0.contains("/sid"));
@@ -316,9 +320,13 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
             "SQS access policy",
             Service::SqsQueues,
             |app, text| {
+                app.sqs_state.queues.items = vec![crate::sqs::Queue {
+                    url: "https://sqs.example/q".into(),
+                    policy: text,
+                    ..Default::default()
+                }];
                 app.sqs_state.current_queue = Some("https://sqs.example/q".into());
                 app.sqs_state.detail_tab = crate::ui::sqs::QueueDetailTab::QueuePolicies;
-                app.sqs_state.policy_document = text;
             },
             |app| app.sqs_state.policy_scroll,
         ),

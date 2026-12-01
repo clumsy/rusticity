@@ -39,6 +39,11 @@ fn clear(state: &mut State) {
 }
 
 /// Clear the tab and queue a read of the file system on screen.
+/// Input-handler safe: the tab changed or the page was entered.
+pub(crate) fn show(app: &mut App) {
+    request(app);
+}
+
 fn request(app: &mut App) {
     clear(&mut app.fsx_state);
     if let Some(id) = shown(&app.fsx_state) {

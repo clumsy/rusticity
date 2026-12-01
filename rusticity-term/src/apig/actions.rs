@@ -226,13 +226,8 @@ pub fn select_item(app: &mut App) {
     if app.apig_state.current_api.is_none() {
         let filtered = filtered_apis(app);
         if let Some(api) = app.apig_state.apis.get_selected(&filtered) {
-            let protocol = api.protocol_type.to_uppercase();
+            // The tree read follows the entered API (see `crate::apig::detail`).
             app.apig_state.current_api = Some((*api).clone());
-            if protocol == "REST" {
-                app.apig_state.resources.loading = true;
-            } else {
-                app.apig_state.routes.loading = true;
-            }
             app.update_current_tab_breadcrumb();
         }
     }

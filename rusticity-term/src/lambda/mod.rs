@@ -540,6 +540,7 @@ mod console_url_tests {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Default))]
 pub struct Function {
     pub name: String,
     pub arn: String,
@@ -583,6 +584,7 @@ pub struct Alias {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Default))]
 pub struct Application {
     pub name: String,
     pub arn: String,

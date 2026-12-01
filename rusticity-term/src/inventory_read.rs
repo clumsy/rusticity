@@ -155,6 +155,19 @@ impl<T> OwnedInventory<T> {
     {
         self.read.start(read)
     }
+
+    /// The same as [`Self::start_for_test`]; the name [`PagedInventory`]
+    /// shares, so one contract test drives either.
+    #[cfg(test)]
+    pub(crate) fn start_rows_for_test(
+        &mut self,
+        read: impl Future<Output = Result<Vec<T>, String>> + Send + 'static,
+    ) -> bool
+    where
+        T: Send + 'static,
+    {
+        self.read.start(read)
+    }
 }
 
 /// One page of a paged list read, and the token of the page after it.
@@ -202,6 +215,13 @@ impl<T> std::fmt::Debug for PagedInventory<T> {
     }
 }
 
+impl<T> PagedInventory<T> {
+    /// A queued or running read; Esc may cancel it.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.read.is_busy()
+    }
+}
+
 impl<T: Send + 'static> PagedInventory<T> {
     /// Clear rows and queue a read of the first page.
     pub(crate) fn request(&mut self, table: &mut TableState<T>, scope: ReadScope) {
@@ -222,6 +242,15 @@ impl<T: Send + 'static> PagedInventory<T> {
         self.from = table.next_token.clone();
         self.read.request(scope);
         true
+    }
+
+    /// Rows came from an in-line read for `scope` (finder or bookmark open),
+    /// with no page after them.
+    pub(crate) fn mark_loaded(&mut self, table: &mut TableState<T>, scope: ReadScope) {
+        table.next_token = None;
+        self.error = None;
+        self.from = None;
+        self.read.mark_loaded(scope);
     }
 
     /// Esc while a read is busy. Returns false when there is nothing to cancel.
@@ -320,6 +349,19 @@ impl<T> PagedInventory<T> {
         T: Send + 'static,
     {
         self.read.start(read)
+    }
+
+    /// Start the queued read with rows and no page after them.
+    #[cfg(test)]
+    pub(crate) fn start_rows_for_test(
+        &mut self,
+        read: impl Future<Output = Result<Vec<T>, String>> + Send + 'static,
+    ) -> bool
+    where
+        T: Send + 'static,
+    {
+        self.read
+            .start(async move { read.await.map(|rows| Page { rows, next: None }) })
     }
 }
 

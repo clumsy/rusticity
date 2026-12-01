@@ -17,8 +17,8 @@ use crate::table::TableState;
 use crate::ui::filter::{
     render_filter_bar, render_simple_filter, FilterConfig, FilterControl, SimpleFilterConfig,
 };
-use crate::ui::monitoring::{render_monitoring_tab, MetricChart, MonitoringState};
-use crate::ui::table::{expanded_from_columns, render_table, Column, TableConfig};
+use crate::ui::monitoring::{render_monitoring_tab, MetricChart};
+use crate::ui::table::{expanded_from_columns, Column, TableConfig};
 use crate::ui::{
     calculate_dynamic_height, format_title, labeled_field, render_fields_with_dynamic_columns,
     render_pagination_text, render_tabs, titled_block,
@@ -96,7 +96,9 @@ pub struct State {
     pub sort: crate::sort::Choice,
     pub queues: TableState<Queue>,
     /// Tab-owned background read backing `queues`.
-    pub(crate) inventory: crate::inventory_read::OwnedInventory<Queue>,
+    pub(crate) inventory: crate::inventory_read::PagedInventory<Queue>,
+    /// The name prefix ListQueues was given, set by Enter in the filter.
+    pub queue_prefix: String,
     pub triggers: TableState<LambdaTrigger>,
     pub trigger_visible_column_ids: Vec<String>,
     pub trigger_column_ids: Vec<String>,
@@ -115,7 +117,6 @@ pub struct State {
     pub current_queue: Option<String>,
     pub detail_tab: QueueDetailTab,
     pub policy_scroll: usize,
-    pub policy_document: String,
     pub metric_data: Vec<(i64, f64)>, // (timestamp, value) for ApproximateAgeOfOldestMessage
     pub metric_data_delayed: Vec<(i64, f64)>, // (timestamp, value) for ApproximateNumberOfMessagesDelayed
     pub metric_data_not_visible: Vec<(i64, f64)>, // (timestamp, value) for ApproximateNumberOfMessagesNotVisible
@@ -125,8 +126,11 @@ pub struct State {
     pub metric_data_messages_received: Vec<(i64, f64)>, // (timestamp, value) for NumberOfMessagesReceived
     pub metric_data_messages_sent: Vec<(i64, f64)>, // (timestamp, value) for NumberOfMessagesSent
     pub metric_data_sent_message_size: Vec<(i64, f64)>, // (timestamp, value) for SentMessageSize
-    pub metrics_loading: bool,
     pub monitoring_scroll: usize,
+    /// The redrive tasks of the queue, newest first.
+    pub(crate) redrive_tasks: Vec<rusticity_core::sqs::MessageMoveTask>,
+    /// The read of the tab on screen (see `crate::sqs::detail`).
+    pub(crate) tab_read: Option<crate::elb::DetailRead<crate::sqs::detail::TabData>>,
 }
 
 impl Default for State {
@@ -136,10 +140,14 @@ impl Default for State {
 }
 
 impl State {
-    /// Tab indicator status: the root inventory read, which stays the
-    /// owner of the rows an entered detail is opened from.
+    /// Tab indicator status: the read of the tab on screen once the list
+    /// read that fills the page is done, else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        self.inventory.status(&self.queues)
+        let list = self.inventory.status(&self.queues);
+        match crate::sqs::detail::read_status(self) {
+            Some(tab) if list == crate::async_read::ReadStatus::Ready => tab,
+            _ => list,
+        }
     }
 
     pub fn new() -> Self {
@@ -163,6 +171,7 @@ impl State {
             sort: Default::default(),
             queues: TableState::new(),
             inventory: Default::default(),
+            queue_prefix: String::new(),
             triggers: TableState::new(),
             trigger_visible_column_ids: trigger_column_ids.clone(),
             trigger_column_ids,
@@ -181,18 +190,6 @@ impl State {
             current_queue: None,
             detail_tab: QueueDetailTab::QueuePolicies,
             policy_scroll: 0,
-            policy_document: r#"{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": "*",
-      "Action": "sqs:*",
-      "Resource": "*"
-    }
-  ]
-}"#
-            .to_string(),
             metric_data: Vec::new(),
             metric_data_delayed: Vec::new(),
             metric_data_not_visible: Vec::new(),
@@ -202,30 +199,20 @@ impl State {
             metric_data_messages_received: Vec::new(),
             metric_data_messages_sent: Vec::new(),
             metric_data_sent_message_size: Vec::new(),
-            metrics_loading: false,
             monitoring_scroll: 0,
+            redrive_tasks: Vec::new(),
+            tab_read: None,
         }
     }
 }
 
-impl MonitoringState for State {
-    fn is_metrics_loading(&self) -> bool {
-        self.metrics_loading
+impl State {
+    /// A Monitoring read is queued or running.
+    pub(crate) fn is_metrics_loading(&self) -> bool {
+        crate::sqs::detail::metrics_busy(self)
     }
 
-    fn set_metrics_loading(&mut self, loading: bool) {
-        self.metrics_loading = loading;
-    }
-
-    fn monitoring_scroll(&self) -> usize {
-        self.monitoring_scroll
-    }
-
-    fn set_monitoring_scroll(&mut self, scroll: usize) {
-        self.monitoring_scroll = scroll;
-    }
-
-    fn clear_metrics(&mut self) {
+    pub(crate) fn clear_metrics(&mut self) {
         self.metric_data.clear();
         self.metric_data_delayed.clear();
         self.metric_data_not_visible.clear();
@@ -235,6 +222,12 @@ impl MonitoringState for State {
         self.metric_data_messages_received.clear();
         self.metric_data_messages_sent.clear();
         self.metric_data_sent_message_size.clear();
+    }
+
+    /// The entered queue, from the fresh list read.
+    pub(crate) fn queue(&self) -> Option<&Queue> {
+        let url = self.current_queue.as_ref()?;
+        self.queues.items.iter().find(|q| &q.url == url)
     }
 }
 
@@ -309,10 +302,20 @@ pub fn filtered_eventbridge_pipes(app: &App) -> Vec<&EventBridgePipe> {
     filtered
 }
 
-pub async fn load_sqs_queues(app: &mut App) -> anyhow::Result<()> {
-    let queues = app.aws.sqs_client.list_queues("").await?;
+/// In-line read of the queues whose name starts with `prefix`, for a finder
+/// open; the tab read is `crate::sqs::inventory`.
+pub async fn load_sqs_queues(app: &mut App, prefix: &str) -> anyhow::Result<()> {
+    let queues = app.aws.sqs_client.list_queues(prefix).await?;
     app.sqs_state.queues.items = queue_rows(queues);
     Ok(())
+}
+
+/// A JSON document indented for reading; anything else as it came.
+fn pretty_json(text: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|value| serde_json::to_string_pretty(&value).ok())
+        .unwrap_or_else(|| text.to_string())
 }
 
 /// Map the core queue list onto table rows; shared by the in-line and the
@@ -342,140 +345,9 @@ pub(crate) fn queue_rows(queues: Vec<rusticity_core::sqs::SqsQueue>) -> Vec<Queu
             messages_delayed: q.messages_delayed,
             redrive_allow_policy: q.redrive_allow_policy,
             redrive_policy: q.redrive_policy,
-            redrive_task_id: q.redrive_task_id,
-            redrive_task_start_time: q.redrive_task_start_time,
-            redrive_task_status: q.redrive_task_status,
-            redrive_task_percent: q.redrive_task_percent,
-            redrive_task_destination: q.redrive_task_destination,
+            policy: pretty_json(&q.policy),
         })
         .collect()
-}
-
-pub async fn load_lambda_triggers(app: &mut App, queue_url: &str) -> anyhow::Result<()> {
-    let queue_arn = app.aws.sqs_client.get_queue_arn(queue_url).await?;
-    let triggers = app.aws.sqs_client.list_lambda_triggers(&queue_arn).await?;
-
-    app.sqs_state.triggers.items = triggers
-        .into_iter()
-        .map(|t| LambdaTrigger {
-            uuid: t.uuid,
-            arn: t.arn,
-            status: t.status,
-            last_modified: t.last_modified,
-        })
-        .collect();
-
-    // Sort by last_modified ascending (oldest first)
-    app.sqs_state
-        .triggers
-        .items
-        .sort_by(|a, b| a.last_modified.cmp(&b.last_modified));
-
-    Ok(())
-}
-
-pub async fn load_metrics(app: &mut App, queue_name: &str) -> anyhow::Result<()> {
-    let metrics = app.aws.sqs_client.get_queue_metrics(queue_name).await?;
-    app.sqs_state.metric_data = metrics;
-
-    let delayed_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_delayed_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_delayed = delayed_metrics;
-
-    let not_visible_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_not_visible_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_not_visible = not_visible_metrics;
-
-    let visible_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_visible_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_visible = visible_metrics;
-
-    let empty_receives_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_empty_receives_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_empty_receives = empty_receives_metrics;
-
-    let messages_deleted_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_messages_deleted_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_messages_deleted = messages_deleted_metrics;
-
-    let messages_received_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_messages_received_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_messages_received = messages_received_metrics;
-
-    let messages_sent_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_messages_sent_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_messages_sent = messages_sent_metrics;
-
-    let sent_message_size_metrics = app
-        .aws
-        .sqs_client
-        .get_queue_sent_message_size_metrics(queue_name)
-        .await?;
-    app.sqs_state.metric_data_sent_message_size = sent_message_size_metrics;
-
-    Ok(())
-}
-
-pub async fn load_pipes(app: &mut App, queue_url: &str) -> anyhow::Result<()> {
-    let queue_arn = app.aws.sqs_client.get_queue_arn(queue_url).await?;
-    let pipes = app.aws.sqs_client.list_pipes(&queue_arn).await?;
-
-    app.sqs_state.pipes.items = pipes
-        .into_iter()
-        .map(|p| EventBridgePipe {
-            name: p.name,
-            status: p.status,
-            target: p.target,
-            last_modified: p.last_modified,
-        })
-        .collect();
-
-    app.sqs_state
-        .pipes
-        .items
-        .sort_by(|a, b| a.last_modified.cmp(&b.last_modified));
-
-    Ok(())
-}
-
-pub async fn load_tags(app: &mut App, queue_url: &str) -> anyhow::Result<()> {
-    let tags = app.aws.sqs_client.list_tags(queue_url).await?;
-
-    app.sqs_state.tags.items = tags
-        .into_iter()
-        .map(|t| QueueTag {
-            key: t.key,
-            value: t.value,
-        })
-        .collect();
-
-    app.sqs_state
-        .tags
-        .items
-        .sort_by(|a, b| a.value.cmp(&b.value));
-
-    Ok(())
 }
 
 pub fn render_queues(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude::Rect) {
@@ -496,12 +368,20 @@ fn render_queue_detail(frame: &mut ratatui::Frame, app: &App, area: ratatui::pre
 
     frame.render_widget(Clear, area);
 
-    let queue = app
-        .sqs_state
-        .queues
-        .items
-        .iter()
-        .find(|q| Some(&q.url) == app.sqs_state.current_queue.as_ref());
+    let queue = app.sqs_state.queue();
+    if queue.is_none() {
+        // The list is reading again: the page waits for a fresh row.
+        let state = &app.sqs_state;
+        let status = state.inventory.status(&state.queues);
+        if !crate::ui::loading::render(frame, area, status, "queue", state.inventory.error()) {
+            let url = state.current_queue.as_deref().unwrap_or_default();
+            frame.render_widget(
+                Paragraph::new(format!("Queue {url} no longer exists.")),
+                area,
+            );
+        }
+        return;
+    }
 
     let details_height = queue.map_or(3, |q| {
         let lines = render_details_fields(q);
@@ -540,6 +420,7 @@ fn render_queue_detail(frame: &mut ratatui::Frame, app: &App, area: ratatui::pre
         QueueDetailTab::QueuePolicies => {
             render_queue_policies_tab(frame, app, chunks[2]);
         }
+        QueueDetailTab::Monitoring if render_tab_read(frame, app, chunks[2], "metrics") => {}
         QueueDetailTab::Monitoring => {
             let age_max: f64 = app
                 .sqs_state
@@ -733,20 +614,59 @@ fn render_details_fields(queue: &Queue) -> Vec<ratatui::text::Line<'static>> {
     ]
 }
 
+/// Draw the state of the tab read in place of the tab until it succeeds.
+/// Returns true when that state took the area.
+fn render_tab_read(
+    frame: &mut ratatui::Frame,
+    app: &App,
+    area: ratatui::prelude::Rect,
+    label: &str,
+) -> bool {
+    crate::ui::loading::render(
+        frame,
+        area,
+        crate::sqs::detail::tab_status(app).unwrap_or_default(),
+        label,
+        crate::sqs::detail::tab_error(&app.sqs_state),
+    )
+}
+
+/// Keep the table headers and draw the state of the tab read in place of
+/// its rows until it succeeds.
+fn render_read_table<T>(
+    frame: &mut ratatui::Frame,
+    app: &App,
+    config: TableConfig<T>,
+    label: &str,
+    empty: crate::ui::loading::EmptyState<'_>,
+) {
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        crate::sqs::detail::tab_status(app).unwrap_or_default(),
+        label,
+        crate::sqs::detail::tab_error(&app.sqs_state),
+        empty,
+    );
+}
+
+/// The access policy of the queue, from the fresh list read.
 fn render_queue_policies_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude::Rect) {
-    use ratatui::prelude::{Constraint, Direction, Layout};
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(0)])
-        .split(area);
-
-    // Access policy JSON using common JSON renderer
+    let Some(queue) = app.sqs_state.queue() else {
+        return;
+    };
+    if queue.policy.is_empty() {
+        let block = titled_block("Access policy");
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        frame.render_widget(Paragraph::new("This queue has no access policy."), inner);
+        return;
+    }
     crate::text_viewer::render(
         frame,
         app,
-        chunks[0],
-        &app.sqs_state.policy_document,
+        area,
+        &queue.policy,
         app.sqs_state.policy_scroll,
         "Access policy",
         true,
@@ -804,8 +724,9 @@ fn render_lambda_triggers_tab(frame: &mut ratatui::Frame, app: &App, area: ratat
         }
     });
 
-    render_table(
+    render_read_table(
         frame,
+        app,
         TableConfig {
             area: chunks[1],
             columns: &columns,
@@ -819,6 +740,11 @@ fn render_lambda_triggers_tab(frame: &mut ratatui::Frame, app: &App, area: ratat
             get_expanded_content: Some(Box::new(|trigger: &LambdaTrigger| {
                 expanded_from_columns(&columns, trigger)
             })),
+        },
+        "Lambda triggers",
+        crate::ui::loading::EmptyState {
+            no_items: "No Lambda triggers for this queue.",
+            has_unfiltered_items: !app.sqs_state.triggers.items.is_empty(),
         },
     );
 }
@@ -886,8 +812,9 @@ fn render_eventbridge_pipes_tab(
         }
     });
 
-    render_table(
+    render_read_table(
         frame,
+        app,
         TableConfig {
             area: chunks[1],
             columns: &columns,
@@ -901,6 +828,11 @@ fn render_eventbridge_pipes_tab(
             get_expanded_content: Some(Box::new(|pipe: &EventBridgePipe| {
                 expanded_from_columns(&columns, pipe)
             })),
+        },
+        "EventBridge Pipes",
+        crate::ui::loading::EmptyState {
+            no_items: "No EventBridge Pipes for this queue.",
+            has_unfiltered_items: !app.sqs_state.pipes.items.is_empty(),
         },
     );
 }
@@ -953,8 +885,9 @@ fn render_tags_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude
         }
     });
 
-    render_table(
+    render_read_table(
         frame,
+        app,
         TableConfig {
             area: chunks[1],
             columns: &columns,
@@ -968,6 +901,11 @@ fn render_tags_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude
             get_expanded_content: Some(Box::new(|tag: &QueueTag| {
                 expanded_from_columns(&columns, tag)
             })),
+        },
+        "Tagging",
+        crate::ui::loading::EmptyState {
+            no_items: "No tags on this queue.",
+            has_unfiltered_items: !app.sqs_state.tags.items.is_empty(),
         },
     );
 }
@@ -1010,8 +948,9 @@ fn render_subscriptions_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui
         }
     });
 
-    render_table(
+    render_read_table(
         frame,
+        app,
         TableConfig {
             area: chunks[1],
             columns: &columns,
@@ -1025,6 +964,11 @@ fn render_subscriptions_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui
             get_expanded_content: Some(Box::new(|sub: &SnsSubscription| {
                 expanded_from_columns(&columns, sub)
             })),
+        },
+        "SNS subscriptions",
+        crate::ui::loading::EmptyState {
+            no_items: "No SNS subscriptions in this Region for this queue.",
+            has_unfiltered_items: !app.sqs_state.subscriptions.items.is_empty(),
         },
     );
 
@@ -1176,34 +1120,37 @@ fn render_dlq_redrive_tasks_tab(
 ) {
     use ratatui::prelude::*;
 
-    let queue = app
-        .sqs_state
-        .queues
-        .items
-        .iter()
-        .find(|q| Some(&q.url) == app.sqs_state.current_queue.as_ref());
-
-    if let Some(q) = queue {
-        let lines = vec![
-            labeled_field("Name", &q.redrive_task_id),
-            labeled_field("Date started", &q.redrive_task_start_time),
-            labeled_field("Percent processed", &q.redrive_task_percent),
-            labeled_field("Status", &q.redrive_task_status),
-            labeled_field("Redrive destination", &q.redrive_task_destination),
-        ];
-
-        let height = calculate_dynamic_height(&lines, area.width.saturating_sub(4)) + 2;
-
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Length(height), Constraint::Min(0)])
-            .split(area);
-
-        let block = titled_block("Dead-letter queue redrive status");
-        let inner = block.inner(chunks[0]);
-        frame.render_widget(block, chunks[0]);
-        render_fields_with_dynamic_columns(frame, inner, lines);
+    if render_tab_read(frame, app, area, "redrive tasks") {
+        return;
     }
+    let Some(task) = app.sqs_state.redrive_tasks.first() else {
+        let block = titled_block("Dead-letter queue redrive status");
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        frame.render_widget(Paragraph::new("No redrive tasks for this queue."), inner);
+        return;
+    };
+    let mut lines = vec![
+        labeled_field("Name", &task.task_handle),
+        labeled_field("Date started", &task.started),
+    ];
+    if !task.percent.is_empty() {
+        lines.push(labeled_field("Percent processed", &task.percent));
+    }
+    lines.push(labeled_field("Status", &task.status));
+    if !task.destination.is_empty() {
+        lines.push(labeled_field("Redrive destination", &task.destination));
+    }
+
+    let height = calculate_dynamic_height(&lines, area.width.saturating_sub(4)) + 2;
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(height), Constraint::Min(0)])
+        .split(area);
+    let block = titled_block("Dead-letter queue redrive status");
+    let inner = block.inner(chunks[0]);
+    frame.render_widget(block, chunks[0]);
+    render_fields_with_dynamic_columns(frame, inner, lines);
 }
 
 /// The order until a column is chosen in Sort by.
@@ -1227,9 +1174,14 @@ fn render_queue_list(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelu
 
     let filtered_count = visible_queues(app).len();
     let page_size = app.sqs_state.queues.page_size.value();
-    let total_pages = filtered_count.div_ceil(page_size);
+    let more = app.sqs_state.queues.next_token.is_some();
+    // Pages read so far, and one more while ListQueues has another page.
+    let total_pages = filtered_count.div_ceil(page_size) + usize::from(more);
     let current_page = app.sqs_state.queues.selected / page_size;
-    let pagination = render_pagination_text(current_page, total_pages);
+    let mut pagination = render_pagination_text(current_page, total_pages);
+    if more {
+        pagination.push_str(" ...");
+    }
 
     render_simple_filter(
         frame,
@@ -1246,11 +1198,17 @@ fn render_queue_list(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelu
 
     let filtered: Vec<_> = visible_queues(app);
 
-    let start_idx = current_page * page_size;
+    // The cursor is past the rows read while the next page loads.
+    let start_idx = (current_page * page_size).min(filtered.len());
     let end_idx = (start_idx + page_size).min(filtered.len());
     let paginated: Vec<_> = filtered[start_idx..end_idx].to_vec();
 
-    let title = format_title(&format!("Queues ({})", filtered.len()));
+    let count = if more {
+        format!("{}+", filtered.len())
+    } else {
+        filtered.len().to_string()
+    };
+    let title = format_title(&format!("Queues ({count})"));
 
     let columns: Vec<Box<dyn Column<Queue>>> = app
         .sqs_visible_column_ids
@@ -1342,11 +1300,7 @@ mod tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             },
             Queue {
                 name: "queue2".to_string(),
@@ -1370,11 +1324,7 @@ mod tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             },
         ];
 
@@ -1407,11 +1357,7 @@ mod tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             },
             Queue {
                 name: "dev-orders".to_string(),
@@ -1435,11 +1381,7 @@ mod tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             },
         ];
 
@@ -1472,11 +1414,7 @@ mod tests {
             messages_delayed: "0".to_string(),
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
-            redrive_task_id: "-".to_string(),
-            redrive_task_start_time: "-".to_string(),
-            redrive_task_status: "-".to_string(),
-            redrive_task_percent: "-".to_string(),
-            redrive_task_destination: "-".to_string(),
+            policy: String::new(),
         }];
 
         let filtered = filtered_queues(&queues, "my");
@@ -1493,12 +1431,21 @@ mod tests {
     }
 
     #[test]
-    fn test_state_initialization_with_policy() {
+    fn test_state_initialization_has_no_made_up_policy() {
         let state = State::new();
         assert_eq!(state.policy_scroll, 0);
         assert_eq!(state.current_queue, None);
-        assert!(state.policy_document.contains("Version"));
-        assert!(state.policy_document.contains("2012-10-17"));
+        assert!(state.queue().is_none());
+    }
+
+    #[test]
+    fn test_policy_is_indented_for_reading() {
+        assert_eq!(
+            pretty_json(r#"{"Version":"2012-10-17"}"#),
+            "{\n  \"Version\": \"2012-10-17\"\n}"
+        );
+        assert_eq!(pretty_json(""), "");
+        assert_eq!(pretty_json("not json"), "not json");
     }
 
     #[test]

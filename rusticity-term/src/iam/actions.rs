@@ -74,12 +74,14 @@ pub fn prev_filter_focus_roles(app: &mut App) {
 }
 
 pub fn next_filter_focus_users(app: &mut App) {
-    if app.iam_state.user_tab == UserTab::Permissions {
+    // The tab filters belong to an entered user; the list has its own.
+    let entered = app.iam_state.current_user.is_some();
+    if entered && app.iam_state.user_tab == UserTab::Permissions {
         app.iam_state.policy_input_focus = app
             .iam_state
             .policy_input_focus
             .next(&POLICY_FILTER_CONTROLS);
-    } else if app.iam_state.user_tab == UserTab::LastAccessed {
+    } else if entered && app.iam_state.user_tab == UserTab::LastAccessed {
         app.iam_state.last_accessed_input_focus = app
             .iam_state
             .last_accessed_input_focus
@@ -93,12 +95,14 @@ pub fn next_filter_focus_users(app: &mut App) {
 }
 
 pub fn prev_filter_focus_users(app: &mut App) {
-    if app.iam_state.user_tab == UserTab::Permissions {
+    // The tab filters belong to an entered user; the list has its own.
+    let entered = app.iam_state.current_user.is_some();
+    if entered && app.iam_state.user_tab == UserTab::Permissions {
         app.iam_state.policy_input_focus = app
             .iam_state
             .policy_input_focus
             .prev(&POLICY_FILTER_CONTROLS);
-    } else if app.iam_state.user_tab == UserTab::LastAccessed {
+    } else if entered && app.iam_state.user_tab == UserTab::LastAccessed {
         app.iam_state.last_accessed_input_focus = app
             .iam_state
             .last_accessed_input_focus

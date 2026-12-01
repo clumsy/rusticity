@@ -43,6 +43,27 @@ pub(crate) struct DetailRead<D> {
     read: AsyncRead<Box<D>>,
 }
 
+/// A cloned service state never inherits another owner's read or what it
+/// returned: the clone starts with nothing read.
+impl<D> Clone for DetailRead<D> {
+    fn clone(&self) -> Self {
+        Self {
+            detail: None,
+            error: None,
+            read: AsyncRead::default(),
+        }
+    }
+}
+
+impl<D> std::fmt::Debug for DetailRead<D> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DetailRead")
+            .field("status", &self.read.status())
+            .field("error", &self.error)
+            .finish()
+    }
+}
+
 impl<D: Send + 'static> DetailRead<D> {
     pub(crate) fn requested(scope: ReadScope) -> Self {
         Self {

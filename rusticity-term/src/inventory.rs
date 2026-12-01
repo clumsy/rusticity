@@ -37,6 +37,32 @@ pub fn go_to_page<T>(table: &mut TableState<T>, page: usize, count: usize) {
     table.collapse();
 }
 
+/// Left or Right on a focused pagination control: the previous or next page
+/// of `count` filtered rows. Returns false when the control has no focus.
+pub(crate) fn page_from_control<T>(
+    focus: InputFocus,
+    table: &mut TableState<T>,
+    count: usize,
+    forward: bool,
+) -> bool {
+    if focus != InputFocus::Pagination {
+        return false;
+    }
+    let page_size = table.page_size.value();
+    if forward {
+        focus.handle_page_down(
+            &mut table.selected,
+            &mut table.scroll_offset,
+            page_size,
+            count,
+        );
+    } else {
+        focus.handle_page_up(&mut table.selected, &mut table.scroll_offset, page_size);
+    }
+    table.collapse();
+    true
+}
+
 pub fn handle_action<T>(input: InventoryInput<'_, T>, action: &Action) -> bool {
     let InventoryInput {
         table,
@@ -100,23 +126,7 @@ pub fn handle_action<T>(input: InventoryInput<'_, T>, action: &Action) -> bool {
             Action::NextFilterFocus => *focus = focus.next(&FILTER_CONTROLS),
             Action::PrevFilterFocus => *focus = focus.prev(&FILTER_CONTROLS),
             Action::PageDown | Action::PageUp => {
-                if *focus == InputFocus::Pagination {
-                    if *action == Action::PageDown {
-                        focus.handle_page_down(
-                            &mut table.selected,
-                            &mut table.scroll_offset,
-                            table.page_size.value(),
-                            filtered_count,
-                        );
-                    } else {
-                        focus.handle_page_up(
-                            &mut table.selected,
-                            &mut table.scroll_offset,
-                            table.page_size.value(),
-                        );
-                    }
-                    table.collapse();
-                }
+                page_from_control(*focus, table, filtered_count, *action == Action::PageDown);
             }
             Action::NextItem | Action::PrevItem => {}
             Action::FilterInput(c) if *focus == InputFocus::Filter => table.filter_push(*c),
@@ -141,3 +151,6 @@ pub fn handle_action<T>(input: InventoryInput<'_, T>, action: &Action) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+mod pagination_tests;

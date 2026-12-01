@@ -2033,7 +2033,6 @@ impl App {
                     crate::iam::actions::next_filter_focus_roles(self);
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::IamUsers
-                    && self.iam_state.current_user.is_some()
                 {
                     crate::iam::actions::next_filter_focus_users(self);
                 } else if self.mode == Mode::FilterInput
@@ -2136,7 +2135,6 @@ impl App {
                     crate::iam::actions::prev_filter_focus_roles(self);
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::IamUsers
-                    && self.iam_state.current_user.is_some()
                 {
                     crate::iam::actions::prev_filter_focus_users(self);
                 } else if self.mode == Mode::FilterInput
@@ -2281,9 +2279,8 @@ impl App {
                     && self.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring
                     && !self.sqs_state.is_metrics_loading()
                 {
-                    self.sqs_state.set_monitoring_scroll(
-                        self.sqs_state.monitoring_scroll().saturating_sub(1),
-                    );
+                    self.sqs_state.monitoring_scroll =
+                        self.sqs_state.monitoring_scroll.saturating_sub(1);
                 } else if self.current_service == Service::DynamoDbTables
                     && self.dynamodb_state.current_table.is_some()
                     && self.dynamodb_state.detail_tab == crate::ui::dynamodb::DetailTab::Monitor
@@ -2353,8 +2350,7 @@ impl App {
                     && self.sqs_state.current_queue.is_some()
                     && self.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring
                 {
-                    self.sqs_state
-                        .set_monitoring_scroll((self.sqs_state.monitoring_scroll() + 1).min(1));
+                    self.sqs_state.monitoring_scroll = (self.sqs_state.monitoring_scroll + 1).min(1);
                 } else if self.current_service == Service::DynamoDbTables
                     && self.dynamodb_state.current_table.is_some()
                     && self.dynamodb_state.detail_tab == crate::ui::dynamodb::DetailTab::Monitor
@@ -2541,6 +2537,8 @@ impl App {
                     if let Some(region) = regions.get(self.sqs_state.subscription_region_selected) {
                         self.sqs_state.subscription_region_filter = region.code.to_string();
                     }
+                    // The subscriptions of the new Region, with none older shown.
+                    crate::sqs::detail::show(self);
                     self.mode = Mode::Normal;
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::CloudTrailEvents
@@ -2554,6 +2552,14 @@ impl App {
                     };
                     // Read again from the first page with the new filter.
                     crate::cloudtrail::inventory::request(self);
+                    self.mode = Mode::Normal;
+                } else if self.mode == Mode::FilterInput
+                    && self.current_service == Service::SqsQueues
+                    && self.sqs_state.current_queue.is_none()
+                    && self.sqs_state.input_focus == InputFocus::Filter
+                {
+                    // The prefix goes to ListQueues: read again from page 1.
+                    crate::sqs::inventory::apply_prefix(self);
                     self.mode = Mode::Normal;
                 } else if self.mode == Mode::InsightsInput {
                     use crate::app::InsightsFocus;
@@ -3326,9 +3332,8 @@ impl App {
                     && self.sqs_state.detail_tab == SqsQueueDetailTab::Monitoring
                     && !self.sqs_state.is_metrics_loading()
                 {
-                    self.sqs_state.set_monitoring_scroll(
-                        self.sqs_state.monitoring_scroll().saturating_sub(1),
-                    );
+                    self.sqs_state.monitoring_scroll =
+                        self.sqs_state.monitoring_scroll.saturating_sub(1);
                 } else if self.view_mode == ViewMode::Events {
                     if self.log_groups_state.event_scroll_offset == 0 {
                         if self.log_groups_state.has_older_events {
@@ -3423,7 +3428,54 @@ impl App {
         true
     }
 
+    /// Left or Right on the pagination control of a list whose service has
+    /// no page handler of its own. Returns false when that control has no
+    /// focus, so the key falls through.
+    fn page_from_control(&mut self, forward: bool) -> bool {
+        use crate::inventory::page_from_control;
+        match self.current_service {
+            Service::ApiGatewayApis if self.apig_state.current_api.is_none() => {
+                let count = crate::ui::apig::filtered_apis(self).len();
+                let state = &mut self.apig_state;
+                page_from_control(state.input_focus, &mut state.apis, count, forward)
+            }
+            Service::Ec2Instances if self.ec2_state.current_instance.is_none() => {
+                let count = crate::ui::ec2::filtered_ec2_instances(self).len();
+                let state = &mut self.ec2_state;
+                page_from_control(state.input_focus, &mut state.table, count, forward)
+            }
+            Service::IamUsers if self.iam_state.current_user.is_none() => {
+                let count = crate::ui::iam::filtered_iam_users(self).len();
+                let state = &mut self.iam_state;
+                page_from_control(state.user_input_focus, &mut state.users, count, forward)
+            }
+            Service::IamUserGroups if self.iam_state.current_group.is_none() => {
+                let count = crate::ui::iam::filtered_iam_groups(self).len();
+                let state = &mut self.iam_state;
+                page_from_control(state.group_input_focus, &mut state.groups, count, forward)
+            }
+            Service::SqsQueues if self.sqs_state.current_queue.is_none() => {
+                if self.sqs_state.input_focus != InputFocus::Pagination {
+                    return false;
+                }
+                let count = crate::ui::sqs::visible_queues(self).len();
+                let page = self.sqs_state.queues.page_size.value();
+                let next_start = (self.sqs_state.queues.selected / page + 1) * page;
+                // Past the pages read: the next ListQueues page.
+                if forward && next_start >= count && crate::sqs::inventory::step_past_end(self) {
+                    return true;
+                }
+                let state = &mut self.sqs_state;
+                page_from_control(state.input_focus, &mut state.queues, count, forward)
+            }
+            _ => false,
+        }
+    }
+
     fn page_down(&mut self) {
+        if self.mode == Mode::FilterInput && self.page_from_control(true) {
+            return;
+        }
         if self.current_service == Service::CloudTrailEvents
             && self.cloudtrail_state.current_event.is_some()
         {
@@ -3574,6 +3626,9 @@ impl App {
     }
 
     fn page_up(&mut self) {
+        if self.mode == Mode::FilterInput && self.page_from_control(false) {
+            return;
+        }
         if self.current_service == Service::CloudTrailEvents
             && self.cloudtrail_state.current_event.is_some()
         {
@@ -4645,28 +4700,10 @@ impl App {
         Ok(())
     }
 
+    /// In-line APIs read for a finder open; the tab read is
+    /// `crate::apig::inventory`.
     pub async fn load_apis(&mut self) -> anyhow::Result<()> {
-        let apis = self.aws.apig_client.list_rest_apis().await?;
-
-        self.apig_state.apis.items = apis
-            .into_iter()
-            .map(|a| crate::apig::api::RestApi {
-                id: a.id,
-                name: a.name,
-                description: a.description,
-                created_date: a.created_date,
-                api_key_source: a.api_key_source,
-                endpoint_configuration: a.endpoint_configuration,
-                protocol_type: a.protocol_type,
-                disable_execute_api_endpoint: a.disable_execute_api_endpoint,
-                status: a.status,
-            })
-            .collect();
-
-        self.apig_state
-            .apis
-            .items
-            .sort_by(|a, b| a.name.cmp(&b.name));
+        self.apig_state.apis.items = crate::apig::inventory::fetch(self.aws.config.clone()).await?;
         Ok(())
     }
 
@@ -13627,11 +13664,7 @@ mod sqs_tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             })
             .collect();
 
@@ -13671,11 +13704,7 @@ mod sqs_tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             })
             .collect();
 
@@ -13713,11 +13742,7 @@ mod sqs_tests {
             messages_delayed: "0".to_string(),
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
-            redrive_task_id: "-".to_string(),
-            redrive_task_start_time: "-".to_string(),
-            redrive_task_status: "-".to_string(),
-            redrive_task_percent: "-".to_string(),
-            redrive_task_destination: "-".to_string(),
+            policy: String::new(),
         }];
         app.sqs_state.queues.selected = 0;
 
@@ -13818,11 +13843,7 @@ mod sqs_tests {
             messages_delayed: "0".to_string(),
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
-            redrive_task_id: "-".to_string(),
-            redrive_task_start_time: "-".to_string(),
-            redrive_task_status: "-".to_string(),
-            redrive_task_percent: "-".to_string(),
-            redrive_task_destination: "-".to_string(),
+            policy: String::new(),
         }];
         app.sqs_state.queues.selected = 0;
 
@@ -14149,11 +14170,7 @@ mod sqs_tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             },
             SqsQueue {
                 name: "queue2".to_string(),
@@ -14177,11 +14194,7 @@ mod sqs_tests {
                 messages_delayed: "0".to_string(),
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
-                redrive_task_id: "-".to_string(),
-                redrive_task_start_time: "-".to_string(),
-                redrive_task_status: "-".to_string(),
-                redrive_task_percent: "-".to_string(),
-                redrive_task_destination: "-".to_string(),
+                policy: String::new(),
             },
         ];
 

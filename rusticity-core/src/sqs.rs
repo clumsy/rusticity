@@ -26,11 +26,8 @@ pub struct SqsQueue {
     pub messages_delayed: String,
     pub redrive_allow_policy: String,
     pub redrive_policy: String,
-    pub redrive_task_id: String,
-    pub redrive_task_start_time: String,
-    pub redrive_task_status: String,
-    pub redrive_task_percent: String,
-    pub redrive_task_destination: String,
+    /// The access policy JSON; empty when the queue has none.
+    pub policy: String,
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +50,37 @@ pub struct EventBridgePipe {
 pub struct QueueTag {
     pub key: String,
     pub value: String,
+}
+
+/// An epoch time in seconds or milliseconds (the API example uses
+/// milliseconds) as `YYYY-MM-DD HH:MM:SS (UTC)`; empty when unset.
+fn epoch_time(value: i64) -> String {
+    let time = if value > 100_000_000_000 {
+        chrono::DateTime::from_timestamp_millis(value)
+    } else {
+        chrono::DateTime::from_timestamp(value, 0)
+    };
+    time.filter(|_| value > 0)
+        .map(|dt| format!("{} (UTC)", dt.format("%Y-%m-%d %H:%M:%S")))
+        .unwrap_or_default()
+}
+
+/// One message move (dead-letter queue redrive) task.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MessageMoveTask {
+    pub task_handle: String,
+    pub started: String,
+    pub status: String,
+    /// Empty when the API gives no total to move.
+    pub percent: String,
+    pub destination: String,
+}
+
+/// An SNS subscription that delivers to a queue.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QueueSubscription {
+    pub subscription_arn: String,
+    pub topic_arn: String,
 }
 
 pub struct SqsClient {
@@ -94,15 +122,44 @@ impl SqsClient {
         Ok(triggers)
     }
 
+    /// Every queue whose name starts with `prefix`, over all ListQueues
+    /// pages, with its attributes.
     pub async fn list_queues(&self, prefix: &str) -> Result<Vec<SqsQueue>> {
+        let mut queues = Vec::new();
+        let mut token = None;
+        loop {
+            let (page, next) = self.list_queues_page(prefix, 1000, token).await?;
+            queues.extend(page);
+            match next {
+                Some(next) => token = Some(next),
+                None => break,
+            }
+        }
+        queues.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(queues)
+    }
+
+    /// One ListQueues page of at most `max_results` queues whose name starts
+    /// with `prefix`, from `next_token` (none: the first page), with the
+    /// attributes of those queues only, and the token of the next page.
+    pub async fn list_queues_page(
+        &self,
+        prefix: &str,
+        max_results: i32,
+        next_token: Option<String>,
+    ) -> Result<(Vec<SqsQueue>, Option<String>)> {
         let client = self.config.sqs_client();
 
-        let mut request = client.list_queues();
+        let mut request = client
+            .list_queues()
+            .max_results(max_results.clamp(1, 1000))
+            .set_next_token(next_token);
         if !prefix.is_empty() {
             request = request.queue_name_prefix(prefix);
         }
 
         let response = request.send().await?;
+        let next = response.next_token.clone().filter(|t| !t.is_empty());
         let mut queues = Vec::new();
 
         if let Some(urls) = response.queue_urls {
@@ -222,68 +279,75 @@ impl SqsClient {
                         .get(&aws_sdk_sqs::types::QueueAttributeName::RedrivePolicy)
                         .map(|v| v.to_string())
                         .unwrap_or_else(|| "".to_string()),
-                    // TODO: Fetch actual redrive task data using ListMessageMoveTasksCommand
-                    redrive_task_id: "-".to_string(),
-                    redrive_task_start_time: "-".to_string(),
-                    redrive_task_status: "-".to_string(),
-                    redrive_task_percent: "-".to_string(),
-                    redrive_task_destination: "-".to_string(),
+                    policy: attrs
+                        .get(&aws_sdk_sqs::types::QueueAttributeName::Policy)
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
                 });
             }
         }
 
         queues.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(queues)
+        Ok((queues, next))
     }
 
-    pub async fn list_message_move_tasks(
-        &self,
-        queue_url: &str,
-    ) -> Result<(String, String, String, String, String)> {
-        let client = self.config.sqs_client();
-
-        match client
+    /// The most recent message move tasks (up to 10, newest first) whose
+    /// source is the queue `queue_arn`. A failed read is an error, never an
+    /// empty list.
+    pub async fn list_message_move_tasks(&self, queue_arn: &str) -> Result<Vec<MessageMoveTask>> {
+        let response = self
+            .config
+            .sqs_client()
             .list_message_move_tasks()
-            .source_arn(queue_url)
+            .source_arn(queue_arn)
+            .max_results(10)
             .send()
-            .await
-        {
-            Ok(response) => {
-                let results = response.results();
-                if let Some(task) = results.first() {
-                    let task_id = task.task_handle().unwrap_or("-").to_string();
-
-                    let start_time = chrono::DateTime::from_timestamp(task.started_timestamp(), 0)
-                        .map(|dt| format!("{} (UTC)", dt.format("%Y-%m-%d %H:%M:%S")))
-                        .unwrap_or_else(|| "-".to_string());
-
-                    let status = format!("{:?}", task.status());
-
-                    let moved = task.approximate_number_of_messages_moved();
-                    let total = task.approximate_number_of_messages_to_move().unwrap_or(0);
-                    let percent = if total > 0 {
-                        format!("{}%", (moved * 100) / total)
-                    } else {
-                        "-".to_string()
-                    };
-
-                    let destination = task.destination_arn().unwrap_or("-").to_string();
-
-                    return Ok((task_id, start_time, status, percent, destination));
+            .await?;
+        Ok(response
+            .results()
+            .iter()
+            .map(|task| {
+                let moved = task.approximate_number_of_messages_moved();
+                let percent = task
+                    .approximate_number_of_messages_to_move()
+                    .filter(|total| *total > 0)
+                    .map(|total| format!("{}%", moved * 100 / total))
+                    .unwrap_or_default();
+                MessageMoveTask {
+                    task_handle: task.task_handle().unwrap_or_default().to_string(),
+                    started: epoch_time(task.started_timestamp()),
+                    status: task.status().unwrap_or_default().to_string(),
+                    percent,
+                    destination: task.destination_arn().unwrap_or_default().to_string(),
                 }
-            }
-            Err(_) => {
-                // No active redrive tasks or error fetching
-            }
-        }
+            })
+            .collect())
+    }
 
-        Ok((
-            "-".to_string(),
-            "-".to_string(),
-            "-".to_string(),
-            "-".to_string(),
-            "-".to_string(),
-        ))
+    /// The SNS subscriptions in `region` that deliver to the queue
+    /// `queue_arn`, over every ListSubscriptions page.
+    pub async fn list_queue_subscriptions(
+        &self,
+        queue_arn: &str,
+        region: &str,
+    ) -> Result<Vec<QueueSubscription>> {
+        let client = self.config.in_region(region).sns_client();
+        let mut pages = client.list_subscriptions().into_paginator().send();
+        let mut rows = Vec::new();
+        while let Some(page) = pages.next().await {
+            rows.extend(
+                page?
+                    .subscriptions()
+                    .iter()
+                    .filter(|s| s.protocol() == Some("sqs") && s.endpoint() == Some(queue_arn))
+                    .map(|s| QueueSubscription {
+                        subscription_arn: s.subscription_arn().unwrap_or_default().to_string(),
+                        topic_arn: s.topic_arn().unwrap_or_default().to_string(),
+                    }),
+            );
+        }
+        rows.sort_by(|a, b| a.subscription_arn.cmp(&b.subscription_arn));
+        Ok(rows)
     }
 
     pub async fn get_queue_arn(&self, queue_url: &str) -> Result<String> {
@@ -453,3 +517,6 @@ impl SqsClient {
             .await
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -9,7 +9,7 @@ use crate::keymap::Mode;
 use crate::table::TableState;
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
 use crate::ui::render_tabs;
-use crate::ui::table::{expanded_from_columns, render_table, Column as TableColumn, TableConfig};
+use crate::ui::table::{expanded_from_columns, Column as TableColumn, TableConfig};
 use crate::ui::tree::TreeItem;
 use ratatui::prelude::*;
 use ratatui::widgets::Row;
@@ -131,6 +131,8 @@ pub struct State {
     /// Chosen in Preferences; see `crate::sort::Choice`.
     pub sort: crate::sort::Choice,
     pub apis: TableState<RestApi>,
+    /// The APIs read (see `crate::apig::inventory`).
+    pub(crate) inventory: crate::inventory_read::OwnedInventory<RestApi>,
     pub input_focus: InputFocus,
     pub current_api: Option<RestApi>,
     pub detail_tab: ApiDetailTab,
@@ -141,6 +143,8 @@ pub struct State {
     pub expanded_resources: HashSet<String>,
     pub resource_children: HashMap<String, Vec<ApigResource>>,
     pub route_filter: String,
+    /// The routes or resources read of the entered API.
+    pub(crate) tree_read: Option<crate::elb::DetailRead<crate::apig::detail::Tree>>,
 }
 
 impl Default for State {
@@ -150,10 +154,16 @@ impl Default for State {
 }
 
 impl State {
+    /// The tree read of an entered API, else the APIs read.
+    pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
+        crate::apig::detail::status(self).unwrap_or_else(|| self.inventory.status(&self.apis))
+    }
+
     pub fn new() -> Self {
         Self {
             sort: Default::default(),
             apis: TableState::new(),
+            inventory: Default::default(),
             input_focus: InputFocus::Filter,
             current_api: None,
             detail_tab: ApiDetailTab::Routes,
@@ -164,6 +174,7 @@ impl State {
             expanded_resources: HashSet::new(),
             resource_children: HashMap::new(),
             route_filter: String::new(),
+            tree_read: None,
         }
     }
 }
@@ -260,7 +271,18 @@ pub fn render_apis(frame: &mut Frame, app: &App, area: Rect) {
         is_active: app.mode != Mode::FilterInput,
     };
 
-    render_table(frame, config);
+    let state = &app.apig_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        state.inventory.status(&state.apis),
+        "APIs",
+        state.inventory.error(),
+        crate::ui::loading::EmptyState {
+            no_items: "No APIs in this Region.",
+            has_unfiltered_items: !state.apis.items.is_empty(),
+        },
+    );
 }
 
 fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
@@ -315,14 +337,21 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                 );
 
                 let content_area = route_chunks[1];
+                let state = &app.apig_state;
+                let read = crate::apig::detail::status(state).unwrap_or_default();
+                if crate::ui::loading::render(
+                    frame,
+                    content_area,
+                    read,
+                    crate::apig::detail::label(state),
+                    crate::apig::detail::error(state),
+                ) {
+                    return;
+                }
 
                 // Check if this is a REST API (v1) - they have resources, not routes
                 if api.protocol_type.to_uppercase() == "REST" {
-                    if app.apig_state.resources.loading {
-                        let loading = ratatui::widgets::Paragraph::new("Loading resources...")
-                            .style(Style::default().fg(Color::Yellow));
-                        frame.render_widget(loading, content_area);
-                    } else if app.apig_state.resources.items.is_empty() {
+                    if app.apig_state.resources.items.is_empty() {
                         let empty = ratatui::widgets::Paragraph::new("No resources found")
                             .style(Style::default().fg(Color::Yellow));
                         frame.render_widget(empty, content_area);
@@ -401,12 +430,7 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                     }
                 } else {
                     // Render routes tree for HTTP/WebSocket APIs
-                    if app.apig_state.routes.loading {
-                        let message = vec![Line::from(""), Line::from("Loading routes...")];
-                        let paragraph = ratatui::widgets::Paragraph::new(message)
-                            .style(Style::default().fg(Color::Yellow));
-                        frame.render_widget(paragraph, content_area);
-                    } else if app.apig_state.routes.items.is_empty() {
+                    if app.apig_state.routes.items.is_empty() {
                         let message = vec![
                             Line::from(""),
                             Line::from("No routes found for this API."),
@@ -496,32 +520,6 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
             }
         }
     }
-}
-
-pub async fn load_routes(app: &mut App, api_id: &str) -> anyhow::Result<()> {
-    let client = rusticity_core::apig::ApiGatewayClient::new(app.aws.config.clone());
-    let routes = client.list_routes(api_id).await?;
-
-    let route_items: Vec<Route> = routes
-        .into_iter()
-        .map(|r| Route {
-            route_id: r.route_id.clone(),
-            route_key: r.route_key.clone(),
-            target: r.target,
-            authorization_type: r.authorization_type,
-            api_key_required: r.api_key_required,
-            display_name: r.route_key,
-            arn: r.arn,
-        })
-        .collect();
-
-    // Build hierarchy from paths
-    let (root_routes, children_map) = build_route_hierarchy(route_items);
-
-    app.apig_state.routes.items = root_routes;
-    app.apig_state.route_children = children_map;
-
-    Ok(())
 }
 
 /// Build hierarchical structure from flat route list based on path segments
@@ -702,30 +700,6 @@ pub fn build_route_hierarchy(routes: Vec<Route>) -> (Vec<Route>, HashMap<String,
     }
 
     (root_routes, children_map)
-}
-
-pub async fn load_resources(app: &mut App, api_id: &str) -> anyhow::Result<()> {
-    let client = rusticity_core::apig::ApiGatewayClient::new(app.aws.config.clone());
-    let resources = client.list_resources(api_id).await?;
-
-    let resource_items: Vec<ApigResource> = resources
-        .into_iter()
-        .map(|r| ApigResource {
-            id: r.id,
-            path: r.path,
-            parent_id: r.parent_id,
-            methods: r.methods,
-            display_name: r.display_name,
-            arn: r.arn,
-        })
-        .collect();
-
-    let (root_resources, children_map) = build_resource_hierarchy(resource_items);
-
-    app.apig_state.resources.items = root_resources;
-    app.apig_state.resource_children = children_map;
-
-    Ok(())
 }
 
 pub fn build_resource_hierarchy(

@@ -12,6 +12,7 @@ pub fn init(i18n: &mut HashMap<String, String>) {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Default))]
 pub struct RestApi {
     pub id: String,
     pub name: String,

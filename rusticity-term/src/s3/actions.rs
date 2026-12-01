@@ -58,10 +58,11 @@ pub fn page_up_filter_input(app: &mut App) {
 pub fn go_back(app: &mut App) {
     if !app.s3_state.prefix_stack.is_empty() {
         app.s3_state.prefix_stack.pop();
-        app.s3_state.sync_pending = true;
+        crate::s3::tree::entered(&mut app.s3_state);
     } else {
         app.s3_state.current_bucket = None;
-        app.s3_state.objects.clear();
+        // Back on the bucket list: its open rows are listed again if needed.
+        crate::s3::tree::entered(&mut app.s3_state);
         crate::s3::properties::request(app);
     }
 }
@@ -527,7 +528,7 @@ pub fn select_item(app: &mut App) {
             if row_idx == app.s3_state.selected_row {
                 app.s3_state.current_bucket = Some(bucket.name.clone());
                 app.s3_state.prefix_stack.clear();
-                app.s3_state.sync_pending = true;
+                crate::s3::tree::entered(&mut app.s3_state);
                 return;
             }
             row_idx += 1;
@@ -545,7 +546,7 @@ pub fn select_item(app: &mut App) {
                             if obj.is_prefix {
                                 app.s3_state.current_bucket = Some(bucket.name.clone());
                                 app.s3_state.prefix_stack = vec![obj.key.clone()];
-                                app.s3_state.sync_pending = true;
+                                crate::s3::tree::entered(&mut app.s3_state);
                             }
                             return;
                         }
@@ -560,7 +561,7 @@ pub fn select_item(app: &mut App) {
                                             app.s3_state.current_bucket = Some(bucket.name.clone());
                                             app.s3_state.prefix_stack =
                                                 vec![obj.key.clone(), nested_obj.key.clone()];
-                                            app.s3_state.sync_pending = true;
+                                            crate::s3::tree::entered(&mut app.s3_state);
                                         }
                                         return;
                                     }
@@ -580,7 +581,7 @@ pub fn select_item(app: &mut App) {
         if let Some(object) = crate::s3::object::selected(app).cloned() {
             if object.is_prefix {
                 app.s3_state.prefix_stack.push(object.key);
-                app.s3_state.sync_pending = true;
+                crate::s3::tree::entered(&mut app.s3_state);
             }
         }
     }
@@ -935,9 +936,14 @@ fn toggle_expand_at_row(
                     expanded_prefixes.remove(&obj.key);
                     return Some((false, *row_idx));
                 } else {
-                    let needs_load = !prefix_preview.contains_key(&obj.key);
                     expanded_prefixes.insert(obj.key.clone());
-                    return Some((needs_load, *row_idx + 1));
+                    // The cursor moves into the folder only once its rows show;
+                    // a listing that lands later moves it there.
+                    return Some(match prefix_preview.get(&obj.key) {
+                        None => (true, *row_idx),
+                        Some(children) if children.is_empty() => (false, *row_idx),
+                        Some(_) => (false, *row_idx + 1),
+                    });
                 }
             }
             return Some((false, *row_idx));

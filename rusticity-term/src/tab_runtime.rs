@@ -922,6 +922,7 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
         Service::DynamoDbTables => crate::dynamodb::inventory::handle_action(app, action),
         Service::S3Buckets => {
             crate::s3::properties::handle_action(app, action)
+                || crate::s3::tree::handle_action(app, action)
                 || crate::s3::inventory::handle_action(app, action)
         }
         Service::EcrRepositories => crate::ecr::inventory::handle_action(app, action),
@@ -1097,7 +1098,8 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::DynamoDbTables => crate::dynamodb::inventory::poll(app).await,
         Service::S3Buckets => {
             let inventory = crate::s3::inventory::poll(app).await;
-            crate::s3::properties::poll(app).await || inventory
+            let properties = crate::s3::properties::poll(app).await;
+            crate::s3::tree::poll(app).await || inventory || properties
         }
         Service::EcrRepositories => crate::ecr::inventory::poll(app).await,
         Service::EfsFileSystems => crate::efs::inventory::poll(app).await,

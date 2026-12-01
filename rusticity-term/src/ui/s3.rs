@@ -39,6 +39,13 @@ pub struct State {
     pub bucket_preview: HashMap<String, Vec<S3Object>>,
     pub bucket_errors: HashMap<String, String>,
     pub prefix_preview: HashMap<String, Vec<S3Object>>,
+    /// Why a folder listing failed, by folder key.
+    pub(crate) prefix_errors: HashMap<String, String>,
+    /// The listing reads of the bucket list tree and the objects table.
+    pub(crate) tree: crate::s3::tree::Reads,
+    /// The bucket and folder `objects` was read for.
+    pub(crate) objects_for: Option<(String, String)>,
+    pub(crate) objects_error: Option<String>,
     pub properties_scroll: u16,
     /// The Properties tab read of the entered bucket.
     pub(crate) properties: Option<crate::elb::DetailRead<rusticity_core::s3::BucketProperties>>,
@@ -52,9 +59,12 @@ impl Default for State {
 }
 
 impl State {
-    /// The Properties read while its tab is on screen, else the list read.
+    /// The Properties read while its tab is on screen, else a running or
+    /// failed listing, else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        crate::s3::properties::status(self).unwrap_or_else(|| self.list_status())
+        crate::s3::properties::status(self)
+            .or_else(|| crate::s3::tree::status(self))
+            .unwrap_or_else(|| self.list_status())
     }
 
     pub(crate) fn list_status(&self) -> crate::async_read::ReadStatus {
@@ -84,6 +94,10 @@ impl State {
             bucket_preview: HashMap::new(),
             bucket_errors: HashMap::new(),
             prefix_preview: HashMap::new(),
+            prefix_errors: HashMap::new(),
+            tree: Default::default(),
+            objects_for: None,
+            objects_error: None,
             properties_scroll: 0,
             properties: None,
             input_focus: InputFocus::Filter,
@@ -493,6 +507,7 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
         }
     }
 
+    max_name_width = max_name_width.max(message_width(&app.s3_state));
     // Cap at reasonable maximums
     max_name_width = max_name_width.min(150);
 
@@ -532,9 +547,12 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .enumerate()
         .flat_map(|(bucket_idx, (_orig_idx, bucket))| {
+            // Open once a row shows under it: its children, a loading row or
+            // an error.
             let is_expanded = app.s3_state.expanded_prefixes.contains(&bucket.name)
                 && (app.s3_state.bucket_preview.contains_key(&bucket.name)
-                    || app.s3_state.bucket_errors.contains_key(&bucket.name));
+                    || app.s3_state.bucket_errors.contains_key(&bucket.name)
+                    || crate::s3::tree::bucket_loading(&app.s3_state, &bucket.name));
             let expand_indicator = if is_expanded {
                 format!("{} ", CURSOR_EXPANDED)
             } else {
@@ -767,6 +785,16 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
                                         &obj.key,
                                         &new_is_last,
                                     );
+                                } else if let Some((text, style)) = folder_message(app, &obj.key) {
+                                    let indent = format!(
+                                        "{prefix}{}╰─ {text}",
+                                        if is_last_item { "  " } else { "│ " }
+                                    );
+                                    result.push(message_row(
+                                        app.s3_bucket_visible_column_ids.len(),
+                                        indent,
+                                        style,
+                                    ));
                                 }
                             }
                         }
@@ -780,6 +808,12 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
                         "",
                         &[],
                     );
+                } else if crate::s3::tree::bucket_loading(&app.s3_state, &bucket.name) {
+                    result.push(message_row(
+                        app.s3_bucket_visible_column_ids.len(),
+                        "  ╰─ Loading…".to_string(),
+                        Style::default().fg(Color::DarkGray),
+                    ));
                 }
             }
 
@@ -949,6 +983,43 @@ fn render_objects(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+/// What an expanded folder with no rows yet shows: its listing is loading or
+/// failed.
+fn folder_message(app: &App, prefix: &str) -> Option<(String, Style)> {
+    if let Some(error) = app.s3_state.prefix_errors.get(prefix) {
+        return Some((format!("⚠️  {error}"), red_text()));
+    }
+    crate::s3::tree::folder_loading(&app.s3_state, prefix)
+        .then(|| ("Loading…".to_string(), Style::default().fg(Color::DarkGray)))
+}
+
+/// Name column width that fits every loading and error row under an open
+/// bucket or folder, with room for its tree indent.
+fn message_width(state: &State) -> usize {
+    const INDENT: usize = 12;
+    let loading = crate::s3::tree::any_loading(state).then_some("Loading…".len() + INDENT);
+    let errors = state
+        .prefix_errors
+        .iter()
+        .filter(|(prefix, _)| state.expanded_prefixes.contains(*prefix))
+        .chain(
+            state
+                .bucket_errors
+                .iter()
+                .filter(|(bucket, _)| state.expanded_prefixes.contains(*bucket)),
+        )
+        .map(|(_, error)| error.chars().count().min(120) + INDENT);
+    loading.into_iter().chain(errors).max().unwrap_or(0)
+}
+
+/// A row under an expanded bucket or folder that is not an object. It takes
+/// no selection.
+fn message_row<'a>(columns: usize, text: String, style: Style) -> Row<'a> {
+    let mut cells = vec![Cell::from(text).style(style)];
+    cells.extend((1..columns).map(|_| Cell::from("")));
+    Row::new(cells).height(1)
+}
+
 fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
     // Filter objects by prefix
     let filtered_objects: Vec<_> = app
@@ -974,7 +1045,15 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
         .collect();
 
     let count = filtered_objects.len();
-    let title = format_title(&format!("Objects ({})", count));
+    let status = crate::s3::tree::objects_status(&app.s3_state)
+        .unwrap_or(crate::async_read::ReadStatus::Ready);
+    let ready = status == crate::async_read::ReadStatus::Ready;
+    // No count before a fresh listing lands.
+    let title = if ready {
+        format_title(&format!("Objects ({})", count))
+    } else {
+        format_title("Objects")
+    };
 
     // Calculate max name width
     let max_name_width = filtered_objects
@@ -991,7 +1070,9 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
         })
         .max()
         .unwrap_or(30)
-        .max(30) as u16;
+        .max(30)
+        .max(message_width(&app.s3_state))
+        .min(150) as u16;
 
     let visible_objects = crate::s3::object::visible_objects(&app.s3_state);
     let rows: Vec<Row> = filtered_objects
@@ -1165,6 +1246,14 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                                         &preview_obj.key,
                                         &new_is_last,
                                     );
+                                } else if let Some((text, style)) =
+                                    folder_message(app, &preview_obj.key)
+                                {
+                                    let indent = format!(
+                                        "{prefix}{}╰─ {text}",
+                                        if is_last_child { "  " } else { "│ " }
+                                    );
+                                    result.push(message_row(5, indent, style));
                                 }
                             }
                         }
@@ -1178,6 +1267,8 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                         &obj.key,
                         &[],
                     );
+                } else if let Some((text, style)) = folder_message(app, &obj.key) {
+                    result.push(message_row(5, format!("╰─ {text}"), style));
                 }
             }
 
@@ -1202,6 +1293,26 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
         ],
         true,
     );
+
+    // The listing read owns the body while it runs or after it failed.
+    if !ready {
+        let body = Rect {
+            x: area.x + 1,
+            y: area.y + 2,
+            width: area.width.saturating_sub(2),
+            height: area.height.saturating_sub(3),
+        };
+        if body.width > 0 && body.height > 0 {
+            crate::ui::loading::render(
+                frame,
+                body,
+                status,
+                "Objects",
+                app.s3_state.objects_error.as_deref(),
+            );
+        }
+        return;
+    }
 
     // Render scrollbar if content exceeds visible area
     let total_rows = app.s3_state.calculate_total_object_rows();
@@ -2279,37 +2390,5 @@ mod tests {
         // After collapse, folder2 should be collapsed and selection should jump to parent (folder1)
         // This behavior is tested in app.rs prev_pane function
         // Expected: expanded_prefixes.remove("folder1/folder2/") and selected_object = 0
-    }
-
-    #[test]
-    fn test_bucket_shows_collapsed_cursor_while_loading_no_preview() {
-        // Regression: bucket must show ▶ (collapsed) cursor while loading,
-        // and ▼ (expanded) cursor only when preview is actually loaded.
-        let mut state = State::new();
-        state.buckets.items = vec![S3Bucket {
-            name: "my-bucket".to_string(),
-            region: String::new(),
-            creation_date: String::new(),
-        }];
-
-        // Bucket in expanded_prefixes (loading started) but no preview yet
-        state.expanded_prefixes.insert("my-bucket".to_string());
-
-        // Correct logic: is_expanded requires preview to be present
-        let preview_loaded = state.bucket_preview.contains_key("my-bucket");
-        let is_expanded = state.expanded_prefixes.contains("my-bucket") && preview_loaded;
-        assert!(
-            !is_expanded,
-            "Cursor must be ▶ (collapsed) while preview is still loading"
-        );
-
-        // After preview loads, cursor becomes ▼
-        state.bucket_preview.insert("my-bucket".to_string(), vec![]);
-        let preview_loaded = state.bucket_preview.contains_key("my-bucket");
-        let is_expanded = state.expanded_prefixes.contains("my-bucket") && preview_loaded;
-        assert!(
-            is_expanded,
-            "Cursor must be ▼ (expanded) once preview is loaded"
-        );
     }
 }

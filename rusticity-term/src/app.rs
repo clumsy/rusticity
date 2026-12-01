@@ -4569,61 +4569,8 @@ impl App {
                 })
                 .collect();
             self.s3_state.selected_object = 0;
+            crate::s3::tree::mark_loaded(&mut self.s3_state);
         }
-        Ok(())
-    }
-
-    pub async fn load_bucket_preview(&mut self, bucket_name: String) -> anyhow::Result<()> {
-        let stored_region = self
-            .s3_state
-            .buckets
-            .items
-            .iter()
-            .find(|b| b.name == bucket_name)
-            .and_then(|b| {
-                if b.region.is_empty() {
-                    None
-                } else {
-                    Some(b.region.clone())
-                }
-            });
-
-        let bucket_region = match stored_region {
-            Some(r) => r,
-            None => {
-                let r = self.aws.s3_client.get_bucket_location(&bucket_name).await?;
-                // Cache the discovered region back into the bucket
-                if let Some(b) = self
-                    .s3_state
-                    .buckets
-                    .items
-                    .iter_mut()
-                    .find(|b| b.name == bucket_name)
-                {
-                    b.region = r.clone();
-                }
-                r
-            }
-        };
-        let objects = self
-            .aws
-            .s3_client
-            .list_objects(&bucket_name, &bucket_region, "")
-            .await?;
-        let preview: Vec<S3Object> = objects
-            .into_iter()
-            .map(|(key, size, modified, is_prefix, storage_class)| S3Object {
-                key,
-                size,
-                last_modified: modified,
-                is_prefix,
-                storage_class,
-            })
-            .collect();
-        self.s3_state
-            .bucket_preview
-            .insert(bucket_name.clone(), preview);
-        self.after_bucket_preview_loaded(&bucket_name);
         Ok(())
     }
 
@@ -4663,60 +4610,6 @@ impl App {
                 }
             }
         }
-    }
-
-    pub async fn load_prefix_preview(
-        &mut self,
-        bucket_name: String,
-        prefix: String,
-    ) -> anyhow::Result<()> {
-        let stored_region = self
-            .s3_state
-            .buckets
-            .items
-            .iter()
-            .find(|b| b.name == bucket_name)
-            .and_then(|b| {
-                if b.region.is_empty() {
-                    None
-                } else {
-                    Some(b.region.clone())
-                }
-            });
-
-        let bucket_region = match stored_region {
-            Some(r) => r,
-            None => {
-                let r = self.aws.s3_client.get_bucket_location(&bucket_name).await?;
-                if let Some(b) = self
-                    .s3_state
-                    .buckets
-                    .items
-                    .iter_mut()
-                    .find(|b| b.name == bucket_name)
-                {
-                    b.region = r.clone();
-                }
-                r
-            }
-        };
-        let objects = self
-            .aws
-            .s3_client
-            .list_objects(&bucket_name, &bucket_region, &prefix)
-            .await?;
-        let preview: Vec<S3Object> = objects
-            .into_iter()
-            .map(|(key, size, modified, is_prefix, storage_class)| S3Object {
-                key,
-                size,
-                last_modified: modified,
-                is_prefix,
-                storage_class,
-            })
-            .collect();
-        self.s3_state.prefix_preview.insert(prefix, preview);
-        Ok(())
     }
 
     /// Inline repositories read for a finder or bookmark open; the tab-owned
@@ -17263,7 +17156,7 @@ mod lambda_version_tab_tests {
 
     #[test]
     fn test_s3_bucket_preview_uses_bucket_region_not_config_region() {
-        // Regression: load_bucket_preview was falling back to self.aws.config.region when
+        // Regression: the bucket listing was falling back to self.aws.config.region when
         // the bucket's stored region was empty (which it always is from list_buckets).
         // This caused IllegalLocationConstraintException for cross-region buckets.
         // The fix: resolve the actual region via get_bucket_location when region is empty.
@@ -17296,7 +17189,7 @@ mod lambda_version_tab_tests {
         };
         assert_eq!(
             effective_region, "us-east-1",
-            "load_bucket_preview must use bucket's region, not app config region"
+            "the bucket listing must use the bucket region, not app config region"
         );
         assert_ne!(
             effective_region, "ap-southeast-3",
@@ -17483,7 +17376,7 @@ mod lambda_version_tab_tests {
         );
         assert!(app.s3_state.sync_pending);
 
-        // Step 2: simulate preview arriving (like main.rs does after load_bucket_preview)
+        // Step 2: simulate preview arriving (as the tree read does)
         app.s3_state.bucket_preview.insert(
             "bucket0".to_string(),
             vec![S3Object {
@@ -17573,7 +17466,7 @@ mod lambda_version_tab_tests {
             "Must stay on bucket while loading"
         );
 
-        // Step 2: simulate preview arriving (main.rs calls load_bucket_preview)
+        // Step 2: simulate preview arriving (as the tree read does)
         app.s3_state.bucket_preview.insert(
             "b0".to_string(),
             vec![S3Object {

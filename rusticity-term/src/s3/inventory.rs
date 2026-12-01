@@ -1,7 +1,7 @@
 //! S3 bucket inventory as a tab-owned background read, bounded by 30s. See
 //! `crate::inventory_read`. The bucket list spans every Region of the account,
-//! so a result is accepted for the AWS context it was requested in; per-bucket
-//! object previews stay on the legacy inline sync pass.
+//! so a result is accepted for the AWS context it was requested in; bucket,
+//! folder and object listings are `super::tree` reads.
 use crate::{
     app::{App, Service},
     async_read::ReadScope,
@@ -43,6 +43,8 @@ pub fn request(app: &mut App) {
     state.bucket_preview.clear();
     state.bucket_errors.clear();
     state.prefix_preview.clear();
+    state.prefix_errors.clear();
+    state.tree.clear();
     state.expanded_prefixes.clear();
     state.sync_pending = false;
     state.inventory.request(&mut state.buckets, scope);
@@ -97,7 +99,14 @@ pub async fn poll(app: &mut App) -> bool {
         state.bucket_preview.clear();
         state.bucket_errors.clear();
         state.prefix_preview.clear();
+        state.prefix_errors.clear();
+        state.tree.clear();
         state.expanded_prefixes.clear();
+        // The entered bucket belongs to the old context too.
+        state.current_bucket = None;
+        state.prefix_stack.clear();
+        crate::s3::tree::entered(state);
+        state.sync_pending = false;
         return true;
     };
     if changed && app.s3_state.list_status() == crate::async_read::ReadStatus::Ready {

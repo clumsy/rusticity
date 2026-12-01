@@ -2,6 +2,7 @@ pub mod actions;
 pub mod inventory;
 pub mod object;
 pub mod properties;
+pub mod tree;
 
 use crate::common::translate_column;
 use crate::common::{format_bytes, ColumnId, UTC_TIMESTAMP_WIDTH};

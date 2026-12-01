@@ -495,6 +495,8 @@ mod log_group_navigation_tests {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: Some(true),
+            kms_key_id: None,
+            metric_filter_count: None,
         }
     }
 

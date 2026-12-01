@@ -27,10 +27,6 @@ pub fn init(i18n: &mut HashMap<String, String>) {
         i18n.entry(col.id().to_string())
             .or_insert_with(|| col.default_name().to_string());
     }
-    for col in DeploymentColumn::all() {
-        i18n.entry(col.id().to_string())
-            .or_insert_with(|| col.default_name().to_string());
-    }
     for col in ResourceColumn::all() {
         i18n.entry(col.id().to_string())
             .or_insert_with(|| col.default_name().to_string());
@@ -113,7 +109,6 @@ mod tests {
         let func = Function {
             name: "test-func".to_string(),
             arn: "arn".to_string(),
-            application: None,
             description: "desc".to_string(),
             package_type: "Zip".to_string(),
             runtime: "python3.12".to_string(),
@@ -123,7 +118,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-            layers: vec![],
         };
 
         let runtime_col = FunctionColumn::Runtime;
@@ -136,7 +130,6 @@ mod tests {
         let func = Function {
             name: "test-func".to_string(),
             arn: "arn".to_string(),
-            application: None,
             description: "desc".to_string(),
             package_type: "Zip".to_string(),
             runtime: "python3.12".to_string(),
@@ -146,7 +139,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-            layers: vec![],
         };
 
         let arch_col = FunctionColumn::Architecture;
@@ -503,7 +495,6 @@ pub fn console_url_application_detail(
 ) -> String {
     let tab_param = match tab {
         ApplicationDetailTab::Overview => "overview",
-        ApplicationDetailTab::Deployments => "deployments",
     };
     ConsoleUrl::regional(region, "/lambda/home")
         .query("region", region)
@@ -552,7 +543,6 @@ mod console_url_tests {
 pub struct Function {
     pub name: String,
     pub arn: String,
-    pub application: Option<String>,
     pub description: String,
     pub package_type: String,
     pub runtime: String,
@@ -562,9 +552,10 @@ pub struct Function {
     pub memory_mb: i32,
     pub timeout_seconds: i32,
     pub last_modified: String,
-    pub layers: Vec<Layer>,
 }
 
+/// One layer of the function on screen, from the configuration and the
+/// GetLayerVersionByArn read of that function.
 #[derive(Debug, Clone)]
 pub struct Layer {
     pub merge_order: String,
@@ -1078,122 +1069,12 @@ impl table::Column<Layer> for LayerColumn {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DeploymentColumn {
-    Deployment,
-    ResourceType,
-    LastUpdated,
-    Status,
-}
-
-impl DeploymentColumn {
-    pub fn id(&self) -> ColumnId {
-        match self {
-            Self::Deployment => "column.lambda.deployment.deployment",
-            Self::ResourceType => "column.lambda.deployment.resource_type",
-            Self::LastUpdated => "column.lambda.deployment.last_updated",
-            Self::Status => "column.lambda.deployment.status",
-        }
-    }
-
-    pub fn default_name(&self) -> &'static str {
-        match self {
-            Self::Deployment => "Deployment",
-            Self::ResourceType => "Resource type",
-            Self::LastUpdated => "Last updated time",
-            Self::Status => "Status",
-        }
-    }
-
-    pub fn name(&self) -> String {
-        translate_column(self.id(), self.default_name())
-    }
-
-    pub fn from_id(id: ColumnId) -> Option<Self> {
-        match id {
-            "column.lambda.deployment.deployment" => Some(Self::Deployment),
-            "column.lambda.deployment.resource_type" => Some(Self::ResourceType),
-            "column.lambda.deployment.last_updated" => Some(Self::LastUpdated),
-            "column.lambda.deployment.status" => Some(Self::Status),
-            _ => None,
-        }
-    }
-
-    pub fn all() -> [Self; 4] {
-        [
-            Self::Deployment,
-            Self::ResourceType,
-            Self::LastUpdated,
-            Self::Status,
-        ]
-    }
-
-    pub fn ids() -> Vec<ColumnId> {
-        Self::all().iter().map(|c| c.id()).collect()
-    }
-}
-
-impl table::Column<Deployment> for DeploymentColumn {
-    fn id(&self) -> &'static str {
-        match self {
-            Self::Deployment => "column.lambda.deployment.deployment",
-            Self::ResourceType => "column.lambda.deployment.resource_type",
-            Self::LastUpdated => "column.lambda.deployment.last_updated",
-            Self::Status => "column.lambda.deployment.status",
-        }
-    }
-
-    fn default_name(&self) -> &'static str {
-        match self {
-            Self::Deployment => "Deployment",
-            Self::ResourceType => "Resource type",
-            Self::LastUpdated => "Last updated",
-            Self::Status => "Status",
-        }
-    }
-
-    fn width(&self) -> u16 {
-        let translated = translate_column(self.id(), self.default_name());
-        translated.len().max(match self {
-            Self::Deployment => 30,
-            Self::ResourceType => 20,
-            Self::LastUpdated => UTC_TIMESTAMP_WIDTH as usize,
-            Self::Status => 20,
-        }) as u16
-    }
-
-    fn render(&self, item: &Deployment) -> (String, Style) {
-        match self {
-            Self::Deployment => (item.deployment_id.clone(), Style::default()),
-            Self::ResourceType => (item.resource_type.clone(), Style::default()),
-            Self::LastUpdated => (item.last_updated.clone(), Style::default()),
-            Self::Status => {
-                if item.status == "Succeeded" {
-                    (
-                        format!("✅ {}", item.status),
-                        Style::default().fg(Color::Green),
-                    )
-                } else {
-                    (item.status.clone(), Style::default())
-                }
-            }
-        }
-    }
-}
 #[derive(Clone, Debug)]
 pub struct Resource {
     pub logical_id: String,
     pub physical_id: String,
     pub resource_type: String,
     pub last_modified: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct Deployment {
-    pub deployment_id: String,
-    pub resource_type: String,
-    pub last_updated: String,
-    pub status: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1316,13 +1197,6 @@ mod column_tests {
     }
 
     #[test]
-    fn test_deployment_column_id_returns_full_key() {
-        let id = DeploymentColumn::Deployment.id();
-        assert_eq!(id, "column.lambda.deployment.deployment");
-        assert!(id.starts_with("column."));
-    }
-
-    #[test]
     fn test_resource_column_id_returns_full_key() {
         let id = ResourceColumn::LogicalId.id();
         assert_eq!(id, "column.lambda.resource.logical_id");
@@ -1352,17 +1226,6 @@ mod column_tests {
     }
 
     #[test]
-    fn test_deployment_column_ids_have_correct_prefix() {
-        for col in DeploymentColumn::all() {
-            assert!(
-                col.id().starts_with("column.lambda.deployment."),
-                "DeploymentColumn ID '{}' should start with 'column.lambda.deployment.'",
-                col.id()
-            );
-        }
-    }
-
-    #[test]
     fn test_resource_column_ids_have_correct_prefix() {
         for col in ResourceColumn::all() {
             assert!(
@@ -1379,16 +1242,6 @@ mod column_tests {
         // default id() → panics if id()/default_name() are not implemented on the trait impl.
         use crate::ui::table::Column as TraitColumn;
         for col in ResourceColumn::all() {
-            let _ = TraitColumn::id(&col);
-            let _ = TraitColumn::default_name(&col);
-            let _ = TraitColumn::name(&col);
-        }
-    }
-
-    #[test]
-    fn test_deployment_column_trait_id_and_name_do_not_panic() {
-        use crate::ui::table::Column as TraitColumn;
-        for col in DeploymentColumn::all() {
             let _ = TraitColumn::id(&col);
             let _ = TraitColumn::default_name(&col);
             let _ = TraitColumn::name(&col);

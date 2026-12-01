@@ -569,10 +569,7 @@ fn fsx(app: &App) -> Result<Option<Target>, String> {
                 None,
                 scope,
             ))),
-            DetailTab::NetworkSecurity
-            | DetailTab::MonitoringPerformance
-            | DetailTab::Administration
-            | DetailTab::DataRepository => Ok(None),
+            DetailTab::NetworkSecurity | DetailTab::Administration => Ok(None),
         };
     }
     Ok(Some(view(

@@ -481,7 +481,7 @@ fn apply_main_network_acls(vpcs: &mut [Vpc], acls: &[NetworkAcl]) {
     }
 }
 
-fn partition_for_region(region: &str) -> &'static str {
+pub(crate) fn partition_for_region(region: &str) -> &'static str {
     if region.starts_with("cn-") {
         "aws-cn"
     } else if region.starts_with("us-gov-") {

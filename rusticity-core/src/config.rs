@@ -1160,6 +1160,27 @@ mod pagination_tests {
     }
 
     #[tokio::test]
+    async fn stack_resources_read_every_page_with_their_update_time() {
+        let uri = "https://cloudformation.us-east-1.amazonaws.com/";
+        let request = "Action=ListStackResources&Version=2010-05-15&StackName=orders-app";
+        let page1 = "<ListStackResourcesResponse><ListStackResourcesResult><StackResourceSummaries><member><LogicalResourceId>Table</LogicalResourceId><PhysicalResourceId>orders</PhysicalResourceId><ResourceType>AWS::DynamoDB::Table</ResourceType><ResourceStatus>CREATE_COMPLETE</ResourceStatus><LastUpdatedTimestamp>2026-11-20T10:00:00Z</LastUpdatedTimestamp></member></StackResourceSummaries><NextToken>page2</NextToken></ListStackResourcesResult></ListStackResourcesResponse>";
+        let page2 = "<ListStackResourcesResponse><ListStackResourcesResult><StackResourceSummaries><member><LogicalResourceId>Api</LogicalResourceId><PhysicalResourceId>orders-api</PhysicalResourceId><ResourceType>AWS::Lambda::Function</ResourceType><ResourceStatus>UPDATE_COMPLETE</ResourceStatus><LastUpdatedTimestamp>2026-11-21T08:30:00Z</LastUpdatedTimestamp></member></StackResourceSummaries></ListStackResourcesResult></ListStackResourcesResponse>";
+        let http = StaticReplayClient::new(vec![
+            replay(uri, request.into(), 200, page1.into()),
+            replay(uri, format!("{request}&NextToken=page2"), 200, page2.into()),
+        ]);
+        let rows = crate::cfn::CloudFormationClient::new(config(&http))
+            .get_stack_resources("orders-app")
+            .await
+            .unwrap();
+        let ids: Vec<_> = rows.iter().map(|r| r.logical_id.as_str()).collect();
+        assert_eq!(ids, ["Api", "Table"], "every page, by logical ID");
+        assert_eq!(rows[0].last_updated, "2026-11-21 08:30:00 (UTC)");
+        assert_eq!(rows[1].status, "CREATE_COMPLETE");
+        http.assert_requests_match(&[]);
+    }
+
+    #[tokio::test]
     async fn security_groups_paginate_and_fail_on_a_failed_later_page() {
         let uri = "https://ec2.us-east-1.amazonaws.com/";
         let request = "Action=DescribeSecurityGroups&Version=2016-11-15";

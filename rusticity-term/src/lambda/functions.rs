@@ -7,24 +7,20 @@ use crate::ui::lambda::{
 
 // ── Navigation ────────────────────────────────────────────────────────────────
 
+/// The layers on the Code tab: those of the fresh configuration read.
+fn layer_count(app: &App) -> usize {
+    crate::lambda::detail::config(&app.lambda_state)
+        .and_then(|d| d.layers.as_ref().ok())
+        .map_or(0, Vec::len)
+}
+
 pub fn next_item(app: &mut App) {
     if app.lambda_state.current_function.is_some()
         && app.lambda_state.detail_tab == LambdaDetailTab::Code
     {
-        if let Some(func_name) = &app.lambda_state.current_function.clone() {
-            if let Some(func) = app
-                .lambda_state
-                .table
-                .items
-                .iter()
-                .find(|f| f.name == *func_name)
-            {
-                let max = func.layers.len().saturating_sub(1);
-                if !func.layers.is_empty() {
-                    app.lambda_state.layer_selected =
-                        (app.lambda_state.layer_selected + 1).min(max);
-                }
-            }
+        let count = layer_count(app);
+        if count > 0 {
+            app.lambda_state.layer_selected = (app.lambda_state.layer_selected + 1).min(count - 1);
         }
     } else if app.lambda_state.current_function.is_some()
         && app.lambda_state.detail_tab == LambdaDetailTab::Versions
@@ -242,7 +238,9 @@ pub fn expand_row(app: &mut App) {
     if app.lambda_state.current_function.is_some()
         && app.lambda_state.detail_tab == LambdaDetailTab::Code
     {
-        if app.lambda_state.layer_expanded != Some(app.lambda_state.layer_selected) {
+        if layer_count(app) == 0 {
+            app.lambda_state.layer_expanded = None;
+        } else if app.lambda_state.layer_expanded != Some(app.lambda_state.layer_selected) {
             app.lambda_state.layer_expanded = Some(app.lambda_state.layer_selected);
         } else {
             app.lambda_state.layer_expanded = None;
@@ -446,6 +444,7 @@ pub fn select_item(app: &mut App) {
                 app.lambda_state.current_version = Some(version.version.clone());
                 app.lambda_state.detail_tab = LambdaDetailTab::Code;
                 app.lambda_state.version_detail_tab = VersionDetailTab::Code;
+                crate::lambda::detail::enter(app);
                 crate::lambda::detail::show(app);
             }
         } else {
@@ -478,28 +477,33 @@ pub fn select_item(app: &mut App) {
             .collect();
         if let Some(alias) = app.lambda_state.alias_table.get_selected(&filtered) {
             app.lambda_state.current_alias = Some(alias.name.clone());
+            // The alias page shows its row; it reads its configuration.
+            crate::lambda::detail::enter(app);
         }
     } else if app.lambda_state.current_function.is_none() {
         let filtered = filtered_lambda_functions(app);
         if let Some(func) = app.lambda_state.table.get_selected(&filtered) {
             app.lambda_state.current_function = Some(func.name.clone());
             app.lambda_state.detail_tab = LambdaDetailTab::Code;
+            crate::lambda::detail::enter(app);
             crate::lambda::detail::show(app);
             app.update_current_tab_breadcrumb();
         }
     }
 }
 
-/// Back from a version or an alias reads its tab again; back from the
-/// function drops every read of it.
+/// Back from a version or an alias reads the function and its tab again;
+/// back from the function drops every read of it.
 pub fn go_back(app: &mut App) {
     if app.lambda_state.current_version.is_some() {
         app.lambda_state.current_version = None;
         app.lambda_state.detail_tab = LambdaDetailTab::Versions;
+        crate::lambda::detail::enter(app);
         crate::lambda::detail::show(app);
     } else if app.lambda_state.current_alias.is_some() {
         app.lambda_state.current_alias = None;
         app.lambda_state.detail_tab = LambdaDetailTab::Aliases;
+        crate::lambda::detail::enter(app);
         crate::lambda::detail::show(app);
     } else if app.lambda_state.current_function.is_some() {
         app.lambda_state.current_function = None;
@@ -632,7 +636,6 @@ mod filter_input_regressions {
         Function {
             name: name.into(),
             arn: String::new(),
-            application: None,
             description: String::new(),
             package_type: "Zip".into(),
             runtime: String::new(),
@@ -642,7 +645,6 @@ mod filter_input_regressions {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: String::new(),
-            layers: vec![],
         }
     }
 

@@ -235,7 +235,6 @@ fn render_event_detail(frame: &mut Frame, app: &App, area: Rect) {
         let resource = EventResource {
             resource_type: event.resource_type.clone(),
             resource_name: event.resource_name.clone(),
-            timeline: "-".to_string(),
         };
 
         let all_columns: Vec<EventResourceColumn> = app
@@ -430,14 +429,13 @@ mod tests {
     }
 
     #[test]
-    fn test_event_resource_column_renders_all_three_columns() {
+    fn test_event_resource_column_renders_both_columns() {
         use crate::cloudtrail::{EventResource, EventResourceColumn};
         use crate::ui::table::Column;
 
         let resource = EventResource {
             resource_type: "AWS::S3::Bucket".to_string(),
             resource_name: "my-bucket".to_string(),
-            timeline: "-".to_string(),
         };
 
         // Test Resource type column
@@ -453,12 +451,5 @@ mod tests {
         assert_eq!(col2.width(), 50);
         let (value, _) = col2.render(&resource);
         assert_eq!(value, "my-bucket");
-
-        // Test AWS Config resource timeline column
-        let col3 = EventResourceColumn::Timeline;
-        assert_eq!(col3.name(), "AWS Config resource timeline");
-        assert_eq!(col3.width(), 30);
-        let (value, _) = col3.render(&resource);
-        assert_eq!(value, "-");
     }
 }

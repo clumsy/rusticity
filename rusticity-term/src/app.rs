@@ -31,8 +31,8 @@ use crate::keymap::{Action, Mode};
 use crate::kms::key::Key as KmsKey;
 pub use crate::lambda::{
     Alias as LambdaAlias, Application as LambdaApplication,
-    ApplicationColumn as LambdaApplicationColumn, Deployment, DeploymentColumn,
-    Function as LambdaFunction, FunctionColumn as LambdaColumn, Layer as LambdaLayer, Resource,
+    ApplicationColumn as LambdaApplicationColumn, Function as LambdaFunction,
+    FunctionColumn as LambdaColumn, Layer as LambdaLayer, Resource,
     ResourceColumn as LambdaResourceColumn, Version as LambdaVersion,
 };
 use crate::rds::actions as rds_actions;
@@ -221,8 +221,6 @@ pub struct App {
     pub apig_resource_column_ids: Vec<ColumnId>,
     pub lambda_application_visible_column_ids: Vec<ColumnId>,
     pub lambda_application_column_ids: Vec<ColumnId>,
-    pub lambda_deployment_visible_column_ids: Vec<ColumnId>,
-    pub lambda_deployment_column_ids: Vec<ColumnId>,
     pub lambda_resource_visible_column_ids: Vec<ColumnId>,
     pub lambda_resource_column_ids: Vec<ColumnId>,
     pub cfn_visible_column_ids: Vec<ColumnId>,
@@ -816,8 +814,6 @@ impl App {
             apig_resource_column_ids: ResourceColumn::all().iter().map(|c| c.id()).collect(),
             lambda_application_visible_column_ids: LambdaApplicationColumn::visible(),
             lambda_application_column_ids: LambdaApplicationColumn::ids(),
-            lambda_deployment_visible_column_ids: DeploymentColumn::ids(),
-            lambda_deployment_column_ids: DeploymentColumn::ids(),
             lambda_resource_visible_column_ids: crate::lambda::ResourceColumn::ids(),
             lambda_resource_column_ids: crate::lambda::ResourceColumn::ids(),
             cfn_visible_column_ids: [
@@ -1737,14 +1733,6 @@ impl App {
                 // Block preferences for CFN non-column tabs
                 if self.current_service == Service::CloudFormationStacks
                     && crate::cfn::actions::block_column_selector(self)
-                {
-                    return;
-                }
-
-                // Don't allow opening preferences for IAM user tabs without preferences
-                if self.current_service == Service::IamUsers
-                    && self.iam_state.current_user.is_some()
-                    && self.iam_state.user_tab == UserTab::SecurityCredentials
                 {
                     return;
                 }
@@ -5928,6 +5916,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             });
         app.log_groups_state.log_groups.reset();
         app.view_mode = ViewMode::Detail;
@@ -12212,8 +12202,11 @@ mod region_latency_tests {
         assert_eq!(app.lambda_state.current_alias, Some("prod".to_string()));
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Aliases);
 
-        // Go back: the Aliases tab reads again and shows no older rows
+        // Esc first cancels the configuration read of the alias
         let rows = app.lambda_state.alias_table.items.clone();
+        app.handle_action(Action::GoBack);
+        assert_eq!(app.lambda_state.current_alias, Some("prod".to_string()));
+        // Go back: the Aliases tab reads again and shows no older rows
         app.handle_action(Action::GoBack);
         assert_eq!(app.lambda_state.current_alias, None);
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Aliases);
@@ -12272,7 +12265,6 @@ mod region_latency_tests {
         app.lambda_state.table.items = vec![Function {
             name: "test-function".to_string(),
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test-function".to_string(),
-            application: None,
             description: "Test".to_string(),
             package_type: "Zip".to_string(),
             runtime: "python3.12".to_string(),
@@ -12282,7 +12274,6 @@ mod region_latency_tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-            layers: vec![],
         }];
 
         app.lambda_state.version_table.items = vec![LambdaVersion {
@@ -12300,6 +12291,9 @@ mod region_latency_tests {
         assert_eq!(app.lambda_state.current_version, Some("1".to_string()));
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Code);
 
+        // The first Esc cancels the configuration read of the version
+        app.handle_action(Action::GoBack);
+        assert_eq!(app.lambda_state.current_version, Some("1".to_string()));
         // GoBack should go back to versions list
         app.handle_action(Action::GoBack);
         assert_eq!(app.lambda_state.current_version, None);
@@ -12321,7 +12315,6 @@ mod region_latency_tests {
         app.lambda_state.table.items = vec![Function {
             name: "test-function".to_string(),
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test-function".to_string(),
-            application: None,
             description: "Test".to_string(),
             package_type: "Zip".to_string(),
             runtime: "python3.12".to_string(),
@@ -12331,7 +12324,6 @@ mod region_latency_tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-            layers: vec![],
         }];
 
         // Tab should cycle between Code, Monitor, and Configuration
@@ -12392,7 +12384,6 @@ mod region_latency_tests {
         app.lambda_state.table.items = vec![Function {
             name: "test-function".to_string(),
             arn: "arn".to_string(),
-            application: None,
             description: "Test".to_string(),
             package_type: "Zip".to_string(),
             runtime: "python3.12".to_string(),
@@ -12402,7 +12393,6 @@ mod region_latency_tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-            layers: vec![],
         }];
 
         app.lambda_state.table.selected = 0;
@@ -12414,239 +12404,6 @@ mod region_latency_tests {
         // Left arrow collapses
         app.handle_action(Action::PrevPane);
         assert_eq!(app.lambda_state.table.expanded_item, None);
-    }
-
-    #[test]
-    fn test_lambda_version_detail_with_application() {
-        use crate::lambda::Function;
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaFunctions;
-        app.service_selected = true;
-        app.lambda_state.current_function = Some("storefront-studio-beta-api".to_string());
-        app.lambda_state.current_version = Some("1".to_string());
-        app.lambda_state.detail_tab = LambdaDetailTab::Code;
-        app.mode = Mode::Normal;
-
-        app.lambda_state.table.items = vec![Function {
-            name: "storefront-studio-beta-api".to_string(),
-            arn: "arn:aws:lambda:us-east-1:123456789012:function:storefront-studio-beta-api"
-                .to_string(),
-            application: Some("storefront-studio-beta".to_string()),
-            description: "API function".to_string(),
-            package_type: "Zip".to_string(),
-            runtime: "python3.12".to_string(),
-            architecture: "X86_64".to_string(),
-            code_size: 1024,
-            code_sha256: "hash".to_string(),
-            memory_mb: 128,
-            timeout_seconds: 30,
-            last_modified: "2024-01-01".to_string(),
-            layers: vec![],
-        }];
-
-        // Verify function has application extracted
-        assert_eq!(
-            app.lambda_state.table.items[0].application,
-            Some("storefront-studio-beta".to_string())
-        );
-        assert_eq!(app.lambda_state.current_version, Some("1".to_string()));
-    }
-
-    #[test]
-    fn test_lambda_layer_navigation() {
-        use crate::lambda::{Function, Layer};
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaFunctions;
-        app.service_selected = true;
-        app.lambda_state.current_function = Some("test-function".to_string());
-        app.lambda_state.detail_tab = LambdaDetailTab::Code;
-        app.mode = Mode::Normal;
-
-        app.lambda_state.table.items = vec![Function {
-            name: "test-function".to_string(),
-            arn: "arn:aws:lambda:us-east-1:123456789012:function:test-function".to_string(),
-            application: None,
-            description: "Test".to_string(),
-            package_type: "Zip".to_string(),
-            runtime: "python3.12".to_string(),
-            architecture: "X86_64".to_string(),
-            code_size: 1024,
-            code_sha256: "hash".to_string(),
-            memory_mb: 128,
-            timeout_seconds: 30,
-            last_modified: "2024-01-01".to_string(),
-            layers: vec![
-                Layer {
-                    merge_order: "1".to_string(),
-                    name: "layer1".to_string(),
-                    layer_version: "1".to_string(),
-                    compatible_runtimes: "python3.9".to_string(),
-                    compatible_architectures: "x86_64".to_string(),
-                    version_arn: "arn:aws:lambda:us-east-1:123456789012:layer:layer1:1".to_string(),
-                },
-                Layer {
-                    merge_order: "2".to_string(),
-                    name: "layer2".to_string(),
-                    layer_version: "2".to_string(),
-                    compatible_runtimes: "python3.9".to_string(),
-                    compatible_architectures: "x86_64".to_string(),
-                    version_arn: "arn:aws:lambda:us-east-1:123456789012:layer:layer2:2".to_string(),
-                },
-                Layer {
-                    merge_order: "3".to_string(),
-                    name: "layer3".to_string(),
-                    layer_version: "3".to_string(),
-                    compatible_runtimes: "python3.9".to_string(),
-                    compatible_architectures: "x86_64".to_string(),
-                    version_arn: "arn:aws:lambda:us-east-1:123456789012:layer:layer3:3".to_string(),
-                },
-            ],
-        }];
-
-        assert_eq!(app.lambda_state.layer_selected, 0);
-
-        app.handle_action(Action::NextItem);
-        assert_eq!(app.lambda_state.layer_selected, 1);
-
-        app.handle_action(Action::NextItem);
-        assert_eq!(app.lambda_state.layer_selected, 2);
-
-        app.handle_action(Action::NextItem);
-        assert_eq!(app.lambda_state.layer_selected, 2);
-
-        app.handle_action(Action::PrevItem);
-        assert_eq!(app.lambda_state.layer_selected, 1);
-
-        app.handle_action(Action::PrevItem);
-        assert_eq!(app.lambda_state.layer_selected, 0);
-
-        app.handle_action(Action::PrevItem);
-        assert_eq!(app.lambda_state.layer_selected, 0);
-    }
-
-    #[test]
-    fn test_lambda_layer_expansion() {
-        use crate::lambda::{Function, Layer};
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaFunctions;
-        app.service_selected = true;
-        app.lambda_state.current_function = Some("test-function".to_string());
-        app.lambda_state.detail_tab = LambdaDetailTab::Code;
-        app.mode = Mode::Normal;
-
-        app.lambda_state.table.items = vec![Function {
-            name: "test-function".to_string(),
-            arn: "arn:aws:lambda:us-east-1:123456789012:function:test-function".to_string(),
-            application: None,
-            description: "Test".to_string(),
-            package_type: "Zip".to_string(),
-            runtime: "python3.12".to_string(),
-            architecture: "X86_64".to_string(),
-            code_size: 1024,
-            code_sha256: "hash".to_string(),
-            memory_mb: 128,
-            timeout_seconds: 30,
-            last_modified: "2024-01-01".to_string(),
-            layers: vec![Layer {
-                merge_order: "1".to_string(),
-                name: "test-layer".to_string(),
-                layer_version: "1".to_string(),
-                compatible_runtimes: "python3.9".to_string(),
-                compatible_architectures: "x86_64".to_string(),
-                version_arn: "arn:aws:lambda:us-east-1:123456789012:layer:test-layer:1".to_string(),
-            }],
-        }];
-
-        assert_eq!(app.lambda_state.layer_expanded, None);
-
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.lambda_state.layer_expanded, Some(0));
-
-        app.handle_action(Action::PrevPane);
-        assert_eq!(app.lambda_state.layer_expanded, None);
-
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.lambda_state.layer_expanded, Some(0));
-
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.lambda_state.layer_expanded, None);
-    }
-
-    #[test]
-    fn test_lambda_layer_selection_and_expansion_workflow() {
-        use crate::lambda::{Function, Layer};
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaFunctions;
-        app.service_selected = true;
-        app.lambda_state.current_function = Some("test-function".to_string());
-        app.lambda_state.detail_tab = LambdaDetailTab::Code;
-        app.mode = Mode::Normal;
-
-        app.lambda_state.table.items = vec![Function {
-            name: "test-function".to_string(),
-            arn: "arn:aws:lambda:us-east-1:123456789012:function:test-function".to_string(),
-            application: None,
-            description: "Test".to_string(),
-            package_type: "Zip".to_string(),
-            runtime: "python3.12".to_string(),
-            architecture: "X86_64".to_string(),
-            code_size: 1024,
-            code_sha256: "hash".to_string(),
-            memory_mb: 128,
-            timeout_seconds: 30,
-            last_modified: "2024-01-01".to_string(),
-            layers: vec![
-                Layer {
-                    merge_order: "1".to_string(),
-                    name: "layer1".to_string(),
-                    layer_version: "1".to_string(),
-                    compatible_runtimes: "python3.9".to_string(),
-                    compatible_architectures: "x86_64".to_string(),
-                    version_arn: "arn:aws:lambda:us-east-1:123456789012:layer:layer1:1".to_string(),
-                },
-                Layer {
-                    merge_order: "2".to_string(),
-                    name: "layer2".to_string(),
-                    layer_version: "2".to_string(),
-                    compatible_runtimes: "python3.9".to_string(),
-                    compatible_architectures: "x86_64".to_string(),
-                    version_arn: "arn:aws:lambda:us-east-1:123456789012:layer:layer2:2".to_string(),
-                },
-            ],
-        }];
-
-        // Start at layer 0
-        assert_eq!(app.lambda_state.layer_selected, 0);
-        assert_eq!(app.lambda_state.layer_expanded, None);
-
-        // Expand layer 0
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.lambda_state.layer_selected, 0);
-        assert_eq!(app.lambda_state.layer_expanded, Some(0));
-
-        // Navigate to layer 1 while layer 0 is expanded
-        app.handle_action(Action::NextItem);
-        assert_eq!(app.lambda_state.layer_selected, 1);
-        assert_eq!(app.lambda_state.layer_expanded, Some(0)); // Still expanded
-
-        // Expand layer 1 (should collapse layer 0 and expand layer 1)
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.lambda_state.layer_selected, 1);
-        assert_eq!(app.lambda_state.layer_expanded, Some(1));
-
-        // Collapse layer 1
-        app.handle_action(Action::PrevPane);
-        assert_eq!(app.lambda_state.layer_selected, 1);
-        assert_eq!(app.lambda_state.layer_expanded, None);
-
-        // Navigate back to layer 0
-        app.handle_action(Action::PrevItem);
-        assert_eq!(app.lambda_state.layer_selected, 0);
-        assert_eq!(app.lambda_state.layer_expanded, None);
     }
 
     #[test]
@@ -13575,6 +13332,7 @@ mod region_latency_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: String::new(),
                 module_info: String::new(),
+                last_updated: String::new(),
             })
             .collect();
         app.cfn_state.resources.page_size = crate::common::PageSize::Ten;
@@ -13851,47 +13609,6 @@ mod region_latency_tests {
     }
 
     #[test]
-    fn test_application_selection_and_deployments_tab() {
-        use crate::lambda::Application as LambdaApplication;
-        use LambdaApplicationDetailTab;
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaApplications;
-        app.service_selected = true;
-        app.mode = Mode::Normal;
-
-        app.lambda_application_state.table.items = vec![LambdaApplication {
-            name: "test-app".to_string(),
-            arn: "arn:aws:serverlessrepo:::applications/test-app".to_string(),
-            description: "Test application".to_string(),
-            status: "CREATE_COMPLETE".to_string(),
-            last_modified: "2024-01-01".to_string(),
-        }];
-
-        // Select application
-        app.handle_action(Action::Select);
-        assert_eq!(
-            app.lambda_application_state.current_application,
-            Some("test-app".to_string())
-        );
-        assert_eq!(
-            app.lambda_application_state.detail_tab,
-            LambdaApplicationDetailTab::Overview
-        );
-
-        // Switch to Deployments tab
-        app.handle_action(Action::NextDetailTab);
-        assert_eq!(
-            app.lambda_application_state.detail_tab,
-            LambdaApplicationDetailTab::Deployments
-        );
-
-        // Go back
-        app.handle_action(Action::GoBack);
-        assert_eq!(app.lambda_application_state.current_application, None);
-    }
-
-    #[test]
     fn test_application_resources_filter_and_pagination() {
         use crate::lambda::Application as LambdaApplication;
         use LambdaApplicationDetailTab;
@@ -13916,8 +13633,12 @@ mod region_latency_tests {
             LambdaApplicationDetailTab::Overview
         );
 
-        // Verify resources were loaded
-        assert!(!app.lambda_application_state.resources.items.is_empty());
+        // No rows until the stack resources read returns them
+        assert!(app.lambda_application_state.resources.items.is_empty());
+        assert!(matches!(
+            app.lambda_application_state.load_status(),
+            crate::async_read::ReadStatus::Loading { .. }
+        ));
 
         // Test filter focus cycling
         app.mode = Mode::FilterInput;
@@ -13935,55 +13656,6 @@ mod region_latency_tests {
         app.handle_action(Action::PrevFilterFocus);
         assert_eq!(
             app.lambda_application_state.resource_input_focus,
-            InputFocus::Filter
-        );
-    }
-
-    #[test]
-    fn test_application_deployments_filter_and_pagination() {
-        use crate::lambda::Application as LambdaApplication;
-        use LambdaApplicationDetailTab;
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaApplications;
-        app.service_selected = true;
-        app.mode = Mode::Normal;
-
-        app.lambda_application_state.table.items = vec![LambdaApplication {
-            name: "test-app".to_string(),
-            arn: "arn:aws:serverlessrepo:::applications/test-app".to_string(),
-            description: "Test application".to_string(),
-            status: "CREATE_COMPLETE".to_string(),
-            last_modified: "2024-01-01".to_string(),
-        }];
-
-        // Select application and switch to Deployments tab
-        app.handle_action(Action::Select);
-        app.handle_action(Action::NextDetailTab);
-        assert_eq!(
-            app.lambda_application_state.detail_tab,
-            LambdaApplicationDetailTab::Deployments
-        );
-
-        // Verify deployments were loaded
-        assert!(!app.lambda_application_state.deployments.items.is_empty());
-
-        // Test filter focus cycling
-        app.mode = Mode::FilterInput;
-        assert_eq!(
-            app.lambda_application_state.deployment_input_focus,
-            InputFocus::Filter
-        );
-
-        app.handle_action(Action::NextFilterFocus);
-        assert_eq!(
-            app.lambda_application_state.deployment_input_focus,
-            InputFocus::Pagination
-        );
-
-        app.handle_action(Action::PrevFilterFocus);
-        assert_eq!(
-            app.lambda_application_state.deployment_input_focus,
             InputFocus::Filter
         );
     }
@@ -14023,44 +13695,6 @@ mod region_latency_tests {
         // Collapse resource
         app.handle_action(Action::PrevPane);
         assert_eq!(app.lambda_application_state.resources.expanded_item, None);
-    }
-
-    #[test]
-    fn test_application_deployment_expansion() {
-        use crate::lambda::Application as LambdaApplication;
-        use LambdaApplicationDetailTab;
-
-        let mut app = test_app();
-        app.current_service = Service::LambdaApplications;
-        app.service_selected = true;
-        app.mode = Mode::Normal;
-
-        app.lambda_application_state.table.items = vec![LambdaApplication {
-            name: "test-app".to_string(),
-            arn: "arn:aws:serverlessrepo:::applications/test-app".to_string(),
-            description: "Test application".to_string(),
-            status: "CREATE_COMPLETE".to_string(),
-            last_modified: "2024-01-01".to_string(),
-        }];
-
-        // Select application and switch to Deployments tab
-        app.handle_action(Action::Select);
-        app.handle_action(Action::NextDetailTab);
-        assert_eq!(
-            app.lambda_application_state.detail_tab,
-            LambdaApplicationDetailTab::Deployments
-        );
-
-        // Expand deployment
-        app.handle_action(Action::NextPane);
-        assert_eq!(
-            app.lambda_application_state.deployments.expanded_item,
-            Some(0)
-        );
-
-        // Collapse deployment
-        app.handle_action(Action::PrevPane);
-        assert_eq!(app.lambda_application_state.deployments.expanded_item, None);
     }
 
     #[test]
@@ -15755,20 +15389,6 @@ mod lambda_version_tab_tests {
     }
 
     #[test]
-    fn test_iam_user_security_credentials_tab_no_preferences() {
-        let mut app = App::new_without_client("test".to_string(), Some("us-east-1".to_string()));
-        app.current_service = Service::IamUsers;
-        app.service_selected = true;
-        app.mode = Mode::Normal;
-        app.iam_state.current_user = Some("test-user".to_string());
-        app.iam_state.user_tab = UserTab::SecurityCredentials;
-
-        // Should NOT allow opening preferences
-        app.handle_action(Action::OpenColumnSelector);
-        assert_eq!(app.mode, Mode::Normal);
-    }
-
-    #[test]
     fn test_iam_user_tabs_without_column_preferences() {
         let mut app = test_app();
         app.current_service = Service::IamUsers;
@@ -15787,11 +15407,6 @@ mod lambda_version_tab_tests {
         app.handle_action(Action::OpenColumnSelector);
         assert_eq!(app.mode, Mode::ColumnSelector);
         app.mode = Mode::Normal;
-
-        // SecurityCredentials tab should not allow preferences
-        app.iam_state.user_tab = UserTab::SecurityCredentials;
-        app.handle_action(Action::OpenColumnSelector);
-        assert_eq!(app.mode, Mode::Normal);
 
         // LastAccessed tab should allow preferences (page size)
         app.iam_state.user_tab = UserTab::LastAccessed;
@@ -19902,7 +19517,7 @@ mod lambda_version_tab_tests {
     }
 
     #[test]
-    fn test_cloudtrail_resources_preferences_show_only_3_columns() {
+    fn test_cloudtrail_resources_preferences_show_only_2_columns() {
         let mut app = App::new_without_client("default".to_string(), None);
         app.service_selected = true;
         app.current_service = Service::CloudTrailEvents;
@@ -19926,29 +19541,22 @@ mod lambda_version_tab_tests {
         });
         app.cloudtrail_state.detail_focus = CloudTrailDetailFocus::Resources;
 
-        // Should show 3 columns
-        assert_eq!(app.get_column_count(), 3);
-        assert_eq!(app.get_column_selector_max(), 3);
-
-        // All 3 columns should be visible by default
-        assert_eq!(app.cloudtrail_resource_visible_column_ids.len(), 3);
-
-        // Toggle first column off
-        app.column_selector_index = 1;
-        app.handle_action(Action::ToggleColumn);
+        // Resource type and Resource name; the timeline is a console link.
+        assert_eq!(app.get_column_count(), 2);
+        assert_eq!(app.get_column_selector_max(), 2);
         assert_eq!(app.cloudtrail_resource_visible_column_ids.len(), 2);
 
-        // Toggle second column off
+        // Toggle the first column off
+        app.column_selector_index = 1;
+        app.handle_action(Action::ToggleColumn);
+        assert_eq!(app.cloudtrail_resource_visible_column_ids.len(), 1);
+
+        // The last one stays: at least 1 must remain
         app.column_selector_index = 2;
         app.handle_action(Action::ToggleColumn);
         assert_eq!(app.cloudtrail_resource_visible_column_ids.len(), 1);
 
-        // Try to toggle last column off - should NOT work (at least 1 must remain)
-        app.column_selector_index = 3;
-        app.handle_action(Action::ToggleColumn);
-        assert_eq!(app.cloudtrail_resource_visible_column_ids.len(), 1);
-
-        // Toggle first column back on
+        // Toggle the first column back on
         app.column_selector_index = 1;
         app.handle_action(Action::ToggleColumn);
         assert_eq!(app.cloudtrail_resource_visible_column_ids.len(), 2);
@@ -20834,7 +20442,6 @@ mod lambda_version_tab_tests {
         app.lambda_state.table.items = vec![Function {
             name: "fn1".to_string(),
             arn: "arn::fn1".to_string(),
-            application: None,
             description: String::new(),
             package_type: String::new(),
             runtime: "python3.12".to_string(),
@@ -20844,7 +20451,6 @@ mod lambda_version_tab_tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: String::new(),
-            layers: vec![],
         }];
         app.lambda_state.table.selected = 0;
 
@@ -20888,41 +20494,6 @@ mod lambda_version_tab_tests {
         // Left arrow should collapse
         app.handle_action(Action::CollapseRow);
         assert_eq!(app.lambda_application_state.table.expanded_item, None);
-    }
-
-    #[test]
-    fn test_lambda_application_enter_on_deployments_tab_does_not_switch_to_overview() {
-        use crate::lambda::Application;
-        let mut app = test_app();
-        app.mode = Mode::Normal;
-        app.current_service = Service::LambdaApplications;
-        app.service_selected = true;
-        app.lambda_application_state.table.items = vec![Application {
-            name: "my-app".to_string(),
-            arn: String::new(),
-            description: String::new(),
-            status: "ACTIVE".to_string(),
-            last_modified: String::new(),
-        }];
-
-        // Select the application (Enter on list)
-        app.handle_action(Action::Select);
-        assert!(app.lambda_application_state.current_application.is_some());
-
-        // Switch to Deployments tab
-        use crate::ui::lambda::ApplicationDetailTab as LambdaApplicationDetailTab;
-        app.lambda_application_state.detail_tab = LambdaApplicationDetailTab::Deployments;
-        assert_eq!(
-            app.lambda_application_state.detail_tab,
-            LambdaApplicationDetailTab::Deployments
-        );
-
-        // Enter on Deployments tab must NOT switch back to Overview
-        app.handle_action(Action::Select);
-        assert_eq!(
-            app.lambda_application_state.detail_tab,
-            LambdaApplicationDetailTab::Deployments
-        );
     }
 
     #[test]
@@ -21421,6 +20992,8 @@ mod insights_log_group_dropdown_tests {
                 log_group_arn: None,
                 deletion_protection_enabled: None,
                 creation_time: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
             rusticity_core::LogGroup {
                 name: "/aws/containerinsights/my-cluster/application".to_string(),
@@ -21431,6 +21004,8 @@ mod insights_log_group_dropdown_tests {
                 log_group_arn: None,
                 deletion_protection_enabled: None,
                 creation_time: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
         ];
     }

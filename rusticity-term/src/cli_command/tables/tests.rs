@@ -478,12 +478,7 @@ fn fsx_nested_tables_scope_backups_tags_and_updates_to_parent() {
     assert_eq!(op, "fsx describe-file-systems");
     assert_eq!(input["FileSystemIds"], serde_json::json!(["fs-fsx1"]));
 
-    for detail in [
-        DetailTab::NetworkSecurity,
-        DetailTab::MonitoringPerformance,
-        DetailTab::Administration,
-        DetailTab::DataRepository,
-    ] {
+    for detail in [DetailTab::NetworkSecurity, DetailTab::Administration] {
         app.fsx_state.detail_tab = detail;
         assert!(matches!(target(&app), Ok(None)), "{detail:?} is a pane");
     }

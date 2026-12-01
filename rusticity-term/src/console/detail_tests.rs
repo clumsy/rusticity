@@ -57,7 +57,6 @@ mod iam {
             (UserTab::Permissions, "permissions"),
             (UserTab::Groups, "groups"),
             (UserTab::Tags, "tags"),
-            (UserTab::SecurityCredentials, "security_credentials"),
             (UserTab::LastAccessed, "access_advisor"),
         ];
         for (tab, section) in cases {
@@ -500,6 +499,8 @@ mod cw_logs {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: None,
+            kms_key_id: None,
+            metric_filter_count: None,
         }
     }
 

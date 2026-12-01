@@ -2608,45 +2608,6 @@ mod tests {
     }
 
     #[test]
-    fn test_s3_properties_has_multiple_blocks() {
-        // Properties tab should have 12 separate blocks
-        let block_count = 12;
-        assert_eq!(block_count, 12);
-
-        // Blocks: Bucket overview, Tags, Default encryption, Intelligent-Tiering,
-        // Server access logging, CloudTrail, Event notifications, EventBridge,
-        // Transfer acceleration, Object Lock, Requester pays, Static website hosting
-    }
-
-    #[test]
-    fn test_s3_properties_tables_use_common_component() {
-        // Tables should use ratatui Table widget
-        // Tags table: Key, Value columns
-        let tags_columns = ["Key", "Value"];
-        assert_eq!(tags_columns.len(), 2);
-
-        // Intelligent-Tiering table: 5 columns
-        let tiering_columns = [
-            "Name",
-            "Status",
-            "Scope",
-            "Days to Archive",
-            "Days to Deep Archive",
-        ];
-        assert_eq!(tiering_columns.len(), 5);
-
-        // Event notifications table: 5 columns
-        let events_columns = [
-            "Name",
-            "Event types",
-            "Filters",
-            "Destination type",
-            "Destination",
-        ];
-        assert_eq!(events_columns.len(), 5);
-    }
-
-    #[test]
     fn test_s3_properties_field_format() {
         // Each field should have bold label followed by value
         use ratatui::style::{Modifier, Style};
@@ -2718,20 +2679,6 @@ mod tests {
         // Scroll up
         app.s3_state.properties_scroll = app.s3_state.properties_scroll.saturating_sub(1);
         assert_eq!(app.s3_state.properties_scroll, 0);
-    }
-
-    #[test]
-    fn test_s3_properties_scrollbar_conditional() {
-        // Scrollbar should only show when content exceeds viewport
-        let content_height = 40;
-        let small_viewport = 20;
-        let large_viewport = 50;
-
-        // Should show scrollbar
-        assert!(content_height > small_viewport);
-
-        // Should not show scrollbar
-        assert!(content_height < large_viewport);
     }
 
     #[test]
@@ -3769,7 +3716,6 @@ mod tests {
         app.mode = Mode::FilterInput;
         app.lambda_state.table.items = vec![lambda::Function {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test function".to_string(),
             package_type: "Zip".to_string(),
@@ -3780,7 +3726,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01T00:00:00.000+0000".to_string(),
-            layers: vec![],
         }];
 
         assert_eq!(app.mode, Mode::FilterInput);
@@ -3802,7 +3747,6 @@ mod tests {
         app.lambda_state.table.items = (0..25)
             .map(|i| crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: format!("function-{}", i),
                 description: format!("Function {}", i),
                 package_type: "Zip".to_string(),
@@ -3813,7 +3757,6 @@ mod tests {
                 memory_mb: 128,
                 timeout_seconds: 3,
                 last_modified: "2024-01-01T00:00:00.000+0000".to_string(),
-                layers: vec![],
             })
             .collect();
 
@@ -3830,7 +3773,6 @@ mod tests {
         app.lambda_state.table.items = vec![
             crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: "api-handler".to_string(),
                 description: "API handler".to_string(),
                 package_type: "Zip".to_string(),
@@ -3841,11 +3783,9 @@ mod tests {
                 memory_mb: 128,
                 timeout_seconds: 3,
                 last_modified: "2024-01-01T00:00:00.000+0000".to_string(),
-                layers: vec![],
             },
             crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: "data-processor".to_string(),
                 description: "Data processor".to_string(),
                 package_type: "Zip".to_string(),
@@ -3856,7 +3796,6 @@ mod tests {
                 memory_mb: 256,
                 timeout_seconds: 30,
                 last_modified: "2024-01-02T00:00:00.000+0000".to_string(),
-                layers: vec![],
             },
         ];
         app.lambda_state.table.filter = "api".to_string();
@@ -3890,7 +3829,6 @@ mod tests {
         app.lambda_state.table.items = vec![
             crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: "python-func".to_string(),
                 description: "Python function".to_string(),
                 package_type: "Zip".to_string(),
@@ -3901,11 +3839,9 @@ mod tests {
                 memory_mb: 128,
                 timeout_seconds: 3,
                 last_modified: "2024-01-01T00:00:00.000+0000".to_string(),
-                layers: vec![],
             },
             crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: "node-func".to_string(),
                 description: "Node function".to_string(),
                 package_type: "Zip".to_string(),
@@ -3916,7 +3852,6 @@ mod tests {
                 memory_mb: 256,
                 timeout_seconds: 30,
                 last_modified: "2024-01-02T00:00:00.000+0000".to_string(),
-                layers: vec![],
             },
         ];
         app.lambda_state.table.filter = "python".to_string();
@@ -3986,7 +3921,6 @@ mod tests {
         app.lambda_state.table.items = (0..100)
             .map(|i| crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: format!("function-{}", i),
                 description: format!("Function {}", i),
                 package_type: "Zip".to_string(),
@@ -3997,7 +3931,6 @@ mod tests {
                 memory_mb: 128,
                 timeout_seconds: 3,
                 last_modified: "2024-01-01T00:00:00.000+0000".to_string(),
-                layers: vec![],
             })
             .collect();
 
@@ -4050,7 +3983,6 @@ mod tests {
         app.mode = Mode::Normal;
         app.lambda_state.table.items = vec![crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test function".to_string(),
             package_type: "Zip".to_string(),
@@ -4061,7 +3993,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         }];
         app.lambda_state.table.selected = 0;
 
@@ -4151,7 +4082,6 @@ mod tests {
     fn test_lambda_last_modified_format() {
         let func = crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test function".to_string(),
             package_type: "Zip".to_string(),
@@ -4162,7 +4092,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 12:30:45 (UTC)".to_string(),
-            layers: vec![],
         };
 
         // Verify format matches our (UTC) pattern
@@ -4178,7 +4107,6 @@ mod tests {
         app.mode = Mode::Normal;
         app.lambda_state.table.items = vec![crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test function".to_string(),
             package_type: "Zip".to_string(),
@@ -4189,7 +4117,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         }];
         app.lambda_state.table.selected = 0;
 
@@ -4240,7 +4167,6 @@ mod tests {
     fn test_lambda_sorted_by_last_modified_desc() {
         let func1 = crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "func1".to_string(),
             description: String::new(),
             package_type: "Zip".to_string(),
@@ -4251,11 +4177,9 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         };
         let func2 = crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "func2".to_string(),
             description: String::new(),
             package_type: "Zip".to_string(),
@@ -4266,7 +4190,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-12-31 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         };
 
         let mut functions = [func1.clone(), func2.clone()].to_vec();
@@ -4281,7 +4204,6 @@ mod tests {
     fn test_lambda_code_properties_has_sha256() {
         let func = crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test".to_string(),
             package_type: "Zip".to_string(),
@@ -4292,7 +4214,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         };
 
         assert!(!func.code_sha256.is_empty());
@@ -4306,7 +4227,6 @@ mod tests {
     fn test_lambda_name_column_has_expand_symbol() {
         let func = crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test".to_string(),
             package_type: "Zip".to_string(),
@@ -4317,7 +4237,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         };
 
         // Test collapsed state
@@ -4355,7 +4274,6 @@ mod tests {
         app.lambda_state.detail_tab = LambdaDetailTab::Code;
         app.lambda_state.table.items = vec![crate::app::LambdaFunction {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-            application: None,
             name: "test-function".to_string(),
             description: "Test".to_string(),
             package_type: "Zip".to_string(),
@@ -4366,7 +4284,6 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-            layers: vec![],
         }];
 
         // Verify we're in Code tab
@@ -4395,7 +4312,6 @@ mod tests {
         app.lambda_state.table.items = (0..25)
             .map(|i| crate::app::LambdaFunction {
                 arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
-                application: None,
                 name: format!("function-{}", i),
                 description: "Test".to_string(),
                 package_type: "Zip".to_string(),
@@ -4406,7 +4322,6 @@ mod tests {
                 memory_mb: 128,
                 timeout_seconds: 3,
                 last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-                layers: vec![],
             })
             .collect();
 
@@ -4442,7 +4357,6 @@ mod tests {
         app.lambda_state.table.items = (0..100)
             .map(|i| crate::app::LambdaFunction {
                 arn: format!("arn:aws:lambda:us-east-1:123456789012:function:func-{}", i),
-                application: None,
                 name: format!("function-{:03}", i),
                 description: format!("Function {}", i),
                 package_type: "Zip".to_string(),
@@ -4453,7 +4367,6 @@ mod tests {
                 memory_mb: 128,
                 timeout_seconds: 3,
                 last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-                layers: vec![],
             })
             .collect();
 
@@ -4744,6 +4657,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
             rusticity_core::LogGroup {
                 name: "/aws/lambda/function2".to_string(),
@@ -4754,6 +4669,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
             rusticity_core::LogGroup {
                 name: "/aws/ecs/service1".to_string(),
@@ -4764,6 +4681,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
         ];
 
@@ -4788,6 +4707,8 @@ mod tests {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: None,
+            kms_key_id: None,
+            metric_filter_count: None,
         };
 
         // Test collapsed state (►)
@@ -4832,6 +4753,8 @@ mod tests {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: None,
+            kms_key_id: None,
+            metric_filter_count: None,
         }];
         app.log_groups_state.log_groups.selected = 0;
 
@@ -4972,6 +4895,8 @@ mod tests {
                     arn: None,
                     log_group_arn: None,
                     deletion_protection_enabled: None,
+                    kms_key_id: None,
+                    metric_filter_count: None,
                 });
         }
 
@@ -5020,6 +4945,8 @@ mod tests {
                     arn: None,
                     log_group_arn: None,
                     deletion_protection_enabled: None,
+                    kms_key_id: None,
+                    metric_filter_count: None,
                 });
         }
 
@@ -5057,6 +4984,8 @@ mod tests {
                     arn: None,
                     log_group_arn: None,
                     deletion_protection_enabled: None,
+                    kms_key_id: None,
+                    metric_filter_count: None,
                 });
         }
 
@@ -5117,6 +5046,8 @@ mod tests {
                     arn: None,
                     log_group_arn: None,
                     deletion_protection_enabled: None,
+                    kms_key_id: None,
+                    metric_filter_count: None,
                 });
         }
 
@@ -5160,6 +5091,8 @@ mod tests {
                     arn: None,
                     log_group_arn: None,
                     deletion_protection_enabled: None,
+                    kms_key_id: None,
+                    metric_filter_count: None,
                 });
         }
 
@@ -5812,6 +5745,8 @@ mod tests {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: None,
+            kms_key_id: None,
+            metric_filter_count: None,
         }];
 
         // Breadcrumb should not be shown in UI (show_breadcrumbs should be false)

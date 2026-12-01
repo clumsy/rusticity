@@ -53,6 +53,8 @@ fn log_group(name: &str) -> LogGroup {
         )),
         log_group_arn: None,
         deletion_protection_enabled: None,
+        kms_key_id: None,
+        metric_filter_count: None,
     }
 }
 
@@ -184,14 +186,9 @@ fn alarms_all_and_in_alarm_tabs_scope_describe_alarms_server_side() {
 }
 
 #[test]
-fn alarms_detail_history_is_scoped_other_detail_tabs_are_not_owned() {
+fn alarms_detail_tab_is_not_owned() {
     let mut app = self::app(Service::CloudWatchAlarms);
     app.alarms_state.current_alarm = Some("my-alarm".into());
-    app.alarms_state.detail_tab = AlarmDetailTab::History;
-    let (op, input, _, _) = resolved(&app);
-    assert_eq!(op, "cloudwatch describe-alarm-history");
-    assert_eq!(input["AlarmName"], json!("my-alarm"));
-
     app.alarms_state.detail_tab = AlarmDetailTab::Details;
     assert!(is_unowned(&app));
 }

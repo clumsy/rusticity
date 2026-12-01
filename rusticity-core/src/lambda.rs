@@ -4,11 +4,25 @@ use anyhow::Result;
 
 pub use aws_sdk_cloudwatch::types::Statistic;
 
+pub mod detail;
+pub use detail::{LambdaFunctionDetail, LambdaLayerDetail};
+
+/// `2024-10-31 12:30:45 (UTC)` from the API form
+/// `2024-10-31T12:30:45.000+0000`; any other text as it is.
+pub(crate) fn lambda_time(s: &str) -> String {
+    if let Ok(dt) = chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.3f%z") {
+        dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
+    } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
+        dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
+    } else {
+        s.to_string()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct LambdaFunction {
     pub name: String,
     pub arn: String,
-    pub application: Option<String>,
     pub description: String,
     pub package_type: String,
     pub runtime: String,
@@ -68,31 +82,12 @@ impl LambdaClient {
 
             if let Some(funcs) = response.functions {
                 for func in funcs {
-                    // AWS returns last_modified in format: "2024-10-31T12:30:45.000+0000"
                     let last_modified = func
                         .last_modified
                         .as_deref()
-                        .map(|s| {
-                            // Try parsing with timezone
-                            if let Ok(dt) =
-                                chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.3f%z")
-                            {
-                                dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-                                dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            } else {
-                                s.to_string()
-                            }
-                        })
+                        .map(lambda_time)
                         .unwrap_or_default();
-
                     let function_name = func.function_name.unwrap_or_default();
-
-                    // Extract application name from function name pattern
-                    // e.g., "storefront-studio-beta-api" -> "storefront-studio-beta"
-                    let application = function_name
-                        .rsplit_once('-')
-                        .map(|(prefix, _)| prefix.to_string());
 
                     let layers = func
                         .layers
@@ -107,7 +102,6 @@ impl LambdaClient {
                     functions.push(LambdaFunction {
                         name: function_name,
                         arn: func.function_arn.unwrap_or_default(),
-                        application,
                         description: func.description.unwrap_or_default(),
                         package_type: func
                             .package_type
@@ -472,26 +466,12 @@ impl LambdaClient {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn test_application_extraction_from_function_name() {
-        // Test typical pattern: app-name-suffix
-        let name = "storefront-studio-beta-api";
-        let application = name.rsplit_once('-').map(|(prefix, _)| prefix).unwrap();
-        assert_eq!(application, "storefront-studio-beta");
-
-        // Test single dash
-        let name = "myapp-api";
-        let application = name.rsplit_once('-').map(|(prefix, _)| prefix).unwrap();
-        assert_eq!(application, "myapp");
-
-        // Test no dash
-        let name = "simplefunction";
-        let application = name.rsplit_once('-').map(|(prefix, _)| prefix);
-        assert_eq!(application, None);
-
-        // Test multiple dashes
-        let name = "my-complex-app-name-worker";
-        let application = name.rsplit_once('-').map(|(prefix, _)| prefix).unwrap();
-        assert_eq!(application, "my-complex-app-name");
+    fn lambda_times_use_the_list_format() {
+        assert_eq!(
+            super::lambda_time("2024-10-31T12:30:45.000+0000"),
+            "2024-10-31 12:30:45 (UTC)"
+        );
+        assert_eq!(super::lambda_time("not a time"), "not a time");
     }
 
     #[test]

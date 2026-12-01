@@ -9,8 +9,8 @@ use crate::table::TableState;
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
 use crate::ui::table::{format_header_cell, CURSOR_COLLAPSED, CURSOR_EXPANDED};
 use crate::ui::{
-    active_border, filter_area, format_title, get_cursor, red_text, render_tabs, rounded_block,
-    section_header, titled_block, vertical,
+    active_border, filter_area, format_title, get_cursor, labeled_field, red_text, render_tabs,
+    rounded_block, section_header, titled_block, vertical,
 };
 use ratatui::{prelude::*, widgets::*};
 use std::collections::{HashMap, HashSet};
@@ -40,6 +40,8 @@ pub struct State {
     pub bucket_errors: HashMap<String, String>,
     pub prefix_preview: HashMap<String, Vec<S3Object>>,
     pub properties_scroll: u16,
+    /// The Properties tab read of the entered bucket.
+    pub(crate) properties: Option<crate::elb::DetailRead<rusticity_core::s3::BucketProperties>>,
     pub input_focus: InputFocus,
 }
 
@@ -50,7 +52,12 @@ impl Default for State {
 }
 
 impl State {
+    /// The Properties read while its tab is on screen, else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
+        crate::s3::properties::status(self).unwrap_or_else(|| self.list_status())
+    }
+
+    pub(crate) fn list_status(&self) -> crate::async_read::ReadStatus {
         self.inventory.status(&self.buckets)
     }
 
@@ -78,6 +85,7 @@ impl State {
             bucket_errors: HashMap::new(),
             prefix_preview: HashMap::new(),
             properties_scroll: 0,
+            properties: None,
             input_focus: InputFocus::Filter,
         }
     }
@@ -142,14 +150,10 @@ impl BucketType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+/// The bucket tabs Rusticity reads; the other console tabs are not shown.
 pub enum ObjectTab {
     Objects,
-    Metadata,
     Properties,
-    Permissions,
-    Metrics,
-    Management,
-    AccessPoints,
 }
 
 impl CyclicEnum for ObjectTab {
@@ -160,12 +164,7 @@ impl ObjectTab {
     pub fn name(&self) -> &'static str {
         match self {
             ObjectTab::Objects => "Objects",
-            ObjectTab::Metadata => "Metadata",
             ObjectTab::Properties => "Properties",
-            ObjectTab::Permissions => "Permissions",
-            ObjectTab::Metrics => "Metrics",
-            ObjectTab::Management => "Management",
-            ObjectTab::AccessPoints => "Access Points",
         }
     }
 
@@ -829,7 +828,7 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
     // The tab-owned list read owns the body: no stale rows while loading or
     // failed, and a distinct message for a successful empty account list.
     {
-        let status = app.s3_state.load_status();
+        let status = app.s3_state.list_status();
         let body = Rect {
             x: chunks[2].x + 1,
             y: chunks[2].y + 2,
@@ -947,14 +946,6 @@ fn render_objects(frame: &mut Frame, app: &App, area: Rect) {
     match app.s3_state.object_tab {
         ObjectTab::Objects => render_objects_table(frame, app, chunks[content_idx]),
         ObjectTab::Properties => render_bucket_properties(frame, app, chunks[content_idx]),
-        _ => {
-            // Placeholder for other tabs
-            let placeholder =
-                Paragraph::new(format!("{} - Coming soon", app.s3_state.object_tab.name()))
-                    .block(rounded_block().border_style(active_border()))
-                    .style(Style::default().fg(Color::Gray));
-            frame.render_widget(placeholder, chunks[content_idx]);
-        }
     }
 }
 
@@ -1228,149 +1219,228 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn render_bucket_properties(frame: &mut Frame, app: &App, area: Rect) {
-    let bucket_name = app.s3_state.current_bucket.as_ref().unwrap();
-    let bucket = app
+/// The console name of a default encryption algorithm.
+fn encryption_type(algorithm: &str) -> String {
+    match algorithm {
+        "AES256" => "Server-side encryption with Amazon S3 managed keys (SSE-S3)".into(),
+        "aws:kms" => "Server-side encryption with AWS Key Management Service keys (SSE-KMS)".into(),
+        "aws:kms:dsse" => {
+            "Dual-layer server-side encryption with AWS Key Management Service keys (DSSE-KMS)"
+                .into()
+        }
+        other => other.into(),
+    }
+}
+
+fn enabled(on: bool) -> &'static str {
+    if on {
+        "Enabled"
+    } else {
+        "Disabled"
+    }
+}
+
+/// The lines of one section: its fields, or why it could not be read.
+fn section<T>(
+    lines: &mut Vec<Line<'static>>,
+    title: &str,
+    width: u16,
+    part: &rusticity_core::s3::properties::Part<T>,
+    fields: impl FnOnce(&T) -> Vec<Line<'static>>,
+) {
+    lines.push(section_header(title, width));
+    match part {
+        Ok(value) => lines.extend(fields(value)),
+        Err(error) => lines.push(Line::from(Span::styled(
+            format!("Unavailable: {}", crate::elb::clean(error)),
+            Style::default().fg(Color::Red),
+        ))),
+    }
+    lines.push(Line::from(""));
+}
+
+/// The Properties tab of the entered bucket, every value from its read;
+/// `None` until the read lands.
+pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
+    let p = crate::s3::properties::properties(&app.s3_state)?;
+    let bucket = app.s3_state.current_bucket.as_deref()?;
+    let created = app
         .s3_state
         .buckets
         .items
         .iter()
-        .find(|b| &b.name == bucket_name);
+        .find(|b| b.name == bucket && !b.creation_date.is_empty())
+        .map(|b| format_iso_timestamp(&b.creation_date))
+        .unwrap_or_default();
+    let mut lines = vec![
+        section_header("Bucket overview", width),
+        labeled_field("AWS Region", p.region.clone()),
+        labeled_field("Amazon Resource Name (ARN)", p.arn.clone()),
+    ];
+    if !created.is_empty() {
+        lines.push(labeled_field("Creation date", created));
+    }
+    lines.push(Line::from(""));
 
-    let mut lines = vec![];
+    let tag_count = p
+        .tags
+        .as_ref()
+        .map_or(String::new(), |t| format!(" ({})", t.len()));
+    section(
+        &mut lines,
+        &format!("Tags{tag_count}"),
+        width,
+        &p.tags,
+        |tags| {
+            if tags.is_empty() {
+                return vec![Line::from("No tags associated with this resource.")];
+            }
+            let key_width = tags
+                .iter()
+                .map(|(k, _)| k.chars().count())
+                .max()
+                .unwrap_or(0)
+                .max(3);
+            let bold = Style::default().add_modifier(Modifier::BOLD);
+            let mut rows = vec![Line::from(Span::styled(
+                format!("{:key_width$}  Value", "Key"),
+                bold,
+            ))];
+            rows.extend(
+                tags.iter()
+                    .map(|(k, v)| Line::from(format!("{k:key_width$}  {v}"))),
+            );
+            rows
+        },
+    );
+    section(
+        &mut lines,
+        "Default encryption",
+        width,
+        &p.encryption,
+        |e| match e {
+            None => vec![labeled_field("Encryption type", "Disabled")],
+            Some(e) => {
+                let mut rows = vec![labeled_field(
+                    "Encryption type",
+                    encryption_type(&e.algorithm),
+                )];
+                if !e.kms_key.is_empty() {
+                    rows.push(labeled_field("Encryption key ARN", e.kms_key.clone()));
+                }
+                // The API leaves it out when it was never turned on.
+                rows.push(labeled_field(
+                    "Bucket Key",
+                    enabled(e.bucket_key == Some(true)),
+                ));
+                rows
+            }
+        },
+    );
+    section(
+        &mut lines,
+        "Server access logging",
+        width,
+        &p.logging,
+        |l| match l {
+            None => vec![labeled_field("Server access logging", "Disabled")],
+            Some(target) => vec![
+                labeled_field("Server access logging", "Enabled"),
+                labeled_field("Destination", target.clone()),
+            ],
+        },
+    );
+    section(
+        &mut lines,
+        "Amazon EventBridge",
+        width,
+        &p.eventbridge,
+        |on| {
+            vec![labeled_field(
+                "Send notifications to Amazon EventBridge for all events in this bucket",
+                if *on { "On" } else { "Off" },
+            )]
+        },
+    );
+    section(
+        &mut lines,
+        "Transfer acceleration",
+        width,
+        &p.acceleration,
+        |a| {
+            vec![labeled_field(
+                "Transfer acceleration",
+                a.clone().unwrap_or_else(|| "Disabled".into()),
+            )]
+        },
+    );
+    section(&mut lines, "Object Lock", width, &p.object_lock, |on| {
+        vec![labeled_field("Object Lock", enabled(*on))]
+    });
+    section(
+        &mut lines,
+        "Requester pays",
+        width,
+        &p.requester_pays,
+        |on| vec![labeled_field("Requester pays", enabled(*on))],
+    );
+    section(
+        &mut lines,
+        "Static website hosting",
+        width,
+        &p.website,
+        |w| match w {
+            None => vec![labeled_field("Static website hosting", "Disabled")],
+            Some(target) => {
+                let mut rows = vec![labeled_field("Static website hosting", "Enabled")];
+                match target.strip_prefix("Redirect to ") {
+                    Some(host) => {
+                        rows.push(labeled_field("Redirect requests to", host.to_string()))
+                    }
+                    None if !target.is_empty() => {
+                        rows.push(labeled_field("Index document", target.clone()))
+                    }
+                    None => {}
+                }
+                rows
+            }
+        },
+    );
+    lines.pop();
+    Some(lines)
+}
 
+fn render_bucket_properties(frame: &mut Frame, app: &App, area: Rect) {
     let block = rounded_block()
         .title(format_title("Properties"))
         .border_style(active_border());
     let inner = block.inner(area);
-
-    // Bucket overview
-    lines.push(section_header("Bucket overview", inner.width));
-    if let Some(b) = bucket {
-        let region = if b.region.is_empty() { "?" } else { &b.region };
-        let formatted_date = if b.creation_date.contains('T') {
-            let parts: Vec<&str> = b.creation_date.split('T').collect();
-            if parts.len() == 2 {
-                format!(
-                    "{} {} (UTC)",
-                    parts[0],
-                    parts[1]
-                        .trim_end_matches('Z')
-                        .split('.')
-                        .next()
-                        .unwrap_or(parts[1])
-                )
-            } else {
-                b.creation_date.clone()
-            }
-        } else {
-            b.creation_date.clone()
-        };
-        lines.push(Line::from(vec![
-            Span::styled(
-                "AWS Region: ",
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(region),
-        ]));
-        lines.push(Line::from(vec![
-            Span::styled(
-                "Amazon Resource Name (ARN): ",
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(format!("arn:aws:s3:::{}", bucket_name)),
-        ]));
-        lines.push(Line::from(vec![
-            Span::styled(
-                "Creation date: ",
-                Style::default().add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(formatted_date),
-        ]));
-    }
-    lines.push(Line::from(""));
-
-    // Tags
-    lines.push(section_header("Tags (0)", inner.width));
-    lines.push(Line::from("No tags associated with this resource."));
-    lines.push(Line::from(""));
-
-    // Default encryption
-    lines.push(section_header("Default encryption", inner.width));
-    lines.push(Line::from(vec![
-        Span::styled(
-            "Encryption type: ",
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("Server-side encryption with Amazon S3 managed keys (SSE-S3)"),
-    ]));
-    lines.push(Line::from(vec![
-        Span::styled(
-            "Bucket Key: ",
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("Disabled"),
-    ]));
-    lines.push(Line::from(""));
-
-    // Server access logging
-    lines.push(section_header("Server access logging", inner.width));
-    lines.push(Line::from("Disabled"));
-    lines.push(Line::from(""));
-
-    // CloudTrail
-    lines.push(section_header("AWS CloudTrail data events", inner.width));
-    lines.push(Line::from("Configure in CloudTrail console"));
-    lines.push(Line::from(""));
-
-    // EventBridge
-    lines.push(section_header("Amazon EventBridge", inner.width));
-    lines.push(Line::from(vec![
-        Span::styled(
-            "Send notifications to Amazon EventBridge: ",
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("Off"),
-    ]));
-    lines.push(Line::from(""));
-
-    // Transfer acceleration
-    lines.push(section_header("Transfer acceleration", inner.width));
-    lines.push(Line::from("Disabled"));
-    lines.push(Line::from(""));
-
-    // Object Lock
-    lines.push(section_header("Object Lock", inner.width));
-    lines.push(Line::from("Disabled"));
-    lines.push(Line::from(""));
-
-    // Requester pays
-    lines.push(section_header("Requester pays", inner.width));
-    lines.push(Line::from("Disabled"));
-    lines.push(Line::from(""));
-
-    // Static website hosting
-    lines.push(section_header("Static website hosting", inner.width));
-    lines.push(Line::from("Disabled"));
-
+    let Some(lines) = bucket_properties_lines(app, inner.width) else {
+        frame.render_widget(block, area);
+        let status = app.s3_state.load_status();
+        let error = crate::s3::properties::error(&app.s3_state);
+        crate::ui::loading::render(frame, inner, status, "bucket", error);
+        return;
+    };
+    // Rows after wrapping, so the scrollbar and the last scroll stop are real.
+    let wrap = inner.width.max(1) as usize;
+    let rows: usize = lines.iter().map(|l| l.width().max(1).div_ceil(wrap)).sum();
+    let max_scroll = rows.saturating_sub(inner.height as usize);
+    let scroll = (app.s3_state.properties_scroll as usize).min(max_scroll);
     let paragraph = Paragraph::new(lines)
         .block(block)
         .wrap(Wrap { trim: false })
-        .scroll((app.s3_state.properties_scroll, 0));
-
+        .scroll((scroll as u16, 0));
     frame.render_widget(paragraph, area);
-
-    // Render scrollbar if needed
-    let content_height = 40; // Approximate line count
-    if content_height > area.height.saturating_sub(2) {
+    if rows > inner.height as usize {
         render_scrollbar(
             frame,
             area.inner(Margin {
                 vertical: 1,
                 horizontal: 0,
             }),
-            content_height as usize,
-            app.s3_state.properties_scroll as usize,
+            rows,
+            scroll,
         );
     }
 }

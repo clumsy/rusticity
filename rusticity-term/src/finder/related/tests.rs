@@ -1040,7 +1040,6 @@ fn lambda_function(name: &str, arn: &str) -> crate::lambda::Function {
     crate::lambda::Function {
         name: name.to_string(),
         arn: arn.to_string(),
-        application: None,
         description: String::new(),
         package_type: String::new(),
         runtime: String::new(),
@@ -1050,7 +1049,6 @@ fn lambda_function(name: &str, arn: &str) -> crate::lambda::Function {
         memory_mb: 128,
         timeout_seconds: 30,
         last_modified: String::new(),
-        layers: vec![],
     }
 }
 
@@ -1145,6 +1143,8 @@ fn log_group(name: &str) -> rusticity_core::LogGroup {
         arn: None,
         log_group_arn: None,
         deletion_protection_enabled: None,
+        kms_key_id: None,
+        metric_filter_count: None,
     }
 }
 

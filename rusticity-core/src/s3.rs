@@ -2,6 +2,8 @@ use crate::config::AwsConfig;
 use anyhow::Result;
 
 pub mod object;
+pub mod properties;
+pub use properties::{BucketEncryption, BucketProperties};
 
 pub struct S3Client {
     config: AwsConfig,
@@ -22,7 +24,9 @@ impl S3Client {
             .filter_map(|b| {
                 let name = b.name()?.to_string();
                 let date = b.creation_date().map(|d| d.to_string()).unwrap_or_default();
-                Some((name, String::new(), date))
+                // Empty when the API left the Region out.
+                let region = b.bucket_region().unwrap_or_default().to_string();
+                Some((name, region, date))
             })
             .collect();
 

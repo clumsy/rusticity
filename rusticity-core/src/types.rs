@@ -11,6 +11,11 @@ pub struct LogGroup {
     pub arn: Option<String>,
     pub log_group_arn: Option<String>,
     pub deletion_protection_enabled: Option<bool>,
+    /// The KMS key that encrypts the log data, if one is set.
+    #[serde(default)]
+    pub kms_key_id: Option<String>,
+    #[serde(default)]
+    pub metric_filter_count: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

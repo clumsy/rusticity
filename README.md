@@ -46,7 +46,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - λ **Lambda**: Functions, versions, aliases, layers, applications, and monitoring
 - 🛢️ **RDS**: Databases — read-only DB instance inventory with customizable metadata, maintenance, recommendations and monitoring columns
 - 🔎 **Resource Explorer**: Read-only resource search in a view of the Region (the default view, or one chosen from the View dropdown): the query (keywords and filters such as `service:ec2 tag:none`) and the console query templates, with identifier, service, resource type, Region, owner account, application and tags. A query of filters only lists up to 10,000 resources; one with keywords returns up to 1,000
-- 🪣 **S3**: Buckets and objects with navigation
+- 🪣 **S3**: Buckets and objects with navigation, and read-only bucket properties (tags, default encryption, server access logging, EventBridge, transfer acceleration, Object Lock, requester pays, static website hosting)
 - 🔐 **Secrets Manager**: Secret metadata inventory and secret details (configuration, rotation, replication, versions, tags), with no secret values
 - 🔀 **Step Functions**: State machines and Standard-workflow execution metadata (no execution input/output)
 - 📣 **SNS**: Topics

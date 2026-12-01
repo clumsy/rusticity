@@ -235,5 +235,7 @@ fn log_group(group: &aws_sdk_cloudwatchlogs::types::LogGroup) -> LogGroup {
         arn: group.arn().map(str::to_owned),
         log_group_arn: group.log_group_arn().map(str::to_owned),
         deletion_protection_enabled: group.deletion_protection_enabled(),
+        kms_key_id: group.kms_key_id().map(str::to_owned),
+        metric_filter_count: group.metric_filter_count(),
     }
 }

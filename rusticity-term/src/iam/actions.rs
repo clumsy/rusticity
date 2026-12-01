@@ -937,7 +937,6 @@ pub fn console_url_users(app: &App) -> String {
             UserTab::Permissions => "permissions",
             UserTab::Groups => "groups",
             UserTab::Tags => "tags",
-            UserTab::SecurityCredentials => "security_credentials",
             UserTab::LastAccessed => "access_advisor",
         };
         iam::console_url_user_detail(&app.aws.config.region, user_name, section)

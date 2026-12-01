@@ -45,7 +45,6 @@ pub enum UserTab {
     Permissions,
     Groups,
     Tags,
-    SecurityCredentials,
     LastAccessed,
 }
 
@@ -54,7 +53,6 @@ impl CyclicEnum for UserTab {
         Self::Permissions,
         Self::Groups,
         Self::Tags,
-        Self::SecurityCredentials,
         Self::LastAccessed,
     ];
 }
@@ -65,7 +63,6 @@ impl UserTab {
             UserTab::Permissions => "Permissions",
             UserTab::Groups => "Groups",
             UserTab::Tags => "Tags",
-            UserTab::SecurityCredentials => "Security Credentials",
             UserTab::LastAccessed => "Last Accessed",
         }
     }
@@ -850,13 +847,6 @@ pub fn render_user_detail(frame: &mut Frame, app: &App, area: Rect) {
         render_tags_section(frame, chunks[2], |f, area| {
             render_user_tags_table(f, app, area)
         });
-    } else if app.iam_state.user_tab == UserTab::SecurityCredentials {
-        let block = titled_block("Security Credentials");
-        let inner = block.inner(chunks[2]);
-        frame.render_widget(block, chunks[2]);
-
-        let text = Paragraph::new("Not yet implemented");
-        frame.render_widget(text, inner);
     } else if app.iam_state.user_tab == UserTab::LastAccessed {
         render_user_last_accessed_tab(frame, app, chunks[2]);
     }

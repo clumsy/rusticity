@@ -243,16 +243,20 @@ impl CloudFormationClient {
         Ok(outputs)
     }
 
+    /// Every resource of the stack, across all ListStackResources pages
+    /// (DescribeStackResources stops at 100), sorted by logical ID.
     pub async fn get_stack_resources(&self, stack_name: &str) -> Result<Vec<StackResource>> {
-        let client = self.config.cloudformation_client();
-        let response = client
-            .describe_stack_resources()
+        let mut pages = self
+            .config
+            .cloudformation_client()
+            .list_stack_resources()
             .stack_name(stack_name)
-            .send()
-            .await?;
-
+            .into_paginator()
+            .items()
+            .send();
         let mut resources = Vec::new();
-        for resource in response.stack_resources() {
+        while let Some(resource) = pages.next().await {
+            let resource = resource?;
             resources.push(StackResource {
                 logical_id: resource.logical_resource_id().unwrap_or("").to_string(),
                 physical_id: resource.physical_resource_id().unwrap_or("").to_string(),
@@ -267,11 +271,14 @@ impl CloudFormationClient {
                     .and_then(|m| m.logical_id_hierarchy())
                     .unwrap_or("")
                     .to_string(),
+                last_updated: resource
+                    .last_updated_timestamp()
+                    .and_then(|t| chrono::DateTime::from_timestamp(t.secs(), 0))
+                    .map(|t| t.format("%Y-%m-%d %H:%M:%S (UTC)").to_string())
+                    .unwrap_or_default(),
             });
         }
-
         resources.sort_by(|a, b| a.logical_id.cmp(&b.logical_id));
-
         Ok(resources)
     }
 
@@ -387,6 +394,8 @@ pub struct StackResource {
     pub resource_type: String,
     pub status: String,
     pub module_info: String,
+    /// `2024-01-02 03:04:05 (UTC)`; empty when the API left it out.
+    pub last_updated: String,
 }
 
 #[derive(Debug, Clone)]

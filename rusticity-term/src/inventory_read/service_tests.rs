@@ -49,7 +49,9 @@ macro_rules! inventory_contract {
         enter: $enter:expr,
         entered: $entered:expr,
         loading_label: $label:expr,
-        empty: $empty:expr $(,)?
+        empty: $empty:expr,
+        // Ctrl+R inside the detail reads the detail again.
+        detail_refresh: $detail_refresh:expr $(,)?
     ) => {
         mod $module {
             use super::*;
@@ -174,7 +176,18 @@ macro_rules! inventory_contract {
                 app.handle_action(Action::Refresh);
                 assert!(entered(&app), "still entered");
                 assert_eq!(app.$state.$table.items.len(), 2);
-                assert_eq!(status_for(&app, id), ReadStatus::Ready, "no stuck spinner");
+                if $detail_refresh {
+                    assert!(
+                        matches!(status_for(&app, id), ReadStatus::Loading { .. }),
+                        "the detail reads again"
+                    );
+                    assert!(
+                        tab_runtime::has_background_work(&app),
+                        "and the read is queued"
+                    );
+                } else {
+                    assert_eq!(status_for(&app, id), ReadStatus::Ready, "no stuck spinner");
+                }
             }
 
             #[tokio::test]
@@ -217,7 +230,6 @@ fn function(name: &str) -> crate::lambda::Function {
     crate::lambda::Function {
         name: name.into(),
         arn: format!("arn:aws:lambda:us-east-1:123456789012:function:{name}"),
-        application: None,
         description: String::new(),
         package_type: "Zip".into(),
         runtime: "python3.12".into(),
@@ -227,7 +239,6 @@ fn function(name: &str) -> crate::lambda::Function {
         memory_mb: 128,
         timeout_seconds: 30,
         last_modified: String::new(),
-        layers: vec![],
     }
 }
 
@@ -250,6 +261,7 @@ inventory_contract!(
     entered: |app: &App| app.sqs_state.current_queue.is_some(),
     loading_label: "Loading SQS queues",
     empty: "No queues in this Region.",
+    detail_refresh: false,
 );
 
 inventory_contract!(
@@ -263,6 +275,7 @@ inventory_contract!(
     entered: |app: &App| app.lambda_state.current_function.is_some(),
     loading_label: "Loading Lambda functions",
     empty: "No functions in this Region.",
+    detail_refresh: true,
 );
 
 inventory_contract!(
@@ -276,4 +289,5 @@ inventory_contract!(
     entered: |app: &App| app.dynamodb_state.current_table.is_some(),
     loading_label: "Loading DynamoDB tables",
     empty: "No tables in this Region.",
+    detail_refresh: false,
 );

@@ -31,7 +31,6 @@ pub(super) enum Panel {
     Layers,
     Applications,
     AppResources,
-    Deployments,
     Stacks,
     Parameters,
     Outputs,
@@ -126,13 +125,7 @@ impl Panel {
             }
             Service::LambdaApplications => {
                 if app.lambda_application_state.current_application.is_some() {
-                    if app.lambda_application_state.detail_tab
-                        == lambda::ApplicationDetailTab::Overview
-                    {
-                        Self::AppResources
-                    } else {
-                        Self::Deployments
-                    }
+                    Self::AppResources
                 } else {
                     Self::Applications
                 }
@@ -354,15 +347,6 @@ impl Panel {
                 },
                 false,
             ),
-            Self::Deployments => columns(
-                &app.lambda_deployment_column_ids,
-                &app.lambda_deployment_visible_column_ids,
-                |id| {
-                    crate::lambda::DeploymentColumn::from_id(id)
-                        .map(|column| column.name().to_string())
-                },
-                false,
-            ),
             Self::Stacks => columns(
                 &app.cfn_column_ids,
                 &app.cfn_visible_column_ids,
@@ -493,7 +477,6 @@ impl Panel {
             self,
             Self::Applications
                 | Self::AppResources
-                | Self::Deployments
                 | Self::Users
                 | Self::Roles
                 | Self::Groups
@@ -521,7 +504,6 @@ impl Panel {
             Self::Aliases => Some(app.lambda_state.alias_table.page_size),
             Self::Applications => Some(app.lambda_application_state.table.page_size),
             Self::AppResources => Some(app.lambda_application_state.resources.page_size),
-            Self::Deployments => Some(app.lambda_application_state.deployments.page_size),
             Self::Stacks => Some(app.cfn_state.table.page_size),
             Self::Parameters => Some(app.cfn_state.parameters.page_size),
             Self::Outputs => Some(app.cfn_state.outputs.page_size),
@@ -564,7 +546,6 @@ impl Panel {
             Self::Aliases => app.lambda_state.alias_table.page_size = size,
             Self::Applications => app.lambda_application_state.table.page_size = size,
             Self::AppResources => app.lambda_application_state.resources.page_size = size,
-            Self::Deployments => app.lambda_application_state.deployments.page_size = size,
             Self::Stacks => app.cfn_state.table.page_size = size,
             Self::Parameters => app.cfn_state.parameters.page_size = size,
             Self::Outputs => app.cfn_state.outputs.page_size = size,
@@ -606,7 +587,6 @@ impl Panel {
             Self::Functions => &mut app.lambda_state.function_visible_column_ids,
             Self::Applications => &mut app.lambda_application_visible_column_ids,
             Self::AppResources => &mut app.lambda_resource_visible_column_ids,
-            Self::Deployments => &mut app.lambda_deployment_visible_column_ids,
             Self::Stacks => &mut app.cfn_visible_column_ids,
             Self::Parameters => &mut app.cfn_parameter_visible_column_ids,
             Self::Outputs => &mut app.cfn_output_visible_column_ids,

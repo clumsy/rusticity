@@ -1,11 +1,14 @@
-//! Reads of an entered Lambda function: the Versions and Aliases tables and
-//! the Monitor charts, each a background read owned by its tab.
+//! Reads of an entered Lambda function: its configuration (the Code and
+//! Configuration tabs and the application), and the Versions and Aliases
+//! tables and the Monitor charts, each a background read owned by its tab.
 //!
-//! Showing one of them (entering its tab, or going back to it from a version
-//! or an alias) drops every read of the function with its rows and queues a
-//! fresh read. Esc cancels a busy read, Ctrl+R reads again, and a result is
-//! accepted only for the function, version and AWS context it was requested
-//! for. Nothing older is shown while a read runs or after it fails.
+//! Entering a function, version or alias queues a fresh configuration read
+//! for it. Showing a table or the charts (entering its tab, or going back to
+//! it from a version or an alias) drops the table and chart reads with their
+//! rows and queues a fresh one. Esc cancels a busy read, Ctrl+R reads the
+//! page again, and a result is accepted only for the function, version and
+//! AWS context it was requested for. Nothing older is shown while a read
+//! runs or after it fails.
 use crate::{
     app::{App, Service},
     async_read::{ReadScope, ReadStatus},
@@ -16,7 +19,10 @@ use crate::{
     table::TableState,
     ui::lambda::{DetailTab, State},
 };
-use rusticity_core::{lambda::Statistic, LambdaClient};
+use rusticity_core::{
+    lambda::{LambdaFunctionDetail, Statistic},
+    LambdaClient,
+};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -24,6 +30,8 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// The reads of the entered function; embedded at `app.lambda_state.detail`.
 #[derive(Default)]
 pub struct Reads {
+    /// The configuration of the function, version or alias on screen.
+    config: Option<DetailRead<LambdaFunctionDetail>>,
     versions: OwnedInventory<Version>,
     aliases: OwnedInventory<Alias>,
     metrics: Option<DetailRead<Metrics>>,
@@ -76,6 +84,34 @@ fn shown(state: &State) -> Option<Kind> {
     }
 }
 
+/// The version or alias on screen; `None` is the function (`$LATEST`).
+fn qualifier(state: &State) -> Option<&str> {
+    state
+        .current_alias
+        .as_deref()
+        .or(state.current_version.as_deref())
+}
+
+fn config_scope(app: &App) -> ReadScope {
+    let state = &app.lambda_state;
+    let function = state.current_function.as_deref().unwrap_or_default();
+    let qualifier = qualifier(state).unwrap_or("$LATEST");
+    ReadScope::from_app(app, format!("lambda:{function}:config:{qualifier}"))
+}
+
+/// The fresh configuration of the function, version or alias on screen.
+pub(crate) fn config(state: &State) -> Option<&LambdaFunctionDetail> {
+    state.detail.config.as_ref()?.detail()
+}
+
+/// Status and error of the configuration read.
+pub(crate) fn config_status(state: &State) -> (ReadStatus, Option<&str>) {
+    match &state.detail.config {
+        Some(read) => (read.status(), read.error()),
+        None => (ReadStatus::Idle, None),
+    }
+}
+
 fn scope(app: &App, kind: Kind) -> ReadScope {
     let state = &app.lambda_state;
     let function = state.current_function.as_deref().unwrap_or_default();
@@ -100,17 +136,37 @@ pub fn active(app: &App) -> bool {
 /// Drop every read of the function and the rows and charts it filled.
 pub(crate) fn close(state: &mut State) {
     state.detail = Reads::default();
+    clear_tabs(state);
+}
+
+fn clear_tabs(state: &mut State) {
     clear(&mut state.version_table);
     clear(&mut state.alias_table);
     state.clear_metrics();
+    state.layer_selected = 0;
+    state.layer_expanded = None;
 }
 
-/// The open view changed: drop every read and queue the one it shows.
+/// The open tab changed: drop the table and chart reads and queue the one
+/// it shows. The configuration read stays.
 pub(crate) fn show(app: &mut App) {
-    close(&mut app.lambda_state);
+    let state = &mut app.lambda_state;
+    let config = state.detail.config.take();
+    close(state);
+    app.lambda_state.detail.config = config;
     if let Some(kind) = shown(&app.lambda_state) {
         request(app, kind);
     }
+}
+
+/// A function, version or alias was entered or left for another: queue a
+/// fresh read of its configuration, with nothing older on screen.
+pub(crate) fn enter(app: &mut App) {
+    let scope = config_scope(app);
+    let state = &mut app.lambda_state;
+    state.layer_selected = 0;
+    state.layer_expanded = None;
+    state.detail.config = Some(DetailRead::requested(scope));
 }
 
 fn request(app: &mut App, kind: Kind) {
@@ -134,8 +190,8 @@ fn clear<T>(table: &mut TableState<T>) {
     table.reset();
 }
 
-/// Status of the read the open view shows, if it shows one.
-pub(crate) fn status(state: &State) -> Option<ReadStatus> {
+/// Status of the table or chart read the open tab shows, if it shows one.
+pub(crate) fn tab_status(state: &State) -> Option<ReadStatus> {
     Some(match shown(state)? {
         Kind::Versions => state.detail.versions.status(&state.version_table),
         Kind::Aliases => state.detail.aliases.status(&state.alias_table),
@@ -147,7 +203,26 @@ pub(crate) fn status(state: &State) -> Option<ReadStatus> {
     })
 }
 
-/// Error of the read the open view shows.
+/// Tab indicator status of an entered function: loading while any of its
+/// reads on screen runs, failed when one failed, else ready.
+pub(crate) fn status(state: &State) -> Option<ReadStatus> {
+    state.current_function.as_ref()?;
+    let config = config_status(state).0;
+    let reads = [Some(config), tab_status(state)];
+    let reads = reads.iter().flatten();
+    if let Some(loading) = reads
+        .clone()
+        .find(|s| matches!(s, ReadStatus::Loading { .. }))
+    {
+        return Some(*loading);
+    }
+    if reads.clone().any(|s| *s == ReadStatus::Failed) {
+        return Some(ReadStatus::Failed);
+    }
+    Some(tab_status(state).unwrap_or(config))
+}
+
+/// Error of the table or chart read the open tab shows.
 pub(crate) fn error(state: &State) -> Option<&str> {
     match shown(state)? {
         Kind::Versions => state.detail.versions.error(),
@@ -158,11 +233,13 @@ pub(crate) fn error(state: &State) -> Option<&str> {
 
 /// Status bar label of the read the open view shows.
 pub(crate) fn label(state: &State) -> &'static str {
+    let tab_busy = tab_status(state).is_some_and(|s| matches!(s, ReadStatus::Loading { .. }));
     match shown(state) {
-        Some(Kind::Versions) => "versions",
-        Some(Kind::Aliases) => "aliases",
-        Some(Kind::Metrics) => "metrics",
-        None => "Lambda functions",
+        Some(Kind::Versions) if tab_busy => "versions",
+        Some(Kind::Aliases) if tab_busy => "aliases",
+        Some(Kind::Metrics) if tab_busy => "metrics",
+        _ if state.current_function.is_some() => "function configuration",
+        _ => "Lambda functions",
     }
 }
 
@@ -174,19 +251,32 @@ pub(crate) fn metrics_busy(state: &State) -> bool {
         .is_some_and(DetailRead::is_busy)
 }
 
-/// Esc cancels the shown read while it is busy and Ctrl+R reads it again.
-/// Everything else is left to the function view.
+/// Esc cancels a busy read on screen and Ctrl+R reads the page again: its
+/// configuration and the table or charts of its tab. Everything else is
+/// left to the function view.
 pub fn handle_action(app: &mut App, action: &Action) -> bool {
     if !active(app) || app.mode != Mode::Normal {
         return false;
     }
-    let Some(kind) = shown(&app.lambda_state) else {
-        return false;
-    };
+    let kind = shown(&app.lambda_state);
     match action {
-        Action::GoBack => cancel(&mut app.lambda_state, kind),
+        Action::GoBack => {
+            let state = &mut app.lambda_state;
+            let tab = kind.is_some_and(|kind| cancel(state, kind));
+            let config = match state.detail.config.as_mut() {
+                Some(read) if read.is_busy() => {
+                    read.cancel();
+                    true
+                }
+                _ => false,
+            };
+            tab || config
+        }
         Action::Refresh => {
-            request(app, kind);
+            enter(app);
+            if let Some(kind) = kind {
+                request(app, kind);
+            }
             true
         }
         _ => false,
@@ -207,19 +297,57 @@ fn cancel(state: &mut State, kind: Kind) -> bool {
     }
 }
 
+/// Drive the configuration read of the page on screen.
+async fn poll_config(app: &mut App) -> bool {
+    let scope = config_scope(app);
+    let state = &app.lambda_state;
+    let Some(function) = state.current_function.clone() else {
+        return false;
+    };
+    let Some(read) = state.detail.config.as_ref() else {
+        return false;
+    };
+    if !read.matches_scope(&scope) {
+        // Another function, version, alias or AWS context: never shown.
+        app.lambda_state.detail.config = None;
+        return true;
+    }
+    let arn = state
+        .table
+        .items
+        .iter()
+        .find(|f| f.name == function)
+        .map(|f| f.arn.clone())
+        .unwrap_or_default();
+    let qualifier = qualifier(state).map(str::to_owned);
+    let alias = state.current_alias.is_some();
+    let config = app.aws.config.clone();
+    let read = app.lambda_state.detail.config.as_mut().unwrap();
+    let (moved, _) = read
+        .drive(&scope, "Function read failed", move || async move {
+            LambdaClient::new(config)
+                .function_details(&function, &arn, qualifier.as_deref(), alias)
+                .await
+                .map(Box::new)
+                .map_err(|e| format!("{e:#}"))
+        })
+        .await;
+    moved
+}
+
 /// Drive the reads of the entered function; called by the tab runtime for
 /// the owning tab only.
 pub async fn poll(app: &mut App) -> bool {
     let Some(function) = app.lambda_state.current_function.clone() else {
         return false;
     };
+    let mut changed = poll_config(app).await;
     let version = app.lambda_state.current_version.clone();
     let config = app.aws.config.clone();
     let versions = scope(app, Kind::Versions);
     let aliases = scope(app, Kind::Aliases);
     let metrics = scope(app, Kind::Metrics);
     let state = &mut app.lambda_state;
-    let mut changed = false;
 
     let (read_config, name) = (config.clone(), function.clone());
     changed |= state

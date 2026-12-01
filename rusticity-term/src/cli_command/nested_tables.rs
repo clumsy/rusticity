@@ -215,22 +215,10 @@ fn insights() -> Result<Option<Target>, String> {
 
 fn alarms(app: &App) -> Result<Option<Target>, String> {
     let state = &app.alarms_state;
-    // A detail view is open: only a tab backed by exactly one read-only API is
-    // reproducible. Tags/History are single-alarm reads; the rest are not fixed
-    // collection tables and fall through.
-    if let Some(alarm) = &state.current_alarm {
+    // A detail view is open: its Details tab is not a collection table.
+    if state.current_alarm.is_some() {
         return match state.detail_tab {
-            AlarmDetailTab::Tags => {
-                let parent = crate::finder::related::selected(app).ok_or("The entered alarm identity is unavailable")?;
-                if parent.arn.is_empty() { return Err("Refresh the alarm to load its ARN".into()); }
-                Ok(Some(scoped("cloudwatch list-tags-for-resource", json!({"ResourceARN":parent.arn}), parent)))
-            }
-            AlarmDetailTab::Actions | AlarmDetailTab::ParentAlarms | AlarmDetailTab::MuteRules => Err("This alarm table is assembled from parent metadata or multiple reads; no single scoped collection command is available".into()),
-            AlarmDetailTab::History => Ok(Some(view(
-                "cloudwatch describe-alarm-history",
-                json!({ "AlarmName": alarm }),
-            ))),
-            _ => Ok(None),
+            AlarmDetailTab::Details => Ok(None),
         };
     }
     // Top inventory: the alarms table. The "In alarm" tab is the same
@@ -521,8 +509,6 @@ fn iam_users(app: &App) -> Result<Option<Target>, String> {
                 .into(),
         ),
         UserTab::LastAccessed => Err("Last accessed requires an existing IAM report ID, which this view does not retain".into()),
-        // Security credentials is a detail pane.
-        _ => Ok(None),
     }
 }
 

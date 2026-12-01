@@ -62,12 +62,14 @@ pub fn go_back(app: &mut App) {
     } else {
         app.s3_state.current_bucket = None;
         app.s3_state.objects.clear();
+        crate::s3::properties::request(app);
     }
 }
 
 pub fn next_detail_tab(app: &mut App) {
     if app.s3_state.current_bucket.is_some() {
         app.s3_state.object_tab = app.s3_state.object_tab.next();
+        crate::s3::properties::request(app);
     } else {
         app.s3_state.bucket_type = match app.s3_state.bucket_type {
             S3BucketType::GeneralPurpose => S3BucketType::Directory,
@@ -80,6 +82,7 @@ pub fn next_detail_tab(app: &mut App) {
 pub fn prev_detail_tab(app: &mut App) {
     if app.s3_state.current_bucket.is_some() {
         app.s3_state.object_tab = app.s3_state.object_tab.prev();
+        crate::s3::properties::request(app);
     }
 }
 

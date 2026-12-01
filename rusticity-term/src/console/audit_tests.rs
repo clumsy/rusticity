@@ -131,13 +131,8 @@ fn lambda_application_details_and_orphan_version_routing() {
     let mut app = App::new_without_client("test".into(), Some("eu-west-1".into()));
     app.current_service = Service::LambdaApplications;
     app.lambda_application_state.current_application = Some("app/a+b".into());
-    for (tab, label) in [
-        (ApplicationDetailTab::Overview, "overview"),
-        (ApplicationDetailTab::Deployments, "deployments"),
-    ] {
-        app.lambda_application_state.detail_tab = tab;
-        assert_eq!(app.get_console_url(), format!("https://eu-west-1.console.aws.amazon.com/lambda/home?region=eu-west-1#/applications/app%2Fa%2Bb?tab={label}"));
-    }
+    app.lambda_application_state.detail_tab = ApplicationDetailTab::Overview;
+    assert_eq!(app.get_console_url(), "https://eu-west-1.console.aws.amazon.com/lambda/home?region=eu-west-1#/applications/app%2Fa%2Bb?tab=overview");
     app.current_service = Service::LambdaFunctions;
     app.lambda_state.current_version = Some("4".into());
     app.lambda_state.current_function = None;

@@ -27,7 +27,6 @@ const PANELS: &[Panel] = &[
     Panel::Layers,
     Panel::Applications,
     Panel::AppResources,
-    Panel::Deployments,
     Panel::Stacks,
     Panel::Parameters,
     Panel::Outputs,

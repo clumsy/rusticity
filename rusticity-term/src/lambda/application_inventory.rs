@@ -44,7 +44,13 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     }
 }
 
+/// Drive the list read, then the resources read of an entered application.
 pub async fn poll(app: &mut App) -> bool {
+    let list = poll_list(app).await;
+    crate::lambda::applications::poll_resources(app).await || list
+}
+
+async fn poll_list(app: &mut App) -> bool {
     let scope = scope(app);
     let config = app.aws.config.clone();
     let state = &mut app.lambda_application_state;
@@ -69,10 +75,9 @@ pub async fn poll(app: &mut App) -> bool {
         None => {
             // AWS context changed: no entered application may outlive its rows.
             state.current_application = None;
+            state.resources_read = Default::default();
             state.resources.items.clear();
             state.resources.reset();
-            state.deployments.items.clear();
-            state.deployments.reset();
             true
         }
     }

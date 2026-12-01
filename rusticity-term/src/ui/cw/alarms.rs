@@ -104,36 +104,21 @@ pub enum AlarmViewMode {
 
 /// Detail tabs shown in the alarm detail view (ribbon below chart).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+/// The alarm page tabs Rusticity reads. Tags, Mute rules, Actions, History
+/// and Parent alarms are not read, so they are not shown.
 pub enum AlarmDetailTab {
     #[default]
     Details,
-    Tags,
-    MuteRules,
-    Actions,
-    History,
-    ParentAlarms,
 }
 
 impl CyclicEnum for AlarmDetailTab {
-    const ALL: &'static [Self] = &[
-        Self::Details,
-        Self::Tags,
-        Self::MuteRules,
-        Self::Actions,
-        Self::History,
-        Self::ParentAlarms,
-    ];
+    const ALL: &'static [Self] = &[Self::Details];
 }
 
 impl AlarmDetailTab {
     pub fn name(&self) -> &'static str {
         match self {
             AlarmDetailTab::Details => "Details",
-            AlarmDetailTab::Tags => "Tags",
-            AlarmDetailTab::MuteRules => "Mute rules",
-            AlarmDetailTab::Actions => "Actions",
-            AlarmDetailTab::History => "History",
-            AlarmDetailTab::ParentAlarms => "Parent alarms",
         }
     }
 }
@@ -420,15 +405,6 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
     match app.alarms_state.detail_tab {
         AlarmDetailTab::Details => {
             render_alarm_details_tab(frame, alarm, effective_period, chunks[4])
-        }
-        _ => {
-            let paragraph = Paragraph::new(format!(
-                "{} — coming soon",
-                app.alarms_state.detail_tab.name()
-            ))
-            .block(titled_block(app.alarms_state.detail_tab.name()))
-            .alignment(Alignment::Center);
-            frame.render_widget(paragraph, chunks[4]);
         }
     }
 }
@@ -828,34 +804,10 @@ mod tests {
     }
 
     #[test]
-    fn test_alarm_detail_tab_cycles_with_tab_key() {
+    fn test_alarm_detail_shows_only_tabs_that_are_read() {
         use crate::common::CyclicEnum;
-        let mut tab = AlarmDetailTab::Details;
-        tab = tab.next();
-        assert_eq!(tab, AlarmDetailTab::Tags);
-        tab = tab.next();
-        assert_eq!(tab, AlarmDetailTab::MuteRules);
-        tab = tab.prev();
-        assert_eq!(tab, AlarmDetailTab::Tags);
-        tab = tab.prev();
-        assert_eq!(tab, AlarmDetailTab::Details);
-    }
-
-    #[test]
-    fn test_alarm_detail_tab_wraps_around() {
-        use crate::common::CyclicEnum;
-        let last = AlarmDetailTab::ParentAlarms;
-        assert_eq!(
-            last.next(),
-            AlarmDetailTab::Details,
-            "Last tab wraps to first"
-        );
-        let first = AlarmDetailTab::Details;
-        assert_eq!(
-            first.prev(),
-            AlarmDetailTab::ParentAlarms,
-            "First tab wraps to last"
-        );
+        assert_eq!(AlarmDetailTab::ALL, [AlarmDetailTab::Details]);
+        assert_eq!(AlarmDetailTab::Details.next(), AlarmDetailTab::Details);
     }
 
     #[test]
@@ -899,9 +851,10 @@ mod tests {
         crate::cw::actions::alarms_next_detail_tab(&mut app);
         assert_eq!(
             app.alarms_state.detail_tab,
-            AlarmDetailTab::Tags,
-            "Tab in detail view must cycle detail tabs, not list tabs"
+            AlarmDetailTab::Details,
+            "Tab in detail view stays on its one tab, not the list tabs"
         );
+        assert_eq!(app.alarms_state.alarm_tab, crate::app::AlarmTab::AllAlarms);
     }
 
     #[test]

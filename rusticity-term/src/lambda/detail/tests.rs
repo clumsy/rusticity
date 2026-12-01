@@ -9,7 +9,6 @@ fn function(name: &str) -> crate::lambda::Function {
     crate::lambda::Function {
         name: name.into(),
         arn: format!("arn:aws:lambda:us-east-1:123456789012:function:{name}"),
-        application: None,
         description: String::new(),
         package_type: "Zip".into(),
         runtime: "python3.12".into(),
@@ -19,7 +18,6 @@ fn function(name: &str) -> crate::lambda::Function {
         memory_mb: 128,
         timeout_seconds: 3,
         last_modified: String::new(),
-        layers: vec![],
     }
 }
 
@@ -57,8 +55,40 @@ fn push_tab(app: &mut App) -> TabId {
     id
 }
 
-/// One Lambda tab on the Code tab of `fn-a`, with fresh function rows.
-fn entered() -> App {
+fn layer(name: &str, version: u32) -> rusticity_core::lambda::LambdaLayerDetail {
+    rusticity_core::lambda::LambdaLayerDetail {
+        arn: format!("arn:aws:lambda:us-east-1:123456789012:layer:{name}:{version}"),
+        compatible_runtimes: vec!["python3.12".into(), "python3.11".into()],
+        compatible_architectures: vec!["arm64".into()],
+    }
+}
+
+/// The configuration read of `fn-a`.
+fn detail() -> LambdaFunctionDetail {
+    LambdaFunctionDetail {
+        description: "Order API".into(),
+        package_type: "Zip".into(),
+        runtime: "Python312".into(),
+        handler: "app.handler".into(),
+        architecture: "Arm64".into(),
+        code_size: 2048,
+        code_sha256: "abc=".into(),
+        memory_mb: Some(256),
+        timeout_seconds: Some(15),
+        ephemeral_storage_mb: Some(1024),
+        snap_start: "PublishedVersions".into(),
+        kms_key_arn: "arn:aws:kms:us-east-1:123456789012:key/1234".into(),
+        runtime_version_arn: "arn:aws:lambda:us-east-1::runtime:abc".into(),
+        last_modified: "2026-11-20 10:00:00 (UTC)".into(),
+        application: Ok(Some("orders-app".into())),
+        runtime_update: Ok(Some("Function update".into())),
+        layers: Ok(vec![layer("shared", 3), layer("tools", 1)]),
+        function_url: None,
+    }
+}
+
+/// One Lambda tab that just entered `fn-a`: its configuration read runs.
+fn entering() -> App {
     let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
     push_tab(&mut app);
     app.lambda_state.table.items = vec![function("fn-a")];
@@ -66,6 +96,26 @@ fn entered() -> App {
     app.handle_action(Action::Select);
     assert_eq!(app.lambda_state.current_function.as_deref(), Some("fn-a"));
     app
+}
+
+/// `entering`, with its configuration read finished.
+async fn entered() -> App {
+    let mut app = entering();
+    finish_config(&mut app, Ok(detail())).await;
+    app
+}
+
+/// Finish the configuration read on screen with `result`.
+async fn finish_config(app: &mut App, result: Result<LambdaFunctionDetail, String>) {
+    let scope = config_scope(app);
+    let read = app.lambda_state.detail.config.as_mut().unwrap();
+    let (started, _) = read
+        .drive(&scope, "Function read failed", move || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    settle(app).await;
 }
 
 fn tab_to(app: &mut App, tab: DetailTab) {
@@ -121,6 +171,16 @@ async fn settle(app: &mut App) -> bool {
     poll(app).await
 }
 
+/// The screen text cut into its rows, for a readable failure.
+fn lines(text: &str) -> String {
+    text.chars()
+        .collect::<Vec<_>>()
+        .chunks(200)
+        .map(|row| row.iter().collect::<String>().trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn screen(app: &App) -> String {
     use ratatui::{backend::TestBackend, Terminal};
     let mut terminal = Terminal::new(TestBackend::new(200, 40)).unwrap();
@@ -138,8 +198,13 @@ fn screen(app: &App) -> String {
 
 #[tokio::test]
 async fn versions_tab_clears_old_rows_reads_in_the_background_and_fills_the_table() {
-    let mut app = entered();
-    assert_eq!(status(&app.lambda_state), None, "the Code tab owns no read");
+    let mut app = entered().await;
+    assert_eq!(
+        tab_status(&app.lambda_state),
+        None,
+        "the Code tab owns no table read"
+    );
+    assert_eq!(app.lambda_state.load_status(), ReadStatus::Ready);
     app.lambda_state.version_table.items = vec![version("old")];
     tab_to(&mut app, DetailTab::Versions);
     assert!(app.lambda_state.version_table.items.is_empty());
@@ -161,7 +226,7 @@ async fn versions_tab_clears_old_rows_reads_in_the_background_and_fills_the_tabl
 
 #[tokio::test]
 async fn failure_shows_its_error_and_refresh_reads_again_with_no_rows() {
-    let mut app = entered();
+    let mut app = entered().await;
     tab_to(&mut app, DetailTab::Aliases);
     let tx = start_aliases(&mut app);
     tx.send(Err("AccessDeniedException".into())).unwrap();
@@ -179,7 +244,7 @@ async fn failure_shows_its_error_and_refresh_reads_again_with_no_rows() {
 
 #[tokio::test]
 async fn esc_cancels_a_busy_read_and_a_second_esc_leaves_the_function() {
-    let mut app = entered();
+    let mut app = entered().await;
     tab_to(&mut app, DetailTab::Versions);
     let _tx = start_versions(&mut app);
     app.handle_action(Action::GoBack);
@@ -194,7 +259,7 @@ async fn esc_cancels_a_busy_read_and_a_second_esc_leaves_the_function() {
 
 #[tokio::test]
 async fn leaving_a_tab_drops_its_read_so_a_late_result_never_shows() {
-    let mut app = entered();
+    let mut app = entered().await;
     tab_to(&mut app, DetailTab::Versions);
     let tx = start_versions(&mut app);
     app.handle_action(Action::NextDetailTab);
@@ -208,7 +273,7 @@ async fn leaving_a_tab_drops_its_read_so_a_late_result_never_shows() {
 
 #[tokio::test]
 async fn a_result_for_another_function_or_aws_context_is_rejected() {
-    let mut app = entered();
+    let mut app = entered().await;
     tab_to(&mut app, DetailTab::Versions);
     let tx = start_versions(&mut app);
     app.lambda_state.current_function = Some("fn-b".into());
@@ -216,7 +281,7 @@ async fn a_result_for_another_function_or_aws_context_is_rejected() {
     settle(&mut app).await;
     assert!(app.lambda_state.version_table.items.is_empty());
 
-    let mut app = entered();
+    let mut app = entered().await;
     tab_to(&mut app, DetailTab::Aliases);
     let tx = start_aliases(&mut app);
     app.aws.config.region = "eu-west-1".into();
@@ -227,7 +292,7 @@ async fn a_result_for_another_function_or_aws_context_is_rejected() {
 
 #[tokio::test]
 async fn monitor_shows_no_chart_until_a_fresh_read_fills_it() {
-    let mut app = entered();
+    let mut app = entered().await;
     app.lambda_state.metric_data_invocations = vec![(1, 99.0)];
     app.lambda_state.monitoring_scroll = 3;
     tab_to(&mut app, DetailTab::Monitor);
@@ -251,10 +316,11 @@ async fn monitor_shows_no_chart_until_a_fresh_read_fills_it() {
     assert_eq!(app.lambda_state.metric_data_success_rate, [(60, 75.0)]);
     assert!(screen(&app).contains("Invocations"));
 
+    // Ctrl+R reads the configuration and the charts again.
     app.handle_action(Action::Refresh);
     assert!(app.lambda_state.metric_data_invocations.is_empty());
     start_metrics(&mut app, Err("Throttling".into())).await;
-    assert!(settle(&mut app).await);
+    finish_config(&mut app, Ok(detail())).await;
     assert_eq!(app.lambda_state.load_status(), ReadStatus::Failed);
     let text = screen(&app);
     assert!(text.contains("Throttling") && !text.contains("Invocations"));
@@ -262,7 +328,7 @@ async fn monitor_shows_no_chart_until_a_fresh_read_fills_it() {
 
 #[tokio::test]
 async fn version_pages_read_their_own_metrics_and_aliases() {
-    let mut app = entered();
+    let mut app = entered().await;
     tab_to(&mut app, DetailTab::Versions);
     let tx = start_versions(&mut app);
     tx.send(Ok(vec![version("2"), version("1")])).unwrap();
@@ -270,7 +336,12 @@ async fn version_pages_read_their_own_metrics_and_aliases() {
     app.handle_action(Action::Select);
     assert_eq!(app.lambda_state.current_version.as_deref(), Some("2"));
     assert_eq!(app.lambda_state.version_detail_tab, VersionDetailTab::Code);
-    assert_eq!(status(&app.lambda_state), None);
+    assert_eq!(tab_status(&app.lambda_state), None);
+    assert!(
+        format!("{:?}", config_scope(&app)).contains("lambda:fn-a:config:2"),
+        "the version reads its own configuration"
+    );
+    finish_config(&mut app, Ok(detail())).await;
 
     app.handle_action(Action::NextDetailTab);
     assert_eq!(app.lambda_state.detail_tab, DetailTab::Monitor);
@@ -306,7 +377,7 @@ async fn version_pages_read_their_own_metrics_and_aliases() {
 
 #[tokio::test]
 async fn a_background_tab_keeps_reading_and_finishes_on_its_own() {
-    let mut app = entered();
+    let mut app = entered().await;
     let owner = app.tabs[0].id;
     tab_to(&mut app, DetailTab::Aliases);
     let tx = start_aliases(&mut app);
@@ -328,6 +399,156 @@ async fn a_background_tab_keeps_reading_and_finishes_on_its_own() {
         app.lambda_state.current_function.is_none(),
         "focus never moves"
     );
+}
+
+#[tokio::test]
+async fn code_and_configuration_show_only_what_the_read_returned() {
+    let mut app = entering();
+    let text = screen(&app);
+    assert!(text.contains("Loading…"), "{text}");
+    for never in [
+        "Handler",
+        "Auto",
+        "Key alias",
+        "Ephemeral storage",
+        "Application",
+    ] {
+        assert!(!text.contains(never), "{never} before the read");
+    }
+
+    finish_config(&mut app, Ok(detail())).await;
+    let text = screen(&app);
+    for value in [
+        "Application: orders-app",
+        "Handler: app.handler",
+        "Update runtime version: Function update",
+        "Runtime version ARN: arn:aws:lambda:us-east-1::runtime:abc",
+        "AWS KMS key ARN: arn:aws:kms:us-east-1:123456789012:key/1234",
+        "Layers (2)",
+        "python3.12, python3",
+        "shared",
+    ] {
+        assert!(text.contains(value), "{value}: {}", lines(&text));
+    }
+    for never in ["Key alias", "Status:", "Revision"] {
+        assert!(!text.contains(never), "{never} is never read");
+    }
+
+    tab_to(&mut app, DetailTab::Configuration);
+    let text = screen(&app);
+    for value in [
+        "Description: Order API",
+        "SnapStart: PublishedVersions",
+        "Ephemeral storage",
+    ] {
+        assert!(text.contains(value), "{value}");
+    }
+    assert!(!text.contains("SnapStart: None"));
+}
+
+#[tokio::test]
+async fn layer_keys_move_within_the_layers_the_read_returned() {
+    let mut app = entered().await;
+    app.handle_action(Action::NextItem);
+    app.handle_action(Action::NextItem);
+    assert_eq!(
+        app.lambda_state.layer_selected, 1,
+        "stops on the last layer"
+    );
+    app.handle_action(Action::NextPane);
+    assert_eq!(app.lambda_state.layer_expanded, Some(1));
+
+    let mut app = entering();
+    finish_config(
+        &mut app,
+        Ok(LambdaFunctionDetail {
+            layers: Ok(vec![]),
+            ..detail()
+        }),
+    )
+    .await;
+    app.handle_action(Action::NextItem);
+    app.handle_action(Action::NextPane);
+    assert_eq!(app.lambda_state.layer_selected, 0);
+    assert_eq!(app.lambda_state.layer_expanded, None, "nothing to expand");
+    assert!(screen(&app).contains("No layers."));
+}
+
+#[tokio::test]
+async fn a_function_with_no_stack_shows_no_application_and_failures_say_so() {
+    let mut app = entering();
+    finish_config(
+        &mut app,
+        Ok(LambdaFunctionDetail {
+            application: Ok(None),
+            layers: Err("AccessDeniedException: layer".into()),
+            runtime_update: Err("AccessDeniedException".into()),
+            ..detail()
+        }),
+    )
+    .await;
+    let text = screen(&app);
+    assert!(!text.contains("Application"), "{text}");
+    assert!(text.contains("Update runtime version: unavailable"));
+    assert!(text.contains("AccessDeniedException: layer"));
+
+    let mut app = entering();
+    finish_config(&mut app, Err("ResourceNotFoundException".into())).await;
+    assert_eq!(app.lambda_state.load_status(), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(text.contains("ResourceNotFoundException") && !text.contains("Handler"));
+}
+
+#[tokio::test]
+async fn an_alias_page_reads_its_function_url() {
+    let mut app = entered().await;
+    tab_to(&mut app, DetailTab::Aliases);
+    let tx = start_aliases(&mut app);
+    tx.send(Ok(vec![alias("live", "1")])).unwrap();
+    settle(&mut app).await;
+    app.handle_action(Action::Select);
+    assert_eq!(app.lambda_state.current_alias.as_deref(), Some("live"));
+    assert!(format!("{:?}", config_scope(&app)).contains("lambda:fn-a:config:live"));
+    assert!(screen(&app).contains("Function URL: …"));
+
+    finish_config(
+        &mut app,
+        Ok(LambdaFunctionDetail {
+            function_url: Some(Ok(Some("https://abc.lambda-url.us-east-1.on.aws/".into()))),
+            ..detail()
+        }),
+    )
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("Function URL: https://abc.lambda-url.us-east-1.on.aws/"));
+    assert!(text.contains("Application: orders-app"));
+
+    app.handle_action(Action::Refresh);
+    finish_config(
+        &mut app,
+        Ok(LambdaFunctionDetail {
+            function_url: Some(Ok(None)),
+            ..detail()
+        }),
+    )
+    .await;
+    assert!(screen(&app).contains("Function URL: -"), "read and absent");
+}
+
+#[tokio::test]
+async fn refresh_reads_the_configuration_again_with_nothing_older_shown() {
+    let mut app = entered().await;
+    assert!(screen(&app).contains("app.handler"));
+    app.handle_action(Action::Refresh);
+    assert!(loading(&app));
+    assert_eq!(label(&app.lambda_state), "function configuration");
+    let text = screen(&app);
+    assert!(!text.contains("app.handler") && text.contains("Loading…"));
+    // Esc cancels the read, then leaves the function.
+    app.handle_action(Action::GoBack);
+    assert!(app.lambda_state.current_function.is_some());
+    app.handle_action(Action::GoBack);
+    assert!(app.lambda_state.current_function.is_none());
 }
 
 #[test]

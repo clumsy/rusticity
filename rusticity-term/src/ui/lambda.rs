@@ -6,18 +6,18 @@ use crate::common::{
 use crate::keymap::Mode;
 use crate::lambda::{
     format_architecture, format_runtime, parse_layer_arn, Alias, AliasColumn,
-    Application as LambdaApplication, ApplicationColumn, Deployment, DeploymentColumn,
-    Function as LambdaFunction, FunctionColumn as LambdaColumn, Layer, LayerColumn, Resource,
-    ResourceColumn, Version, VersionColumn,
+    Application as LambdaApplication, ApplicationColumn, Function as LambdaFunction,
+    FunctionColumn as LambdaColumn, Layer, LayerColumn, Resource, ResourceColumn, Version,
+    VersionColumn,
 };
 use crate::table::{TableState, TableWindow};
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
 use crate::ui::table::{
-    expanded_from_columns, plain_expanded_content, render_table, Column as TableColumn, TableConfig,
+    expanded_from_columns, plain_expanded_content, Column as TableColumn, TableConfig,
 };
 use crate::ui::{
     calculate_dynamic_height, format_expansion_text, format_title, labeled_field,
-    render_fields_with_dynamic_columns, render_tabs, rounded_block, section_header, vertical,
+    render_fields_with_dynamic_columns, render_tabs, section_header, vertical,
 };
 use ratatui::{prelude::*, widgets::*};
 
@@ -256,27 +256,28 @@ pub struct ApplicationState {
     pub input_focus: InputFocus,
     pub current_application: Option<String>,
     pub detail_tab: ApplicationDetailTab,
-    pub deployments: TableState<Deployment>,
-    pub deployment_input_focus: InputFocus,
+    /// The stack resources of the entered application.
     pub resources: TableState<Resource>,
+    /// Tab-owned background read backing `resources`.
+    pub(crate) resources_read: crate::inventory_read::OwnedInventory<Resource>,
     pub resource_input_focus: InputFocus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+/// The application tabs Rusticity reads; Deployments and Monitoring are
+/// not read, so they are not shown.
 pub enum ApplicationDetailTab {
     Overview,
-    Deployments,
 }
 
 impl CyclicEnum for ApplicationDetailTab {
-    const ALL: &'static [Self] = &[Self::Overview, Self::Deployments];
+    const ALL: &'static [Self] = &[Self::Overview];
 }
 
 impl ApplicationDetailTab {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Overview => "Overview",
-            Self::Deployments => "Deployments",
         }
     }
 }
@@ -288,9 +289,14 @@ impl Default for ApplicationState {
 }
 
 impl ApplicationState {
-    /// Tab indicator status of the application list read.
+    /// Tab indicator status: the resources read of the entered application,
+    /// else the application list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        self.inventory.status(&self.table)
+        if self.current_application.is_some() {
+            self.resources_read.status(&self.resources)
+        } else {
+            self.inventory.status(&self.table)
+        }
     }
 
     pub fn new() -> Self {
@@ -301,9 +307,8 @@ impl ApplicationState {
             input_focus: InputFocus::Filter,
             current_application: None,
             detail_tab: ApplicationDetailTab::Overview,
-            deployments: TableState::new(),
-            deployment_input_focus: InputFocus::Filter,
             resources: TableState::new(),
+            resources_read: Default::default(),
             resource_input_focus: InputFocus::Filter,
         }
     }
@@ -419,33 +424,9 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
     // Build overview lines first to calculate height
-    let overview_lines = if let Some(func_name) = &app.lambda_state.current_function {
-        if let Some(func) = app
-            .lambda_state
-            .table
-            .items
-            .iter()
-            .find(|f| f.name == *func_name)
-        {
-            vec![
-                labeled_field(
-                    "Description",
-                    if func.description.is_empty() {
-                        "-"
-                    } else {
-                        &func.description
-                    },
-                ),
-                labeled_field("Last modified", &func.last_modified),
-                labeled_field("Function ARN", &func.arn),
-                labeled_field("Application", func.application.as_deref().unwrap_or("-")),
-            ]
-        } else {
-            vec![]
-        }
-    } else {
-        vec![]
-    };
+    let overview_lines = current_function(app)
+        .map(|func| function_overview_lines(app, func))
+        .unwrap_or_default();
 
     let overview_height = if overview_lines.is_empty() {
         0
@@ -485,173 +466,11 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
 
     // Content area
     if app.lambda_state.detail_tab == DetailTab::Code {
-        // Show Code properties
-        if let Some(func_name) = &app.lambda_state.current_function {
-            if let Some(func) = app
-                .lambda_state
-                .table
-                .items
-                .iter()
-                .find(|f| f.name == *func_name)
-            {
-                // Build lines first to calculate heights
-                let code_lines = vec![
-                    labeled_field("Package size", format_bytes(func.code_size)),
-                    labeled_field("SHA256 hash", &func.code_sha256),
-                    labeled_field("Last modified", &func.last_modified),
-                    section_header(
-                        "Encryption with AWS KMS customer managed KMS key",
-                        chunks[2].width.saturating_sub(2),
-                    ),
-                    Line::from(Span::styled(
-                        "To edit customer managed key encryption, you must upload a new .zip deployment package.",
-                        Style::default().fg(Color::DarkGray),
-                    )),
-                    labeled_field("AWS KMS key ARN", ""),
-                    labeled_field("Key alias", ""),
-                    labeled_field("Status", ""),
-                ];
-
-                let runtime_lines = vec![
-                    labeled_field("Runtime", format_runtime(&func.runtime)),
-                    labeled_field("Handler", ""),
-                    labeled_field("Architecture", format_architecture(&func.architecture)),
-                    section_header(
-                        "Runtime management configuration",
-                        chunks[2].width.saturating_sub(2),
-                    ),
-                    labeled_field("Runtime version ARN", ""),
-                    labeled_field("Update runtime version", "Auto"),
-                ];
-
-                let chunks_content = Layout::default()
-                    .direction(Direction::Vertical)
-                    .constraints([
-                        Constraint::Length(
-                            calculate_dynamic_height(
-                                &code_lines,
-                                chunks[2].width.saturating_sub(4),
-                            ) + 2,
-                        ),
-                        Constraint::Length(
-                            calculate_dynamic_height(
-                                &runtime_lines,
-                                chunks[2].width.saturating_sub(4),
-                            ) + 2,
-                        ),
-                        Constraint::Min(0), // Layers
-                    ])
-                    .split(chunks[2]);
-
-                // Code properties section
-                let code_block = Block::default()
-                    .title(format_title("Code properties"))
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded);
-
-                let code_inner = code_block.inner(chunks_content[0]);
-                frame.render_widget(code_block, chunks_content[0]);
-
-                render_fields_with_dynamic_columns(frame, code_inner, code_lines);
-
-                // Runtime settings section
-                let runtime_block = Block::default()
-                    .title(format_title("Runtime settings"))
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded);
-
-                let runtime_inner = runtime_block.inner(chunks_content[1]);
-                frame.render_widget(runtime_block, chunks_content[1]);
-
-                render_fields_with_dynamic_columns(frame, runtime_inner, runtime_lines);
-
-                // Layers section
-                let layer_refs: Vec<&Layer> = func.layers.iter().collect();
-                let title = format_title(&format!("Layers ({})", layer_refs.len()));
-
-                let columns: Vec<Box<dyn TableColumn<Layer>>> = vec![
-                    Box::new(LayerColumn::MergeOrder),
-                    Box::new(LayerColumn::Name),
-                    Box::new(LayerColumn::LayerVersion),
-                    Box::new(LayerColumn::CompatibleRuntimes),
-                    Box::new(LayerColumn::CompatibleArchitectures),
-                    Box::new(LayerColumn::VersionArn),
-                ];
-
-                let config = TableConfig {
-                    items: layer_refs,
-                    selected_index: app.lambda_state.layer_selected,
-                    expanded_index: app.lambda_state.layer_expanded,
-                    columns: &columns,
-                    sort_column: "",
-                    sort_direction: SortDirection::Asc,
-                    title,
-                    area: chunks_content[2],
-                    get_expanded_content: Some(Box::new(|layer: &Layer| {
-                        format_expansion_text(&[
-                            ("Merge order", layer.merge_order.clone()),
-                            ("Name", layer.name.clone()),
-                            ("Layer version", layer.layer_version.clone()),
-                            ("Compatible runtimes", layer.compatible_runtimes.clone()),
-                            (
-                                "Compatible architectures",
-                                layer.compatible_architectures.clone(),
-                            ),
-                            ("Version ARN", layer.version_arn.clone()),
-                        ])
-                    })),
-                    is_active: app.lambda_state.detail_tab == DetailTab::Code,
-                };
-
-                render_table(frame, config);
-            }
-        }
+        render_code(frame, app, chunks[2]);
     } else if app.lambda_state.detail_tab == DetailTab::Monitor {
         render_monitor(frame, app, chunks[2]);
     } else if app.lambda_state.detail_tab == DetailTab::Configuration {
-        // Configuration tab
-        if let Some(func_name) = &app.lambda_state.current_function {
-            if let Some(func) = app
-                .lambda_state
-                .table
-                .items
-                .iter()
-                .find(|f| f.name == *func_name)
-            {
-                let config_lines = vec![
-                    labeled_field("Description", &func.description),
-                    labeled_field("Revision", &func.last_modified),
-                    labeled_field("Memory", format_memory_mb(func.memory_mb)),
-                    labeled_field("Ephemeral storage", format_memory_mb(512)),
-                    labeled_field("Timeout", format_duration_seconds(func.timeout_seconds)),
-                    labeled_field("SnapStart", "None"),
-                ];
-
-                let config_chunks = vertical(
-                    [
-                        Constraint::Length(
-                            calculate_dynamic_height(
-                                &config_lines,
-                                chunks[2].width.saturating_sub(4),
-                            ) + 2,
-                        ),
-                        Constraint::Min(0),
-                    ],
-                    chunks[2],
-                );
-
-                let config_block = Block::default()
-                    .title(format_title("General configuration"))
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default());
-
-                let config_inner = config_block.inner(config_chunks[0]);
-                frame.render_widget(config_block, config_chunks[0]);
-
-                render_fields_with_dynamic_columns(frame, config_inner, config_lines);
-            }
-        }
+        render_general_configuration(frame, app, chunks[2]);
     } else if app.lambda_state.detail_tab == DetailTab::Versions {
         // Versions tab
         let version_chunks = vertical(
@@ -831,14 +650,6 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 has_unfiltered_items: !app.lambda_state.alias_table.items.is_empty(),
             },
         );
-    } else {
-        // Placeholder for other tabs
-        let content = Paragraph::new(format!(
-            "{} tab content (coming soon)",
-            app.lambda_state.detail_tab.name()
-        ))
-        .block(rounded_block());
-        frame.render_widget(content, chunks[2]);
     }
 }
 
@@ -879,12 +690,8 @@ pub fn render_alias_detail(frame: &mut Frame, app: &App, area: Rect) {
                     }
 
                     overview_lines.push(labeled_field("Function ARN", &func.arn));
-
-                    if let Some(app) = &func.application {
-                        overview_lines.push(labeled_field("Application", app));
-                    }
-
-                    overview_lines.push(labeled_field("Function URL", "-"));
+                    overview_lines.extend(application_line(app));
+                    overview_lines.push(labeled_field("Function URL", function_url(app)));
                 }
             }
         }
@@ -999,11 +806,7 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                 let version_arn = format!("{}:{}", func.arn, version_num);
 
                 overview_lines.push(labeled_field("Name", &func.name));
-
-                if let Some(app) = &func.application {
-                    overview_lines.push(labeled_field("Application", app));
-                }
-
+                overview_lines.extend(application_line(app));
                 overview_lines.extend(vec![
                     labeled_field("ARN", version_arn),
                     labeled_field("Version", version_num),
@@ -1053,247 +856,374 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
         &app.lambda_state.version_detail_tab,
     );
 
-    // Content area - reuse same rendering as function detail
+    // Content area - the same panes as the function, from the version read
     if app.lambda_state.detail_tab == DetailTab::Code {
-        if let Some(func_name) = &app.lambda_state.current_function {
-            if let Some(func) = app
-                .lambda_state
-                .table
-                .items
-                .iter()
-                .find(|f| f.name == *func_name)
-            {
-                // Build lines first to calculate heights
-                let code_lines = vec![
-                    labeled_field("Package size", format_bytes(func.code_size)),
-                    labeled_field("SHA256 hash", &func.code_sha256),
-                    labeled_field("Last modified", &func.last_modified),
-                ];
-
-                let runtime_lines = vec![
-                    labeled_field("Runtime", format_runtime(&func.runtime)),
-                    labeled_field("Handler", ""),
-                    labeled_field("Architecture", format_architecture(&func.architecture)),
-                ];
-
-                let chunks_content = Layout::default()
-                    .direction(Direction::Vertical)
-                    .constraints([
-                        Constraint::Length(
-                            calculate_dynamic_height(
-                                &code_lines,
-                                chunks[2].width.saturating_sub(4),
-                            ) + 2,
-                        ),
-                        Constraint::Length(
-                            calculate_dynamic_height(
-                                &runtime_lines,
-                                chunks[2].width.saturating_sub(4),
-                            ) + 2,
-                        ),
-                        Constraint::Min(0),
-                    ])
-                    .split(chunks[2]);
-
-                // Code properties section
-                let code_block = Block::default()
-                    .title(format_title("Code properties"))
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded);
-
-                let code_inner = code_block.inner(chunks_content[0]);
-                frame.render_widget(code_block, chunks_content[0]);
-
-                render_fields_with_dynamic_columns(frame, code_inner, code_lines);
-
-                // Runtime settings section
-                let runtime_block = Block::default()
-                    .title(format_title("Runtime settings"))
-                    .borders(Borders::ALL)
-                    .border_type(BorderType::Rounded);
-
-                let runtime_inner = runtime_block.inner(chunks_content[1]);
-                frame.render_widget(runtime_block, chunks_content[1]);
-
-                render_fields_with_dynamic_columns(frame, runtime_inner, runtime_lines);
-
-                // Layers section (empty table)
-                let layers: Vec<Layer> = vec![];
-                let layer_refs: Vec<&Layer> = layers.iter().collect();
-                let title = format_title(&format!("Layers ({})", layer_refs.len()));
-
-                let columns: Vec<Box<dyn TableColumn<Layer>>> = vec![
-                    Box::new(LayerColumn::MergeOrder),
-                    Box::new(LayerColumn::Name),
-                    Box::new(LayerColumn::LayerVersion),
-                    Box::new(LayerColumn::CompatibleRuntimes),
-                    Box::new(LayerColumn::CompatibleArchitectures),
-                    Box::new(LayerColumn::VersionArn),
-                ];
-
-                let config = TableConfig {
-                    items: layer_refs,
-                    selected_index: 0,
-                    expanded_index: None,
-                    columns: &columns,
-                    sort_column: "",
-                    sort_direction: SortDirection::Asc,
-                    title,
-                    area: chunks_content[2],
-                    get_expanded_content: Some(Box::new(|layer: &Layer| {
-                        format_expansion_text(&[
-                            ("Merge order", layer.merge_order.clone()),
-                            ("Name", layer.name.clone()),
-                            ("Layer version", layer.layer_version.clone()),
-                            ("Compatible runtimes", layer.compatible_runtimes.clone()),
-                            (
-                                "Compatible architectures",
-                                layer.compatible_architectures.clone(),
-                            ),
-                            ("Version ARN", layer.version_arn.clone()),
-                        ])
-                    })),
-                    is_active: app.lambda_state.detail_tab == DetailTab::Code,
-                };
-
-                render_table(frame, config);
-            }
-        }
+        render_code(frame, app, chunks[2]);
     } else if app.lambda_state.detail_tab == DetailTab::Monitor {
         render_monitor(frame, app, chunks[2]);
-    } else if app.lambda_state.detail_tab == DetailTab::Configuration {
-        if let Some(func_name) = &app.lambda_state.current_function {
-            if let Some(func) = app
-                .lambda_state
-                .table
-                .items
-                .iter()
-                .find(|f| f.name == *func_name)
-            {
-                if let Some(version_num) = &app.lambda_state.current_version {
-                    // Version Configuration: show config + aliases for this version
-                    let config_lines = vec![
-                        labeled_field("Description", &func.description),
-                        labeled_field("Memory", format_memory_mb(func.memory_mb)),
-                        labeled_field("Timeout", format_duration_seconds(func.timeout_seconds)),
-                    ];
+    } else if app.lambda_state.detail_tab == DetailTab::Configuration
+        && current_function(app).is_some()
+    {
+        if let Some(version_num) = &app.lambda_state.current_version {
+            // Version Configuration: its configuration, then the
+            // aliases that point to it.
+            let config_height = general_configuration_lines(app).map_or(3, |lines| {
+                calculate_dynamic_height(&lines, chunks[2].width.saturating_sub(4)) + 2
+            });
+            let chunks_content = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(config_height),
+                    Constraint::Length(3), // Filter
+                    Constraint::Min(0),    // Aliases table
+                ])
+                .split(chunks[2]);
 
-                    let chunks_content = Layout::default()
-                        .direction(Direction::Vertical)
-                        .constraints([
-                            Constraint::Length(
-                                calculate_dynamic_height(
-                                    &config_lines,
-                                    chunks[2].width.saturating_sub(4),
-                                ) + 2,
-                            ),
-                            Constraint::Length(3), // Filter
-                            Constraint::Min(0),    // Aliases table
-                        ])
-                        .split(chunks[2]);
+            render_general_configuration(frame, app, chunks_content[0]);
 
-                    let config_block = Block::default()
-                        .title(format_title("General configuration"))
-                        .borders(Borders::ALL)
-                        .border_type(BorderType::Rounded)
-                        .border_style(Style::default());
+            // Filter for aliases
+            let view = app.lambda_state.alias_table.prepare_view(
+                app.lambda_state
+                    .alias_table
+                    .items
+                    .iter()
+                    .filter(|a| {
+                        a.versions.contains(version_num)
+                            && (app.lambda_state.alias_table.filter.is_empty()
+                                || a.name
+                                    .to_lowercase()
+                                    .contains(&app.lambda_state.alias_table.filter.to_lowercase())
+                                || a.versions
+                                    .to_lowercase()
+                                    .contains(&app.lambda_state.alias_table.filter.to_lowercase())
+                                || a.description
+                                    .to_lowercase()
+                                    .contains(&app.lambda_state.alias_table.filter.to_lowercase()))
+                    })
+                    .collect(),
+                TableWindow::SelectedPage,
+            );
+            let pagination = render_pagination_text(view.current_page, view.total_pages);
 
-                    let config_inner = config_block.inner(chunks_content[0]);
-                    frame.render_widget(config_block, chunks_content[0]);
+            render_simple_filter(
+                frame,
+                chunks_content[1],
+                SimpleFilterConfig {
+                    filter_text: &app.lambda_state.alias_table.filter,
+                    placeholder: "Filter by attributes or search by keyword",
+                    pagination: &pagination,
+                    mode: app.mode,
+                    is_input_focused: app.lambda_state.alias_input_focus == InputFocus::Filter,
+                    is_pagination_focused: app.lambda_state.alias_input_focus
+                        == InputFocus::Pagination,
+                },
+            );
 
-                    render_fields_with_dynamic_columns(frame, config_inner, config_lines);
+            // Aliases table - filter to show only aliases pointing to this version
 
-                    // Filter for aliases
-                    let view = app.lambda_state.alias_table.prepare_view(
-                        app.lambda_state
-                            .alias_table
-                            .items
-                            .iter()
-                            .filter(|a| {
-                                a.versions.contains(version_num)
-                                    && (app.lambda_state.alias_table.filter.is_empty()
-                                        || a.name.to_lowercase().contains(
-                                            &app.lambda_state.alias_table.filter.to_lowercase(),
-                                        )
-                                        || a.versions.to_lowercase().contains(
-                                            &app.lambda_state.alias_table.filter.to_lowercase(),
-                                        )
-                                        || a.description.to_lowercase().contains(
-                                            &app.lambda_state.alias_table.filter.to_lowercase(),
-                                        ))
-                            })
-                            .collect(),
-                        TableWindow::SelectedPage,
-                    );
-                    let pagination = render_pagination_text(view.current_page, view.total_pages);
+            let title = format_title(&format!("Aliases ({})", view.total_items));
 
-                    render_simple_filter(
-                        frame,
-                        chunks_content[1],
-                        SimpleFilterConfig {
-                            filter_text: &app.lambda_state.alias_table.filter,
-                            placeholder: "Filter by attributes or search by keyword",
-                            pagination: &pagination,
-                            mode: app.mode,
-                            is_input_focused: app.lambda_state.alias_input_focus
-                                == InputFocus::Filter,
-                            is_pagination_focused: app.lambda_state.alias_input_focus
-                                == InputFocus::Pagination,
-                        },
-                    );
-
-                    // Aliases table - filter to show only aliases pointing to this version
-
-                    let title = format_title(&format!("Aliases ({})", view.total_items));
-
-                    let mut columns: Vec<Box<dyn TableColumn<Alias>>> = vec![];
-                    for col_name in &app.lambda_state.alias_visible_column_ids {
-                        let column = match col_name.as_str() {
-                            "Name" => Some(AliasColumn::Name),
-                            "Versions" => Some(AliasColumn::Versions),
-                            "Description" => Some(AliasColumn::Description),
-                            _ => None,
-                        };
-                        if let Some(c) = column {
-                            columns.push(c.to_column());
-                        }
-                    }
-
-                    let config = TableConfig {
-                        items: view.items,
-                        selected_index: view.selected_index,
-                        expanded_index: view.expanded_index,
-                        columns: &columns,
-                        sort_column: "Name",
-                        sort_direction: SortDirection::Asc,
-                        title,
-                        area: chunks_content[2],
-                        get_expanded_content: Some(Box::new(|alias: &Alias| {
-                            expanded_from_columns(&columns, alias)
-                        })),
-                        is_active: app.mode != Mode::FilterInput,
-                    };
-
-                    let for_version = app
-                        .lambda_state
-                        .alias_table
-                        .items
-                        .iter()
-                        .any(|a| a.versions.contains(version_num));
-                    render_detail_table(
-                        frame,
-                        app,
-                        config,
-                        "Aliases",
-                        crate::ui::loading::EmptyState {
-                            no_items: "No aliases for this version.",
-                            has_unfiltered_items: for_version,
-                        },
-                    );
+            let mut columns: Vec<Box<dyn TableColumn<Alias>>> = vec![];
+            for col_name in &app.lambda_state.alias_visible_column_ids {
+                let column = match col_name.as_str() {
+                    "Name" => Some(AliasColumn::Name),
+                    "Versions" => Some(AliasColumn::Versions),
+                    "Description" => Some(AliasColumn::Description),
+                    _ => None,
+                };
+                if let Some(c) = column {
+                    columns.push(c.to_column());
                 }
             }
+
+            let config = TableConfig {
+                items: view.items,
+                selected_index: view.selected_index,
+                expanded_index: view.expanded_index,
+                columns: &columns,
+                sort_column: "Name",
+                sort_direction: SortDirection::Asc,
+                title,
+                area: chunks_content[2],
+                get_expanded_content: Some(Box::new(|alias: &Alias| {
+                    expanded_from_columns(&columns, alias)
+                })),
+                is_active: app.mode != Mode::FilterInput,
+            };
+
+            let for_version = app
+                .lambda_state
+                .alias_table
+                .items
+                .iter()
+                .any(|a| a.versions.contains(version_num));
+            render_detail_table(
+                frame,
+                app,
+                config,
+                "Aliases",
+                crate::ui::loading::EmptyState {
+                    no_items: "No aliases for this version.",
+                    has_unfiltered_items: for_version,
+                },
+            );
         }
     }
+}
+
+/// The entered function as the list read it.
+fn current_function(app: &App) -> Option<&LambdaFunction> {
+    let name = app.lambda_state.current_function.as_ref()?;
+    app.lambda_state
+        .table
+        .items
+        .iter()
+        .find(|f| f.name == *name)
+}
+
+/// The Function overview of the function page.
+fn function_overview_lines(app: &App, func: &LambdaFunction) -> Vec<Line<'static>> {
+    let mut lines = vec![
+        labeled_field(
+            "Description",
+            if func.description.is_empty() {
+                "-".to_string()
+            } else {
+                func.description.clone()
+            },
+        ),
+        labeled_field("Last modified", func.last_modified.clone()),
+        labeled_field("Function ARN", func.arn.clone()),
+    ];
+    lines.extend(application_line(app));
+    lines
+}
+
+/// `Application` once the configuration read says the function belongs to
+/// one (the CloudFormation stack in its tags); nothing before or without.
+fn application_line(app: &App) -> Option<Line<'static>> {
+    let detail = crate::lambda::detail::config(&app.lambda_state)?;
+    match &detail.application {
+        Ok(Some(stack)) => Some(labeled_field("Application", stack.clone())),
+        Ok(None) => None,
+        Err(_) => Some(labeled_field("Application", "unavailable".to_string())),
+    }
+}
+
+/// The function URL of the alias on screen, from its read.
+fn function_url(app: &App) -> String {
+    let state = &app.lambda_state;
+    match crate::lambda::detail::config_status(state).0 {
+        crate::async_read::ReadStatus::Failed => return "unavailable".into(),
+        crate::async_read::ReadStatus::Ready => {}
+        _ => return "…".into(),
+    }
+    match crate::lambda::detail::config(state).and_then(|d| d.function_url.as_ref()) {
+        Some(Ok(Some(url))) => url.clone(),
+        Some(Ok(None)) => "-".into(),
+        Some(Err(_)) | None => "unavailable".into(),
+    }
+}
+
+/// A field of the configuration read, or `-` when the API left it out.
+fn or_dash(text: &str) -> String {
+    if text.is_empty() {
+        "-".into()
+    } else {
+        text.into()
+    }
+}
+
+/// General configuration, in console order, once the read has it.
+fn general_configuration_lines(app: &App) -> Option<Vec<Line<'static>>> {
+    let d = crate::lambda::detail::config(&app.lambda_state)?;
+    let opt = |v: Option<i32>, f: fn(i32) -> String| v.map_or_else(|| "-".to_string(), f);
+    Some(vec![
+        labeled_field("Description", or_dash(&d.description)),
+        labeled_field("Memory", opt(d.memory_mb, format_memory_mb)),
+        labeled_field(
+            "Ephemeral storage",
+            opt(d.ephemeral_storage_mb, format_memory_mb),
+        ),
+        labeled_field("Timeout", opt(d.timeout_seconds, format_duration_seconds)),
+        labeled_field("SnapStart", or_dash(&d.snap_start)),
+    ])
+}
+
+/// A titled pane of `lines`, or the state of the read until it is fresh.
+fn render_read_pane(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    title: &str,
+    lines: Option<Vec<Line<'static>>>,
+) {
+    let block = Block::default()
+        .title(format_title(title))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    match lines {
+        Some(lines) => {
+            render_fields_with_dynamic_columns(frame, inner, lines);
+        }
+        None => {
+            let (status, error) = crate::lambda::detail::config_status(&app.lambda_state);
+            crate::ui::loading::render(frame, inner, status, "function", error);
+        }
+    }
+}
+
+/// The Configuration tab of a function or version.
+fn render_general_configuration(frame: &mut Frame, app: &App, area: Rect) {
+    let lines = general_configuration_lines(app);
+    let height = lines.as_ref().map_or(3, |lines| {
+        calculate_dynamic_height(lines, area.width.saturating_sub(4)) + 2
+    });
+    let parts = vertical([Constraint::Length(height), Constraint::Min(0)], area);
+    render_read_pane(frame, app, parts[0], "General configuration", lines);
+}
+
+/// The Code tab of a function or version: code properties, runtime settings
+/// and layers, every field from the configuration read.
+fn render_code(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(d) = crate::lambda::detail::config(&app.lambda_state) else {
+        let (status, error) = crate::lambda::detail::config_status(&app.lambda_state);
+        crate::ui::loading::render(frame, area, status, "function", error);
+        return;
+    };
+    let width = area.width.saturating_sub(2);
+    let mut code_lines = vec![
+        labeled_field("Package size", format_bytes(d.code_size)),
+        labeled_field("SHA256 hash", or_dash(&d.code_sha256)),
+        labeled_field("Last modified", or_dash(&d.last_modified)),
+    ];
+    if !d.kms_key_arn.is_empty() {
+        code_lines.push(section_header(
+            "Encryption with AWS KMS customer managed KMS key",
+            width,
+        ));
+        code_lines.push(labeled_field("AWS KMS key ARN", d.kms_key_arn.clone()));
+    }
+    let mut runtime_lines = Vec::new();
+    if !d.runtime.is_empty() {
+        runtime_lines.push(labeled_field("Runtime", format_runtime(&d.runtime)));
+    }
+    if !d.handler.is_empty() {
+        runtime_lines.push(labeled_field("Handler", d.handler.clone()));
+    }
+    runtime_lines.push(labeled_field(
+        "Architecture",
+        format_architecture(&d.architecture),
+    ));
+    match &d.runtime_update {
+        Ok(None) => {}
+        update => {
+            runtime_lines.push(section_header("Runtime management configuration", width));
+            runtime_lines.push(labeled_field(
+                "Runtime version ARN",
+                or_dash(&d.runtime_version_arn),
+            ));
+            runtime_lines.push(labeled_field(
+                "Update runtime version",
+                match update {
+                    Ok(Some(mode)) => mode.clone(),
+                    _ => "unavailable".to_string(),
+                },
+            ));
+        }
+    }
+    let pane = |lines: &[Line]| calculate_dynamic_height(lines, area.width.saturating_sub(4)) + 2;
+    let parts = vertical(
+        [
+            Constraint::Length(pane(&code_lines)),
+            Constraint::Length(pane(&runtime_lines)),
+            Constraint::Min(0),
+        ],
+        area,
+    );
+    for (title, lines, at) in [
+        ("Code properties", code_lines, parts[0]),
+        ("Runtime settings", runtime_lines, parts[1]),
+    ] {
+        let block = Block::default()
+            .title(format_title(title))
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded);
+        let inner = block.inner(at);
+        frame.render_widget(block, at);
+        render_fields_with_dynamic_columns(frame, inner, lines);
+    }
+
+    let rows: Vec<Layer> = d
+        .layers
+        .as_ref()
+        .map(|layers| {
+            layers
+                .iter()
+                .enumerate()
+                .map(|(i, l)| {
+                    let (name, version) = parse_layer_arn(&l.arn);
+                    Layer {
+                        merge_order: (i + 1).to_string(),
+                        name,
+                        layer_version: version,
+                        compatible_runtimes: l.compatible_runtimes.join(", "),
+                        compatible_architectures: l.compatible_architectures.join(", "),
+                        version_arn: l.arn.clone(),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let columns: Vec<Box<dyn TableColumn<Layer>>> = vec![
+        Box::new(LayerColumn::MergeOrder),
+        Box::new(LayerColumn::Name),
+        Box::new(LayerColumn::LayerVersion),
+        Box::new(LayerColumn::CompatibleRuntimes),
+        Box::new(LayerColumn::CompatibleArchitectures),
+        Box::new(LayerColumn::VersionArn),
+    ];
+    let (status, error) = match &d.layers {
+        Ok(_) => (crate::async_read::ReadStatus::Ready, None),
+        Err(error) => (crate::async_read::ReadStatus::Failed, Some(error.as_str())),
+    };
+    let config = TableConfig {
+        items: rows.iter().collect(),
+        selected_index: app.lambda_state.layer_selected,
+        expanded_index: app.lambda_state.layer_expanded,
+        columns: &columns,
+        sort_column: "",
+        sort_direction: SortDirection::Asc,
+        title: format_title(&format!("Layers ({})", rows.len())),
+        area: parts[2],
+        get_expanded_content: Some(Box::new(|layer: &Layer| {
+            format_expansion_text(&[
+                ("Merge order", layer.merge_order.clone()),
+                ("Name", layer.name.clone()),
+                ("Layer version", layer.layer_version.clone()),
+                ("Compatible runtimes", layer.compatible_runtimes.clone()),
+                (
+                    "Compatible architectures",
+                    layer.compatible_architectures.clone(),
+                ),
+                ("Version ARN", layer.version_arn.clone()),
+            ])
+        })),
+        is_active: app.lambda_state.detail_tab == DetailTab::Code,
+    };
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        status,
+        "Layers",
+        error,
+        crate::ui::loading::EmptyState {
+            no_items: "No layers.",
+            has_unfiltered_items: !rows.is_empty(),
+        },
+    );
 }
 
 pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
@@ -1388,7 +1318,7 @@ fn render_detail_table<T>(
     crate::ui::loading::render_table(
         frame,
         config,
-        crate::lambda::detail::status(state).unwrap_or_default(),
+        crate::lambda::detail::tab_status(state).unwrap_or_default(),
         label,
         crate::lambda::detail::error(state),
         empty,
@@ -1399,7 +1329,7 @@ fn render_detail_table<T>(
 /// pane shows the state of that read and no chart.
 fn render_monitor(frame: &mut Frame, app: &App, area: Rect) {
     let state = &app.lambda_state;
-    let status = crate::lambda::detail::status(state).unwrap_or_default();
+    let status = crate::lambda::detail::tab_status(state).unwrap_or_default();
     let error = crate::lambda::detail::error(state);
     if !crate::ui::loading::render(frame, area, status, "metrics", error) {
         render_lambda_monitoring_charts(frame, app, area);
@@ -1454,7 +1384,6 @@ pub(crate) fn function_rows(
         .map(|f| LambdaFunction {
             name: f.name,
             arn: f.arn,
-            application: f.application,
             description: f.description,
             package_type: f.package_type,
             runtime: f.runtime,
@@ -1464,22 +1393,6 @@ pub(crate) fn function_rows(
             memory_mb: f.memory_mb,
             timeout_seconds: f.timeout_seconds,
             last_modified: f.last_modified,
-            layers: f
-                .layers
-                .into_iter()
-                .enumerate()
-                .map(|(i, l)| {
-                    let (name, version) = parse_layer_arn(&l.arn);
-                    Layer {
-                        merge_order: (i + 1).to_string(),
-                        name,
-                        layer_version: version,
-                        compatible_runtimes: "-".to_string(),
-                        compatible_architectures: "-".to_string(),
-                        version_arn: l.arn,
-                    }
-                })
-                .collect(),
         })
         .collect();
 
@@ -1602,76 +1515,18 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
             is_active: true,
         };
 
-        render_table(frame, config);
-    } else if app.lambda_application_state.detail_tab == ApplicationDetailTab::Deployments {
-        let chunks_content = vertical(
-            [
-                Constraint::Length(3), // Filter
-                Constraint::Min(0),    // Table
-            ],
-            chunks[2],
-        );
-
-        // Filter with pagination
-        let view = app.lambda_application_state.deployments.prepare_view(
-            app.lambda_application_state
-                .deployments
-                .items
-                .iter()
-                .collect(),
-            TableWindow::SelectedPage,
-        );
-        let pagination = render_pagination_text(view.current_page, view.total_pages);
-
-        render_simple_filter(
+        let state = &app.lambda_application_state;
+        crate::ui::loading::render_table(
             frame,
-            chunks_content[0],
-            SimpleFilterConfig {
-                filter_text: &app.lambda_application_state.deployments.filter,
-                placeholder: "Filter by attributes or search by keyword",
-                pagination: &pagination,
-                mode: app.mode,
-                is_input_focused: app.lambda_application_state.deployment_input_focus
-                    == InputFocus::Filter,
-                is_pagination_focused: app.lambda_application_state.deployment_input_focus
-                    == InputFocus::Pagination,
+            config,
+            state.resources_read.status(&state.resources),
+            "Resources",
+            state.resources_read.error(),
+            crate::ui::loading::EmptyState {
+                no_items: "No resources in this application.",
+                has_unfiltered_items: !state.resources.items.is_empty(),
             },
         );
-
-        // Table
-        let title = format!(
-            " Deployment history ({}) ",
-            app.lambda_application_state.deployments.items.len()
-        );
-
-        let columns: Vec<Box<dyn TableColumn<Deployment>>> = app
-            .lambda_deployment_visible_column_ids
-            .iter()
-            .filter_map(|id| {
-                DeploymentColumn::from_id(id)
-                    .map(|column| Box::new(column) as Box<dyn TableColumn<Deployment>>)
-            })
-            .collect();
-
-        let config = TableConfig {
-            items: view.items,
-            selected_index: view.selected_index,
-            expanded_index: view.expanded_index,
-            columns: &columns,
-            sort_column: "",
-            sort_direction: SortDirection::Asc,
-            title,
-            area: chunks_content[1],
-            get_expanded_content: Some(Box::new(|dep: &Deployment| {
-                plain_expanded_content(format!(
-                    "Deployment: {}\nResource type: {}\nLast updated: {}\nStatus: {}",
-                    dep.deployment_id, dep.resource_type, dep.last_updated, dep.status
-                ))
-            })),
-            is_active: true,
-        };
-
-        render_table(frame, config);
     }
 }
 
@@ -2344,55 +2199,41 @@ mod prepared_application_tests {
     use ratatui::{backend::TestBackend, Terminal};
 
     #[test]
-    fn application_resources_and_deployments_use_safe_page_relative_rows() {
+    fn application_resources_use_safe_page_relative_rows() {
         let mut app = App::new_without_client("test".into(), None);
         app.lambda_application_state.current_application = Some("application".into());
         app.lambda_application_state.resources.page_size = PageSize::Ten;
-        app.lambda_application_state.deployments.page_size = PageSize::Ten;
         app.lambda_application_state.resources.items = (0..25)
             .map(|i| Resource {
                 logical_id: format!("r{i:02}"),
                 physical_id: String::new(),
-                resource_type: String::new(),
+                resource_type: "hidden-type".into(),
                 last_modified: String::new(),
             })
             .collect();
-        app.lambda_application_state.deployments.items = (0..25)
-            .map(|i| Deployment {
-                deployment_id: format!("d{i:02}"),
-                resource_type: "hidden-type".into(),
-                last_updated: String::new(),
-                status: String::new(),
-            })
-            .collect();
-        app.lambda_deployment_visible_column_ids = vec![DeploymentColumn::Deployment.id()];
+        app.lambda_application_state
+            .resources_read
+            .mark_loaded(crate::async_read::ReadScope::from_app(&app, "test"));
+        app.lambda_resource_visible_column_ids = vec![ResourceColumn::LogicalId.id()];
         let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
-        for (tab, prefix) in [
-            (ApplicationDetailTab::Overview, "r"),
-            (ApplicationDetailTab::Deployments, "d"),
-        ] {
-            app.lambda_application_state.detail_tab = tab;
-            app.lambda_application_state.resources.selected = 12;
-            app.lambda_application_state.deployments.selected = 12;
-            app.lambda_application_state.resources.expanded_item = Some(11);
-            app.lambda_application_state.deployments.expanded_item = Some(11);
-            terminal
-                .draw(|frame| render_application_detail(frame, &app, frame.area()))
-                .unwrap();
-            let text: String = terminal
-                .backend()
-                .buffer()
-                .content()
-                .iter()
-                .map(|cell| cell.symbol())
-                .collect();
-            assert!(text.contains("1 [2] 3"));
-            assert!(text.contains(&format!("► {prefix}12")));
-            assert!(text.contains(&format!("▼ {prefix}11")));
-            assert!(!text.contains(&format!("{prefix}09")));
-            assert!(!text.contains(&format!("{prefix}20")));
-        }
-        app.lambda_application_state.deployments.expanded_item = None;
+        app.lambda_application_state.resources.selected = 12;
+        app.lambda_application_state.resources.expanded_item = Some(11);
+        terminal
+            .draw(|frame| render_application_detail(frame, &app, frame.area()))
+            .unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains("1 [2] 3"));
+        assert!(text.contains("► r12"));
+        assert!(text.contains("▼ r11"));
+        assert!(!text.contains("r09") && !text.contains("r20"));
+        assert!(!text.contains("Deployments"), "Deployments is not read");
+        app.lambda_application_state.resources.expanded_item = None;
         terminal
             .draw(|frame| render_application_detail(frame, &app, frame.area()))
             .unwrap();
@@ -2405,18 +2246,7 @@ mod prepared_application_tests {
             .collect();
         assert!(
             !text.contains("hidden-type"),
-            "deployment column visibility must be honored"
+            "resource column visibility must be honored"
         );
-        app.lambda_application_state.resources.items.clear();
-        app.lambda_application_state.deployments.items.clear();
-        for tab in [
-            ApplicationDetailTab::Overview,
-            ApplicationDetailTab::Deployments,
-        ] {
-            app.lambda_application_state.detail_tab = tab;
-            terminal
-                .draw(|frame| render_application_detail(frame, &app, frame.area()))
-                .unwrap();
-        }
     }
 }

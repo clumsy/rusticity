@@ -100,7 +100,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.expanded_prefixes.clear();
         return true;
     };
-    if changed && app.s3_state.load_status() == crate::async_read::ReadStatus::Ready {
+    if changed && app.s3_state.list_status() == crate::async_read::ReadStatus::Ready {
         app.s3_state.sync_pending = true;
     }
     changed

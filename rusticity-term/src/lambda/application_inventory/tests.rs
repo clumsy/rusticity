@@ -124,3 +124,82 @@ async fn an_aws_context_change_drops_rows_and_the_entered_application() {
     assert!(app.lambda_application_state.table.items.is_empty());
     assert!(app.lambda_application_state.resources.items.is_empty());
 }
+
+fn resource(id: &str) -> crate::lambda::Resource {
+    crate::lambda::Resource {
+        logical_id: id.into(),
+        physical_id: format!("{id}-physical"),
+        resource_type: "AWS::Lambda::Function".into(),
+        last_modified: "2026-11-20 10:00:00 (UTC)".into(),
+    }
+}
+
+/// `opened` with its list read, then `my-app` entered.
+async fn entered() -> App {
+    let mut app = opened();
+    let tx = start(&mut app);
+    tx.send(Ok(vec![application("my-app", "")])).unwrap();
+    settle(&mut app).await;
+    app.handle_action(Action::Select);
+    app
+}
+
+fn start_resources(app: &mut App) -> oneshot::Sender<Result<Vec<crate::lambda::Resource>, String>> {
+    let (tx, rx) = oneshot::channel();
+    assert!(app
+        .lambda_application_state
+        .resources_read
+        .start_for_test(async move { rx.await.unwrap() }));
+    tx
+}
+
+#[tokio::test]
+async fn an_application_shows_only_the_resources_its_stack_read_returned() {
+    let mut app = entered().await;
+    let state = &app.lambda_application_state;
+    assert_eq!(state.current_application.as_deref(), Some("my-app"));
+    assert!(state.resources.items.is_empty(), "no made-up rows");
+    assert!(matches!(status(&app), ReadStatus::Loading { .. }));
+    let text = screen(&app);
+    assert!(text.contains("Loading…") && !text.contains("Deployments"));
+    assert!(!text.contains("ApiGatewayRestApi") && !text.contains("d-ABC123XYZ"));
+
+    let tx = start_resources(&mut app);
+    tx.send(Ok(vec![
+        resource("OrdersFunction"),
+        resource("OrdersTable"),
+    ]))
+    .unwrap();
+    assert!(settle(&mut app).await);
+    assert_eq!(status(&app), ReadStatus::Ready);
+    let text = screen(&app);
+    assert!(text.contains("Resources (2)") && text.contains("OrdersFunction"));
+    assert!(text.contains("2026-11-20 10:00:00 (UTC)"));
+}
+
+#[tokio::test]
+async fn resources_cancel_refresh_and_fail_with_no_rows_shown() {
+    let mut app = entered().await;
+    let _tx = start_resources(&mut app);
+    app.handle_action(Action::GoBack);
+    assert!(app.lambda_application_state.current_application.is_some());
+    assert!(screen(&app).contains("Cancelled"));
+    app.handle_action(Action::GoBack);
+    assert!(app.lambda_application_state.current_application.is_none());
+
+    let mut app = entered().await;
+    let tx = start_resources(&mut app);
+    tx.send(Ok(vec![resource("Old")])).unwrap();
+    settle(&mut app).await;
+    app.handle_action(Action::Refresh);
+    assert!(app.lambda_application_state.resources.items.is_empty());
+    let tx = start_resources(&mut app);
+    tx.send(Err(
+        "ValidationError: Stack with id my-app does not exist".into()
+    ))
+    .unwrap();
+    settle(&mut app).await;
+    assert_eq!(status(&app), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(text.contains("does not exist") && !text.contains("Old"));
+}

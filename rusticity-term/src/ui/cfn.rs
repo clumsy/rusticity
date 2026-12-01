@@ -1347,6 +1347,7 @@ mod tests {
             resource_type: "AWS::S3::Bucket".into(),
             status: "CREATE_COMPLETE".into(),
             module_info: String::new(),
+            last_updated: String::new(),
         };
         let (text, style) = col.render(&res);
         assert!(
@@ -2538,6 +2539,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2545,6 +2547,7 @@ mod resource_tests {
                 resource_type: "AWS::Lambda::Function".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
         ];
         app.cfn_state.resources.filter = String::new();
@@ -2576,6 +2579,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2583,6 +2587,7 @@ mod resource_tests {
                 resource_type: "AWS::Lambda::Function".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
         ];
         app.cfn_state.resources.filter = "bucket".to_string();
@@ -2612,6 +2617,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2619,6 +2625,7 @@ mod resource_tests {
                 resource_type: "AWS::Lambda::Function".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
         ];
         app.cfn_state.resources.filter = "lambda".to_string();
@@ -2648,6 +2655,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "AFunction".to_string(),
@@ -2655,6 +2663,7 @@ mod resource_tests {
                 resource_type: "AWS::Lambda::Function".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
         ];
 
@@ -2673,6 +2682,7 @@ mod resource_tests {
             resource_type: "AWS::S3::Bucket".to_string(),
             status: "CREATE_COMPLETE".to_string(),
             module_info: String::new(),
+            last_updated: String::new(),
         }];
 
         assert_eq!(app.cfn_state.resources.expanded_item, None);
@@ -2719,6 +2729,7 @@ mod resource_tests {
                 resource_type: "AWS::CloudFormation::Stack".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "ChildResource".to_string(),
@@ -2726,6 +2737,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: "ParentModule".to_string(),
+                last_updated: String::new(),
             },
         ];
 
@@ -2757,6 +2769,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "Resource2".to_string(),
@@ -2764,6 +2777,7 @@ mod resource_tests {
                 resource_type: "AWS::Lambda::Function".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
         ];
 
@@ -2789,6 +2803,7 @@ mod resource_tests {
                 resource_type: "AWS::S3::Bucket".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2796,6 +2811,7 @@ mod resource_tests {
                 resource_type: "AWS::Lambda::Function".to_string(),
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
+                last_updated: String::new(),
             },
         ];
 

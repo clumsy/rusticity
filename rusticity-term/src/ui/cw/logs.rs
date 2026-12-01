@@ -139,16 +139,10 @@ impl EventFilterFocus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+/// The log group tabs Rusticity reads; the other console tabs are not shown.
 pub enum DetailTab {
     LogStreams,
     Tags,
-    AnomalyDetection,
-    MetricFilter,
-    SubscriptionFilters,
-    ContributorInsights,
-    DataProtection,
-    FieldIndexes,
-    Transformer,
 }
 
 impl CyclicEnum for DetailTab {
@@ -160,13 +154,6 @@ impl DetailTab {
         match self {
             DetailTab::LogStreams => "Log streams",
             DetailTab::Tags => "Tags",
-            DetailTab::AnomalyDetection => "Anomaly detection",
-            DetailTab::MetricFilter => "Metric filter",
-            DetailTab::SubscriptionFilters => "Subscription filters",
-            DetailTab::ContributorInsights => "Contributor insights",
-            DetailTab::DataProtection => "Data protection",
-            DetailTab::FieldIndexes => "Field indexes",
-            DetailTab::Transformer => "Transformer",
         }
     }
 
@@ -332,6 +319,65 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
     render_table(frame, config);
 }
 
+/// `STANDARD` -> `Standard`, `INFREQUENT_ACCESS` -> `Infrequent access`.
+fn log_class_name(raw: &str) -> String {
+    let text = raw.replace('_', " ").to_lowercase();
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The Log group details pane, every field from the DescribeLogGroups read.
+/// A field the read did not return shows `-`.
+pub(crate) fn group_detail_lines(app: &App, group: &LogGroup) -> Vec<Line<'static>> {
+    let dash = || "-".to_string();
+    let arn = group.arn.clone().unwrap_or_else(|| {
+        format!(
+            "arn:aws:logs:{}:{}:log-group:{}:*",
+            app.aws.config.region, app.aws.config.account_id, group.name
+        )
+    });
+    let retention = match group.retention_days {
+        // The API leaves the retention out for a group that never expires.
+        None => "Never expire".to_string(),
+        Some(1) => "1 day".to_string(),
+        Some(days) => format!("{days} days"),
+    };
+    let deletion_protection = match group.deletion_protection_enabled {
+        Some(true) => "On".to_string(),
+        Some(false) => "Off".to_string(),
+        None => dash(),
+    };
+    vec![
+        labeled_field(
+            "Log class",
+            group.log_class.as_deref().map_or_else(dash, log_class_name),
+        ),
+        labeled_field("Retention", retention),
+        labeled_field(
+            "Stored bytes",
+            group.stored_bytes.map_or_else(dash, format_bytes),
+        ),
+        labeled_field("Deletion protection", deletion_protection),
+        labeled_field(
+            "Creation time",
+            group
+                .creation_time
+                .map_or_else(dash, |t| format_timestamp(&t)),
+        ),
+        labeled_field("ARN", arn),
+        labeled_field(
+            "Metric filters",
+            group
+                .metric_filter_count
+                .map_or_else(dash, |n| n.to_string()),
+        ),
+        labeled_field("KMS key ID", group.kms_key_id.clone().unwrap_or_else(dash)),
+    ]
+}
+
 pub fn render_group_detail(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
@@ -353,51 +399,7 @@ pub fn render_group_detail(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     let detail_height = if let Some(group) = selected_log_group(app) {
-        let arn = format!(
-            "arn:aws:logs:{}:{}:log-group:{}:*",
-            app.aws.config.region, app.aws.config.account_id, group.name
-        );
-        let creation_time = group
-            .creation_time
-            .map(|t| format_timestamp(&t))
-            .unwrap_or_else(|| "-".to_string());
-        let stored_bytes = format_bytes(group.stored_bytes.unwrap_or(0));
-        let deletion_protection = if group.deletion_protection_enabled.unwrap_or(false) {
-            "On"
-        } else {
-            "Off"
-        };
-
-        let lines = vec![
-            labeled_field("Log class", "Standard"),
-            labeled_field("Retention", "Never expire"),
-            labeled_field("Stored bytes", stored_bytes),
-            labeled_field("Deletion protection", deletion_protection),
-            labeled_field("Creation time", creation_time),
-            labeled_field("ARN", arn),
-            Line::from(vec![
-                Span::styled(
-                    "Metric filters: ",
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("0"),
-            ]),
-            Line::from(vec![
-                Span::styled(
-                    "Subscription filters: ",
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("0"),
-            ]),
-            Line::from(vec![
-                Span::styled(
-                    "KMS key ID: ",
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("-"),
-            ]),
-        ];
-
+        let lines = group_detail_lines(app, group);
         calculate_dynamic_height(&lines, area.width.saturating_sub(2)) + 2
     } else {
         3
@@ -422,51 +424,7 @@ pub fn render_group_detail(frame: &mut Frame, app: &App, area: Rect) {
         frame.render_widget(detail_block, chunks[0]);
         frame.render_widget(Clear, inner);
 
-        let arn = format!(
-            "arn:aws:logs:{}:{}:log-group:{}:*",
-            app.aws.config.region, app.aws.config.account_id, group.name
-        );
-        let creation_time = group
-            .creation_time
-            .map(|t| format_timestamp(&t))
-            .unwrap_or_else(|| "-".to_string());
-        let stored_bytes = format_bytes(group.stored_bytes.unwrap_or(0));
-        let deletion_protection = if group.deletion_protection_enabled.unwrap_or(false) {
-            "On"
-        } else {
-            "Off"
-        };
-
-        let lines = vec![
-            labeled_field("Log class", "Standard"),
-            labeled_field("Retention", "Never expire"),
-            labeled_field("Stored bytes", stored_bytes),
-            labeled_field("Deletion protection", deletion_protection),
-            labeled_field("Creation time", creation_time),
-            labeled_field("ARN", arn),
-            Line::from(vec![
-                Span::styled(
-                    "Metric filters: ",
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("0"),
-            ]),
-            Line::from(vec![
-                Span::styled(
-                    "Subscription filters: ",
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("0"),
-            ]),
-            Line::from(vec![
-                Span::styled(
-                    "KMS key ID: ",
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("-"),
-            ]),
-        ];
-
+        let lines = group_detail_lines(app, group);
         render_fields_with_dynamic_columns(frame, inner, lines);
     }
 
@@ -475,7 +433,6 @@ pub fn render_group_detail(frame: &mut Frame, app: &App, area: Rect) {
     match app.log_groups_state.detail_tab {
         DetailTab::LogStreams => render_log_streams_table(frame, app, chunks[2], border_style),
         DetailTab::Tags => render_tags_table(frame, app, chunks[2], border_style),
-        _ => render_tab_placeholder(frame, app, chunks[2], border_style),
     }
 }
 
@@ -490,19 +447,6 @@ fn render_tab_menu(frame: &mut Frame, app: &App, area: Rect) {
     render_tabs(frame, area, &tabs, &app.log_groups_state.detail_tab);
 }
 
-fn render_tab_placeholder(frame: &mut Frame, app: &App, area: Rect, border_style: Style) {
-    frame.render_widget(Clear, area);
-    let text = format!("{} - Coming soon", app.log_groups_state.detail_tab.name());
-    let paragraph = Paragraph::new(text)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(border_style),
-        )
-        .style(Style::default().fg(Color::Gray));
-    frame.render_widget(paragraph, area);
-}
 fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_style: Style) {
     frame.render_widget(Clear, area);
 
@@ -1170,6 +1114,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             })
             .collect();
         app.log_groups_state.log_groups.page_size = crate::common::PageSize::Ten;
@@ -1294,6 +1240,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
             LogGroup {
                 name: "/aws/lambda/test-prod".to_string(),
@@ -1304,6 +1252,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
             LogGroup {
                 name: "/aws/lambda/production".to_string(),
@@ -1314,6 +1264,8 @@ mod tests {
                 arn: None,
                 log_group_arn: None,
                 deletion_protection_enabled: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             },
         ];
 
@@ -1546,6 +1498,8 @@ mod tests {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: None,
+            kms_key_id: None,
+            metric_filter_count: None,
         }];
 
         // Add streams: one recent, one expired
@@ -1597,6 +1551,8 @@ mod tests {
             arn: None,
             log_group_arn: None,
             deletion_protection_enabled: None,
+            kms_key_id: None,
+            metric_filter_count: None,
         }];
 
         app.log_groups_state.log_streams = vec![
@@ -1722,6 +1678,8 @@ mod tests {
                 log_group_arn: None,
                 deletion_protection_enabled: None,
                 creation_time: None,
+                kms_key_id: None,
+                metric_filter_count: None,
             })
             .collect();
 

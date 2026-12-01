@@ -59,9 +59,7 @@ pub fn detail_fixed_columns(detail_tab: DetailTab) -> Option<&'static [&'static 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DetailTab {
     NetworkSecurity,
-    MonitoringPerformance,
     Administration,
-    DataRepository,
     Backups,
     Updates,
     Tags,
@@ -70,9 +68,7 @@ pub enum DetailTab {
 impl CyclicEnum for DetailTab {
     const ALL: &'static [Self] = &[
         Self::NetworkSecurity,
-        Self::MonitoringPerformance,
         Self::Administration,
-        Self::DataRepository,
         Self::Backups,
         Self::Updates,
         Self::Tags,
@@ -83,9 +79,7 @@ impl DetailTab {
     pub fn name(&self) -> &'static str {
         match self {
             DetailTab::NetworkSecurity => "Network & security",
-            DetailTab::MonitoringPerformance => "Monitoring & performance",
             DetailTab::Administration => "Administration",
-            DetailTab::DataRepository => "Data repository",
             DetailTab::Backups => "Backups",
             DetailTab::Updates => "Updates",
             DetailTab::Tags => "Tags",
@@ -343,13 +337,6 @@ pub fn render_file_system_detail(frame: &mut Frame, app: &App, area: Rect) {
         DetailTab::Updates => render_updates_tab(frame, app, fs, chunks[2]),
         DetailTab::Backups => render_backups_tab(frame, app, chunks[2]),
         DetailTab::Tags => render_tags_tab(frame, app, fs, chunks[2]),
-        other => {
-            let msg = format!("{} — not yet implemented", other.name());
-            let p = Paragraph::new(msg)
-                .style(Style::default().fg(Color::DarkGray))
-                .alignment(Alignment::Center);
-            frame.render_widget(p, chunks[2]);
-        }
     }
 }
 
@@ -381,12 +368,9 @@ fn render_network_security(frame: &mut Frame, fs: &FsxFileSystem, area: Rect) {
         labeled_field("Network interface IDs", fs.network_interface_ids.clone()),
         labeled_field("KMS key ID", fs.kms_key_id.clone()),
     ];
-    let subnet_lines: Vec<Line> = vec![
-        labeled_field("Subnet", fs.subnet_ids.clone()),
-        // FSx returns subnet IDs, not AZ names — resolving AZ needs an EC2 call.
-        labeled_field("Availability Zone", "-"),
-        labeled_field("Network interface(s)", "See the Amazon EC2 Console"),
-    ];
+    // FSx returns subnet IDs, not Availability Zones, and the network
+    // interfaces are listed above, so the subnet pane shows the subnets only.
+    let subnet_lines: Vec<Line> = vec![labeled_field("Subnet", fs.subnet_ids.clone())];
 
     let summary = Summary::new("Network & security", net_lines);
     let h1 = summary.height(area.width).min(area.height);
@@ -789,16 +773,24 @@ mod tests {
     }
 
     #[test]
-    fn test_detail_tab_cycles_through_seven() {
+    fn test_detail_tab_cycles_through_every_read_tab() {
         let mut tab = DetailTab::NetworkSecurity;
         let mut seen = vec![tab];
-        for _ in 0..6 {
+        for _ in 0..4 {
             tab = tab.next();
             seen.push(tab);
         }
-        assert_eq!(seen.len(), 7);
+        assert_eq!(
+            seen,
+            [
+                DetailTab::NetworkSecurity,
+                DetailTab::Administration,
+                DetailTab::Backups,
+                DetailTab::Updates,
+                DetailTab::Tags,
+            ]
+        );
         assert_eq!(tab.next(), DetailTab::NetworkSecurity); // wraps around
-        assert_eq!(DetailTab::ALL.len(), 7);
     }
 
     #[test]

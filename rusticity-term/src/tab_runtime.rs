@@ -916,10 +916,14 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
                 || crate::lambda::inventory::handle_action(app, action)
         }
         Service::LambdaApplications => {
-            crate::lambda::application_inventory::handle_action(app, action)
+            crate::lambda::applications::handle_detail_action(app, action)
+                || crate::lambda::application_inventory::handle_action(app, action)
         }
         Service::DynamoDbTables => crate::dynamodb::inventory::handle_action(app, action),
-        Service::S3Buckets => crate::s3::inventory::handle_action(app, action),
+        Service::S3Buckets => {
+            crate::s3::properties::handle_action(app, action)
+                || crate::s3::inventory::handle_action(app, action)
+        }
         Service::EcrRepositories => crate::ecr::inventory::handle_action(app, action),
         Service::EfsFileSystems => crate::efs::inventory::handle_action(app, action),
         Service::FsxFileSystems => crate::fsx::inventory::handle_action(app, action),
@@ -1091,7 +1095,10 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         }
         Service::LambdaApplications => crate::lambda::application_inventory::poll(app).await,
         Service::DynamoDbTables => crate::dynamodb::inventory::poll(app).await,
-        Service::S3Buckets => crate::s3::inventory::poll(app).await,
+        Service::S3Buckets => {
+            let inventory = crate::s3::inventory::poll(app).await;
+            crate::s3::properties::poll(app).await || inventory
+        }
         Service::EcrRepositories => crate::ecr::inventory::poll(app).await,
         Service::EfsFileSystems => crate::efs::inventory::poll(app).await,
         Service::FsxFileSystems => crate::fsx::inventory::poll(app).await,

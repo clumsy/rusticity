@@ -6,9 +6,11 @@ use aws_sdk_ec2::types::{
 };
 
 mod gateways;
+mod nat_gateway;
 mod route_table;
 mod security_group;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
+pub use nat_gateway::{NatAddress, NatGatewayDetail};
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
 

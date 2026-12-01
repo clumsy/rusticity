@@ -512,7 +512,7 @@ impl Source {
             Self::VpcSecurityGroups => crate::vpc::security_groups::table(app).page_size(),
             Self::VpcRouteTables => crate::vpc::route_tables::table(app).page_size(),
             Self::VpcInternetGateways => app.internet_gateways_state.list.rows.page_size,
-            Self::VpcNatGateways => app.nat_gateways_state.list.rows.page_size,
+            Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
             Self::RdsInstanceDetails => rds_detail(app).active_table().rows.page_size,
             Self::Ec2InstanceDetails => ec2_detail(app).rows.page_size,
@@ -662,7 +662,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table(app)),
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table(app)),
         Source::VpcInternetGateways => Some(&app.internet_gateways_state.list),
-        Source::VpcNatGateways => Some(&app.nat_gateways_state.list),
+        Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
         _ => crate::elb::target_groups::table(app),
     }
@@ -675,7 +675,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table_mut(app)),
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
         Source::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
-        Source::VpcNatGateways => Some(&mut app.nat_gateways_state.list),
+        Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
         _ => crate::elb::target_groups::table_mut(app),
     }

@@ -203,7 +203,12 @@ fn primary(addresses: &[NatGatewayAddress]) -> Option<&NatGatewayAddress> {
 }
 
 impl NatGateway {
-    fn from_sdk(gateway: &SdkNatGateway, region: &str, partition: &str, owner: &str) -> Self {
+    pub(super) fn from_sdk(
+        gateway: &SdkNatGateway,
+        region: &str,
+        partition: &str,
+        owner: &str,
+    ) -> Self {
         let nat_gateway_id = gateway.nat_gateway_id().unwrap_or_default().to_string();
         let address = primary(gateway.nat_gateway_addresses());
         let field = |get: fn(&NatGatewayAddress) -> Option<&str>| -> String {

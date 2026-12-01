@@ -134,6 +134,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcRouteTables if app.route_tables_state.view.is_some() => "route table details",
         Service::VpcRouteTables => "route tables",
         Service::VpcInternetGateways => "internet gateways",
+        Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
         Service::ResourceExplorerResources => "resources",
         Service::SqsQueues
@@ -378,7 +379,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::ec2::detail::active(app)
             || crate::elb::detail_active(app)
             || crate::vpc::security_groups::detail_active(app)
-            || crate::vpc::route_tables::detail_active(app))
+            || crate::vpc::route_tables::detail_active(app)
+            || crate::vpc::nat_gateways::detail_active(app))
     {
         let mut hints = first_hint("⇤⇥", "tabs");
         if let Some(label) = crate::rds::detail::table_focus_hint(app)

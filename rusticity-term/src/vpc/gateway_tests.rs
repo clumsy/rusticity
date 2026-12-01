@@ -255,15 +255,23 @@ async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
     assert!(!screen(&app).contains("zonal-nat"));
     let scope = nat_gateways::scope(&app);
     let state = &mut app.nat_gateways_state;
-    state
-        .drive(&scope, "NAT gateways read", async {
-            Err(anyhow::anyhow!("UnauthorizedOperation"))
-        })
-        .await;
+    super::list::drive(
+        &mut state.inventory,
+        &mut state.list,
+        &scope,
+        "NAT gateways read",
+        async { Err(anyhow::anyhow!("UnauthorizedOperation")) },
+    )
+    .await;
     tokio::task::yield_now().await;
-    state
-        .drive(&scope, "NAT gateways read", std::future::pending())
-        .await;
+    super::list::drive(
+        &mut state.inventory,
+        &mut state.list,
+        &scope,
+        "NAT gateways read",
+        std::future::pending(),
+    )
+    .await;
     assert_eq!(state.load_status(), ReadStatus::Failed);
     assert!(state.list.rows.items.is_empty());
     assert!(screen(&app).contains("UnauthorizedOperation"));

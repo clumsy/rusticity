@@ -347,7 +347,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcSecurityGroups => spec_dyn(crate::vpc::security_groups::table(app)),
         Service::VpcRouteTables => spec_dyn(crate::vpc::route_tables::table(app)),
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
-        Service::VpcNatGateways => spec_dyn(&app.nat_gateways_state.list),
+        Service::VpcNatGateways => spec_dyn(crate::vpc::nat_gateways::table(app)),
         Service::ResourceExplorerResources => spec_dyn(&app.resource_explorer_state.list),
         Service::EventBridgeEventBuses => {
             let state = &app.eventbridge_state;
@@ -509,7 +509,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcSubnets => Some(&mut app.subnets_state.list),
                 Service::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
-                Service::VpcNatGateways => Some(&mut app.nat_gateways_state.list),
+                Service::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
                 Service::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
                 _ => Some(crate::vpc::security_groups::table_mut(app)),
             };

@@ -2943,7 +2943,7 @@ impl App {
             Service::VpcInternetGateways => {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())
             }
-            Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb()),
+            Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
             Service::ResourceExplorerResources => {
                 parts.extend(crate::resource_explorer::breadcrumb())
             }

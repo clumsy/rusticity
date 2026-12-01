@@ -88,12 +88,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
-        Service::VpcNatGateways => Ok(Some(view(
-            "ec2 describe-nat-gateways",
-            json!({}),
-            None,
-            None,
-        ))),
+        Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
         Service::EfsFileSystems => efs(app),
         Service::FsxFileSystems => fsx(app),
@@ -380,6 +375,16 @@ fn load_balancers(app: &App) -> Option<Target> {
         Tab::Tags => ("elbv2 describe-tags", json!({ "ResourceArns": [arn] })),
     };
     Some(view(operation, input, None, None))
+}
+
+// NAT gateways table → describe-nat-gateways. Entered gateway: every tab →
+// the gateway itself.
+fn nat_gateways(app: &App) -> Target {
+    let input = match app.nat_gateways_state.view.as_ref() {
+        Some(gateway) => json!({ "NatGatewayIds": [gateway.source.nat_gateway_id] }),
+        None => json!({}),
+    };
+    view("ec2 describe-nat-gateways", input, None, None)
 }
 
 // Route tables table → describe-route-tables. Entered table: the subnet

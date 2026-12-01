@@ -937,8 +937,14 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
                 || crate::s3::inventory::handle_action(app, action)
         }
         Service::EcrRepositories => crate::ecr::inventory::handle_action(app, action),
-        Service::EfsFileSystems => crate::efs::inventory::handle_action(app, action),
-        Service::FsxFileSystems => crate::fsx::inventory::handle_action(app, action),
+        Service::EfsFileSystems => {
+            crate::efs::detail::handle_action(app, action)
+                || crate::efs::inventory::handle_action(app, action)
+        }
+        Service::FsxFileSystems => {
+            crate::fsx::backups::handle_action(app, action)
+                || crate::fsx::inventory::handle_action(app, action)
+        }
         Service::CloudFormationStacks => crate::cfn::inventory::handle_action(app, action),
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::handle_action(app, action),
         Service::CloudTrailEvents => crate::cloudtrail::inventory::handle_action(app, action),
@@ -1115,8 +1121,14 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
             crate::s3::tree::poll(app).await || inventory || properties
         }
         Service::EcrRepositories => crate::ecr::inventory::poll(app).await,
-        Service::EfsFileSystems => crate::efs::inventory::poll(app).await,
-        Service::FsxFileSystems => crate::fsx::inventory::poll(app).await,
+        Service::EfsFileSystems => {
+            let inventory = crate::efs::inventory::poll(app).await;
+            crate::efs::detail::poll(app).await || inventory
+        }
+        Service::FsxFileSystems => {
+            let inventory = crate::fsx::inventory::poll(app).await;
+            crate::fsx::backups::poll(app).await || inventory
+        }
         Service::CloudFormationStacks => crate::cfn::inventory::poll(app).await,
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::poll(app).await,
         Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,

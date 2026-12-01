@@ -8,7 +8,7 @@ use crate::tags::{self, TagSort, TagsConfig};
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
 use crate::ui::format_title;
 use crate::ui::render_tabs;
-use crate::ui::table::{expanded_from_columns, render_table, Column, TableConfig};
+use crate::ui::table::{expanded_from_columns, Column, TableConfig};
 use crate::ui::Summary;
 use ratatui::{prelude::*, widgets::*};
 
@@ -64,21 +64,16 @@ pub struct State {
     pub access_points: TableState<rusticity_core::efs::EfsAccessPoint>,
     pub ap_column_ids: Vec<crate::common::ColumnId>,
     pub ap_visible_column_ids: Vec<crate::common::ColumnId>,
-    pub ap_loading: bool,
     // ── Network (mount targets) ──
     pub mount_targets: TableState<rusticity_core::efs::EfsMountTarget>,
     pub mt_column_ids: Vec<crate::common::ColumnId>,
     pub mt_visible_column_ids: Vec<crate::common::ColumnId>,
-    pub mt_loading: bool,
     // ── Replication ──
     pub replication_document: String,
-    pub replication_loading: bool,
     // ── File system policy ──
     pub policy_document: String,
     pub policy_scroll: usize,
-    pub policy_loading: bool,
     // ── Monitoring ──
-    pub metrics_loading: bool,
     pub monitoring_scroll: usize,
     pub metric_throughput_utilization: Vec<(i64, f64)>,
     pub metric_iops_data_write: Vec<(i64, f64)>,
@@ -92,6 +87,8 @@ pub struct State {
     pub metric_storage_standard: Vec<(i64, f64)>,
     pub metric_storage_ia: Vec<(i64, f64)>,
     pub metric_storage_archive: Vec<(i64, f64)>,
+    /// The read of the tab on screen (see `crate::efs::detail`).
+    pub(crate) tab_read: Option<crate::elb::DetailRead<crate::efs::detail::TabData>>,
 }
 
 impl Default for State {
@@ -101,8 +98,14 @@ impl Default for State {
 }
 
 impl State {
+    /// The read of the tab on screen, once the list read that fills the
+    /// page is done; else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        self.inventory.status(&self.file_systems)
+        let list = self.inventory.status(&self.file_systems);
+        match crate::efs::detail::tab_status(self) {
+            Some(tab) if list == crate::async_read::ReadStatus::Ready => tab,
+            _ => list,
+        }
     }
 
     pub fn new() -> Self {
@@ -117,17 +120,12 @@ impl State {
             access_points: TableState::new(),
             ap_column_ids: crate::efs::access_point::Column::ids(),
             ap_visible_column_ids: crate::efs::access_point::Column::default_visible_ids(),
-            ap_loading: false,
             mount_targets: TableState::new(),
             mt_column_ids: crate::efs::mount_target::Column::ids(),
             mt_visible_column_ids: crate::efs::mount_target::Column::default_visible_ids(),
-            mt_loading: false,
             replication_document: String::new(),
-            replication_loading: false,
             policy_document: String::new(),
             policy_scroll: 0,
-            policy_loading: false,
-            metrics_loading: false,
             monitoring_scroll: 0,
             metric_throughput_utilization: Vec::new(),
             metric_iops_data_write: Vec::new(),
@@ -141,28 +139,18 @@ impl State {
             metric_storage_standard: Vec::new(),
             metric_storage_ia: Vec::new(),
             metric_storage_archive: Vec::new(),
+            tab_read: None,
         }
     }
 }
 
-impl crate::ui::monitoring::MonitoringState for State {
-    fn is_metrics_loading(&self) -> bool {
-        self.metrics_loading
+impl State {
+    /// A Monitoring read is queued or running.
+    pub(crate) fn is_metrics_loading(&self) -> bool {
+        crate::efs::detail::metrics_busy(self)
     }
 
-    fn set_metrics_loading(&mut self, loading: bool) {
-        self.metrics_loading = loading;
-    }
-
-    fn monitoring_scroll(&self) -> usize {
-        self.monitoring_scroll
-    }
-
-    fn set_monitoring_scroll(&mut self, scroll: usize) {
-        self.monitoring_scroll = scroll;
-    }
-
-    fn clear_metrics(&mut self) {
+    pub(crate) fn clear_metrics(&mut self) {
         self.metric_throughput_utilization.clear();
         self.metric_iops_data_write.clear();
         self.metric_iops_data_read.clear();
@@ -176,74 +164,6 @@ impl crate::ui::monitoring::MonitoringState for State {
         self.metric_storage_ia.clear();
         self.metric_storage_archive.clear();
     }
-}
-
-/// Load the file system's access points into app state.
-pub async fn load_access_points(app: &mut App, file_system_id: &str) -> anyhow::Result<()> {
-    let items = app
-        .aws
-        .efs_client
-        .describe_access_points(file_system_id)
-        .await?;
-    app.efs_state.access_points.items = items;
-    app.efs_state.access_points.selected = 0;
-    app.efs_state.access_points.expanded_item = None;
-    Ok(())
-}
-
-/// Load the file system's mount targets (Network tab) into app state.
-pub async fn load_mount_targets(app: &mut App, file_system_id: &str) -> anyhow::Result<()> {
-    let items = app
-        .aws
-        .efs_client
-        .describe_mount_targets(file_system_id)
-        .await?;
-    app.efs_state.mount_targets.items = items;
-    app.efs_state.mount_targets.selected = 0;
-    app.efs_state.mount_targets.expanded_item = None;
-    Ok(())
-}
-
-/// Load the file system's replication configuration text into app state.
-pub async fn load_replication(app: &mut App, file_system_id: &str) -> anyhow::Result<()> {
-    let replication = app.aws.efs_client.get_replication(file_system_id).await?;
-    app.efs_state.replication_document = replication.unwrap_or_default();
-    Ok(())
-}
-
-/// Load the file system's resource policy JSON into app state.
-pub async fn load_policy(app: &mut App, file_system_id: &str) -> anyhow::Result<()> {
-    let policy = app
-        .aws
-        .efs_client
-        .get_file_system_policy(file_system_id)
-        .await?;
-    app.efs_state.policy_document = policy.unwrap_or_default();
-    app.efs_state.policy_scroll = 0;
-    Ok(())
-}
-
-/// Load the EFS monitoring metrics for the given file system into app state.
-pub async fn load_metrics(app: &mut App, file_system_id: &str) -> anyhow::Result<()> {
-    let data = app
-        .aws
-        .efs_client
-        .get_monitoring_metrics(file_system_id)
-        .await?;
-    let s = &mut app.efs_state;
-    s.metric_throughput_utilization = data.throughput_utilization;
-    s.metric_iops_data_write = data.iops_data_write;
-    s.metric_iops_data_read = data.iops_data_read;
-    s.metric_iops_metadata = data.iops_metadata;
-    s.metric_throughput_data_write = data.throughput_data_write;
-    s.metric_throughput_data_read = data.throughput_data_read;
-    s.metric_throughput_metadata = data.throughput_metadata;
-    s.metric_iops_utilization = data.iops_utilization;
-    s.metric_client_connections = data.client_connections;
-    s.metric_storage_standard = data.storage_standard;
-    s.metric_storage_ia = data.storage_ia;
-    s.metric_storage_archive = data.storage_archive;
-    Ok(())
 }
 
 pub fn filtered_efs_file_systems(app: &App) -> Vec<&EfsFileSystem> {
@@ -309,13 +229,17 @@ pub fn render_file_system_detail(frame: &mut Frame, app: &App, area: Rect) {
                 render_metered_size_tab(frame, fs, chunks[2]);
             }
             DetailTab::Monitoring => {
-                render_efs_monitoring_charts(frame, app, chunks[2]);
+                if !render_tab_read(frame, app, chunks[2], "metrics") {
+                    render_efs_monitoring_charts(frame, app, chunks[2]);
+                }
             }
             DetailTab::Tags => {
                 render_tags_tab(frame, app, fs, chunks[2]);
             }
             DetailTab::FileSystemPolicy => {
-                render_file_system_policy_tab(frame, app, chunks[2]);
+                if !render_tab_read(frame, app, chunks[2], "file system policy") {
+                    render_file_system_policy_tab(frame, app, chunks[2]);
+                }
             }
             DetailTab::AccessPoints => {
                 render_access_points_tab(frame, app, chunks[2]);
@@ -324,16 +248,38 @@ pub fn render_file_system_detail(frame: &mut Frame, app: &App, area: Rect) {
                 render_network_tab(frame, app, chunks[2]);
             }
             DetailTab::Replication => {
-                render_replication_tab(frame, app, chunks[2]);
+                if !render_tab_read(frame, app, chunks[2], "replication") {
+                    render_replication_tab(frame, app, chunks[2]);
+                }
             }
         }
     } else {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(0), Constraint::Length(1)])
-            .split(area);
-        render_tabs(frame, chunks[1], &tabs, &app.efs_state.detail_tab);
+        // The list is reading again: the page waits for a fresh row.
+        let state = &app.efs_state;
+        let status = state.inventory.status(&state.file_systems);
+        if !crate::ui::loading::render(frame, area, status, "file system", state.inventory.error())
+        {
+            let id = state.current_file_system.as_deref().unwrap_or_default();
+            frame.render_widget(
+                Paragraph::new(format!("File system {id} no longer exists.")),
+                area,
+            );
+        }
     }
+}
+
+/// Draw the state of the tab read in place of the tab until it succeeds.
+/// Returns true when that state took the area.
+fn render_tab_read(frame: &mut Frame, app: &App, area: Rect, label: &str) -> bool {
+    let state = &app.efs_state;
+    let status = crate::efs::detail::tab_status(state).unwrap_or_default();
+    crate::ui::loading::render(
+        frame,
+        area,
+        status,
+        label,
+        crate::efs::detail::tab_error(state),
+    )
 }
 
 fn build_general_lines(fs: &EfsFileSystem) -> Vec<ratatui::text::Line<'static>> {
@@ -522,7 +468,18 @@ fn render_access_points_tab(frame: &mut Frame, app: &App, area: Rect) {
         })),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
-    render_table(frame, config);
+    let state = &app.efs_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        crate::efs::detail::tab_status(state).unwrap_or_default(),
+        "Access points",
+        crate::efs::detail::tab_error(state),
+        crate::ui::loading::EmptyState {
+            no_items: "No access points.",
+            has_unfiltered_items: !state.access_points.items.is_empty(),
+        },
+    );
 }
 
 fn render_network_tab(frame: &mut Frame, app: &App, area: Rect) {
@@ -562,7 +519,18 @@ fn render_network_tab(frame: &mut Frame, app: &App, area: Rect) {
         })),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
-    render_table(frame, config);
+    let state = &app.efs_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        crate::efs::detail::tab_status(state).unwrap_or_default(),
+        "Mount targets",
+        crate::efs::detail::tab_error(state),
+        crate::ui::loading::EmptyState {
+            no_items: "No mount targets.",
+            has_unfiltered_items: !state.mount_targets.items.is_empty(),
+        },
+    );
 }
 
 /// Text shown on the Replication tab: either the replication configuration

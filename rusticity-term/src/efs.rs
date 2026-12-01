@@ -1,5 +1,6 @@
 pub mod access_point;
 pub mod actions;
+pub mod detail;
 pub mod fs;
 pub mod inventory;
 pub mod mount_target;

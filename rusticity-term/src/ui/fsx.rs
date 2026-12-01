@@ -98,7 +98,8 @@ pub struct State {
     pub tags_table: TableState<(String, String)>,
     pub updates_table: TableState<rusticity_core::fsx::FsxUpdate>,
     pub backups: TableState<rusticity_core::fsx::FsxBackup>,
-    pub backups_loading: bool,
+    /// The Backups tab read (see `crate::fsx::backups`).
+    pub(crate) backups_read: Option<crate::elb::DetailRead<Vec<rusticity_core::fsx::FsxBackup>>>,
 }
 
 impl Default for State {
@@ -108,8 +109,14 @@ impl Default for State {
 }
 
 impl State {
+    /// The Backups read while its tab is on screen and the list read that
+    /// fills the page is done; else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        self.inventory.status(&self.file_systems)
+        let list = self.inventory.status(&self.file_systems);
+        match crate::fsx::backups::status(self) {
+            Some(tab) if list == crate::async_read::ReadStatus::Ready => tab,
+            _ => list,
+        }
     }
 
     pub fn new() -> Self {
@@ -123,7 +130,7 @@ impl State {
             tags_table: TableState::new(),
             updates_table: TableState::new(),
             backups: TableState::new(),
-            backups_loading: false,
+            backups_read: None,
         }
     }
 }
@@ -304,11 +311,17 @@ pub fn render_file_system_detail(frame: &mut Frame, app: &App, area: Rect) {
     let tabs: Vec<(&str, DetailTab)> = DetailTab::ALL.iter().map(|t| (t.name(), *t)).collect();
 
     let Some(fs) = fs else {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(0), Constraint::Length(1)])
-            .split(area);
-        render_tabs(frame, chunks[1], &tabs, &app.fsx_state.detail_tab);
+        // The list is reading again: the page waits for a fresh row.
+        let state = &app.fsx_state;
+        let status = state.inventory.status(&state.file_systems);
+        if !crate::ui::loading::render(frame, area, status, "file system", state.inventory.error())
+        {
+            let id = state.current_file_system.as_deref().unwrap_or_default();
+            frame.render_widget(
+                Paragraph::new(format!("File system {id} no longer exists.")),
+                area,
+            );
+        }
         return;
     };
 
@@ -480,17 +493,6 @@ fn render_updates_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Re
 fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
     use rusticity_core::fsx::FsxBackup;
 
-    if app.fsx_state.backups_loading {
-        let block = crate::ui::titled_block(" Backups ");
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
-        let p = Paragraph::new("Loading backups...")
-            .style(Style::default().fg(Color::DarkGray))
-            .alignment(Alignment::Center);
-        frame.render_widget(p, inner);
-        return;
-    }
-
     let rows: Vec<&FsxBackup> = app.fsx_state.backups.items.iter().collect();
     let columns: Vec<Box<dyn Column<FsxBackup>>> = vec![
         Box::new(FieldCol {
@@ -588,7 +590,18 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|b: &FsxBackup| expanded_from_columns(&columns, b))),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
-    render_table(frame, config);
+    let state = &app.fsx_state;
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        crate::fsx::backups::status(state).unwrap_or_default(),
+        "Backups",
+        crate::fsx::backups::error(state),
+        crate::ui::loading::EmptyState {
+            no_items: "No backups of this file system.",
+            has_unfiltered_items: !state.backups.items.is_empty(),
+        },
+    );
 }
 
 fn render_tags_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Rect) {

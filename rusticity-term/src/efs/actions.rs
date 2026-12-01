@@ -265,46 +265,15 @@ pub fn go_back(app: &mut App) {
     app.efs_state.detail_tab = crate::ui::efs::DetailTab::MeteredSize;
 }
 
+/// The tab read follows the tab on screen (see `crate::efs::detail`).
 pub fn next_detail_tab(app: &mut App) {
     use crate::common::CyclicEnum;
     app.efs_state.detail_tab = app.efs_state.detail_tab.next();
-    trigger_tab_load(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     use crate::common::CyclicEnum;
     app.efs_state.detail_tab = app.efs_state.detail_tab.prev();
-    trigger_tab_load(app);
-}
-
-/// When switching to the Monitoring tab, mark metrics as loading so the event
-/// loop fetches fresh CloudWatch data and reset the chart scroll. When switching
-/// to the File system policy tab, mark the policy as loading.
-fn trigger_tab_load(app: &mut App) {
-    use crate::ui::monitoring::MonitoringState;
-    match app.efs_state.detail_tab {
-        crate::ui::efs::DetailTab::Monitoring => {
-            app.efs_state.set_metrics_loading(true);
-            app.efs_state.set_monitoring_scroll(0);
-            app.efs_state.clear_metrics();
-        }
-        crate::ui::efs::DetailTab::FileSystemPolicy => {
-            app.efs_state.policy_loading = true;
-            app.efs_state.policy_scroll = 0;
-        }
-        crate::ui::efs::DetailTab::AccessPoints => {
-            app.efs_state.ap_loading = true;
-            app.efs_state.access_points.reset();
-        }
-        crate::ui::efs::DetailTab::Network => {
-            app.efs_state.mt_loading = true;
-            app.efs_state.mount_targets.reset();
-        }
-        crate::ui::efs::DetailTab::Replication => {
-            app.efs_state.replication_loading = true;
-        }
-        _ => {}
-    }
 }
 
 /// Number of charts in the EFS Monitoring tab; the last scrollable index is
@@ -313,12 +282,10 @@ const EFS_MONITORING_CHARTS: usize = 6;
 
 /// Scroll the active detail tab down (Ctrl+D / ScrollDown).
 pub fn scroll_down_detail(app: &mut App) {
-    use crate::ui::monitoring::MonitoringState;
     match app.efs_state.detail_tab {
         crate::ui::efs::DetailTab::Monitoring => {
             let max = EFS_MONITORING_CHARTS.saturating_sub(1);
-            app.efs_state
-                .set_monitoring_scroll((app.efs_state.monitoring_scroll() + 1).min(max));
+            app.efs_state.monitoring_scroll = (app.efs_state.monitoring_scroll + 1).min(max);
         }
         crate::ui::efs::DetailTab::FileSystemPolicy => {
             let max = app
@@ -335,11 +302,9 @@ pub fn scroll_down_detail(app: &mut App) {
 
 /// Scroll the active detail tab up (Ctrl+U / ScrollUp).
 pub fn scroll_up_detail(app: &mut App) {
-    use crate::ui::monitoring::MonitoringState;
     match app.efs_state.detail_tab {
         crate::ui::efs::DetailTab::Monitoring => {
-            app.efs_state
-                .set_monitoring_scroll(app.efs_state.monitoring_scroll().saturating_sub(1));
+            app.efs_state.monitoring_scroll = app.efs_state.monitoring_scroll.saturating_sub(1);
         }
         crate::ui::efs::DetailTab::FileSystemPolicy => {
             app.efs_state.policy_scroll = app.efs_state.policy_scroll.saturating_sub(1);

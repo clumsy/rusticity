@@ -355,7 +355,7 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
                 }];
                 app.efs_state.current_file_system = Some("fs-1".into());
                 app.efs_state.detail_tab = crate::ui::efs::DetailTab::FileSystemPolicy;
-                app.efs_state.policy_document = text;
+                crate::efs::detail::seed(app, crate::efs::detail::TabData::Policy(Some(text)));
             },
             |app| app.efs_state.policy_scroll,
         ),

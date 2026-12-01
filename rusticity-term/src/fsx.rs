@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod backups;
 pub mod fs;
 pub mod inventory;
 

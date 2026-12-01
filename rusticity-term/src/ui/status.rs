@@ -147,6 +147,20 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "metrics"
         }
         Service::CloudWatchAlarms => "CloudWatch alarms",
+        Service::EfsFileSystems
+            if app.efs_state.inventory.status(&app.efs_state.file_systems)
+                == crate::async_read::ReadStatus::Ready =>
+        {
+            crate::efs::detail::label(&app.efs_state)
+        }
+        Service::EfsFileSystems => "file systems",
+        Service::FsxFileSystems
+            if app.fsx_state.inventory.status(&app.fsx_state.file_systems)
+                == crate::async_read::ReadStatus::Ready =>
+        {
+            "backups"
+        }
+        Service::FsxFileSystems => "file systems",
         Service::CloudTrailEvents => "CloudTrail events",
         Service::CliOutput(_) => "CLI JSON",
         _ => return None,

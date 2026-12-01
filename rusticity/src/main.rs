@@ -91,7 +91,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
             || app.sns_state.subscriptions.busy()
             || app.stepfunctions_state.machines.loading
             || app.stepfunctions_state.executions.busy()
-            || app.fsx_state.backups_loading
             || app.vpc_state.detail_loading
             || app.sqs_state.queues.loading
             || app.dynamodb_state.tables.loading
@@ -387,90 +386,8 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             app.sqs_state.metrics_loading = false;
                         }
 
-                        // Load EFS metrics when viewing file system detail on monitoring tab
-                        if app.current_service == Service::EfsFileSystems
-                            && app.efs_state.current_file_system.is_some()
-                            && app.efs_state.detail_tab == rusticity_term::ui::efs::DetailTab::Monitoring
-                            && app.efs_state.metrics_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(fs_id) = app.efs_state.current_file_system.clone() {
-                                if let Err(e) = rusticity_term::ui::efs::load_metrics(&mut app, &fs_id).await {
-                                    app.error_message = Some(format!("Failed to load metrics: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.efs_state.metrics_loading = false;
-                        }
-
-                        // Load EFS file system policy when viewing the policy tab
-                        if app.current_service == Service::EfsFileSystems
-                            && app.efs_state.current_file_system.is_some()
-                            && app.efs_state.detail_tab == rusticity_term::ui::efs::DetailTab::FileSystemPolicy
-                            && app.efs_state.policy_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(fs_id) = app.efs_state.current_file_system.clone() {
-                                if let Err(e) = rusticity_term::ui::efs::load_policy(&mut app, &fs_id).await {
-                                    app.error_message = Some(format!("Failed to load file system policy: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.efs_state.policy_loading = false;
-                        }
-
-                        // Load EFS access points when viewing the access points tab
-                        if app.current_service == Service::EfsFileSystems
-                            && app.efs_state.current_file_system.is_some()
-                            && app.efs_state.detail_tab == rusticity_term::ui::efs::DetailTab::AccessPoints
-                            && app.efs_state.ap_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(fs_id) = app.efs_state.current_file_system.clone() {
-                                if let Err(e) = rusticity_term::ui::efs::load_access_points(&mut app, &fs_id).await {
-                                    app.error_message = Some(format!("Failed to load access points: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.efs_state.ap_loading = false;
-                        }
-
-                        // Load EFS mount targets when viewing the Network tab
-                        if app.current_service == Service::EfsFileSystems
-                            && app.efs_state.current_file_system.is_some()
-                            && app.efs_state.detail_tab == rusticity_term::ui::efs::DetailTab::Network
-                            && app.efs_state.mt_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(fs_id) = app.efs_state.current_file_system.clone() {
-                                if let Err(e) = rusticity_term::ui::efs::load_mount_targets(&mut app, &fs_id).await {
-                                    app.error_message = Some(format!("Failed to load mount targets: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.efs_state.mt_loading = false;
-                        }
-
-                        // Load EFS replication config when viewing the Replication tab
-                        if app.current_service == Service::EfsFileSystems
-                            && app.efs_state.current_file_system.is_some()
-                            && app.efs_state.detail_tab == rusticity_term::ui::efs::DetailTab::Replication
-                            && app.efs_state.replication_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(fs_id) = app.efs_state.current_file_system.clone() {
-                                if let Err(e) = rusticity_term::ui::efs::load_replication(&mut app, &fs_id).await {
-                                    app.error_message = Some(format!("Failed to load replication: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.efs_state.replication_loading = false;
-                        }
+                        // EFS detail tabs load as tab-owned background reads
+                        // (tab_runtime).
 
                         // Load EventBridge Pipes when tab is switched
                         if app.current_service == Service::SqsQueues
@@ -681,22 +598,8 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // FSx file systems load as a tab-owned background read
                         // (tab_runtime).
 
-                        // Load FSx backups when viewing the Backups detail tab
-                        if app.current_service == Service::FsxFileSystems
-                            && app.fsx_state.current_file_system.is_some()
-                            && app.fsx_state.detail_tab == rusticity_term::ui::fsx::DetailTab::Backups
-                            && app.fsx_state.backups_loading
-                        {
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Some(fs_id) = app.fsx_state.current_file_system.clone() {
-                                if let Err(e) = app.load_fsx_backups(&fs_id).await {
-                                    app.error_message = Some(format!("Failed to load backups: {:#}", e));
-                                    app.error_scroll = 0;
-                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                            }
-                            app.fsx_state.backups_loading = false;
-                        }
+                        // The FSx Backups tab loads as a tab-owned background read
+                        // (tab_runtime).
 
                         // Load API Gateway APIs when service is switched to, empty, or loading
                         if app.service_selected && app.current_service == Service::ApiGatewayApis

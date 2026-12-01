@@ -232,27 +232,17 @@ pub fn go_back(app: &mut App) {
 pub fn next_detail_tab(app: &mut App) {
     app.fsx_state.detail_tab = app.fsx_state.detail_tab.next();
     reset_detail_tables(app);
-    maybe_load_backups(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     app.fsx_state.detail_tab = app.fsx_state.detail_tab.prev();
     reset_detail_tables(app);
-    maybe_load_backups(app);
 }
 
 fn reset_detail_tables(app: &mut App) {
     app.fsx_state.tags_table.reset();
     app.fsx_state.updates_table.reset();
     app.fsx_state.backups.reset();
-}
-
-/// Mark backups as needing a load when the Backups tab becomes active.
-fn maybe_load_backups(app: &mut App) {
-    if app.fsx_state.detail_tab == DetailTab::Backups {
-        app.fsx_state.backups.items.clear();
-        app.fsx_state.backups_loading = true;
-    }
 }
 
 // ── Column preferences ────────────────────────────────────────────────────────

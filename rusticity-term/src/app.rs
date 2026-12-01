@@ -4645,14 +4645,6 @@ impl App {
         Ok(())
     }
 
-    pub async fn load_fsx_backups(&mut self, file_system_id: &str) -> anyhow::Result<()> {
-        let backups = self.aws.fsx_client.describe_backups(file_system_id).await?;
-        self.fsx_state.backups.items = backups;
-        self.fsx_state.backups.selected = 0;
-        self.fsx_state.backups.expanded_item = None;
-        Ok(())
-    }
-
     pub async fn load_apis(&mut self) -> anyhow::Result<()> {
         let apis = self.aws.apig_client.list_rest_apis().await?;
 

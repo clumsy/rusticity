@@ -56,6 +56,16 @@ impl<D: Send + 'static> DetailRead<D> {
         self.detail.as_deref()
     }
 
+    /// A finished read of `scope` that returned `detail`.
+    #[cfg(test)]
+    pub(crate) fn ready(scope: ReadScope, detail: D) -> Self {
+        Self {
+            detail: Some(Box::new(detail)),
+            error: None,
+            read: AsyncRead::resolved(scope, true),
+        }
+    }
+
     pub(crate) fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }

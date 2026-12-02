@@ -40,6 +40,16 @@ pub enum ResourceKind {
     Topic,
     Secret,
     StateMachine,
+    // The VPC resources with a Rusticity list: related-resource sources and
+    // targets, not inventory-search kinds (see `LINKED`).
+    Subnet,
+    SecurityGroup,
+    RouteTable,
+    InternetGateway,
+    VpcEndpoint,
+    ElasticIp,
+    NatGateway,
+    NetworkAcl,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -72,6 +82,22 @@ impl ResourceKind {
         Self::Secret,
         Self::StateMachine,
     ];
+    /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
+    /// Rusticity but are not searched as inventories.
+    pub const LINKED: [Self; 8] = [
+        Self::Subnet,
+        Self::SecurityGroup,
+        Self::RouteTable,
+        Self::InternetGateway,
+        Self::VpcEndpoint,
+        Self::ElasticIp,
+        Self::NatGateway,
+        Self::NetworkAcl,
+    ];
+    /// Every kind an ARN can resolve to.
+    fn resolvable() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().chain(Self::LINKED)
+    }
     pub fn service(self) -> &'static str {
         match self {
             Self::Api => "apigateway",
@@ -79,7 +105,15 @@ impl ResourceKind {
             Self::Alarm => "cloudwatch",
             Self::LogGroup => "logs",
             Self::Instance => "ec2",
-            Self::Vpc => "vpc",
+            Self::Vpc
+            | Self::Subnet
+            | Self::SecurityGroup
+            | Self::RouteTable
+            | Self::InternetGateway
+            | Self::VpcEndpoint
+            | Self::ElasticIp
+            | Self::NatGateway
+            | Self::NetworkAcl => "vpc",
             Self::Table => "dynamodb",
             Self::Repository => "ecr",
             Self::PublicRepository => "ecr-public",
@@ -119,6 +153,14 @@ impl ResourceKind {
             Self::Topic => "Topic",
             Self::Secret => "Secret",
             Self::StateMachine => "State machine",
+            Self::Subnet => "Subnet",
+            Self::SecurityGroup => "Security group",
+            Self::RouteTable => "Route table",
+            Self::InternetGateway => "Internet gateway",
+            Self::VpcEndpoint => "Endpoint",
+            Self::ElasticIp => "Elastic IP",
+            Self::NatGateway => "NAT gateway",
+            Self::NetworkAcl => "Network ACL",
             Self::Reference => "Reference",
         }
     }
@@ -146,6 +188,14 @@ impl ResourceKind {
             Self::Topic => "sns:topic",
             Self::Secret => "secretsmanager:secret",
             Self::StateMachine => "states:stateMachine",
+            Self::Subnet => "ec2:subnet",
+            Self::SecurityGroup => "ec2:security-group",
+            Self::RouteTable => "ec2:route-table",
+            Self::InternetGateway => "ec2:internet-gateway",
+            Self::VpcEndpoint => "ec2:vpc-endpoint",
+            Self::ElasticIp => "ec2:elastic-ip",
+            Self::NatGateway => "ec2:natgateway",
+            Self::NetworkAcl => "ec2:network-acl",
             Self::Reference => "",
         }
     }
@@ -163,7 +213,7 @@ impl ResourceKind {
         self.service() == qualifier
             || match qualifier {
                 "ddb" => self == Self::Table,
-                "ec2" => matches!(self, Self::Instance | Self::Vpc),
+                "ec2" => self == Self::Instance || self.service() == "vpc",
                 "cfn" => self == Self::Stack,
                 "cw" | "cloudwatch" => matches!(self, Self::Alarm | Self::LogGroup),
                 "apig" => self == Self::Api,
@@ -202,8 +252,7 @@ impl Resource {
     }
 
     pub fn from_index(resource_type: &str, arn: &str, region: &str) -> Option<Self> {
-        let kind = ResourceKind::ALL
-            .into_iter()
+        let kind = ResourceKind::resolvable()
             .find(|kind| kind.resource_types().split(',').any(|t| t == resource_type))?;
         let tail = arn.splitn(6, ':').nth(5)?;
         let id = match kind {
@@ -282,7 +331,7 @@ impl Resource {
             "sqs" => Some(ResourceKind::Queue),
             "sns" if !tail.contains('/') && !tail.contains(':') => Some(ResourceKind::Topic),
             "sns" => None,
-            _ => ResourceKind::ALL.into_iter().find(|kind| {
+            _ => ResourceKind::resolvable().find(|kind| {
                 kind.resource_types().split(',').any(|resource_type| {
                     let Some((expected_service, resource_type)) = resource_type.split_once(':')
                     else {

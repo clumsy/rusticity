@@ -581,8 +581,9 @@ fn related_partial_results_are_not_cached_and_keep_warnings_during_filtering() {
 fn related_unknown_and_foreign_resources_stay_visible_but_do_not_open_wrong_inventory() {
     let mut app = related_app();
     app.aws.config.account_id = "123456789012".into();
+    // A network interface has no Rusticity view (a subnet now has one).
     let reference =
-        Resource::from_arn("arn:aws:ec2:us-east-2:123456789012:subnet/subnet-1").unwrap();
+        Resource::from_arn("arn:aws:ec2:us-east-2:123456789012:network-interface/eni-1").unwrap();
     let foreign =
         Resource::from_arn("arn:aws:lambda:us-east-2:999999999999:function:foreign").unwrap();
     let generation = app.resource_finder.generation;

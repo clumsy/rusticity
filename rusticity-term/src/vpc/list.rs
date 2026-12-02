@@ -18,13 +18,19 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct State<T: 'static> {
     pub(crate) list: Table<T>,
     pub(crate) inventory: ListRead<T>,
+    /// The ID of a row.
+    id: fn(&T) -> &str,
+    /// The ID left alone in the list once it is in (see `request_focus`).
+    pending: Option<String>,
 }
 
 impl<T: Send + 'static> State<T> {
-    pub(crate) fn new(list: Table<T>) -> Self {
+    pub(crate) fn new(list: Table<T>, id: fn(&T) -> &str) -> Self {
         Self {
             list,
             inventory: ListRead::default(),
+            id,
+            pending: None,
         }
     }
 
@@ -33,7 +39,14 @@ impl<T: Send + 'static> State<T> {
     }
 
     pub(crate) fn request(&mut self, scope: ReadScope) {
+        self.pending = None;
         self.inventory.request(&mut self.list.rows, scope);
+    }
+
+    /// A finder or bookmark open: read the list, then show only `id`.
+    pub(crate) fn request_focus(&mut self, scope: ReadScope, id: &str) {
+        self.request(scope);
+        self.pending = Some(id.to_string());
     }
 
     /// The selected row on screen.
@@ -46,6 +59,7 @@ impl<T: Send + 'static> State<T> {
         if !self.inventory.is_busy() {
             return false;
         }
+        self.pending = None;
         self.inventory.cancel(&mut self.list.rows);
         true
     }
@@ -55,8 +69,36 @@ impl<T: Send + 'static> State<T> {
     where
         F: Future<Output = anyhow::Result<Vec<T>>> + Send + 'static,
     {
-        drive(&mut self.inventory, &mut self.list, scope, what, read).await
+        let changed = drive(&mut self.inventory, &mut self.list, scope, what, read).await;
+        if changed && self.inventory.status() == ReadStatus::Ready {
+            if let Some(target) = self.pending.take() {
+                isolate(&mut self.inventory, &mut self.list, &target, self.id);
+            }
+        }
+        changed
     }
+}
+
+/// A finder or bookmark open, once the list is in: only the row `target`
+/// names stays, selected and unfiltered. Without exactly one, the read
+/// fails and says so; false then.
+pub(crate) fn isolate<T: Send + 'static>(
+    inventory: &mut ListRead<T>,
+    list: &mut Table<T>,
+    target: &str,
+    id: fn(&T) -> &str,
+) -> bool {
+    list.rows.items.retain(|row| id(row) == target);
+    if list.rows.items.len() != 1 {
+        inventory.fail(
+            &mut list.rows,
+            format!("Resource not found or not accessible: {target}"),
+        );
+        return false;
+    }
+    list.rows.filter.clear();
+    list.rows.reset();
+    true
 }
 
 /// [`State::drive`] for a list kept beside a detail view.

@@ -6,6 +6,7 @@
 //! "current_*" pointers. When a detail view is open the detail parent takes
 //! precedence over any sub-table selection.
 use crate::app::{App, Service};
+use crate::vpc::{self, page};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 #[cfg(test)]
@@ -46,16 +47,65 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::EventBridgeEventBuses
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
-        | Service::VpcSubnets
-        | Service::VpcSecurityGroups
-        | Service::VpcRouteTables
-        | Service::VpcInternetGateways
-        | Service::VpcEndpoints
-        | Service::VpcElasticIps
         | Service::BedrockFoundationModels
-        | Service::VpcNatGateways
-        | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => None,
+        // ── VPC lists: the entered page, else the selected row ──
+        Service::VpcSubnets => vpc_row(
+            ResourceKind::Subnet,
+            page::selected::<vpc::subnets::Tables>(app),
+            |s| (&s.subnet_id, &s.name, &s.arn),
+            region,
+        ),
+        Service::VpcSecurityGroups => vpc_row(
+            ResourceKind::SecurityGroup,
+            page::selected::<vpc::security_groups::Tables>(app),
+            // The Name tag, else the group name, as the related reads name it.
+            |g| {
+                let name = if g.name.is_empty() {
+                    &g.group_name
+                } else {
+                    &g.name
+                };
+                (&g.group_id, name, &g.arn)
+            },
+            region,
+        ),
+        Service::VpcRouteTables => vpc_row(
+            ResourceKind::RouteTable,
+            page::selected::<vpc::route_tables::Tables>(app),
+            |t| (&t.route_table_id, &t.name, &t.arn),
+            region,
+        ),
+        Service::VpcNatGateways => vpc_row(
+            ResourceKind::NatGateway,
+            page::selected::<vpc::nat_gateways::Tables>(app),
+            |n| (&n.nat_gateway_id, &n.name, &n.arn),
+            region,
+        ),
+        Service::VpcNetworkAcls => vpc_row(
+            ResourceKind::NetworkAcl,
+            page::selected::<vpc::network_acls::Tables>(app),
+            |a| (&a.network_acl_id, &a.name, &a.arn),
+            region,
+        ),
+        Service::VpcInternetGateways => vpc_row(
+            ResourceKind::InternetGateway,
+            app.internet_gateways_state.selected(),
+            |g| (&g.internet_gateway_id, &g.name, &g.arn),
+            region,
+        ),
+        Service::VpcEndpoints => vpc_row(
+            ResourceKind::VpcEndpoint,
+            app.vpc_endpoints_state.selected(),
+            |e| (&e.vpc_endpoint_id, &e.name, &e.arn),
+            region,
+        ),
+        Service::VpcElasticIps => vpc_row(
+            ResourceKind::ElasticIp,
+            app.elastic_ips_state.selected(),
+            |a| (&a.allocation_id, &a.name, &a.arn),
+            region,
+        ),
         // ── Services with explicit detail parent tracking ──
         Service::DynamoDbTables => {
             if let Some(name) = &app.dynamodb_state.current_table {
@@ -275,6 +325,23 @@ pub fn selected(app: &App) -> Option<Resource> {
         }
 
         Service::VpcVpcs => {
+            // An entered VPC is the selection, even one opened from the
+            // finder before the list is in.
+            if let Some(id) = &app.vpc_state.current_vpc {
+                let vpc = app
+                    .vpc_state
+                    .detail
+                    .iter()
+                    .chain(&app.vpc_state.vpcs.items)
+                    .find(|v| &v.vpc_id == id);
+                return Some(Resource {
+                    kind: ResourceKind::Vpc,
+                    id: id.clone(),
+                    name: vpc.map(|v| v.name.clone()).unwrap_or_default(),
+                    arn: vpc.map(|v| v.arn.clone()).unwrap_or_default(),
+                    region: region.to_string(),
+                });
+            }
             let filtered = crate::ui::vpc::filtered_vpcs(app);
             let vpc = filtered.get(app.vpc_state.vpcs.selected)?;
             Some(Resource {
@@ -423,6 +490,23 @@ pub fn selected(app: &App) -> Option<Resource> {
 }
 
 // ── Helpers that look up items by id to populate ARNs ───────────────────
+
+/// A VPC resource from its row's ID, name and ARN; None without an ID.
+fn vpc_row<T: ?Sized>(
+    kind: ResourceKind,
+    row: Option<&T>,
+    identity: fn(&T) -> (&str, &str, &str),
+    region: &str,
+) -> Option<Resource> {
+    let (id, name, arn) = identity(row?);
+    (!id.is_empty()).then(|| Resource {
+        kind,
+        id: id.to_string(),
+        name: name.to_string(),
+        arn: arn.to_string(),
+        region: region.to_string(),
+    })
+}
 
 fn dynamodb_from_items(app: &App, name: &str, region: &str) -> Option<Resource> {
     let table = app

@@ -35,6 +35,7 @@ impl Default for State {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::State::new(
             list::table(COLUMNS, &all, "Allocated IPv4 address").searching(|a| a.name.clone()),
+            |a| &a.allocation_id,
         )
     }
 }

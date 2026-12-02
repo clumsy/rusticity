@@ -373,6 +373,17 @@ fn resource_command(
     let (operation, input) = match resource.kind {
         Instance => ("ec2 describe-instances", json!({"InstanceIds":[id]})),
         Vpc => ("ec2 describe-vpcs", json!({"VpcIds":[id]})),
+        Subnet => ("ec2 describe-subnets", json!({"SubnetIds":[id]})),
+        SecurityGroup => ("ec2 describe-security-groups", json!({"GroupIds":[id]})),
+        RouteTable => ("ec2 describe-route-tables", json!({"RouteTableIds":[id]})),
+        InternetGateway => (
+            "ec2 describe-internet-gateways",
+            json!({"InternetGatewayIds":[id]}),
+        ),
+        VpcEndpoint => ("ec2 describe-vpc-endpoints", json!({"VpcEndpointIds":[id]})),
+        ElasticIp => ("ec2 describe-addresses", json!({"AllocationIds":[id]})),
+        NatGateway => ("ec2 describe-nat-gateways", json!({"NatGatewayIds":[id]})),
+        NetworkAcl => ("ec2 describe-network-acls", json!({"NetworkAclIds":[id]})),
         Table => ("dynamodb describe-table", json!({"TableName":id})),
         User => ("iam get-user", json!({"UserName":id})),
         Role => ("iam get-role", json!({"RoleName":id})),

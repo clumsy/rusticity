@@ -304,7 +304,7 @@ fn literal_hostile_values_survive_shell_and_json_without_file_expansion() {
 
 #[test]
 fn missing_identifiers_and_control_characters_are_errors_not_broad_queries() {
-    for kind in ResourceKind::ALL {
+    for kind in ResourceKind::ALL.into_iter().chain(ResourceKind::LINKED) {
         let mut r = resource(kind);
         r.id.clear();
         assert!(

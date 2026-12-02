@@ -142,6 +142,8 @@ pub struct State<P: Page> {
     pub(crate) list: Table<P::Row>,
     pub(crate) inventory: ListRead<P::Row>,
     pub view: Option<View<P>>,
+    /// The ID whose page opens once the list is in (see `request_focus`).
+    pub(crate) pending: Option<String>,
 }
 
 impl<P: Page> Default for State<P> {
@@ -150,6 +152,7 @@ impl<P: Page> Default for State<P> {
             list: P::list_table(),
             inventory: ListRead::default(),
             view: None,
+            pending: None,
         }
     }
 }
@@ -206,6 +209,7 @@ pub(crate) fn request<P: Page>(app: &mut App) {
     let scope = scope::<P>(app);
     let state = P::state_mut(app);
     state.view = None;
+    state.pending = None;
     state.inventory.request(&mut state.list.rows, scope);
 }
 
@@ -239,18 +243,41 @@ fn close<P: Page>(app: &mut App) {
     app.update_current_tab_breadcrumb();
 }
 
-/// The ARN `y` copies: the entered resource, else the selected row.
-pub(crate) fn selected_arn<P: Page>(app: &App) -> Option<String> {
+/// The entered resource, else the selected row.
+pub(crate) fn selected<P: Page>(app: &App) -> Option<&P::Row> {
     let state = P::state(app);
     match &state.view {
-        Some(view) => Some(P::arn(&view.source).to_string()),
-        None => state
-            .list
-            .filtered()
-            .get(state.list.rows.selected)
-            .map(|r| P::arn(r).to_string()),
+        Some(view) => Some(&view.source),
+        None => state.list.filtered().get(state.list.rows.selected).copied(),
     }
-    .filter(|arn| !arn.is_empty())
+}
+
+/// The ARN `y` copies: the entered resource, else the selected row.
+pub(crate) fn selected_arn<P: Page>(app: &App) -> Option<String> {
+    selected::<P>(app)
+        .map(|row| P::arn(row).to_string())
+        .filter(|arn| !arn.is_empty())
+}
+
+/// A finder or bookmark open: read the list, then open the page of `id`.
+pub(crate) fn request_focus<P: Page>(app: &mut App, id: &str) {
+    request::<P>(app);
+    P::state_mut(app).pending = Some(id.to_string());
+}
+
+/// Once the list is in, open the page `request_focus` asked for: the list
+/// keeps only its row. A missing one fails the list read and says so.
+pub(crate) fn open_pending<P: Page>(app: &mut App) {
+    let state = P::state_mut(app);
+    if state.inventory.status() != ReadStatus::Ready {
+        return;
+    }
+    let Some(target) = state.pending.take() else {
+        return;
+    };
+    if list::isolate(&mut state.inventory, &mut state.list, &target, P::id) {
+        open::<P>(app);
+    }
 }
 
 fn refresh<P: Page>(app: &mut App) {
@@ -281,6 +308,7 @@ fn back<P: Page>(app: &mut App) -> bool {
         return true;
     }
     if state.inventory.is_busy() {
+        state.pending = None;
         state.inventory.cancel(&mut state.list.rows);
         return true;
     }
@@ -365,6 +393,9 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
         list_read,
     )
     .await;
+    if changed {
+        open_pending::<P>(app);
+    }
     let Some(scope) = view_scope::<P>(app) else {
         return changed;
     };

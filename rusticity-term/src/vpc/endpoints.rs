@@ -30,6 +30,7 @@ impl Default for State {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::State::new(
             list::table(COLUMNS, &all, "VPC endpoint ID").searching(|e| e.name.clone()),
+            |e| &e.vpc_endpoint_id,
         )
     }
 }

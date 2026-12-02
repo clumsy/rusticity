@@ -2,7 +2,7 @@
 use crate::app::{App, Service, Tab, ViewMode};
 use crate::aws_context::AwsContext;
 use crate::keymap::Mode;
-use crate::ui;
+use crate::{ui, vpc};
 use anyhow::{bail, Result};
 use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::LogGroup;
@@ -10,7 +10,16 @@ use rusticity_core::LogGroup;
 /// Only kinds with a dedicated resource view can be bookmarked.
 pub fn has_detail(kind: ResourceKind) -> bool {
     match kind {
-        ResourceKind::Reference => false,
+        // These VPC lists expand a row in place; they have no page.
+        ResourceKind::Reference
+        | ResourceKind::InternetGateway
+        | ResourceKind::VpcEndpoint
+        | ResourceKind::ElasticIp => false,
+        ResourceKind::Subnet
+        | ResourceKind::SecurityGroup
+        | ResourceKind::RouteTable
+        | ResourceKind::NatGateway
+        | ResourceKind::NetworkAcl => true,
         ResourceKind::Database
         | ResourceKind::Secret
         | ResourceKind::Api
@@ -89,6 +98,14 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::Topic => Service::SnsTopics,
         ResourceKind::Secret => Service::SecretsManagerSecrets,
         ResourceKind::StateMachine => Service::StepFunctionsStateMachines,
+        ResourceKind::Subnet => Service::VpcSubnets,
+        ResourceKind::SecurityGroup => Service::VpcSecurityGroups,
+        ResourceKind::RouteTable => Service::VpcRouteTables,
+        ResourceKind::InternetGateway => Service::VpcInternetGateways,
+        ResourceKind::VpcEndpoint => Service::VpcEndpoints,
+        ResourceKind::ElasticIp => Service::VpcElasticIps,
+        ResourceKind::NatGateway => Service::VpcNatGateways,
+        ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
     }
 }
 
@@ -466,6 +483,34 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             crate::cw::alarm_inventory::mark_loaded(app);
             focus!(app.alarms_state.table, name, alarm_arn);
         }
+        // The list reads in the new tab; once it is in, the page opens (or
+        // the row alone shows, for a list without pages).
+        ResourceKind::Subnet => vpc::page::request_focus::<vpc::subnets::Tables>(app, &resource.id),
+        ResourceKind::SecurityGroup => {
+            vpc::page::request_focus::<vpc::security_groups::Tables>(app, &resource.id)
+        }
+        ResourceKind::RouteTable => {
+            vpc::page::request_focus::<vpc::route_tables::Tables>(app, &resource.id)
+        }
+        ResourceKind::NatGateway => {
+            vpc::page::request_focus::<vpc::nat_gateways::Tables>(app, &resource.id)
+        }
+        ResourceKind::NetworkAcl => {
+            vpc::page::request_focus::<vpc::network_acls::Tables>(app, &resource.id)
+        }
+        ResourceKind::InternetGateway => {
+            let scope = vpc::internet_gateways::scope(app);
+            app.internet_gateways_state
+                .request_focus(scope, &resource.id);
+        }
+        ResourceKind::VpcEndpoint => {
+            let scope = vpc::endpoints::scope(app);
+            app.vpc_endpoints_state.request_focus(scope, &resource.id);
+        }
+        ResourceKind::ElasticIp => {
+            let scope = vpc::elastic_ips::scope(app);
+            app.elastic_ips_state.request_focus(scope, &resource.id);
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -479,6 +524,11 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::Database
                 | ResourceKind::Secret
                 | ResourceKind::Instance
+                | ResourceKind::Subnet
+                | ResourceKind::SecurityGroup
+                | ResourceKind::RouteTable
+                | ResourceKind::NatGateway
+                | ResourceKind::NetworkAcl
         ))
 }
 

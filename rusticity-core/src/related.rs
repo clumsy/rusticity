@@ -28,6 +28,9 @@ use tokio::sync::mpsc;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONCURRENCY: usize = 4;
 
+mod vpc;
+use vpc::{vpc_inner, vpc_resource_inner, VPC_PARTS};
+
 /// Entry point — discover related resources for the given source.
 ///
 /// Streams `SearchUpdate::Results` (each resource wrapped as a `Reference` or
@@ -71,10 +74,10 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
     if config.account_id.is_empty() {
         config.account_id = source.arn.split(':').nth(4).unwrap_or_default().into();
     }
-    let parts = if source.kind == ResourceKind::Function {
-        2
-    } else {
-        1
+    let parts = match source.kind {
+        ResourceKind::Function => 2,
+        ResourceKind::Vpc => VPC_PARTS,
+        _ => 1,
     };
     let mut work = stream::iter(0..parts)
         .map(|part| {
@@ -104,6 +107,17 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
+                        }
+                        ResourceKind::Vpc => vpc_inner(config, source, tx.clone(), part).await,
+                        ResourceKind::Subnet
+                        | ResourceKind::SecurityGroup
+                        | ResourceKind::RouteTable
+                        | ResourceKind::InternetGateway
+                        | ResourceKind::VpcEndpoint
+                        | ResourceKind::ElasticIp
+                        | ResourceKind::NatGateway
+                        | ResourceKind::NetworkAcl => {
+                            vpc_resource_inner(config, source, tx.clone()).await
                         }
                         _ => Ok(false),
                     }
@@ -183,6 +197,15 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Efs
             | ResourceKind::Fsx
             | ResourceKind::Database
+            | ResourceKind::Vpc
+            | ResourceKind::Subnet
+            | ResourceKind::SecurityGroup
+            | ResourceKind::RouteTable
+            | ResourceKind::InternetGateway
+            | ResourceKind::VpcEndpoint
+            | ResourceKind::ElasticIp
+            | ResourceKind::NatGateway
+            | ResourceKind::NetworkAcl
     )
 }
 
@@ -405,6 +428,18 @@ fn cfn_resource(resource_type: &str, physical_id: &str, config: &AwsConfig) -> O
             physical_id,
             &config.region,
         )),
+        // Their physical IDs are the EC2 IDs. Not an EIP: its ID is the address.
+        "AWS::EC2::Subnet"
+        | "AWS::EC2::SecurityGroup"
+        | "AWS::EC2::RouteTable"
+        | "AWS::EC2::InternetGateway"
+        | "AWS::EC2::VPCEndpoint"
+        | "AWS::EC2::NatGateway"
+        | "AWS::EC2::NetworkAcl"
+            if vpc::ec2_id(config, physical_id).is_some() =>
+        {
+            vpc::ec2_id(config, physical_id)
+        }
         "AWS::IAM::Role" => Some(Resource::new(
             ResourceKind::Role,
             physical_id,

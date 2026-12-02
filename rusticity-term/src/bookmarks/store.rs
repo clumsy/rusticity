@@ -189,7 +189,16 @@ fn check_field(label: &str, value: &str, required: bool) -> Result<()> {
 /// name (Vpc -> ec2, public ECR -> ecr-public).
 fn arn_service(kind: ResourceKind) -> &'static str {
     match kind {
-        ResourceKind::Vpc | ResourceKind::Instance => "ec2",
+        ResourceKind::Vpc
+        | ResourceKind::Instance
+        | ResourceKind::Subnet
+        | ResourceKind::SecurityGroup
+        | ResourceKind::RouteTable
+        | ResourceKind::InternetGateway
+        | ResourceKind::VpcEndpoint
+        | ResourceKind::ElasticIp
+        | ResourceKind::NatGateway
+        | ResourceKind::NetworkAcl => "ec2",
         ResourceKind::Api => "apigateway",
         ResourceKind::Stack => "cloudformation",
         ResourceKind::Alarm => "cloudwatch",
@@ -240,7 +249,16 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::Topic => "topic",
         ResourceKind::Secret => "secret",
         ResourceKind::StateMachine => "state_machine",
-        ResourceKind::Reference => return None,
+        ResourceKind::Subnet => "subnet",
+        ResourceKind::SecurityGroup => "security_group",
+        ResourceKind::RouteTable => "route_table",
+        ResourceKind::NatGateway => "nat_gateway",
+        ResourceKind::NetworkAcl => "network_acl",
+        // No page to open: not bookmarkable.
+        ResourceKind::Reference
+        | ResourceKind::InternetGateway
+        | ResourceKind::VpcEndpoint
+        | ResourceKind::ElasticIp => return None,
     })
 }
 
@@ -269,6 +287,11 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "topic" => ResourceKind::Topic,
         "secret" => ResourceKind::Secret,
         "state_machine" => ResourceKind::StateMachine,
+        "subnet" => ResourceKind::Subnet,
+        "security_group" => ResourceKind::SecurityGroup,
+        "route_table" => ResourceKind::RouteTable,
+        "nat_gateway" => ResourceKind::NatGateway,
+        "network_acl" => ResourceKind::NetworkAcl,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -765,7 +788,40 @@ mod tests {
                 "arn:aws:states:us-east-2:123456789012:stateMachine:orders",
                 "us-east-2",
             ),
-            ResourceKind::Reference => unreachable!("Reference is not bookmarkable"),
+            ResourceKind::Subnet => (
+                "subnet-0abc",
+                "public-a",
+                "arn:aws:ec2:us-east-2:123456789012:subnet/subnet-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::SecurityGroup => (
+                "sg-0abc",
+                "web",
+                "arn:aws:ec2:us-east-2:123456789012:security-group/sg-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::RouteTable => (
+                "rtb-0abc",
+                "main",
+                "arn:aws:ec2:us-east-2:123456789012:route-table/rtb-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::NatGateway => (
+                "nat-0abc",
+                "egress",
+                "arn:aws:ec2:us-east-2:123456789012:natgateway/nat-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::NetworkAcl => (
+                "acl-0abc",
+                "default",
+                "arn:aws:ec2:us-east-2:123456789012:network-acl/acl-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::Reference
+            | ResourceKind::InternetGateway
+            | ResourceKind::VpcEndpoint
+            | ResourceKind::ElasticIp => unreachable!("{kind:?} is not bookmarkable"),
         };
         Bookmark::new(
             "default".into(),
@@ -791,16 +847,18 @@ mod tests {
         let file = dir.file();
         let all: Vec<Bookmark> = ResourceKind::ALL
             .iter()
+            .chain(&ResourceKind::LINKED)
             .copied()
             .filter(|kind| crate::finder::navigation::has_detail(*kind))
             .map(sample)
             .collect();
-        assert_eq!(all.len(), 22);
+        // 22 inventories and the 5 VPC lists with a page.
+        assert_eq!(all.len(), 27);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }
         let loaded = load(&file).unwrap();
-        assert_eq!(loaded.len(), 22);
+        assert_eq!(loaded.len(), all.len());
         // Order-independent set equality.
         for bookmark in &all {
             assert!(

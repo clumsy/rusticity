@@ -96,6 +96,8 @@ mod network_acl_tests;
 #[cfg(test)]
 mod page_tests;
 #[cfg(test)]
+mod related_tests;
+#[cfg(test)]
 mod route_table_tests;
 #[cfg(test)]
 mod security_group_tests;

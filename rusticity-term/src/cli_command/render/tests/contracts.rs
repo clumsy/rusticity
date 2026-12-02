@@ -11,13 +11,21 @@ use std::{
 
 fn targets() -> Vec<Target> {
     let mut targets = view_targets();
-    for kind in ResourceKind::ALL {
+    for kind in ResourceKind::ALL.into_iter().chain(ResourceKind::LINKED) {
         if kind == ResourceKind::Api {
             continue;
         }
         let id = match kind {
             ResourceKind::Instance => "i-0123456789abcdef0",
             ResourceKind::Vpc => "vpc-0123456789abcdef0",
+            ResourceKind::Subnet => "subnet-0123456789abcdef0",
+            ResourceKind::SecurityGroup => "sg-0123456789abcdef0",
+            ResourceKind::RouteTable => "rtb-0123456789abcdef0",
+            ResourceKind::InternetGateway => "igw-0123456789abcdef0",
+            ResourceKind::VpcEndpoint => "vpce-0123456789abcdef0",
+            ResourceKind::ElasticIp => "eipalloc-0123456789abcdef0",
+            ResourceKind::NatGateway => "nat-0123456789abcdef0",
+            ResourceKind::NetworkAcl => "acl-0123456789abcdef0",
             ResourceKind::Efs | ResourceKind::Fsx => "fs-0123456789abcdef0",
             ResourceKind::Key => "12345678-1234-1234-1234-123456789012",
             ResourceKind::LogGroup => "/aws/lambda/test",

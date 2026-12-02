@@ -387,8 +387,16 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
                 token = next;
             }
         }
-        ResourceKind::Reference => {
-            // Reference is not an inventory-search kind — no rows.
+        ResourceKind::Reference
+        | ResourceKind::Subnet
+        | ResourceKind::SecurityGroup
+        | ResourceKind::RouteTable
+        | ResourceKind::InternetGateway
+        | ResourceKind::VpcEndpoint
+        | ResourceKind::ElasticIp
+        | ResourceKind::NatGateway
+        | ResourceKind::NetworkAcl => {
+            // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }
     rows.retain(|r| !r.id.is_empty());

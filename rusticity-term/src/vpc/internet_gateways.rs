@@ -28,6 +28,7 @@ impl Default for State {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::State::new(
             list::table(COLUMNS, &all, "Internet gateway ID").searching(|g| g.name.clone()),
+            |g| &g.internet_gateway_id,
         )
     }
 }

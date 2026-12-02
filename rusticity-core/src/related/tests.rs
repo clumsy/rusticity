@@ -885,15 +885,35 @@ fn from_arn_unsupported_service_returns_reference() {
 }
 
 #[test]
-fn from_arn_ec2_subnet_stays_reference() {
-    let r = Resource::from_arn("arn:aws:ec2:us-east-1:123456789012:subnet/sub-12345").unwrap();
-    assert_eq!(r.kind, ResourceKind::Reference);
+fn from_arn_resolves_every_vpc_resource_with_a_list() {
+    for (resource_type, id, kind) in [
+        ("subnet", "subnet-1", ResourceKind::Subnet),
+        ("security-group", "sg-1", ResourceKind::SecurityGroup),
+        ("route-table", "rtb-1", ResourceKind::RouteTable),
+        ("internet-gateway", "igw-1", ResourceKind::InternetGateway),
+        ("vpc-endpoint", "vpce-1", ResourceKind::VpcEndpoint),
+        ("elastic-ip", "eipalloc-1", ResourceKind::ElasticIp),
+        ("natgateway", "nat-1", ResourceKind::NatGateway),
+        ("network-acl", "acl-1", ResourceKind::NetworkAcl),
+    ] {
+        let arn = format!("arn:aws:ec2:us-east-1:123456789012:{resource_type}/{id}");
+        let r = Resource::from_arn(&arn).unwrap();
+        assert_eq!(
+            (r.kind, r.id.as_str(), r.arn.as_str()),
+            (kind, id, arn.as_str())
+        );
+        assert_eq!(r.kind.service(), "vpc");
+        assert!(
+            !ResourceKind::ALL.contains(&kind),
+            "not an inventory search"
+        );
+    }
 }
 
 #[test]
-fn from_arn_ec2_security_group_stays_reference() {
+fn from_arn_ec2_network_interface_stays_reference() {
     let r =
-        Resource::from_arn("arn:aws:ec2:us-east-1:123456789012:security-group/sg-12345").unwrap();
+        Resource::from_arn("arn:aws:ec2:us-east-1:123456789012:network-interface/eni-1").unwrap();
     assert_eq!(r.kind, ResourceKind::Reference);
 }
 
@@ -1393,3 +1413,4 @@ async fn empty_source_id_rejected() {
 }
 
 mod pagination;
+mod vpc;

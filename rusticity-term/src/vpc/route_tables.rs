@@ -3,30 +3,25 @@
 //! Routes, Subnet associations, Edge associations and Tags. Enter opens a
 //! table; one detail read fills every tab, see
 //! `rusticity_core::vpc::RouteTableDetail`. Subnet associations holds two
-//! tables, one shown at a time: `f`/`F` move along its second ribbon.
-//!
-//! Each level owns one cancelable read scoped to the tab, the AWS context and
-//! the route table. Entering, refreshing or leaving a level clears it at
-//! once; nothing older is shown during a reload or after a failed one.
-use super::list;
+//! tables, one shown at a time: `f`/`F` move along its second ribbon. The
+//! list and page behavior is shared, see `super::page`.
+use super::{list, page};
 use crate::{
     app::{App, Service},
-    async_read::{ReadScope, ReadStatus},
+    async_read::ReadStatus,
     common::CyclicEnum,
-    console::{component, ConsoleUrl},
     elb::{
         keys,
-        view::{frame_detail, fresh, summary, tab_table},
-        DetailRead, TagRow, TAG_COLUMNS,
+        view::{fresh, tab_table},
+        TagRow, TAG_COLUMNS,
     },
-    keymap::{Action, Mode},
-    list_read::ListRead,
-    spec_table::{AnyTable, Spec, Table, Texts},
+    keymap::Action,
+    spec_table::{AnyTable, Keys, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
     vpc::{AssociatedSubnet, EdgeAssociation, Route, RouteTable, RouteTableDetail},
-    VpcClient,
+    AwsConfig, VpcClient,
 };
 
 /// The subnet of one explicit association, else how many there are.
@@ -104,13 +99,11 @@ impl CyclicEnum for Tab {
 }
 
 impl Tab {
+    const NAMES: &'static [&'static str] =
+        &["Routes", "Subnet associations", "Edge associations", "Tags"];
+
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Routes => "Routes",
-            Self::SubnetAssociations => "Subnet associations",
-            Self::EdgeAssociations => "Edge associations",
-            Self::Tags => "Tags",
-        }
+        Self::NAMES[self as usize]
     }
 }
 
@@ -127,11 +120,13 @@ impl CyclicEnum for Subnets {
 }
 
 impl Subnets {
+    const NAMES: &'static [&'static str] = &[
+        "Explicit subnet associations",
+        "Subnets without explicit associations",
+    ];
+
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Explicit => "Explicit subnet associations",
-            Self::WithoutExplicit => "Subnets without explicit associations",
-        }
+        Self::NAMES[self as usize]
     }
 }
 
@@ -143,14 +138,11 @@ fn subnet_table() -> Table<AssociatedSubnet> {
     ))
 }
 
-/// The entered route table.
-pub struct View {
-    /// Identity snapshot of the entered row.
-    pub source: RouteTable,
+/// The tables of an entered route table.
+pub struct Tables {
     pub tab: Tab,
     /// The table the Subnet associations tab shows.
     pub subnets: Subnets,
-    pub(crate) read: DetailRead<RouteTableDetail>,
     pub(crate) routes: Table<Route>,
     pub(crate) explicit: Table<AssociatedSubnet>,
     pub(crate) implicit: Table<AssociatedSubnet>,
@@ -158,13 +150,70 @@ pub struct View {
     pub(crate) tags: Table<TagRow>,
 }
 
-impl View {
-    fn new(source: RouteTable, scope: ReadScope) -> Self {
+/// The entered route table.
+pub type View = page::View<Tables>;
+/// Embedded at `app.route_tables_state`.
+pub type State = page::State<Tables>;
+
+impl page::Page for Tables {
+    type Row = RouteTable;
+    type Detail = RouteTableDetail;
+
+    const SERVICE: Service = Service::VpcRouteTables;
+    const LIST_KEY: &'static str = "inventory:vpc-route-tables";
+    const KIND: &'static str = "route-table";
+    const TITLE: &'static str = "Route tables";
+    const LIST_TEXTS: Texts<'static> = Texts {
+        title: "Route tables",
+        placeholder: "Filter route tables",
+        no_items: "No route tables in this Region.",
+    };
+    const LIST_READ: &'static str = "Route tables read";
+    const PAGE_READ: &'static str = "Route table read failed";
+    const CONSOLE_LIST: &'static str = "RouteTables:";
+    const CONSOLE_PAGE: &'static str = "RouteTableDetails:RouteTableId=";
+
+    fn state(app: &App) -> &State {
+        &app.route_tables_state
+    }
+
+    fn state_mut(app: &mut App) -> &mut State {
+        &mut app.route_tables_state
+    }
+
+    fn split(app: &mut App, selected: Option<String>) -> (&mut State, Keys<'_>) {
+        keys!(app, route_tables_state, selected)
+    }
+
+    fn list_table() -> Table<RouteTable> {
+        let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
+        list::table(COLUMNS, &all, "Route table ID").searching(|r| r.name.clone())
+    }
+
+    fn id(row: &RouteTable) -> &str {
+        &row.route_table_id
+    }
+
+    fn arn(row: &RouteTable) -> &str {
+        &row.arn
+    }
+
+    async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<RouteTable>> {
+        VpcClient::new(config).list_route_tables().await
+    }
+
+    fn read_page(
+        config: AwsConfig,
+        row: &RouteTable,
+    ) -> impl std::future::Future<Output = anyhow::Result<RouteTableDetail>> + Send + 'static {
+        let (id, vpc) = (row.route_table_id.clone(), row.vpc_id.clone());
+        async move { VpcClient::new(config).route_table_details(&id, &vpc).await }
+    }
+
+    fn new() -> Self {
         Self {
-            source,
             tab: Tab::default(),
             subnets: Subnets::default(),
-            read: DetailRead::requested(scope),
             routes: Table::new(ROUTE_COLUMNS),
             explicit: subnet_table(),
             implicit: subnet_table(),
@@ -181,10 +230,7 @@ impl View {
         self.tags.clear();
     }
 
-    fn fill(&mut self) {
-        let Some(d) = self.read.detail() else {
-            return;
-        };
+    fn fill(&mut self, d: &RouteTableDetail) {
         self.routes.rows.items = d.routes.clone();
         self.explicit.rows.items = d.explicit_subnets.clone().unwrap_or_default();
         self.implicit.rows.items = d.implicit_subnets.clone().unwrap_or_default();
@@ -192,8 +238,7 @@ impl View {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags);
     }
 
-    /// The table that takes input on the current tab.
-    pub(crate) fn table(&self) -> &dyn AnyTable {
+    fn table(&self) -> &dyn AnyTable {
         match (self.tab, self.subnets) {
             (Tab::Routes, _) => &self.routes,
             (Tab::SubnetAssociations, Subnets::Explicit) => &self.explicit,
@@ -213,9 +258,49 @@ impl View {
         }
     }
 
-    /// Why the current table is unavailable, after a successful read.
-    pub(crate) fn section_error(&self) -> Option<&str> {
-        let d = self.read.detail()?;
+    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
+        match (self.tab, self.subnets) {
+            (Tab::Routes, _) => crate::spec_table::input(&mut self.routes, keys, action),
+            (Tab::SubnetAssociations, Subnets::Explicit) => {
+                crate::spec_table::input(&mut self.explicit, keys, action)
+            }
+            (Tab::SubnetAssociations, Subnets::WithoutExplicit) => {
+                crate::spec_table::input(&mut self.implicit, keys, action)
+            }
+            (Tab::EdgeAssociations, _) => crate::spec_table::input(&mut self.edges, keys, action),
+            (Tab::Tags, _) => crate::spec_table::input(&mut self.tags, keys, action),
+        }
+    }
+
+    fn move_tab(&mut self, forward: bool) {
+        self.tab = if forward {
+            self.tab.next()
+        } else {
+            self.tab.prev()
+        };
+    }
+
+    fn tabs(&self) -> (&'static [&'static str], usize) {
+        (Tab::NAMES, self.tab as usize)
+    }
+
+    fn tables(&self) -> Option<(&'static [&'static str], usize)> {
+        (self.tab == Tab::SubnetAssociations).then_some((Subnets::NAMES, self.subnets as usize))
+    }
+
+    fn move_table(&mut self, forward: bool) -> bool {
+        if self.tab != Tab::SubnetAssociations {
+            return false;
+        }
+        self.subnets = if forward {
+            self.subnets.next()
+        } else {
+            self.subnets.prev()
+        };
+        true
+    }
+
+    fn section_error<'a>(&self, d: &'a RouteTableDetail) -> Option<&'a str> {
         match (self.tab, self.subnets) {
             (Tab::SubnetAssociations, Subnets::Explicit) => d.explicit_subnets.as_ref().err(),
             (Tab::SubnetAssociations, Subnets::WithoutExplicit) => {
@@ -225,319 +310,155 @@ impl View {
         }
         .map(String::as_str)
     }
-}
 
-/// Embedded at `app.route_tables_state`.
-pub struct State {
-    pub(crate) list: Table<RouteTable>,
-    pub(crate) inventory: ListRead<RouteTable>,
-    pub view: Option<View>,
-}
-
-impl Default for State {
-    fn default() -> Self {
-        let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        Self {
-            list: list::table(COLUMNS, &all, "Route table ID").searching(|r| r.name.clone()),
-            inventory: ListRead::default(),
-            view: None,
-        }
+    fn fields(
+        source: &RouteTable,
+        detail: Option<&RouteTableDetail>,
+        status: ReadStatus,
+    ) -> Vec<(&'static str, String)> {
+        fields(source, detail, status)
     }
-}
 
-impl State {
-    /// The status of the level on screen.
-    pub(crate) fn load_status(&self) -> ReadStatus {
-        match &self.view {
-            Some(view) => view.read.status(),
-            None => self.inventory.status(),
-        }
+    fn render(
+        &self,
+        frame: &mut Frame,
+        app: &App,
+        status: ReadStatus,
+        error: Option<&str>,
+        section: Option<&str>,
+        area: Rect,
+    ) {
+        let texts = |title, placeholder, no_items| Texts {
+            title,
+            placeholder,
+            no_items,
+        };
+        let (table, texts) = match (self.tab, self.subnets) {
+            (Tab::Routes, _) => {
+                return tab_table(
+                    frame,
+                    app,
+                    &self.routes,
+                    texts("Routes", "Filter routes", "No routes in this route table."),
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            (Tab::SubnetAssociations, Subnets::Explicit) => (
+                &self.explicit,
+                texts(
+                    "Explicit subnet associations",
+                    "Filter subnets",
+                    "No subnets are explicitly associated with this route table.",
+                ),
+            ),
+            (Tab::SubnetAssociations, Subnets::WithoutExplicit) => (
+                &self.implicit,
+                texts(
+                    "Subnets without explicit associations",
+                    "Filter subnets",
+                    "Every subnet of this VPC is explicitly associated with a route table.",
+                ),
+            ),
+            (Tab::EdgeAssociations, _) => {
+                return tab_table(
+                    frame,
+                    app,
+                    &self.edges,
+                    texts(
+                        "Edge associations",
+                        "Filter edge associations",
+                        "No gateways are associated with this route table.",
+                    ),
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            (Tab::Tags, _) => {
+                return tab_table(
+                    frame,
+                    app,
+                    &self.tags,
+                    texts(
+                        "Tags",
+                        "Filter tags",
+                        "No tags are associated with this route table.",
+                    ),
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+        };
+        tab_table(frame, app, table, texts, status, error, section, area)
     }
 }
 
 pub fn active(app: &App) -> bool {
-    app.service_selected && app.current_service == Service::VpcRouteTables
+    page::active::<Tables>(app)
 }
 
 /// True on an entered route table.
 pub(crate) fn detail_active(app: &App) -> bool {
-    active(app) && app.route_tables_state.view.is_some()
+    page::detail_active::<Tables>(app)
 }
 
 /// Status bar label for `f`/`F` while the tab holds two tables.
 pub(crate) fn table_focus_hint(app: &App) -> Option<&'static str> {
-    let view = app.route_tables_state.view.as_ref()?;
-    (active(app) && view.tab == Tab::SubnetAssociations).then_some("next / previous table")
-}
-
-pub(crate) fn scope(app: &App) -> ReadScope {
-    ReadScope::from_app(app, "inventory:vpc-route-tables")
-}
-
-fn view_scope(app: &App) -> Option<ReadScope> {
-    let view = app.route_tables_state.view.as_ref()?;
-    Some(ReadScope::from_app(
-        app,
-        format!("vpc:route-table:{}", view.source.route_table_id),
-    ))
+    page::table_focus_hint::<Tables>(app)
 }
 
 /// Input-handler safe: clears the rows at once and queues the read.
 pub fn request(app: &mut App) {
-    let scope = scope(app);
-    let state = &mut app.route_tables_state;
-    state.view = None;
-    state.inventory.request(&mut state.list.rows, scope);
+    page::request::<Tables>(app)
 }
 
 /// Tests: the rows in the table count as a fresh list read.
 #[cfg(test)]
 pub(crate) fn mark_loaded(app: &mut App) {
-    let scope = scope(app);
-    app.route_tables_state.inventory.mark_loaded(scope);
+    page::mark_loaded::<Tables>(app)
 }
 
-fn open(app: &mut App) {
-    let state = &app.route_tables_state;
-    let rows = state.list.filtered();
-    let Some(table) = state.list.rows.get_selected(&rows).map(|r| (*r).clone()) else {
-        return;
-    };
-    if table.route_table_id.is_empty() {
-        return;
-    }
-    let scope = ReadScope::from_app(app, format!("vpc:route-table:{}", table.route_table_id));
-    app.route_tables_state.view = Some(View::new(table, scope));
-    app.update_current_tab_breadcrumb();
-}
-
-fn close(app: &mut App) {
-    app.route_tables_state.view = None;
-    app.update_current_tab_breadcrumb();
-}
-
-/// The ARN `y` copies: the entered table, else the selected row.
+/// Tests: the ARN `y` copies, the entered table, else the selected row.
+#[cfg(test)]
 pub(crate) fn selected_arn(app: &App) -> Option<String> {
-    let state = &app.route_tables_state;
-    match &state.view {
-        Some(view) => Some(view.source.arn.clone()),
-        None => state
-            .list
-            .filtered()
-            .get(state.list.rows.selected)
-            .map(|r| r.arn.clone()),
-    }
-    .filter(|arn| !arn.is_empty())
-}
-
-fn refresh(app: &mut App) {
-    match view_scope(app) {
-        None => request(app),
-        Some(scope) => {
-            let view = app.route_tables_state.view.as_mut().unwrap();
-            if view.read.matches_scope(&scope) {
-                view.clear();
-                view.read.request(scope);
-            } else {
-                close(app);
-            }
-        }
-    }
-}
-
-/// Esc: cancel a running read, else go up one level.
-fn back(app: &mut App) -> bool {
-    let state = &mut app.route_tables_state;
-    if let Some(view) = &mut state.view {
-        if view.read.is_busy() {
-            view.read.cancel();
-            view.clear();
-        } else {
-            close(app);
-        }
-        return true;
-    }
-    if state.inventory.is_busy() {
-        state.inventory.cancel(&mut state.list.rows);
-        return true;
-    }
-    false
-}
-
-fn list_input(app: &mut App, action: &Action) -> bool {
-    let selected = selected_arn(app);
-    let (state, keys) = keys!(app, route_tables_state, selected);
-    crate::spec_table::input(&mut state.list, keys, action)
-}
-
-fn view_input(app: &mut App, action: &Action) -> bool {
-    let selected = selected_arn(app);
-    let (state, keys) = keys!(app, route_tables_state, selected);
-    let view = state.view.as_mut().unwrap();
-    match (view.tab, view.subnets) {
-        (Tab::Routes, _) => crate::spec_table::input(&mut view.routes, keys, action),
-        (Tab::SubnetAssociations, Subnets::Explicit) => {
-            crate::spec_table::input(&mut view.explicit, keys, action)
-        }
-        (Tab::SubnetAssociations, Subnets::WithoutExplicit) => {
-            crate::spec_table::input(&mut view.implicit, keys, action)
-        }
-        (Tab::EdgeAssociations, _) => crate::spec_table::input(&mut view.edges, keys, action),
-        (Tab::Tags, _) => crate::spec_table::input(&mut view.tags, keys, action),
-    }
+    page::selected_arn::<Tables>(app)
 }
 
 pub fn handle_action(app: &mut App, action: &Action) -> bool {
-    if !active(app)
-        || !matches!(
-            app.mode,
-            Mode::Normal | Mode::FilterInput | Mode::ErrorModal
-        )
-    {
-        return false;
-    }
-    if app.mode == Mode::ErrorModal {
-        if crate::elb::retry_from_error(app, action) {
-            refresh(app);
-            return true;
-        }
-        return false;
-    }
-    if app.mode == Mode::Normal {
-        match action {
-            Action::Refresh => {
-                refresh(app);
-                return true;
-            }
-            Action::GoBack => return back(app),
-            _ if crate::elb::global(action) => return false,
-            _ => {}
-        }
-    }
-    let Some(view) = app.route_tables_state.view.as_mut() else {
-        if app.mode == Mode::Normal && *action == Action::Select {
-            open(app);
-            return true;
-        }
-        if *action == Action::OpenColumnSelector {
-            return false;
-        }
-        return list_input(app, action);
-    };
-    if app.mode == Mode::Normal {
-        match action {
-            Action::NextDetailTab => {
-                view.tab = view.tab.next();
-                return true;
-            }
-            Action::PrevDetailTab => {
-                view.tab = view.tab.prev();
-                return true;
-            }
-            Action::NextTableFocus | Action::PrevTableFocus
-                if view.tab == Tab::SubnetAssociations =>
-            {
-                view.subnets = if *action == Action::NextTableFocus {
-                    view.subnets.next()
-                } else {
-                    view.subnets.prev()
-                };
-                return true;
-            }
-            Action::Yank => {
-                let arn = view.source.arn.clone();
-                app.clipboard.request_text(&arn);
-                return true;
-            }
-            Action::OpenColumnSelector => return false,
-            _ => {}
-        }
-    }
-    view_input(app, action)
+    page::handle_action::<Tables>(app, action)
 }
 
 /// Drive the read of the level on screen; called for the owning tab only.
 pub async fn poll(app: &mut App) -> bool {
-    let scope = scope(app);
-    let read = VpcClient::new(app.aws.config.clone());
-    let state = &mut app.route_tables_state;
-    let changed = list::drive(
-        &mut state.inventory,
-        &mut state.list,
-        &scope,
-        "Route tables read",
-        async move { read.list_route_tables().await },
-    )
-    .await;
-    let Some(scope) = view_scope(app) else {
-        return changed;
-    };
-    let config = app.aws.config.clone();
-    let view = app.route_tables_state.view.as_mut().unwrap();
-    if !view.read.matches_scope(&scope) {
-        // AWS context or owner moved: drop the page with no late repaint.
-        close(app);
-        return true;
-    }
-    let (id, vpc) = (
-        view.source.route_table_id.clone(),
-        view.source.vpc_id.clone(),
-    );
-    let (moved, arrived) = view
-        .read
-        .drive(&scope, "Route table read failed", || async move {
-            VpcClient::new(config)
-                .route_table_details(&id, &vpc)
-                .await
-                .map(Box::new)
-                .map_err(|e| format!("{e:#}"))
-        })
-        .await;
-    if arrived {
-        view.clear();
-        view.fill();
-    }
-    changed | moved
+    page::poll::<Tables>(app).await
 }
 
 pub fn breadcrumb(app: &App) -> Vec<String> {
-    let mut parts = vec!["VPC".to_string(), "Route tables".to_string()];
-    if let Some(view) = &app.route_tables_state.view {
-        parts.push(view.source.route_table_id.clone());
-    }
-    parts
+    page::breadcrumb::<Tables>(app)
 }
 
 /// The console page of the level on screen.
 pub fn console_url(app: &App) -> String {
-    let region = &app.aws.config.region;
-    match &app.route_tables_state.view {
-        Some(view) => ConsoleUrl::regional(region, "/vpcconsole/home")
-            .query("region", region)
-            .fragment(format!(
-                "RouteTableDetails:RouteTableId={}",
-                component(&view.source.route_table_id)
-            ))
-            .finish(),
-        None => super::console_url_list(region, "RouteTables:"),
-    }
+    page::console_url::<Tables>(app)
 }
 
 /// The table on screen, for preferences and sort.
 pub(crate) fn table(app: &App) -> &dyn AnyTable {
-    let state = &app.route_tables_state;
-    match &state.view {
-        Some(view) => view.table(),
-        None => &state.list,
-    }
+    page::table::<Tables>(app)
 }
 
 pub(crate) fn table_mut(app: &mut App) -> &mut dyn AnyTable {
-    let state = &mut app.route_tables_state;
-    match &mut state.view {
-        Some(view) => view.table_mut(),
-        None => &mut state.list,
-    }
+    page::table_mut::<Tables>(app)
+}
+
+pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    page::render::<Tables>(frame, app, area)
 }
 
 /// The Details pane, in console order. The route table ID comes from the
@@ -563,109 +484,4 @@ pub(crate) fn fields(
         ("VPC", f(|t| value(&t.vpc_id))),
         ("Owner ID", f(|t| value(&t.owner_id))),
     ]
-}
-
-pub fn render(frame: &mut Frame, app: &App, area: Rect) {
-    let state = &app.route_tables_state;
-    let Some(view) = &state.view else {
-        crate::spec_table::render(
-            frame,
-            app,
-            &state.list,
-            Texts {
-                title: "Route tables",
-                placeholder: "Filter route tables",
-                no_items: "No route tables in this Region.",
-            },
-            state.inventory.status(),
-            state.inventory.error(),
-            list::style,
-            area,
-        );
-        return;
-    };
-    let status = view.read.status();
-    let header = summary("Details", fields(&view.source, view.read.detail(), status));
-    let tabs: Vec<(&str, usize)> = Tab::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, t)| (t.name(), i))
-        .collect();
-    let selected = Tab::ALL.iter().position(|t| *t == view.tab).unwrap_or(0);
-    let mut body = frame_detail(frame, header, &tabs, selected, area);
-    let (error, section) = (view.read.error(), view.section_error());
-    let texts = |title, placeholder, no_items| Texts {
-        title,
-        placeholder,
-        no_items,
-    };
-    match view.tab {
-        Tab::Routes => tab_table(
-            frame,
-            app,
-            &view.routes,
-            texts("Routes", "Filter routes", "No routes in this route table."),
-            status,
-            error,
-            section,
-            body,
-        ),
-        Tab::SubnetAssociations => {
-            let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(body);
-            let ribbon: Vec<(&str, Subnets)> =
-                Subnets::ALL.iter().map(|s| (s.name(), *s)).collect();
-            crate::ui::render_tabs(frame, parts[0], &ribbon, &view.subnets);
-            body = parts[1];
-            let (table, title, no_items) = match view.subnets {
-                Subnets::Explicit => (
-                    &view.explicit,
-                    "Explicit subnet associations",
-                    "No subnets are explicitly associated with this route table.",
-                ),
-                Subnets::WithoutExplicit => (
-                    &view.implicit,
-                    "Subnets without explicit associations",
-                    "Every subnet of this VPC is explicitly associated with a route table.",
-                ),
-            };
-            tab_table(
-                frame,
-                app,
-                table,
-                texts(title, "Filter subnets", no_items),
-                status,
-                error,
-                section,
-                body,
-            )
-        }
-        Tab::EdgeAssociations => tab_table(
-            frame,
-            app,
-            &view.edges,
-            texts(
-                "Edge associations",
-                "Filter edge associations",
-                "No gateways are associated with this route table.",
-            ),
-            status,
-            error,
-            section,
-            body,
-        ),
-        Tab::Tags => tab_table(
-            frame,
-            app,
-            &view.tags,
-            texts(
-                "Tags",
-                "Filter tags",
-                "No tags are associated with this route table.",
-            ),
-            status,
-            error,
-            section,
-            body,
-        ),
-    }
 }

@@ -1,7 +1,6 @@
-//! The shared parts of the read-only VPC lists (Subnets, Route tables,
-//! Internet gateways, NAT gateways, and Security groups, which also opens a
-//! detail page): one spec table filled by one tab-owned read, bounded by
-//! 30s. Enter expands a row of a list with no detail page. See
+//! The shared parts of the read-only VPC lists: one spec table filled by one
+//! tab-owned read, bounded by 30s. Enter expands a row of a list with no
+//! detail page; the lists that open one share `super::page`. See
 //! `crate::list_read` for the freshness rules.
 use crate::{
     app::App,

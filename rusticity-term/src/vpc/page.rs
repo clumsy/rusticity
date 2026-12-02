@@ -1,0 +1,470 @@
+//! A VPC list that opens a detail page: Route tables, NAT gateways, Subnets
+//! and Security groups. Each describes its own columns, tabs and reads as a
+//! [`Page`]; listing, opening, refresh, Esc, Tab and `f`/`F`, `y`, polling
+//! and the page frame (Details pane, tab ribbon, second ribbon) live here
+//! once.
+//!
+//! Each level owns one cancelable read scoped to the tab, the AWS context
+//! and the resource. Entering, refreshing or leaving a level clears it at
+//! once; nothing older is shown during a reload or after a failed one. A
+//! change of the AWS context closes the page.
+// Each page state is a public field of `App`, while `Page` names
+// crate-private tables and keys; the bound never leaves the crate.
+#![allow(private_bounds, private_interfaces)]
+use super::list;
+use crate::{
+    app::{App, Service},
+    async_read::{ReadScope, ReadStatus},
+    console::{component, ConsoleUrl},
+    elb::{
+        view::{frame_detail, summary},
+        DetailRead,
+    },
+    keymap::{Action, Mode},
+    list_read::ListRead,
+    spec_table::{AnyTable, Keys, Table, Texts},
+};
+use ratatui::prelude::*;
+use rusticity_core::AwsConfig;
+use std::future::Future;
+use std::ops::{Deref, DerefMut};
+
+/// What one VPC detail page adds to the shared list and page.
+pub(crate) trait Page: Sized + 'static {
+    /// A row of the list, and the identity of an entered page.
+    type Row: Clone + Send + 'static;
+    /// What the page read returns.
+    type Detail: Send + 'static;
+
+    const SERVICE: Service;
+    /// The read key of the list, such as `inventory:vpc-route-tables`.
+    const LIST_KEY: &'static str;
+    /// A page reads under `vpc:{KIND}:{id}`.
+    const KIND: &'static str;
+    /// The list in the breadcrumb, such as `Route tables`.
+    const TITLE: &'static str;
+    const LIST_TEXTS: Texts<'static>;
+    /// The reads as their errors name them.
+    const LIST_READ: &'static str;
+    const PAGE_READ: &'static str;
+    /// The console list fragment, such as `RouteTables:`.
+    const CONSOLE_LIST: &'static str;
+    /// The console page fragment before the ID, such as
+    /// `RouteTableDetails:RouteTableId=`.
+    const CONSOLE_PAGE: &'static str;
+
+    fn state(app: &App) -> &State<Self>;
+    fn state_mut(app: &mut App) -> &mut State<Self>;
+    /// The state and the shared table keys, borrowed apart (see `keys!`).
+    fn split(app: &mut App, selected: Option<String>) -> (&mut State<Self>, Keys<'_>);
+
+    /// The list as it opens: columns, sort and filter.
+    fn list_table() -> Table<Self::Row>;
+    fn id(row: &Self::Row) -> &str;
+    fn arn(row: &Self::Row) -> &str;
+
+    fn read_list(
+        config: AwsConfig,
+    ) -> impl Future<Output = anyhow::Result<Vec<Self::Row>>> + Send + 'static;
+    fn read_page(
+        config: AwsConfig,
+        row: &Self::Row,
+    ) -> impl Future<Output = anyhow::Result<Self::Detail>> + Send + 'static;
+
+    /// Empty tables on the first tab.
+    fn new() -> Self;
+    fn clear(&mut self);
+    fn fill(&mut self, detail: &Self::Detail);
+    /// The table on screen, for preferences and sort.
+    fn table(&self) -> &dyn AnyTable;
+    fn table_mut(&mut self) -> &mut dyn AnyTable;
+    /// Filter, paging and row keys on the table on screen.
+    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool;
+    /// Tab and Shift+Tab.
+    fn move_tab(&mut self, forward: bool);
+    /// The ribbon names and the tab on screen.
+    fn tabs(&self) -> (&'static [&'static str], usize);
+    /// The second ribbon of a tab that holds two tables.
+    fn tables(&self) -> Option<(&'static [&'static str], usize)> {
+        None
+    }
+    /// `f` and `F`: false on a tab with one table.
+    fn move_table(&mut self, _forward: bool) -> bool {
+        false
+    }
+    /// Why the table on screen is unavailable, after a successful read.
+    fn section_error<'a>(&self, _detail: &'a Self::Detail) -> Option<&'a str> {
+        None
+    }
+    /// The Details pane: the ID from the entered row, the rest only from the
+    /// fresh read.
+    fn fields(
+        source: &Self::Row,
+        detail: Option<&Self::Detail>,
+        status: ReadStatus,
+    ) -> Vec<(&'static str, String)>;
+    /// The table of the tab on screen, in `area`.
+    fn render(
+        &self,
+        frame: &mut Frame,
+        app: &App,
+        status: ReadStatus,
+        error: Option<&str>,
+        section: Option<&str>,
+        area: Rect,
+    );
+}
+
+/// The entered resource: its row, its read and the page tables, which it
+/// derefs to.
+pub struct View<P: Page> {
+    /// Identity snapshot of the entered row.
+    pub source: P::Row,
+    pub(crate) read: DetailRead<P::Detail>,
+    page: P,
+}
+
+impl<P: Page> Deref for View<P> {
+    type Target = P;
+    fn deref(&self) -> &P {
+        &self.page
+    }
+}
+
+impl<P: Page> DerefMut for View<P> {
+    fn deref_mut(&mut self) -> &mut P {
+        &mut self.page
+    }
+}
+
+/// Embedded at `app.<list>_state`.
+pub struct State<P: Page> {
+    pub(crate) list: Table<P::Row>,
+    pub(crate) inventory: ListRead<P::Row>,
+    pub view: Option<View<P>>,
+}
+
+impl<P: Page> Default for State<P> {
+    fn default() -> Self {
+        Self {
+            list: P::list_table(),
+            inventory: ListRead::default(),
+            view: None,
+        }
+    }
+}
+
+impl<P: Page> State<P> {
+    /// The status of the level on screen.
+    pub(crate) fn load_status(&self) -> ReadStatus {
+        match &self.view {
+            Some(view) => view.read.status(),
+            None => self.inventory.status(),
+        }
+    }
+
+    /// Tests: drive the list read as the poll does.
+    #[cfg(test)]
+    pub(crate) async fn drive<F>(&mut self, scope: &ReadScope, what: &str, read: F) -> bool
+    where
+        F: Future<Output = anyhow::Result<Vec<P::Row>>> + Send + 'static,
+    {
+        list::drive(&mut self.inventory, &mut self.list, scope, what, read).await
+    }
+}
+
+pub(crate) fn active<P: Page>(app: &App) -> bool {
+    app.service_selected && app.current_service == P::SERVICE
+}
+
+/// True on an entered page.
+pub(crate) fn detail_active<P: Page>(app: &App) -> bool {
+    active::<P>(app) && P::state(app).view.is_some()
+}
+
+/// Status bar label for `f`/`F` while the tab holds two tables.
+pub(crate) fn table_focus_hint<P: Page>(app: &App) -> Option<&'static str> {
+    let view = P::state(app).view.as_ref()?;
+    (active::<P>(app) && view.tables().is_some()).then_some("next / previous table")
+}
+
+pub(crate) fn scope<P: Page>(app: &App) -> ReadScope {
+    ReadScope::from_app(app, P::LIST_KEY)
+}
+
+fn page_key<P: Page>(row: &P::Row) -> String {
+    format!("vpc:{}:{}", P::KIND, P::id(row))
+}
+
+fn view_scope<P: Page>(app: &App) -> Option<ReadScope> {
+    let view = P::state(app).view.as_ref()?;
+    Some(ReadScope::from_app(app, page_key::<P>(&view.source)))
+}
+
+/// Input-handler safe: clears the rows at once and queues the read.
+pub(crate) fn request<P: Page>(app: &mut App) {
+    let scope = scope::<P>(app);
+    let state = P::state_mut(app);
+    state.view = None;
+    state.inventory.request(&mut state.list.rows, scope);
+}
+
+/// Tests: the rows in the table count as a fresh list read.
+#[cfg(test)]
+pub(crate) fn mark_loaded<P: Page>(app: &mut App) {
+    let scope = scope::<P>(app);
+    P::state_mut(app).inventory.mark_loaded(scope);
+}
+
+fn open<P: Page>(app: &mut App) {
+    let state = P::state(app);
+    let rows = state.list.filtered();
+    let Some(row) = state.list.rows.get_selected(&rows).map(|r| (*r).clone()) else {
+        return;
+    };
+    if P::id(&row).is_empty() {
+        return;
+    }
+    let scope = ReadScope::from_app(app, page_key::<P>(&row));
+    P::state_mut(app).view = Some(View {
+        source: row,
+        read: DetailRead::requested(scope),
+        page: P::new(),
+    });
+    app.update_current_tab_breadcrumb();
+}
+
+fn close<P: Page>(app: &mut App) {
+    P::state_mut(app).view = None;
+    app.update_current_tab_breadcrumb();
+}
+
+/// The ARN `y` copies: the entered resource, else the selected row.
+pub(crate) fn selected_arn<P: Page>(app: &App) -> Option<String> {
+    let state = P::state(app);
+    match &state.view {
+        Some(view) => Some(P::arn(&view.source).to_string()),
+        None => state
+            .list
+            .filtered()
+            .get(state.list.rows.selected)
+            .map(|r| P::arn(r).to_string()),
+    }
+    .filter(|arn| !arn.is_empty())
+}
+
+fn refresh<P: Page>(app: &mut App) {
+    match view_scope::<P>(app) {
+        None => request::<P>(app),
+        Some(scope) => {
+            let view = P::state_mut(app).view.as_mut().unwrap();
+            if view.read.matches_scope(&scope) {
+                view.page.clear();
+                view.read.request(scope);
+            } else {
+                close::<P>(app);
+            }
+        }
+    }
+}
+
+/// Esc: cancel a running read, else go up one level.
+fn back<P: Page>(app: &mut App) -> bool {
+    let state = P::state_mut(app);
+    if let Some(view) = &mut state.view {
+        if view.read.is_busy() {
+            view.read.cancel();
+            view.page.clear();
+        } else {
+            close::<P>(app);
+        }
+        return true;
+    }
+    if state.inventory.is_busy() {
+        state.inventory.cancel(&mut state.list.rows);
+        return true;
+    }
+    false
+}
+
+pub(crate) fn handle_action<P: Page>(app: &mut App, action: &Action) -> bool {
+    if !active::<P>(app)
+        || !matches!(
+            app.mode,
+            Mode::Normal | Mode::FilterInput | Mode::ErrorModal
+        )
+    {
+        return false;
+    }
+    if app.mode == Mode::ErrorModal {
+        if crate::elb::retry_from_error(app, action) {
+            refresh::<P>(app);
+            return true;
+        }
+        return false;
+    }
+    if app.mode == Mode::Normal {
+        match action {
+            Action::Refresh => {
+                refresh::<P>(app);
+                return true;
+            }
+            Action::GoBack => return back::<P>(app),
+            _ if crate::elb::global(action) => return false,
+            _ => {}
+        }
+    }
+    let normal = app.mode == Mode::Normal;
+    let selected = selected_arn::<P>(app);
+    if P::state(app).view.is_none() {
+        if normal && *action == Action::Select {
+            open::<P>(app);
+            return true;
+        }
+        if *action == Action::OpenColumnSelector {
+            return false;
+        }
+        let (state, keys) = P::split(app, selected);
+        return crate::spec_table::input(&mut state.list, keys, action);
+    }
+    let (state, keys) = P::split(app, selected);
+    let view = state.view.as_mut().unwrap();
+    if normal {
+        match action {
+            Action::NextDetailTab | Action::PrevDetailTab => {
+                view.page.move_tab(*action == Action::NextDetailTab);
+                return true;
+            }
+            Action::NextTableFocus | Action::PrevTableFocus
+                if view.page.move_table(*action == Action::NextTableFocus) =>
+            {
+                return true;
+            }
+            Action::Yank => {
+                let arn = P::arn(&view.source).to_string();
+                keys.clipboard.request_text(&arn);
+                return true;
+            }
+            Action::OpenColumnSelector => return false,
+            _ => {}
+        }
+    }
+    view.page.input(keys, action)
+}
+
+/// Drive the read of the level on screen; called for the owning tab only.
+pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
+    let scope = scope::<P>(app);
+    let list_read = P::read_list(app.aws.config.clone());
+    let state = P::state_mut(app);
+    let changed = list::drive(
+        &mut state.inventory,
+        &mut state.list,
+        &scope,
+        P::LIST_READ,
+        list_read,
+    )
+    .await;
+    let Some(scope) = view_scope::<P>(app) else {
+        return changed;
+    };
+    let config = app.aws.config.clone();
+    let view = P::state_mut(app).view.as_mut().unwrap();
+    if !view.read.matches_scope(&scope) {
+        // AWS context or owner moved: drop the page with no late repaint.
+        close::<P>(app);
+        return true;
+    }
+    let read = P::read_page(config, &view.source);
+    let (moved, arrived) = view
+        .read
+        .drive(&scope, P::PAGE_READ, || async move {
+            read.await.map(Box::new).map_err(|e| format!("{e:#}"))
+        })
+        .await;
+    if arrived {
+        let View { read, page, .. } = view;
+        page.clear();
+        if let Some(detail) = read.detail() {
+            page.fill(detail);
+        }
+    }
+    changed | moved
+}
+
+pub(crate) fn breadcrumb<P: Page>(app: &App) -> Vec<String> {
+    let mut parts = vec!["VPC".to_string(), P::TITLE.to_string()];
+    if let Some(view) = &P::state(app).view {
+        parts.push(P::id(&view.source).to_string());
+    }
+    parts
+}
+
+/// The console page of the level on screen.
+pub(crate) fn console_url<P: Page>(app: &App) -> String {
+    let region = &app.aws.config.region;
+    match &P::state(app).view {
+        Some(view) => ConsoleUrl::regional(region, "/vpcconsole/home")
+            .query("region", region)
+            .fragment(format!(
+                "{}{}",
+                P::CONSOLE_PAGE,
+                component(P::id(&view.source))
+            ))
+            .finish(),
+        None => super::console_url_list(region, P::CONSOLE_LIST),
+    }
+}
+
+/// The table on screen, for preferences and sort.
+pub(crate) fn table<P: Page>(app: &App) -> &dyn AnyTable {
+    let state = P::state(app);
+    match &state.view {
+        Some(view) => view.page.table(),
+        None => &state.list,
+    }
+}
+
+pub(crate) fn table_mut<P: Page>(app: &mut App) -> &mut dyn AnyTable {
+    let state = P::state_mut(app);
+    match &mut state.view {
+        Some(view) => view.page.table_mut(),
+        None => &mut state.list,
+    }
+}
+
+/// The list, else the page: the Details pane, the tab ribbon below it, the
+/// second ribbon of a tab with two tables, then the table on screen.
+pub(crate) fn render<P: Page>(frame: &mut Frame, app: &App, area: Rect) {
+    let state = P::state(app);
+    let Some(view) = &state.view else {
+        crate::spec_table::render(
+            frame,
+            app,
+            &state.list,
+            P::LIST_TEXTS,
+            state.inventory.status(),
+            state.inventory.error(),
+            list::style,
+            area,
+        );
+        return;
+    };
+    let status = view.read.status();
+    let header = summary(
+        "Details",
+        P::fields(&view.source, view.read.detail(), status),
+    );
+    let (names, selected) = view.page.tabs();
+    let tabs: Vec<(&str, usize)> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let mut body = frame_detail(frame, header, &tabs, selected, area);
+    if let Some((names, selected)) = view.page.tables() {
+        let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(body);
+        let ribbon: Vec<(&str, usize)> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        crate::ui::render_tabs(frame, parts[0], &ribbon, &selected);
+        body = parts[1];
+    }
+    let section = view.read.detail().and_then(|d| view.page.section_error(d));
+    view.page
+        .render(frame, app, status, view.read.error(), section, body);
+}

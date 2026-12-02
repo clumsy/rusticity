@@ -43,6 +43,7 @@ fn detail() -> SubnetDetail {
             available_ipv4: Some(249),
             network_border_group: "us-east-2".into(),
             route_table: "rtb-main".into(),
+            internet_access: Some(true),
             network_acl: "acl-9".into(),
             ..subnet("subnet-a")
         },
@@ -157,6 +158,7 @@ async fn every_tab_shows_its_fresh_rows() {
     let mut app = entered(Ok(detail())).await;
     let text = screen(&app);
     assert!(text.contains("Route table: rtb-main"), "fresh Details");
+    assert!(text.contains("Internet access: Yes"), "{text}");
     assert!(text.contains("Network border group: us-east-2"));
     assert!(text.contains("Available IPv4 addresses: 249"));
     assert!(text.contains("10.0.0.0/16") && text.contains("local"));

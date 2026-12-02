@@ -67,6 +67,9 @@ pub struct Subnet {
     pub network_border_group: String,
     /// The explicit association, else the VPC main route table.
     pub route_table: String,
+    /// `route_table` has an active route to an internet gateway: a public
+    /// subnet. `None` when no route table was found or read.
+    pub internet_access: Option<bool>,
     pub network_acl: String,
     pub default_for_az: Option<bool>,
     pub map_public_ip: Option<bool>,
@@ -309,7 +312,8 @@ fn resource_arn(partition: &str, region: &str, owner: &str, kind: &str, id: &str
     }
 }
 
-/// The explicit route table of each subnet, else the main one of its VPC.
+/// The explicit route table of each subnet, else the main one of its VPC,
+/// and whether that table routes to an internet gateway.
 fn apply_subnet_route_tables(subnets: &mut [Subnet], routes: &[SdkRouteTable]) {
     for subnet in subnets {
         let explicit = routes.iter().find(|route| {
@@ -324,12 +328,23 @@ fn apply_subnet_route_tables(subnets: &mut [Subnet], routes: &[SdkRouteTable]) {
                     && route.associations().iter().any(|a| a.main() == Some(true))
             })
         };
-        subnet.route_table = explicit
-            .or_else(main)
+        let table = explicit.or_else(main);
+        subnet.route_table = table
             .and_then(|route| route.route_table_id())
             .unwrap_or_default()
             .into();
+        subnet.internet_access = table.map(routes_to_internet_gateway);
     }
+}
+
+/// A public subnet, as the VPC guide defines it: its route table has a route
+/// to an internet gateway. A blackhole route, whose gateway is gone, routes
+/// nowhere; NAT and egress-only internet gateways are not internet gateways.
+fn routes_to_internet_gateway(table: &SdkRouteTable) -> bool {
+    table.routes().iter().any(|route| {
+        route.gateway_id().is_some_and(|id| id.starts_with("igw-"))
+            && route.state() != Some(&aws_sdk_ec2::types::RouteState::Blackhole)
+    })
 }
 
 fn apply_subnet_network_acls(subnets: &mut [Subnet], acls: &[SdkNetworkAcl]) {
@@ -863,6 +878,122 @@ mod subnet_tests {
         assert_eq!(subnets[0].network_acl, "acl-a");
         assert_eq!(subnets[1].network_acl, "acl-a");
         assert_eq!(subnets[2].network_acl, "acl-c");
+    }
+
+    #[test]
+    fn internet_access_is_an_active_route_to_an_internet_gateway() {
+        use aws_sdk_ec2::types::{Route, RouteState};
+        let route = |destination: &str, state: RouteState| {
+            Route::builder()
+                .destination_cidr_block(destination)
+                .state(state)
+        };
+        // One subnet per route table, each associated explicitly.
+        let table = |id: &str, routes: Vec<Route>| {
+            SdkRouteTable::builder()
+                .route_table_id(format!("rtb-{id}"))
+                .vpc_id("vpc-a")
+                .associations(
+                    RouteTableAssociation::builder()
+                        .subnet_id(format!("subnet-{id}"))
+                        .build(),
+                )
+                .set_routes(Some(routes))
+                .build()
+        };
+        let local = || {
+            route("10.0.0.0/16", RouteState::Active)
+                .gateway_id("local")
+                .build()
+        };
+        let routes = [
+            table(
+                "public",
+                vec![
+                    local(),
+                    route("0.0.0.0/0", RouteState::Active)
+                        .gateway_id("igw-1")
+                        .build(),
+                ],
+            ),
+            table(
+                "ipv6-public",
+                vec![
+                    local(),
+                    Route::builder()
+                        .destination_ipv6_cidr_block("::/0")
+                        .gateway_id("igw-1")
+                        .state(RouteState::Active)
+                        .build(),
+                ],
+            ),
+            table(
+                "nat",
+                vec![
+                    local(),
+                    route("0.0.0.0/0", RouteState::Active)
+                        .nat_gateway_id("nat-1")
+                        .build(),
+                ],
+            ),
+            table(
+                "egress-only",
+                vec![
+                    local(),
+                    Route::builder()
+                        .destination_ipv6_cidr_block("::/0")
+                        .egress_only_internet_gateway_id("eigw-1")
+                        .state(RouteState::Active)
+                        .build(),
+                ],
+            ),
+            table(
+                "blackhole",
+                vec![
+                    local(),
+                    route("0.0.0.0/0", RouteState::Blackhole)
+                        .gateway_id("igw-gone")
+                        .build(),
+                ],
+            ),
+            table("local", vec![local()]),
+        ];
+        let ids = [
+            "public",
+            "ipv6-public",
+            "nat",
+            "egress-only",
+            "blackhole",
+            "local",
+        ];
+        let mut subnets: Vec<Subnet> = ids
+            .iter()
+            .map(|id| Subnet {
+                subnet_id: format!("subnet-{id}"),
+                vpc_id: "vpc-a".into(),
+                ..Default::default()
+            })
+            .collect();
+        subnets.push(Subnet {
+            subnet_id: "subnet-no-table".into(),
+            vpc_id: "vpc-missing".into(),
+            ..Default::default()
+        });
+        apply_subnet_route_tables(&mut subnets, &routes);
+        let access: Vec<_> = subnets.iter().map(|s| s.internet_access).collect();
+        assert_eq!(
+            access,
+            [
+                Some(true),
+                Some(true),
+                Some(false),
+                Some(false),
+                Some(false),
+                Some(false),
+                None,
+            ],
+            "{ids:?} and a subnet with no route table"
+        );
     }
 
     #[test]

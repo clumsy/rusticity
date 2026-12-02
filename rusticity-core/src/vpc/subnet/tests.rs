@@ -90,6 +90,11 @@ async fn the_page_reads_the_subnet_its_route_table_acl_and_tags() {
         .unwrap();
     assert_eq!(detail.subnet.name, "web-a");
     assert_eq!(detail.subnet.route_table, "rtb-main", "the main table");
+    assert_eq!(
+        detail.subnet.internet_access,
+        Some(false),
+        "only another table routes to the internet gateway"
+    );
     assert_eq!(detail.subnet.network_acl, "acl-1");
     assert_eq!(detail.subnet.network_border_group, "us-east-1");
     let routes = detail.routes.unwrap();
@@ -164,6 +169,7 @@ async fn a_denied_related_read_marks_only_what_it_fills() {
     .await
     .unwrap();
     assert_eq!(detail.subnet.route_table, "Unavailable");
+    assert_eq!(detail.subnet.internet_access, None, "not read");
     assert_eq!(detail.subnet.network_acl, "Unavailable");
     assert!(detail.routes.unwrap_err().contains("denied"));
     assert!(detail.inbound.is_err() && detail.outbound.is_err());

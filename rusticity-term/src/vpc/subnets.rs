@@ -29,6 +29,16 @@ use rusticity_core::{
     VpcClient,
 };
 
+/// `Yes` for a public subnet, `No` for a private one, as the console shows
+/// it; unknown while its route table is.
+fn internet_access(s: &Subnet) -> String {
+    if s.route_table == "Unavailable" {
+        "Unavailable".into()
+    } else {
+        yes_no(s.internet_access)
+    }
+}
+
 /// The console columns, in console order. Name is not one; the filter
 /// matches it, as in the VPC list.
 pub(crate) const COLUMNS: Spec<Subnet> = &[
@@ -54,6 +64,7 @@ pub(crate) const COLUMNS: Spec<Subnet> = &[
     ("Availability Zone", |s| s.availability_zone.clone()),
     ("Network border group", |s| s.network_border_group.clone()),
     ("Route table", |s| s.route_table.clone()),
+    ("Internet access", internet_access),
     ("Network ACL", |s| s.network_acl.clone()),
     ("Default subnet", |s| yes_no(s.default_for_az)),
     ("Auto-assign public IPv4 address", |s| {
@@ -81,6 +92,7 @@ const VISIBLE: &[&str] = &[
     "Available IPv4 addresses",
     "Availability Zone",
     "Route table",
+    "Internet access",
     "Network ACL",
     "Default subnet",
 ];

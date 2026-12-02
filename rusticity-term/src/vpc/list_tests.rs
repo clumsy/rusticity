@@ -140,6 +140,7 @@ fn subnets_show_console_columns_ordered_by_subnet_id() {
         "Available IPv4 addresses",
         "Availability Zone",
         "Route table",
+        "Internet access",
         "Network ACL",
         "Default subnet",
     ] {
@@ -152,6 +153,36 @@ fn subnets_show_console_columns_ordered_by_subnet_id() {
         assert!(text.contains(cell), "{cell}");
     }
     assert_eq!(subnet_ids(&app), ["subnet-a", "subnet-b"]);
+}
+
+#[test]
+fn internet_access_says_whether_the_subnet_is_public() {
+    let mut app = app(Service::VpcSubnets);
+    let rows = &mut app.subnets_state.list.rows.items;
+    rows[1].internet_access = Some(true); // subnet-a, the first row
+    rows[0].internet_access = Some(false);
+    let cell = |app: &App, row: usize| {
+        let s = app.subnets_state.list.filtered()[row];
+        let (_, value) = subnets::COLUMNS
+            .iter()
+            .find(|(id, _)| *id == "Internet access")
+            .unwrap();
+        value(s)
+    };
+    assert_eq!((cell(&app, 0), cell(&app, 1)), ("Yes".into(), "No".into()));
+    let text = screen(&app);
+    assert!(text.contains("Internet access"), "{text}");
+
+    // A failed route table read leaves it unknown, never No.
+    for row in &mut app.subnets_state.list.rows.items {
+        row.route_table = "Unavailable".into();
+        row.internet_access = None;
+    }
+    assert_eq!(cell(&app, 0), "Unavailable");
+    assert_eq!(
+        super::list::style("Unavailable").fg,
+        Some(ratatui::style::Color::Yellow)
+    );
 }
 
 #[test]
@@ -177,6 +208,7 @@ fn every_subnet_column_is_in_preferences_and_expanding_shows_all_fields() {
             "Availability Zone",
             "Network border group",
             "Route table",
+            "Internet access",
             "Network ACL",
             "Default subnet",
             "Auto-assign public IPv4 address",

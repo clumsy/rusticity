@@ -88,6 +88,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
+        Service::VpcElasticIps => Ok(Some(view("ec2 describe-addresses", json!({}), None, None))),
         Service::VpcNetworkAcls => Ok(Some(view(
             "ec2 describe-network-acls",
             json!({}),

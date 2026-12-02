@@ -115,7 +115,8 @@ fn the_lists_follow_the_vpc_console_navigation_in_the_picker() {
     let vpcs = at("VPC › VPCs");
     assert_eq!(at("VPC › Route tables"), vpcs + 2);
     assert_eq!(at("VPC › Internet gateways"), vpcs + 3);
-    assert_eq!(at("VPC › NAT gateways"), vpcs + 4);
+    // Elastic IPs come between them, as in the console.
+    assert_eq!(at("VPC › NAT gateways"), vpcs + 5);
     assert_eq!(Service::VpcRouteTables.name(), "VPC › Route tables");
     assert_eq!(
         Service::VpcInternetGateways.name(),

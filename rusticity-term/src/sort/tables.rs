@@ -347,6 +347,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcSecurityGroups => spec_dyn(crate::vpc::security_groups::table(app)),
         Service::VpcRouteTables => spec_dyn(crate::vpc::route_tables::table(app)),
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
+        Service::VpcElasticIps => spec_dyn(&app.elastic_ips_state.list),
         Service::VpcNatGateways => spec_dyn(crate::vpc::nat_gateways::table(app)),
         Service::VpcNetworkAcls => spec_dyn(&app.network_acls_state.list),
         Service::ResourceExplorerResources => spec_dyn(&app.resource_explorer_state.list),
@@ -502,6 +503,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcSecurityGroups
         | Service::VpcRouteTables
         | Service::VpcInternetGateways
+        | Service::VpcElasticIps
         | Service::VpcNatGateways
         | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => {
@@ -511,6 +513,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcSubnets => Some(crate::vpc::subnets::table_mut(app)),
                 Service::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
+                Service::VpcElasticIps => Some(&mut app.elastic_ips_state.list),
                 Service::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
                 Service::VpcNetworkAcls => Some(&mut app.network_acls_state.list),
                 Service::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),

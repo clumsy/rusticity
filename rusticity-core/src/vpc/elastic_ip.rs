@@ -1,0 +1,115 @@
+//! Elastic IP addresses as the VPC console lists them. Two read-only calls in
+//! parallel: DescribeAddresses (one call, it has no pages) for the addresses
+//! and DescribeAddressesAttribute for their reverse DNS records. Nothing is
+//! changed.
+use super::{name_tag, resource_arn, VpcClient};
+use anyhow::{anyhow, Result};
+use aws_sdk_ec2::types::{Address, AddressAttributeName};
+use std::collections::HashMap;
+use std::time::Duration;
+
+/// Bound on each of the reads.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One Elastic IP address. Empty strings are fields the API did not return.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ElasticIp {
+    /// The `Name` tag; matched by the filter, not a console column.
+    pub name: String,
+    pub public_ip: String,
+    pub allocation_id: String,
+    /// The PTR record, or `Unavailable` when its read failed.
+    pub reverse_dns: String,
+    pub instance_id: String,
+    pub private_ip: String,
+    pub association_id: String,
+    pub network_interface_owner_id: String,
+    pub network_border_group: String,
+    pub arn: String,
+}
+
+impl VpcClient {
+    /// Every Elastic IP address in the Region with its reverse DNS record,
+    /// read-only, sorted by public address. A failed reverse DNS read marks
+    /// that column Unavailable instead of failing the list.
+    pub async fn list_elastic_ips(&self) -> Result<Vec<ElasticIp>> {
+        let client = self.config.ec2_client();
+        let addresses = client.describe_addresses().send();
+        let records = client
+            .describe_addresses_attribute()
+            .attribute(AddressAttributeName::DomainName)
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let (addresses, records) = tokio::join!(
+            tokio::time::timeout(TIMEOUT, addresses),
+            tokio::time::timeout(TIMEOUT, records),
+        );
+        let addresses = addresses.map_err(|_| {
+            anyhow!(
+                "Elastic IP addresses read timed out after {}s",
+                TIMEOUT.as_secs()
+            )
+        })??;
+        let records: Option<HashMap<String, String>> = match records {
+            Ok(Ok(records)) => Some(
+                records
+                    .iter()
+                    .filter_map(|r| {
+                        Some((
+                            r.allocation_id()?.to_string(),
+                            r.ptr_record().unwrap_or_default().to_string(),
+                        ))
+                    })
+                    .collect(),
+            ),
+            Ok(Err(error)) => {
+                tracing::warn!("Elastic IP reverse DNS unavailable: {error}");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("Elastic IP reverse DNS read timed out");
+                None
+            }
+        };
+        let (region, partition) = (&self.config.region, self.partition());
+        let owner = &self.config.account_id;
+        let mut rows: Vec<ElasticIp> = addresses
+            .addresses()
+            .iter()
+            .map(|a| {
+                let mut row = ElasticIp::from_sdk(a, region, partition, owner);
+                row.reverse_dns = match &records {
+                    Some(records) => records.get(&row.allocation_id).cloned().unwrap_or_default(),
+                    None => "Unavailable".into(),
+                };
+                row
+            })
+            .collect();
+        rows.sort_by(|a, b| a.public_ip.cmp(&b.public_ip));
+        Ok(rows)
+    }
+}
+
+impl ElasticIp {
+    fn from_sdk(address: &Address, region: &str, partition: &str, owner: &str) -> Self {
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        let allocation_id = text(address.allocation_id());
+        Self {
+            name: name_tag(address.tags()),
+            public_ip: text(address.public_ip()),
+            reverse_dns: String::new(),
+            instance_id: text(address.instance_id()),
+            private_ip: text(address.private_ip_address()),
+            association_id: text(address.association_id()),
+            network_interface_owner_id: text(address.network_interface_owner_id()),
+            network_border_group: text(address.network_border_group()),
+            arn: resource_arn(partition, region, owner, "elastic-ip", &allocation_id),
+            allocation_id,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

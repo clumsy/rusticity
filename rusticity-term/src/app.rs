@@ -161,6 +161,7 @@ pub struct App {
     pub security_groups_state: crate::vpc::security_groups::State,
     pub route_tables_state: crate::vpc::route_tables::State,
     pub internet_gateways_state: crate::vpc::internet_gateways::State,
+    pub elastic_ips_state: crate::vpc::elastic_ips::State,
     pub nat_gateways_state: crate::vpc::nat_gateways::State,
     pub network_acls_state: crate::vpc::network_acls::State,
     pub resource_explorer_state: crate::resource_explorer::State,
@@ -402,6 +403,7 @@ pub enum Service {
     VpcSecurityGroups,
     VpcRouteTables,
     VpcInternetGateways,
+    VpcElasticIps,
     VpcNatGateways,
     VpcNetworkAcls,
     ResourceExplorerResources,
@@ -443,6 +445,7 @@ impl Service {
             Service::VpcSecurityGroups => "VPC › Security groups",
             Service::VpcRouteTables => "VPC › Route tables",
             Service::VpcInternetGateways => "VPC › Internet gateways",
+            Service::VpcElasticIps => "VPC › Elastic IPs",
             Service::VpcNatGateways => "VPC › NAT gateways",
             Service::VpcNetworkAcls => "VPC › Network ACLs",
             Service::ResourceExplorerResources => "Resource Explorer › Resources",
@@ -701,6 +704,7 @@ impl App {
             security_groups_state: Default::default(),
             route_tables_state: Default::default(),
             internet_gateways_state: Default::default(),
+            elastic_ips_state: Default::default(),
             nat_gateways_state: Default::default(),
             network_acls_state: Default::default(),
             resource_explorer_state: Default::default(),
@@ -1013,6 +1017,7 @@ impl App {
             || crate::vpc::security_groups::handle_action(self, &action)
             || crate::vpc::route_tables::handle_action(self, &action)
             || crate::vpc::internet_gateways::handle_action(self, &action)
+            || crate::vpc::elastic_ips::handle_action(self, &action)
             || crate::vpc::nat_gateways::handle_action(self, &action)
             || crate::vpc::network_acls::handle_action(self, &action)
             || crate::resource_explorer::handle_action(self, &action)
@@ -2948,6 +2953,7 @@ impl App {
             Service::VpcInternetGateways => {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())
             }
+            Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb()),
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
             Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb()),
             Service::ResourceExplorerResources => {
@@ -3057,6 +3063,7 @@ impl App {
             Service::VpcSecurityGroups => crate::vpc::security_groups::console_url(self),
             Service::VpcRouteTables => crate::vpc::route_tables::console_url(self),
             Service::VpcInternetGateways => crate::vpc::internet_gateways::console_url(self),
+            Service::VpcElasticIps => crate::vpc::elastic_ips::console_url(self),
             Service::VpcNatGateways => crate::vpc::nat_gateways::console_url(self),
             Service::VpcNetworkAcls => crate::vpc::network_acls::console_url(self),
             Service::ResourceExplorerResources => crate::resource_explorer::console_url(self),
@@ -4168,6 +4175,7 @@ impl App {
                     "VPC › Security groups" => Service::VpcSecurityGroups,
                     "VPC › Route tables" => Service::VpcRouteTables,
                     "VPC › Internet gateways" => Service::VpcInternetGateways,
+                    "VPC › Elastic IPs" => Service::VpcElasticIps,
                     "VPC › NAT gateways" => Service::VpcNatGateways,
                     "VPC › Network ACLs" => Service::VpcNetworkAcls,
                     "Resource Explorer › Resources" => Service::ResourceExplorerResources,
@@ -5357,6 +5365,7 @@ impl ServicePickerState {
                 "VPC › Subnets",
                 "VPC › Route tables",
                 "VPC › Internet gateways",
+                "VPC › Elastic IPs",
                 "VPC › NAT gateways",
                 "VPC › Network ACLs",
                 "VPC › Security groups",
@@ -5393,6 +5402,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcSecurityGroups" => Some(Service::VpcSecurityGroups),
         "VpcRouteTables" => Some(Service::VpcRouteTables),
         "VpcInternetGateways" => Some(Service::VpcInternetGateways),
+        "VpcElasticIps" => Some(Service::VpcElasticIps),
         "VpcNatGateways" => Some(Service::VpcNatGateways),
         "VpcNetworkAcls" => Some(Service::VpcNetworkAcls),
         "ResourceExplorerResources" => Some(Service::ResourceExplorerResources),

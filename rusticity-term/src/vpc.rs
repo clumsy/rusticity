@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod columns;
+pub mod elastic_ips;
 pub mod internet_gateways;
 pub mod inventory;
 pub(crate) mod list;
@@ -73,6 +74,8 @@ pub fn console_url(region: &str) -> String {
     console_url_list(region, "vpcs:")
 }
 
+#[cfg(test)]
+mod elastic_ip_tests;
 #[cfg(test)]
 mod gateway_tests;
 #[cfg(test)]

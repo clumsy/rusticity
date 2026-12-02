@@ -85,6 +85,7 @@ enum Snapshot {
     VpcSecurityGroups(Box<crate::vpc::security_groups::State>, ViewMode),
     VpcRouteTables(Box<crate::vpc::route_tables::State>, ViewMode),
     VpcInternetGateways(Box<crate::vpc::internet_gateways::State>, ViewMode),
+    VpcElasticIps(Box<crate::vpc::elastic_ips::State>, ViewMode),
     VpcNatGateways(Box<crate::vpc::nat_gateways::State>, ViewMode),
     VpcNetworkAcls(Box<crate::vpc::network_acls::State>, ViewMode),
     ResourceExplorerResources(Box<crate::resource_explorer::State>, ViewMode),
@@ -128,6 +129,7 @@ impl Snapshot {
             Snapshot::VpcSecurityGroups(..) => Service::VpcSecurityGroups,
             Snapshot::VpcRouteTables(..) => Service::VpcRouteTables,
             Snapshot::VpcInternetGateways(..) => Service::VpcInternetGateways,
+            Snapshot::VpcElasticIps(..) => Service::VpcElasticIps,
             Snapshot::VpcNatGateways(..) => Service::VpcNatGateways,
             Snapshot::VpcNetworkAcls(..) => Service::VpcNetworkAcls,
             Snapshot::ResourceExplorerResources(..) => Service::ResourceExplorerResources,
@@ -218,6 +220,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         ),
         Service::VpcInternetGateways => Snapshot::VpcInternetGateways(
             Box::new(std::mem::take(&mut app.internet_gateways_state)),
+            view_mode,
+        ),
+        Service::VpcElasticIps => Snapshot::VpcElasticIps(
+            Box::new(std::mem::take(&mut app.elastic_ips_state)),
             view_mode,
         ),
         Service::VpcNatGateways => Snapshot::VpcNatGateways(
@@ -353,6 +359,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::VpcInternetGateways(s, vm) => {
             app.internet_gateways_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::VpcElasticIps(s, vm) => {
+            app.elastic_ips_state = *s;
             app.view_mode = vm;
         }
         Snapshot::VpcNatGateways(s, vm) => {
@@ -671,6 +681,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcSecurityGroups => crate::vpc::security_groups::request(app),
         Service::VpcRouteTables => crate::vpc::route_tables::request(app),
         Service::VpcInternetGateways => crate::vpc::internet_gateways::request(app),
+        Service::VpcElasticIps => crate::vpc::elastic_ips::request(app),
         Service::VpcNatGateways => crate::vpc::nat_gateways::request(app),
         Service::VpcNetworkAcls => crate::vpc::network_acls::request(app),
         Service::ResourceExplorerResources => crate::resource_explorer::request(app),
@@ -784,6 +795,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcSecurityGroups
             | Service::VpcRouteTables
             | Service::VpcInternetGateways
+            | Service::VpcElasticIps
             | Service::VpcNatGateways
             | Service::VpcNetworkAcls
             | Service::ResourceExplorerResources
@@ -847,6 +859,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcSecurityGroups => app.security_groups_state.load_status(),
         Service::VpcRouteTables => app.route_tables_state.load_status(),
         Service::VpcInternetGateways => app.internet_gateways_state.load_status(),
+        Service::VpcElasticIps => app.elastic_ips_state.load_status(),
         Service::VpcNatGateways => app.nat_gateways_state.load_status(),
         Service::VpcNetworkAcls => app.network_acls_state.load_status(),
         Service::ResourceExplorerResources => app.resource_explorer_state.load_status(),
@@ -888,6 +901,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcSecurityGroups(s, _) => s.load_status(),
         Snapshot::VpcRouteTables(s, _) => s.load_status(),
         Snapshot::VpcInternetGateways(s, _) => s.load_status(),
+        Snapshot::VpcElasticIps(s, _) => s.load_status(),
         Snapshot::VpcNatGateways(s, _) => s.load_status(),
         Snapshot::VpcNetworkAcls(s, _) => s.load_status(),
         Snapshot::ResourceExplorerResources(s, _) => s.load_status(),
@@ -1127,6 +1141,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcSecurityGroups => crate::vpc::security_groups::poll(app).await,
         Service::VpcRouteTables => crate::vpc::route_tables::poll(app).await,
         Service::VpcInternetGateways => crate::vpc::internet_gateways::poll(app).await,
+        Service::VpcElasticIps => crate::vpc::elastic_ips::poll(app).await,
         Service::VpcNatGateways => crate::vpc::nat_gateways::poll(app).await,
         Service::VpcNetworkAcls => crate::vpc::network_acls::poll(app).await,
         Service::ResourceExplorerResources => crate::resource_explorer::poll(app).await,

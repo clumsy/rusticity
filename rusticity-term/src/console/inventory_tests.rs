@@ -175,6 +175,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::VpcSecurityGroups => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#SecurityGroups:"),
         Service::VpcRouteTables => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#RouteTables:"),
         Service::VpcInternetGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#igws:"),
+        Service::VpcElasticIps => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Addresses:"),
         Service::VpcNatGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#NatGateways:"),
         Service::VpcNetworkAcls => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#acls:"),
         Service::ResourceExplorerResources => format!("https://{region}.console.aws.amazon.com/resource-explorer/home?region={region}#/search"),
@@ -231,6 +232,7 @@ impl App {
             Service::VpcInternetGateways => {
                 self.internet_gateways_state.list.rows.selected = selected
             }
+            Service::VpcElasticIps => self.elastic_ips_state.list.rows.selected = selected,
             Service::VpcNatGateways => self.nat_gateways_state.list.rows.selected = selected,
             Service::VpcNetworkAcls => self.network_acls_state.list.rows.selected = selected,
             _ => {}
@@ -587,6 +589,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::VpcSecurityGroups,
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
+        Service::VpcElasticIps,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,
@@ -683,6 +686,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::VpcSecurityGroups,
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
+        Service::VpcElasticIps,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,

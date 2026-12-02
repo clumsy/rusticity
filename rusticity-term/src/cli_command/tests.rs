@@ -286,6 +286,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "ec2",
             "describe-internet-gateways",
         ),
+        (Service::VpcElasticIps, "ec2", "describe-addresses"),
         (Service::VpcNatGateways, "ec2", "describe-nat-gateways"),
         (Service::VpcNetworkAcls, "ec2", "describe-network-acls"),
         (Service::Ec2Instances, "ec2", "describe-instances"),

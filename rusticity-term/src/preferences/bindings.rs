@@ -49,6 +49,7 @@ enum Source {
     VpcSecurityGroups,
     VpcRouteTables,
     VpcInternetGateways,
+    VpcElasticIps,
     VpcNatGateways,
     VpcNetworkAcls,
     ResourceExplorerResources,
@@ -187,6 +188,7 @@ impl Source {
             Service::VpcSecurityGroups => Self::VpcSecurityGroups,
             Service::VpcRouteTables => Self::VpcRouteTables,
             Service::VpcInternetGateways => Self::VpcInternetGateways,
+            Service::VpcElasticIps => Self::VpcElasticIps,
             Service::VpcNatGateways => Self::VpcNatGateways,
             Service::VpcNetworkAcls => Self::VpcNetworkAcls,
             Service::ResourceExplorerResources => Self::ResourceExplorerResources,
@@ -389,6 +391,7 @@ impl Source {
             | Self::VpcSecurityGroups
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
+            | Self::VpcElasticIps
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources => {
@@ -515,6 +518,7 @@ impl Source {
             Self::VpcSecurityGroups => crate::vpc::security_groups::table(app).page_size(),
             Self::VpcRouteTables => crate::vpc::route_tables::table(app).page_size(),
             Self::VpcInternetGateways => app.internet_gateways_state.list.rows.page_size,
+            Self::VpcElasticIps => app.elastic_ips_state.list.rows.page_size,
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
             Self::VpcNetworkAcls => app.network_acls_state.list.rows.page_size,
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
@@ -581,6 +585,7 @@ impl Source {
             | Self::VpcSecurityGroups
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
+            | Self::VpcElasticIps
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources => {
@@ -646,6 +651,7 @@ impl Source {
             | Self::VpcSecurityGroups
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
+            | Self::VpcElasticIps
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources => {
@@ -668,6 +674,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table(app)),
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table(app)),
         Source::VpcInternetGateways => Some(&app.internet_gateways_state.list),
+        Source::VpcElasticIps => Some(&app.elastic_ips_state.list),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::VpcNetworkAcls => Some(&app.network_acls_state.list),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
@@ -682,6 +689,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table_mut(app)),
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
         Source::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
+        Source::VpcElasticIps => Some(&mut app.elastic_ips_state.list),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::VpcNetworkAcls => Some(&mut app.network_acls_state.list),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),

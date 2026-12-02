@@ -409,6 +409,10 @@ async fn copy_console_and_cli_follow_the_query() {
         ("resource-explorer-2 list-resources", serde_json::json!({})),
         "the command is the query on screen, not the typed one"
     );
+    assert!(
+        app.get_console_url().ends_with("#/search"),
+        "Ctrl+O also follows the query on screen, not the typed one"
+    );
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         cli_target(&app),
@@ -417,6 +421,11 @@ async fn copy_console_and_cli_follow_the_query() {
             serde_json::json!({"Filters": {"FilterString": "-tag:none"}})
         ),
         "filters only: listed past 1,000"
+    );
+    assert_eq!(
+        app.get_console_url(),
+        "https://us-east-2.console.aws.amazon.com/resource-explorer/home?region=us-east-2#/search?query=-tag%3Anone",
+        "the default view: no view in the link"
     );
     press(&mut app, KeyCode::Char('i'));
     typed(&mut app, " web");
@@ -466,6 +475,14 @@ async fn the_view_dropdown_lists_the_views_and_searches_in_the_chosen_one() {
         cli_target(&app).1,
         serde_json::json!({"Filters": {"FilterString": "service:ec2"}, "ViewArn": TEAM_VIEW})
     );
+    assert_eq!(
+        app.get_console_url(),
+        format!(
+            "https://us-east-2.console.aws.amazon.com/resource-explorer/home?region=us-east-2#/search?query=service%3Aec2&view={}",
+            crate::console::component(TEAM_VIEW)
+        ),
+        "Ctrl+O opens the chosen view"
+    );
 
     finish(
         &mut app,
@@ -482,6 +499,26 @@ async fn the_view_dropdown_lists_the_views_and_searches_in_the_chosen_one() {
         Some(TEAM_VIEW),
         "Ctrl+R keeps the view"
     );
+}
+
+/// The link the console itself wrote for this search, on a multi-session
+/// host; Rusticity opens the regional host and the console redirects.
+const CONSOLE_LINK: &str = "https://280156627303-ppk6mwbb.resource-explorer.console.aws.amazon.com/resource-explorer/home?region=us-west-2#/search?query=service%3Aec2&view=arn%3Aaws%3Aresource-explorer-2%3Aus-west-2%3A280156627303%3Aview%2Fus-west-2%2F9f23c711-07c6-4906-9a4f-35e0a6398a2a";
+
+#[test]
+fn ctrl_o_writes_the_view_and_query_as_the_console_does() {
+    let mut app = app();
+    app.aws.config.region = "us-west-2".into();
+    let state = &mut app.resource_explorer_state;
+    state.query = "service:ec2".into();
+    state.view = Some(
+        "arn:aws:resource-explorer-2:us-west-2:280156627303:view/us-west-2/9f23c711-07c6-4906-9a4f-35e0a6398a2a"
+            .into(),
+    );
+    let url = console_url(&app);
+    let path = |link: &str| link[link.find("/resource-explorer/home").unwrap()..].to_string();
+    assert_eq!(path(&url), path(CONSOLE_LINK));
+    assert!(url.starts_with("https://us-west-2.console.aws.amazon.com/"));
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ use crate::{
     app::{App, Service},
     async_read::{ReadScope, ReadStatus},
     common::{InputFocus, SortDirection},
-    console::ConsoleUrl,
+    console::{component, ConsoleUrl},
     elb::{keys, DetailRead},
     keymap::{Action, Mode},
     sort::SortOrder,
@@ -354,11 +354,26 @@ pub fn breadcrumb() -> Vec<String> {
     vec!["Resource Explorer".into(), "Resources".into()]
 }
 
+/// The console search page with the query on screen, in the chosen view:
+/// `#/search?query=…&view=…`, as the console writes it. With no view chosen
+/// the console searches the default view, as here.
 pub fn console_url(app: &App) -> String {
     let region = &app.aws.config.region;
+    let state = &app.resource_explorer_state;
+    let mut params = Vec::new();
+    if !state.query.trim().is_empty() {
+        params.push(format!("query={}", component(&state.query)));
+    }
+    if let Some(view) = &state.view {
+        params.push(format!("view={}", component(view)));
+    }
+    let mut route = "/search".to_string();
+    if !params.is_empty() {
+        route = format!("{route}?{}", params.join("&"));
+    }
     ConsoleUrl::regional(region, "/resource-explorer/home")
         .query("region", region)
-        .fragment("/search")
+        .fragment(route)
         .finish()
 }
 

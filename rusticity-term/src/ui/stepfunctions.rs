@@ -142,6 +142,7 @@ pub fn render_state_machines(frame: &mut Frame, app: &App, area: Rect) {
             get_expanded_content: Some(Box::new(|machine| {
                 expanded_from_columns(&expanded_columns, machine)
             })),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         state.load_status(),

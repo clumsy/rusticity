@@ -213,6 +213,7 @@ mod tests {
                                 title: "Topics (1)".into(),
                                 area: f.area(),
                                 get_expanded_content: None,
+                                column_scroll: None,
                                 is_active: true,
                             },
                             status,

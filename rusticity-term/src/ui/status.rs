@@ -708,6 +708,13 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         hints.extend(last_hint("q", "quit"));
         hints
     };
+    // Any table on screen that is wider than the screen.
+    if app.mode == Mode::Normal && app.column_scroll.scrolls() {
+        let mut columns = first_hint("⇧←→", "columns");
+        columns.push(Span::raw(" "));
+        columns.extend(help);
+        help = columns;
+    }
     if app.mode == Mode::Normal
         && !(crate::ecr::scan::active(app) && app.ecr_state.scan.view.is_some())
         && crate::finder::State::related_available(app)

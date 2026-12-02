@@ -168,6 +168,7 @@ pub fn render_repository_list(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|repo: &EcrRepository| {
             expanded_from_columns(&columns, repo)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -222,6 +223,7 @@ pub fn render_images(frame: &mut Frame, app: &App, area: Rect) {
             title: format_title(&format!("Images ({})", view.total_items)),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|image| expanded_from_columns(&columns, image))),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode != Mode::FilterInput,
         },
     );

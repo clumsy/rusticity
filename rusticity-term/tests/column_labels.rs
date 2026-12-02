@@ -203,6 +203,7 @@ fn custom_labels_survive_repeated_table_and_expanded_row_rendering() {
                             expanded_from_columns(&columns, item)
                         })),
                         is_active: true,
+                        column_scroll: None,
                     },
                 )
             })

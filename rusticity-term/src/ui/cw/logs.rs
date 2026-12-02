@@ -313,6 +313,7 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|group: &LogGroup| {
             expanded_from_columns(&columns, group)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -560,6 +561,7 @@ fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_sty
         get_expanded_content: Some(Box::new(|stream: &LogStream| {
             expanded_from_columns(&columns, stream)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: border_style.fg == Some(Color::Green)
             && (app.mode != Mode::FilterInput
                 || app.log_groups_state.input_focus != InputFocus::Filter),
@@ -1070,6 +1072,7 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
         title: format_title(&format!("Tags ({})", filtered_count)),
         area: chunks[1],
         get_expanded_content: None,
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode == Mode::Normal,
     };
 

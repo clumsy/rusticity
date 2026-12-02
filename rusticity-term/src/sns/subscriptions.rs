@@ -309,6 +309,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             title: ui::format_title(&format!("Subscriptions ({})", view.total_items)),
             area: sections[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         state.read_status(),

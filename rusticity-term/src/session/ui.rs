@@ -85,6 +85,7 @@ pub fn render_session_picker(
         title: "Sessions".to_string(),
         area: chunks[1],
         get_expanded_content: None,
+        column_scroll: None,
         is_active: true,
     };
 

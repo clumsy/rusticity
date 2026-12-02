@@ -217,6 +217,7 @@ pub fn render_keys(frame: &mut Frame, app: &App, area: Rect) {
         title,
         area: chunks[2],
         get_expanded_content: Some(Box::new(|k: &KmsKey| expanded_from_columns(&columns, k))),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
 

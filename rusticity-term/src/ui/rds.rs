@@ -148,6 +148,7 @@ pub fn render_instances(frame: &mut Frame, app: &App, area: Rect) {
             get_expanded_content: Some(Box::new(|instance| {
                 expanded_from_columns(&columns, instance)
             })),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         state.inventory.status(),

@@ -111,6 +111,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             ),
             area: chunks[1],
             get_expanded_content: None,
+            column_scroll: None,
             is_active: finder.focus == Focus::Table,
         },
     );

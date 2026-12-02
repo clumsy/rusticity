@@ -1,4 +1,6 @@
 mod owned_column;
+#[cfg(test)]
+mod scroll_tests;
 pub use owned_column::OwnedColumn;
 use ratatui::{prelude::*, widgets::*};
 
@@ -90,6 +92,9 @@ pub struct TableConfig<'a, T> {
     pub area: Rect,
     pub get_expanded_content: Option<ExpandedContentFn<'a, T>>,
     pub is_active: bool,
+    /// Scrolls the columns of a table wider than the screen; None keeps
+    /// every column on screen (popups).
+    pub column_scroll: Option<&'a ColumnScroll>,
 }
 
 pub fn format_header_cell(name: &str, column_index: usize) -> String {
@@ -154,54 +159,282 @@ pub fn expanded_from_columns<T>(columns: &[Box<dyn Column<T>>], item: &T) -> Vec
         .collect()
 }
 
-fn formatted_column_header(
-    name: &str,
-    index: usize,
-    sort_column: &str,
-    direction: SortDirection,
-) -> String {
-    let name = if !sort_column.is_empty() && sort_column == name {
-        format!(
-            "{} {}",
-            name,
-            if direction == SortDirection::Asc {
-                "↑"
-            } else {
-                "↓"
-            }
-        )
-    } else {
-        name.to_string()
-    };
-    format_header_cell(&name, index)
+/// Sideways scroll for a table wider than the screen: the first column
+/// stays, whole columns after it move with Shift+Left/Right. The app keeps
+/// one for the table in focus.
+#[derive(Debug, Default, Clone)]
+pub struct ColumnScroll {
+    /// Columns after the first scrolled off to the left.
+    offset: std::cell::Cell<usize>,
+    /// The largest useful offset, as this frame measured it: 0 while every
+    /// column fits or no table took the scroll.
+    max: std::cell::Cell<usize>,
+    /// The columns the offset belongs to: a table with other columns starts
+    /// at its first columns.
+    owner: std::cell::Cell<u64>,
 }
 
+impl ColumnScroll {
+    /// Shift+Left: one column back toward the first.
+    pub fn left(&self) {
+        self.offset
+            .set(self.offset.get().min(self.max.get()).saturating_sub(1));
+    }
+
+    /// Shift+Right: one more column, up to the last.
+    pub fn right(&self) {
+        self.offset.set((self.offset.get() + 1).min(self.max.get()));
+    }
+
+    /// The table on screen has columns it cannot show at once.
+    pub fn scrolls(&self) -> bool {
+        self.max.get() > 0
+    }
+
+    /// Before a frame: no table measured yet.
+    pub fn begin_frame(&self) {
+        self.max.set(0);
+    }
+
+    /// Back to the first columns, as in another tab.
+    pub fn reset(&self) {
+        self.offset.set(0);
+    }
+
+    /// The offset for the table with the `owner` columns, or None while
+    /// another table holds the scroll. The focused table takes it over, so
+    /// a new table starts at its first columns; an unfocused one (its filter
+    /// being typed) keeps its place.
+    fn claim(&self, owner: u64, active: bool) -> Option<usize> {
+        if active && self.owner.get() != owner {
+            self.owner.set(owner);
+            self.offset.set(0);
+        }
+        (self.owner.get() == owner).then_some(self.offset.get())
+    }
+}
+
+/// A column on screen. `«` before its name marks columns hidden on its
+/// left, `»` after it marks columns hidden on its right.
+struct Shown<'c, T> {
+    column: &'c dyn Column<T>,
+    left: bool,
+    right: bool,
+    /// The cells left for a scrolled column wider than the rest of the
+    /// screen: its name is shortened so both marks stay in view.
+    cap: Option<u16>,
+}
+
+impl<'c, T> Shown<'c, T> {
+    fn unmarked(column: &'c dyn Column<T>) -> Self {
+        Self {
+            column,
+            left: false,
+            right: false,
+            cap: None,
+        }
+    }
+
+    /// The header at `index`, with the sort arrow on the sorted column.
+    fn header(&self, index: usize, sort_column: &str, direction: SortDirection) -> String {
+        let name = self.column.name();
+        let arrow = if sort_column.is_empty() || sort_column != name.as_ref() {
+            ""
+        } else if direction == SortDirection::Asc {
+            " ↑"
+        } else {
+            " ↓"
+        };
+        let left = if self.left { "« " } else { "" };
+        let right = if self.right { " »" } else { "" };
+        let header = |name: &str| format_header_cell(&format!("{left}{name}{arrow}{right}"), index);
+        let fits = |text: &str| {
+            self.cap
+                .is_none_or(|cap| Line::raw(text).width() <= cap as usize)
+        };
+        let full = header(&name);
+        if fits(&full) {
+            return full;
+        }
+        let mut short = name.to_string();
+        loop {
+            short.pop();
+            let text = header(&format!("{short}…"));
+            if short.is_empty() || fits(&text) {
+                return text;
+            }
+        }
+    }
+
+    /// The width a fit-content column takes: its header, or its widest row
+    /// on screen (with the two-cell prefix) up to its cap, whichever is wider.
+    fn fitted_width(
+        &self,
+        index: usize,
+        items: &[&T],
+        sort_column: &str,
+        direction: SortDirection,
+    ) -> u16 {
+        let header_width = Line::raw(self.header(index, sort_column, direction)).width();
+        let data_width = items
+            .iter()
+            .map(|item| {
+                Line::raw(self.column.render(item).0)
+                    .width()
+                    .saturating_add(2)
+            })
+            .max()
+            .unwrap_or(0);
+        let width = header_width.max(data_width.min(self.column.width() as usize));
+        width.min(u16::MAX as usize) as u16
+    }
+
+    /// The width of a column that has not opted into fitting: its declared
+    /// width, or its header without the sort arrow when that is wider.
+    fn fixed_width(&self, index: usize) -> u16 {
+        let header_width = self.header(index, "", SortDirection::Asc).chars().count() as u16;
+        self.column.width().max(header_width)
+    }
+
+    /// The cells the column takes before any column stretches.
+    fn natural_width(
+        &self,
+        index: usize,
+        items: &[&T],
+        sort_column: &str,
+        direction: SortDirection,
+    ) -> usize {
+        if self.column.fit_content() {
+            self.fitted_width(index, items, sort_column, direction) as usize
+        } else {
+            self.fixed_width(index) as usize
+        }
+    }
+}
+
+/// Tells one column set from another, so the scroll restarts on a new table.
+fn fingerprint<T>(columns: &[&dyn Column<T>]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for column in columns {
+        column.name().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The columns that fit the table: every column when they all fit, else the
+/// first one, then whole columns from the scroll offset on, leaving room for
+/// the marks. A table without a scroll shows every column, as before.
+fn visible_columns<'a, T>(config: &TableConfig<'a, T>) -> Vec<Shown<'a, T>> {
+    let columns: Vec<&'a dyn Column<T>> = config.columns.iter().map(|c| c.as_ref()).collect();
+    let all = |columns: &[&'a dyn Column<T>]| columns.iter().map(|&c| Shown::unmarked(c)).collect();
+    let Some(scroll) = config.column_scroll else {
+        return all(&columns);
+    };
+    let claimed = scroll.claim(fingerprint(&columns), config.is_active);
+    let (sort_column, direction) = (config.sort_column, config.sort_direction);
+    let widths: Vec<usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(index, &column)| {
+            Shown::unmarked(column).natural_width(index, &config.items, sort_column, direction)
+        })
+        .collect();
+    let count = columns.len();
+    // One cell of spacing between columns.
+    let total =
+        |set: &[usize]| set.iter().map(|&i| widths[i]).sum::<usize>() + set.len().saturating_sub(1);
+    // The border takes one cell on each side.
+    let width = config.area.width.saturating_sub(2) as usize;
+    if count < 2 || total(&(0..count).collect::<Vec<_>>()) <= width {
+        if claimed.is_some() {
+            scroll.max.set(0);
+        }
+        return all(&columns);
+    }
+    // Room for the two marks.
+    let room = width.saturating_sub(4);
+    let tail_fits = |offset: usize| {
+        let set: Vec<usize> = std::iter::once(0).chain(offset + 1..count).collect();
+        total(&set) <= room
+    };
+    let max = (0..count - 1).find(|&o| tail_fits(o)).unwrap_or(count - 2);
+    let offset = match claimed {
+        Some(offset) => {
+            scroll.max.set(max);
+            offset.min(max)
+        }
+        None => 0,
+    };
+    let mut shown = vec![0, offset + 1];
+    for index in offset + 2..count {
+        shown.push(index);
+        if total(&shown) > room {
+            shown.pop();
+            break;
+        }
+    }
+    let last = shown[shown.len() - 1];
+    // Only one scrolled column shows and it is too wide: it takes the rest
+    // of the row, marks included, rather than pushing them out of view. It
+    // keeps at least `SCROLLED` cells, shortening the first column if need be.
+    const SCROLLED: usize = 12;
+    let caps = (total(&shown) > room).then(|| {
+        let first = widths[0].min(width.saturating_sub(1 + SCROLLED));
+        let to_u16 = |cells: usize| cells.min(u16::MAX as usize) as u16;
+        (
+            (first < widths[0]).then(|| to_u16(first)),
+            to_u16(width.saturating_sub(first + 1)),
+        )
+    });
+    shown
+        .into_iter()
+        .map(|index| Shown {
+            column: columns[index],
+            left: offset > 0 && index == offset + 1,
+            right: last + 1 < count && index == last,
+            cap: caps.and_then(|(first, scrolled)| match index {
+                0 => first,
+                _ => Some(scrolled),
+            }),
+        })
+        .collect()
+}
+
+#[cfg(test)]
 fn column_constraints<T>(
     columns: &[Box<dyn Column<T>>],
     items: &[&T],
     sort_column: &str,
     direction: SortDirection,
 ) -> Vec<Constraint> {
+    let shown: Vec<_> = columns
+        .iter()
+        .map(|c| Shown::unmarked(c.as_ref()))
+        .collect();
+    shown_constraints(&shown, items, sort_column, direction)
+}
+
+fn shown_constraints<T>(
+    columns: &[Shown<'_, T>],
+    items: &[&T],
+    sort_column: &str,
+    direction: SortDirection,
+) -> Vec<Constraint> {
     let stretch_width = columns
         .iter()
-        .filter(|c| !c.fit_content())
-        .map(|c| c.width())
+        .filter(|c| !c.column.fit_content())
+        .map(|c| c.column.width())
         .max();
     let last = columns.len().saturating_sub(1);
     columns
         .iter()
         .enumerate()
-        .map(|(index, column)| {
-            if column.fit_content() {
-                let header = formatted_column_header(&column.name(), index, sort_column, direction);
-                let header_width = Line::raw(header).width();
-                let data_width = items
-                    .iter()
-                    .map(|item| Line::raw(column.render(item).0).width().saturating_add(2))
-                    .max()
-                    .unwrap_or(0);
-                let width = header_width.max(data_width.min(column.width() as usize));
-                let width = width.min(u16::MAX as usize) as u16;
+        .map(|(index, shown)| {
+            if let Some(cap) = shown.cap {
+                Constraint::Length(cap)
+            } else if shown.column.fit_content() {
+                let width = shown.fitted_width(index, items, sort_column, direction);
                 // With no auto-fill column, the last one takes the rest of the
                 // row: its text is left aligned, so the extra space trails it.
                 if stretch_width.is_none() && index == last {
@@ -209,12 +442,11 @@ fn column_constraints<T>(
                 } else {
                     Constraint::Length(width)
                 }
-            } else if Some(column.width()) == stretch_width {
+            } else if Some(shown.column.width()) == stretch_width {
                 Constraint::Fill(1)
             } else {
                 // Preserve existing layouts for columns that have not opted in.
-                let header_width = format_header_cell(&column.name(), index).chars().count() as u16;
-                Constraint::Length(column.width().max(header_width))
+                Constraint::Length(shown.fixed_width(index))
             }
         })
         .collect()
@@ -233,15 +465,12 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         Style::default()
     };
 
+    let shown = visible_columns(&config);
+
     // Headers with sort indicators
-    let header_cells = config.columns.iter().enumerate().map(|(index, column)| {
-        Cell::from(formatted_column_header(
-            &column.name(),
-            index,
-            config.sort_column,
-            config.sort_direction,
-        ))
-        .style(Style::default().add_modifier(Modifier::BOLD))
+    let header_cells = shown.iter().enumerate().map(|(index, column)| {
+        Cell::from(column.header(index, config.sort_column, config.sort_direction))
+            .style(Style::default().add_modifier(Modifier::BOLD))
     });
     let header = Row::new(header_cells)
         .style(Style::default().bg(Color::White).fg(Color::Black))
@@ -254,12 +483,11 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         let mut rows = Vec::new();
 
         // Main row
-        let cells: Vec<Cell> = config
-            .columns
+        let cells: Vec<Cell> = shown
             .iter()
             .enumerate()
-            .map(|(i, col)| {
-                let (mut content, style) = col.render(item);
+            .map(|(i, shown)| {
+                let (mut content, style) = shown.column.render(item);
 
                 // Add expansion indicator to first column only
                 if i == 0 {
@@ -342,8 +570,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
             if let Some(ref get_content) = config.get_expanded_content {
                 let styled_lines = get_content(item);
                 for _ in 0..styled_lines.len() {
-                    let empty_cells: Vec<Cell> =
-                        (0..config.columns.len()).map(|_| Cell::from("")).collect();
+                    let empty_cells: Vec<Cell> = (0..shown.len()).map(|_| Cell::from("")).collect();
                     // Use usize::MAX as a sentinel meaning "placeholder, not selectable"
                     table_row_to_item_idx.push(usize::MAX);
                     rows.push(Row::new(empty_cells).height(1));
@@ -365,8 +592,8 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         }
     }
 
-    let widths = column_constraints(
-        config.columns,
+    let widths = shown_constraints(
+        &shown,
         &config.items,
         config.sort_column,
         config.sort_direction,
@@ -755,6 +982,7 @@ mod tests {
                     ("f2: v2".to_string(), ratatui::style::Style::default()),
                 ]
             })),
+            column_scroll: None,
             is_active: true,
         };
 

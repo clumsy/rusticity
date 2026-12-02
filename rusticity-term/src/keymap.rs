@@ -74,6 +74,12 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Char('c') => Some(Action::OpenCalendar),
             KeyCode::Down => Some(Action::NextItem),
             KeyCode::Up => Some(Action::PrevItem),
+            KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                Some(Action::ScrollColumnsRight)
+            }
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                Some(Action::ScrollColumnsLeft)
+            }
             KeyCode::Right => Some(Action::ExpandRow),
             KeyCode::Left => Some(Action::CollapseRow),
             KeyCode::Tab => Some(Action::NextDetailTab),
@@ -368,6 +374,9 @@ pub enum Action {
     PrevPane,
     CollapseRow,
     ExpandRow,
+    /// Shift+Left/Right: show the columns left or right of the screen.
+    ScrollColumnsLeft,
+    ScrollColumnsRight,
     Select,
     OpenSpaceMenu,
     CloseMenu,

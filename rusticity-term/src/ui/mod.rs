@@ -509,6 +509,8 @@ fn render_radio_item(label: &str, is_selected: bool, indent: bool) -> (ListItem<
 }
 
 pub fn render(frame: &mut Frame, app: &App) {
+    // The table in focus measures its columns again below.
+    app.column_scroll.begin_frame();
     let area = frame.area();
 
     // Always show tabs row (with profile info), optionally show top bar for breadcrumbs
@@ -772,6 +774,7 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
                         .map(|s| s.as_ref())
                         .collect::<Vec<_>>(),
                     app.mode,
+                    &app.column_scroll,
                 );
             }
         }
@@ -1270,6 +1273,7 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
                         .map(|s| s.as_ref())
                         .collect::<Vec<_>>(),
                     app.mode,
+                    &app.column_scroll,
                 );
             }
         }
@@ -1390,6 +1394,10 @@ fn render_help_modal(frame: &mut Frame, area: Rect) {
         Line::from(vec![
             Span::styled("←→ ", red_text()),
             Span::raw("  Arrow left/right"),
+        ]),
+        Line::from(vec![
+            Span::styled("⇧←→", red_text()),
+            Span::raw("  Shift+left/right (scroll columns of a wide table)"),
         ]),
         Line::from(""),
         Line::from(vec![

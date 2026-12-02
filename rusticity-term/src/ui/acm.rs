@@ -134,6 +134,7 @@ pub fn render_certificates(frame: &mut Frame, app: &App, area: Rect) {
             title: format_title(&format!("Certificates ({})", view.total_items)),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|cert| expanded_from_columns(&expanded, cert))),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         state.load_status(),

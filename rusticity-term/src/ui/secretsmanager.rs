@@ -151,6 +151,7 @@ pub fn render_secrets(frame: &mut Frame, app: &App, area: Rect) {
             title: format_title(&format!("Secrets ({})", view.total_items)),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         state.inventory.status(),

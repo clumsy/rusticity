@@ -466,6 +466,7 @@ fn render_access_points_tab(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|ap: &EfsAccessPoint| {
             expanded_from_columns(&columns, ap)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     let state = &app.efs_state;
@@ -517,6 +518,7 @@ fn render_network_tab(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|mt: &EfsMountTarget| {
             expanded_from_columns(&columns, mt)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     let state = &app.efs_state;
@@ -764,6 +766,7 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|fs: &EfsFileSystem| {
             expanded_from_columns(&columns, fs)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
 

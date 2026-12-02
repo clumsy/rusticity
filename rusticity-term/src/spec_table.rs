@@ -478,6 +478,7 @@ pub(crate) fn render<T: 'static>(
                     .collect()
             })),
             is_active: app.mode == Mode::Normal,
+            column_scroll: Some(&app.column_scroll),
         },
         status,
         texts.title,

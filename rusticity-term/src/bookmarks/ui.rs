@@ -115,6 +115,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                     ),
                 ]
             })),
+            column_scroll: None,
             is_active: !state.filtering,
         },
     );

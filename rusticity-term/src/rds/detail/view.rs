@@ -639,6 +639,7 @@ fn render_slot(
                     .map(|((name, _), cell)| (format!("{name}: {}", value(cell)), Style::default()))
                     .collect()
             })),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         status,

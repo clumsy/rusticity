@@ -691,6 +691,7 @@ fn render_indexes_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         title: format_title(&format!("Indexes ({})", rows.len())),
         area,
         get_expanded_content: Some(Box::new(|i: &DdbIndex| expanded_from_columns(&columns, i))),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     render_table(frame, config);
@@ -769,6 +770,7 @@ fn render_global_tables_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Re
         get_expanded_content: Some(Box::new(|r: &DdbReplica| {
             expanded_from_columns(&columns, r)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     render_table(frame, config);
@@ -892,6 +894,7 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area,
         get_expanded_content: Some(Box::new(|b: &DdbBackup| expanded_from_columns(&columns, b))),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     render_table(frame, config);
@@ -1237,6 +1240,7 @@ fn render_items_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         title: format_title(&t.name),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|i: &DdbItem| expanded_from_columns(&columns, i))),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     render_table(frame, config);
@@ -1354,6 +1358,7 @@ pub fn render_tables_list(frame: &mut Frame, app: &App, area: Rect) {
         title,
         area: chunks[1],
         get_expanded_content: Some(Box::new(|t: &DdbTable| expanded_from_columns(&columns, t))),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
 

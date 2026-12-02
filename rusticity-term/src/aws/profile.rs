@@ -186,6 +186,7 @@ pub fn render_profile_picker(
         title: format_title("Profiles (^R to fetch accounts)"),
         area: chunks[1],
         get_expanded_content: None,
+        column_scroll: None,
         is_active: true,
     };
 

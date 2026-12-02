@@ -609,6 +609,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             title: ui::format_title(&format!("Executions ({})", view.total_items)),
             area: sections[1],
             get_expanded_content: Some(Box::new(|e| expanded_from_columns(&expanded, e))),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode == Mode::Normal,
         },
         state.read_status(),

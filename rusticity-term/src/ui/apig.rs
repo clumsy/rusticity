@@ -153,6 +153,7 @@ pub fn render_apis(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|api: &RestApi| {
             expanded_from_columns(&columns, api)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 

@@ -120,7 +120,9 @@ AWS_PROFILE=your-profile AWS_DEFAULT_REGION=your-region rusticity
 ```
 
 Use the status bar for shortcuts available in the current view, and press `?`
-for keyboard help. Press `Space`, then `f` to find resources across services,
+for keyboard help. When a table is wider than the screen, `Shift+Left` and
+`Shift+Right` scroll its columns; the first column stays, and `«`/`»` mark
+hidden columns. Press `Space`, then `f` to find resources across services,
 or `Ctrl+L` on a resource to explore related resources where supported.
 Press `Ctrl+Y` in a service view or on a focused finder result to copy a read-only AWS CLI
 command for your active profile and Region; it is never executed automatically.

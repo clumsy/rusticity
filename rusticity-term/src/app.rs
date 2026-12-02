@@ -251,6 +251,8 @@ pub struct App {
     pub error_message: Option<String>,
     pub error_scroll: usize,
     pub page_input: String,
+    /// Sideways scroll of the table in focus when it is wider than the screen.
+    pub column_scroll: crate::ui::table::ColumnScroll,
     pub calendar_date: Option<time::Date>,
     pub calendar_selecting: CalendarField,
     pub cursor_pos: usize,
@@ -884,6 +886,7 @@ impl App {
             error_message: None,
             error_scroll: 0,
             page_input: String::new(),
+            column_scroll: Default::default(),
             calendar_date: None,
             calendar_selecting: CalendarField::StartDate,
             cursor_pos: 0,
@@ -965,6 +968,7 @@ impl App {
     /// reset never mutates the previously-visible tab's parked state.
     pub fn handle_action(&mut self, action: Action) {
         crate::tab_runtime::sync_active(self);
+        let tab = (self.current_tab, self.tabs.len());
         // Clear managed rows up front on a root Refresh/Retry so the frame does
         // not briefly show stale data. Non-managed / non-root actions fall
         // through untouched.
@@ -974,9 +978,19 @@ impl App {
             self.handle_action_inner(action);
         }
         crate::tab_runtime::sync_active(self);
+        // Another tab starts at its first columns.
+        if (self.current_tab, self.tabs.len()) != tab {
+            self.column_scroll.reset();
+        }
     }
 
     fn handle_action_inner(&mut self, action: Action) {
+        // Every table on screen scrolls its columns the same way.
+        match action {
+            Action::ScrollColumnsLeft => return self.column_scroll.left(),
+            Action::ScrollColumnsRight => return self.column_scroll.right(),
+            _ => {}
+        }
         // Search and sideways scroll in the focused JSON/text viewer.
         if crate::text_viewer::handle_action(self, &action) {
             return;
@@ -1049,7 +1063,10 @@ impl App {
             | Action::ViewerPrevMatch
             // Only tabs that stack several tables move table focus.
             | Action::NextTableFocus
-            | Action::PrevTableFocus => {}
+            | Action::PrevTableFocus
+            // Taken first, before any view handler.
+            | Action::ScrollColumnsLeft
+            | Action::ScrollColumnsRight => {}
             Action::EnterFilterMode => match self.mode {
                 Mode::ServicePicker => crate::picker::focus(&mut self.service_picker.filter_active),
                 Mode::RegionPicker => crate::picker::focus(&mut self.region_filter_active),

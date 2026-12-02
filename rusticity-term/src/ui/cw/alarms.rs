@@ -620,6 +620,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         sort_direction: app.alarms_state.sort_direction,
         title,
         area: chunks[2],
+        column_scroll: Some(&app.column_scroll),
         is_active: !matches!(
             app.mode,
             Mode::SpaceMenu

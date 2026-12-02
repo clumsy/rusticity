@@ -404,6 +404,7 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|func: &LambdaFunction| {
             expanded_from_columns(&columns, func)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -549,6 +550,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
             get_expanded_content: Some(Box::new(|ver: &Version| {
                 expanded_from_columns(&columns, ver)
             })),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode != Mode::FilterInput,
         };
 
@@ -637,6 +639,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
             get_expanded_content: Some(Box::new(|alias: &Alias| {
                 expanded_from_columns(&columns, alias)
             })),
+            column_scroll: Some(&app.column_scroll),
             is_active: app.mode != Mode::FilterInput,
         };
 
@@ -948,6 +951,7 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                 get_expanded_content: Some(Box::new(|alias: &Alias| {
                     expanded_from_columns(&columns, alias)
                 })),
+                column_scroll: Some(&app.column_scroll),
                 is_active: app.mode != Mode::FilterInput,
             };
 
@@ -1211,6 +1215,7 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
                 ("Version ARN", layer.version_arn.clone()),
             ])
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.lambda_state.detail_tab == DetailTab::Code,
     };
     crate::ui::loading::render_table(
@@ -1289,6 +1294,7 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|app: &LambdaApplication| {
             expanded_from_columns(&columns, app)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -1512,6 +1518,7 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
                     res.logical_id, res.physical_id, res.resource_type, res.last_modified
                 ))
             })),
+            column_scroll: Some(&app.column_scroll),
             is_active: true,
         };
 

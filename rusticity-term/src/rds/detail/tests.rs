@@ -680,6 +680,13 @@ mod console_tabs {
         let text = screen(&app);
         assert!(text.contains("Zero-ETL integrations (1)") && text.contains("orders-to-redshift"));
         assert!(text.contains("Integration name") && text.contains("Active"));
+        // Wider than the screen: the later columns are a Shift+Right away.
+        assert!(text.contains(" »") && !text.contains("Destination AWS account"));
+        for _ in 0..4 {
+            let shift = KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT);
+            app.handle_action(handle_key(shift, app.mode).unwrap());
+        }
+        let text = screen(&app);
         assert!(text.contains("Destination AWS account") && text.contains("210987654321"));
         assert!(text.contains("Amazon Redshift"));
         goto(&mut app, Tab::Recommendations);

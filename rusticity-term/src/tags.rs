@@ -182,6 +182,7 @@ pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) 
             title: format_title(&format!("Tags ({})", view.total_items)),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
+            column_scroll: None,
             is_active: config.mode == Mode::Normal,
         },
     );

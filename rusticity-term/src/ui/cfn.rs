@@ -586,6 +586,7 @@ pub fn render_cloudformation_stack_list(frame: &mut Frame, app: &App, area: Rect
             }
             lines
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -975,6 +976,7 @@ fn render_tags(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|tag: &(String, String)| {
             expanded_from_columns(&columns, tag)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: true,
     };
 
@@ -1494,6 +1496,7 @@ pub fn render_parameters(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|param: &StackParameter| {
             expanded_from_columns(&columns, param)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -1590,6 +1593,7 @@ pub fn render_outputs(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|output: &StackOutput| {
             expanded_from_columns(&columns, output)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -1664,6 +1668,7 @@ pub fn render_resources(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|resource: &StackResource| {
             expanded_from_columns(&columns, resource)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -1743,6 +1748,7 @@ fn render_events_table(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|event: &StackEvent| {
             expanded_from_columns(&columns, event)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -1817,6 +1823,7 @@ pub fn render_change_sets(frame: &mut Frame, app: &App, area: Rect) {
         get_expanded_content: Some(Box::new(|cs: &StackChangeSet| {
             expanded_from_columns(&columns, cs)
         })),
+        column_scroll: Some(&app.column_scroll),
         is_active: app.mode != Mode::FilterInput,
     };
 

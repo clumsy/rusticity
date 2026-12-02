@@ -1,15 +1,15 @@
 use crate::apig::resource::Resource as ApigResource;
 use crate::apig::route::Route;
 use crate::app::App;
-use crate::common::{CyclicEnum, InputFocus};
-use crate::ui::apig::{filtered_apis, ApiDetailTab, FILTER_CONTROLS};
+use crate::common::InputFocus;
+use crate::ui::apig::{filtered_apis, FILTER_CONTROLS};
 use crate::ui::tree::TreeItem;
 use std::collections::HashMap;
 
 // ── Filter helpers ────────────────────────────────────────────────────────────
 
 pub fn get_active_filter_mut(app: &mut App) -> Option<&mut String> {
-    if app.apig_state.current_api.is_some() && app.apig_state.detail_tab == ApiDetailTab::Routes {
+    if app.apig_state.current_api.is_some() {
         Some(&mut app.apig_state.route_filter)
     } else {
         Some(&mut app.apig_state.apis.filter)
@@ -26,9 +26,7 @@ pub fn is_pagination_focused(app: &App) -> bool {
 
 /// Whether FilterInput character should be passed to the filter.
 pub fn filter_char_allowed(app: &App) -> bool {
-    app.apig_state.current_api.is_some()
-        && app.apig_state.detail_tab == ApiDetailTab::Routes
-        && app.apig_state.input_focus == InputFocus::Filter
+    app.apig_state.current_api.is_some() && app.apig_state.input_focus == InputFocus::Filter
 }
 
 pub fn start_filter(app: &mut App) {
@@ -47,28 +45,26 @@ pub fn prev_filter_focus(app: &mut App) {
 
 pub fn next_item(app: &mut App) {
     if let Some(api) = &app.apig_state.current_api {
-        if app.apig_state.detail_tab == ApiDetailTab::Routes {
-            let protocol = api.protocol_type.to_uppercase();
-            if protocol == "REST" {
-                let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
-                    &app.apig_state.resources.items,
-                    &app.apig_state.expanded_resources,
-                    &app.apig_state.resource_children,
-                );
-                if total_rows > 0 {
-                    app.apig_state.resources.selected =
-                        (app.apig_state.resources.selected + 1).min(total_rows - 1);
-                }
-            } else {
-                let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
-                    &app.apig_state.routes.items,
-                    &app.apig_state.expanded_routes,
-                    &app.apig_state.route_children,
-                );
-                if total_rows > 0 {
-                    app.apig_state.routes.selected =
-                        (app.apig_state.routes.selected + 1).min(total_rows - 1);
-                }
+        let protocol = api.protocol_type.to_uppercase();
+        if protocol == "REST" {
+            let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
+                &app.apig_state.resources.items,
+                &app.apig_state.expanded_resources,
+                &app.apig_state.resource_children,
+            );
+            if total_rows > 0 {
+                app.apig_state.resources.selected =
+                    (app.apig_state.resources.selected + 1).min(total_rows - 1);
+            }
+        } else {
+            let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
+                &app.apig_state.routes.items,
+                &app.apig_state.expanded_routes,
+                &app.apig_state.route_children,
+            );
+            if total_rows > 0 {
+                app.apig_state.routes.selected =
+                    (app.apig_state.routes.selected + 1).min(total_rows - 1);
             }
         }
     } else {
@@ -79,16 +75,14 @@ pub fn next_item(app: &mut App) {
 
 pub fn prev_item(app: &mut App) {
     if let Some(api) = &app.apig_state.current_api {
-        if app.apig_state.detail_tab == ApiDetailTab::Routes {
-            let protocol = api.protocol_type.to_uppercase();
-            if protocol == "REST" {
-                if app.apig_state.resources.selected > 0 {
-                    app.apig_state.resources.selected -= 1;
-                }
-            } else {
-                if app.apig_state.routes.selected > 0 {
-                    app.apig_state.routes.selected -= 1;
-                }
+        let protocol = api.protocol_type.to_uppercase();
+        if protocol == "REST" {
+            if app.apig_state.resources.selected > 0 {
+                app.apig_state.resources.selected -= 1;
+            }
+        } else {
+            if app.apig_state.routes.selected > 0 {
+                app.apig_state.routes.selected -= 1;
             }
         }
     } else {
@@ -96,69 +90,57 @@ pub fn prev_item(app: &mut App) {
     }
 }
 
-// ── Detail tabs ───────────────────────────────────────────────────────────────
-
-pub fn next_detail_tab(app: &mut App) {
-    app.apig_state.detail_tab = app.apig_state.detail_tab.next();
-}
-
-pub fn prev_detail_tab(app: &mut App) {
-    app.apig_state.detail_tab = app.apig_state.detail_tab.prev();
-}
-
 // ── Expand / collapse / prev_pane ─────────────────────────────────────────────
 
 pub fn expand_row(app: &mut App) {
     if let Some(api) = &app.apig_state.current_api {
-        if app.apig_state.detail_tab == ApiDetailTab::Routes {
-            let protocol = api.protocol_type.to_uppercase();
-            if protocol == "REST" {
-                let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
-                    &app.apig_state.resources.items,
-                    &app.apig_state.resource_children,
-                    &app.apig_state.route_filter,
-                );
-                let selected_row = app.apig_state.resources.selected;
-                let mut current_row = 0;
-                if let Some(resource_id) =
-                    find_resource_at_row(app, &filtered_items, selected_row, &mut current_row)
-                {
-                    if app.apig_state.expanded_resources.contains(&resource_id) {
-                        let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
-                            &filtered_items,
-                            &app.apig_state.expanded_resources,
-                            &filtered_children,
-                        );
-                        if selected_row + 1 < total_rows {
-                            app.apig_state.resources.selected = selected_row + 1;
-                        }
-                    } else {
-                        app.apig_state.expanded_resources.insert(resource_id);
+        let protocol = api.protocol_type.to_uppercase();
+        if protocol == "REST" {
+            let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
+                &app.apig_state.resources.items,
+                &app.apig_state.resource_children,
+                &app.apig_state.route_filter,
+            );
+            let selected_row = app.apig_state.resources.selected;
+            let mut current_row = 0;
+            if let Some(resource_id) =
+                find_resource_at_row(app, &filtered_items, selected_row, &mut current_row)
+            {
+                if app.apig_state.expanded_resources.contains(&resource_id) {
+                    let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
+                        &filtered_items,
+                        &app.apig_state.expanded_resources,
+                        &filtered_children,
+                    );
+                    if selected_row + 1 < total_rows {
+                        app.apig_state.resources.selected = selected_row + 1;
                     }
+                } else {
+                    app.apig_state.expanded_resources.insert(resource_id);
                 }
-            } else {
-                let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
-                    &app.apig_state.routes.items,
-                    &app.apig_state.route_children,
-                    &app.apig_state.route_filter,
-                );
-                let selected_row = app.apig_state.routes.selected;
-                let mut current_row = 0;
-                if let Some(route_key) =
-                    find_route_at_row(app, &filtered_items, selected_row, &mut current_row)
-                {
-                    if app.apig_state.expanded_routes.contains(&route_key) {
-                        let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
-                            &filtered_items,
-                            &app.apig_state.expanded_routes,
-                            &filtered_children,
-                        );
-                        if selected_row + 1 < total_rows {
-                            app.apig_state.routes.selected = selected_row + 1;
-                        }
-                    } else {
-                        app.apig_state.expanded_routes.insert(route_key);
+            }
+        } else {
+            let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
+                &app.apig_state.routes.items,
+                &app.apig_state.route_children,
+                &app.apig_state.route_filter,
+            );
+            let selected_row = app.apig_state.routes.selected;
+            let mut current_row = 0;
+            if let Some(route_key) =
+                find_route_at_row(app, &filtered_items, selected_row, &mut current_row)
+            {
+                if app.apig_state.expanded_routes.contains(&route_key) {
+                    let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
+                        &filtered_items,
+                        &app.apig_state.expanded_routes,
+                        &filtered_children,
+                    );
+                    if selected_row + 1 < total_rows {
+                        app.apig_state.routes.selected = selected_row + 1;
                     }
+                } else {
+                    app.apig_state.expanded_routes.insert(route_key);
                 }
             }
         }
@@ -169,45 +151,41 @@ pub fn expand_row(app: &mut App) {
 
 pub fn collapse_row(app: &mut App) {
     if let Some(api) = &app.apig_state.current_api {
-        if app.apig_state.detail_tab == ApiDetailTab::Routes {
-            let protocol = api.protocol_type.to_uppercase();
-            if protocol == "REST" {
-                let (filtered_items, _) = crate::ui::apig::filter_tree_items(
-                    &app.apig_state.resources.items,
-                    &app.apig_state.resource_children,
-                    &app.apig_state.route_filter,
-                );
-                let selected_row = app.apig_state.resources.selected;
-                let mut current_row = 0;
-                if let Some(resource_id) =
-                    find_resource_at_row(app, &filtered_items, selected_row, &mut current_row)
+        let protocol = api.protocol_type.to_uppercase();
+        if protocol == "REST" {
+            let (filtered_items, _) = crate::ui::apig::filter_tree_items(
+                &app.apig_state.resources.items,
+                &app.apig_state.resource_children,
+                &app.apig_state.route_filter,
+            );
+            let selected_row = app.apig_state.resources.selected;
+            let mut current_row = 0;
+            if let Some(resource_id) =
+                find_resource_at_row(app, &filtered_items, selected_row, &mut current_row)
+            {
+                if app.apig_state.expanded_resources.contains(&resource_id) {
+                    app.apig_state.expanded_resources.remove(&resource_id);
+                } else if let Some(parent_row) =
+                    find_resource_parent_row(app, &filtered_items, &resource_id)
                 {
-                    if app.apig_state.expanded_resources.contains(&resource_id) {
-                        app.apig_state.expanded_resources.remove(&resource_id);
-                    } else if let Some(parent_row) =
-                        find_resource_parent_row(app, &filtered_items, &resource_id)
-                    {
-                        app.apig_state.resources.selected = parent_row;
-                    }
+                    app.apig_state.resources.selected = parent_row;
                 }
-            } else {
-                let (filtered_items, _) = crate::ui::apig::filter_tree_items(
-                    &app.apig_state.routes.items,
-                    &app.apig_state.route_children,
-                    &app.apig_state.route_filter,
-                );
-                let selected_row = app.apig_state.routes.selected;
-                let mut current_row = 0;
-                if let Some(route_key) =
-                    find_route_at_row(app, &filtered_items, selected_row, &mut current_row)
-                {
-                    if app.apig_state.expanded_routes.contains(&route_key) {
-                        app.apig_state.expanded_routes.remove(&route_key);
-                    } else if let Some(parent_row) =
-                        find_parent_row(app, &filtered_items, &route_key)
-                    {
-                        app.apig_state.routes.selected = parent_row;
-                    }
+            }
+        } else {
+            let (filtered_items, _) = crate::ui::apig::filter_tree_items(
+                &app.apig_state.routes.items,
+                &app.apig_state.route_children,
+                &app.apig_state.route_filter,
+            );
+            let selected_row = app.apig_state.routes.selected;
+            let mut current_row = 0;
+            if let Some(route_key) =
+                find_route_at_row(app, &filtered_items, selected_row, &mut current_row)
+            {
+                if app.apig_state.expanded_routes.contains(&route_key) {
+                    app.apig_state.expanded_routes.remove(&route_key);
+                } else if let Some(parent_row) = find_parent_row(app, &filtered_items, &route_key) {
+                    app.apig_state.routes.selected = parent_row;
                 }
             }
         }
@@ -236,7 +214,6 @@ pub fn select_item(app: &mut App) {
 pub fn go_back(app: &mut App) {
     app.apig_state.current_api = None;
     app.apig_state.routes.items.clear();
-    app.apig_state.detail_tab = ApiDetailTab::Routes;
     app.update_current_tab_breadcrumb();
 }
 
@@ -277,49 +254,45 @@ pub fn breadcrumb(app: &App) -> Vec<String> {
 pub fn console_url(app: &App) -> String {
     use crate::apig;
     if let Some(api) = &app.apig_state.current_api {
-        if app.apig_state.detail_tab == ApiDetailTab::Routes {
-            let protocol = api.protocol_type.to_uppercase();
-            if protocol == "REST" {
-                let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
-                    &app.apig_state.resources.items,
-                    &app.apig_state.resource_children,
-                    &app.apig_state.route_filter,
-                );
-                let resource_id = find_resource_at_row_with_children(
+        let protocol = api.protocol_type.to_uppercase();
+        if protocol == "REST" {
+            let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
+                &app.apig_state.resources.items,
+                &app.apig_state.resource_children,
+                &app.apig_state.route_filter,
+            );
+            let resource_id = find_resource_at_row_with_children(
+                app,
+                &filtered_items,
+                &filtered_children,
+                app.apig_state.resources.selected,
+                &mut 0,
+            );
+            apig::console_url_resources(&app.aws.config.region, &api.id, resource_id.as_deref())
+        } else {
+            let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
+                &app.apig_state.routes.items,
+                &app.apig_state.route_children,
+                &app.apig_state.route_filter,
+            );
+            let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
+                &filtered_items,
+                &app.apig_state.expanded_routes,
+                &filtered_children,
+            );
+            let route_id = if app.apig_state.routes.selected < total_rows {
+                let mut current_row = 0;
+                find_route_id_at_row_with_children(
                     app,
                     &filtered_items,
                     &filtered_children,
-                    app.apig_state.resources.selected,
-                    &mut 0,
-                );
-                apig::console_url_resources(&app.aws.config.region, &api.id, resource_id.as_deref())
+                    app.apig_state.routes.selected,
+                    &mut current_row,
+                )
             } else {
-                let (filtered_items, filtered_children) = crate::ui::apig::filter_tree_items(
-                    &app.apig_state.routes.items,
-                    &app.apig_state.route_children,
-                    &app.apig_state.route_filter,
-                );
-                let total_rows = crate::ui::tree::TreeRenderer::count_visible_rows(
-                    &filtered_items,
-                    &app.apig_state.expanded_routes,
-                    &filtered_children,
-                );
-                let route_id = if app.apig_state.routes.selected < total_rows {
-                    let mut current_row = 0;
-                    find_route_id_at_row_with_children(
-                        app,
-                        &filtered_items,
-                        &filtered_children,
-                        app.apig_state.routes.selected,
-                        &mut current_row,
-                    )
-                } else {
-                    None
-                };
-                apig::console_url_routes(&app.aws.config.region, &api.id, route_id.as_deref())
-            }
-        } else {
-            apig::console_url_api(&app.aws.config.region, &api.id)
+                None
+            };
+            apig::console_url_routes(&app.aws.config.region, &api.id, route_id.as_deref())
         }
     } else {
         apig::console_url_apis(&app.aws.config.region)
@@ -328,17 +301,15 @@ pub fn console_url(app: &App) -> String {
 
 pub fn yank(app: &App) {
     if let Some(_api) = &app.apig_state.current_api {
-        if app.apig_state.detail_tab == ApiDetailTab::Routes {
-            let (filtered_routes, _) = crate::ui::apig::filter_tree_items(
-                &app.apig_state.routes.items,
-                &app.apig_state.route_children,
-                &app.apig_state.route_filter,
-            );
-            let filtered_refs: Vec<&Route> = filtered_routes.iter().collect();
-            if let Some(route) = app.apig_state.routes.get_selected(&filtered_refs) {
-                if !route.arn.is_empty() {
-                    app.clipboard.request_text(&route.arn);
-                }
+        let (filtered_routes, _) = crate::ui::apig::filter_tree_items(
+            &app.apig_state.routes.items,
+            &app.apig_state.route_children,
+            &app.apig_state.route_filter,
+        );
+        let filtered_refs: Vec<&Route> = filtered_routes.iter().collect();
+        if let Some(route) = app.apig_state.routes.get_selected(&filtered_refs) {
+            if !route.arn.is_empty() {
+                app.clipboard.request_text(&route.arn);
             }
         }
     }

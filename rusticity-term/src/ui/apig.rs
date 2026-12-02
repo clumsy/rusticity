@@ -2,13 +2,10 @@ use crate::apig::api::{self, RestApi};
 use crate::apig::resource::Resource as ApigResource;
 use crate::apig::route::Route;
 use crate::app::App;
-use crate::common::{
-    filter_by_field, render_pagination_text, CyclicEnum, InputFocus, SortDirection,
-};
+use crate::common::{filter_by_field, render_pagination_text, InputFocus, SortDirection};
 use crate::keymap::Mode;
 use crate::table::TableState;
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
-use crate::ui::render_tabs;
 use crate::ui::table::{expanded_from_columns, Column as TableColumn, TableConfig};
 use crate::ui::tree::TreeItem;
 use ratatui::prelude::*;
@@ -16,116 +13,6 @@ use ratatui::widgets::Row;
 use std::collections::{HashMap, HashSet};
 
 pub const FILTER_CONTROLS: [InputFocus; 2] = [InputFocus::Filter, InputFocus::Pagination];
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ApiDetailTab {
-    Routes,
-    // Authorization,
-    // Integrations,
-    // Cors,
-    // Reimport,
-    // Export,
-    // Stages,
-    // Metrics,
-    // Logging,
-    // Throttling,
-}
-
-impl CyclicEnum for ApiDetailTab {
-    const ALL: &'static [Self] = &[
-        Self::Routes,
-        // Self::Authorization,
-        // Self::Integrations,
-        // Self::Cors,
-        // Self::Reimport,
-        // Self::Export,
-        // Self::Stages,
-        // Self::Metrics,
-        // Self::Logging,
-        // Self::Throttling,
-    ];
-
-    fn next(&self) -> Self {
-        match self {
-            Self::Routes => Self::Routes,
-            // Self::Authorization => Self::Integrations,
-            // Self::Integrations => Self::Cors,
-            // Self::Cors => Self::Reimport,
-            // Self::Reimport => Self::Export,
-            // Self::Export => Self::Stages,
-            // Self::Stages => Self::Metrics,
-            // Self::Metrics => Self::Logging,
-            // Self::Logging => Self::Throttling,
-            // Self::Throttling => Self::Routes,
-        }
-    }
-
-    fn prev(&self) -> Self {
-        match self {
-            Self::Routes => Self::Routes,
-            // Self::Authorization => Self::Routes,
-            // Self::Integrations => Self::Authorization,
-            // Self::Cors => Self::Integrations,
-            // Self::Reimport => Self::Cors,
-            // Self::Export => Self::Reimport,
-            // Self::Stages => Self::Export,
-            // Self::Metrics => Self::Stages,
-            // Self::Logging => Self::Metrics,
-            // Self::Throttling => Self::Logging,
-        }
-    }
-}
-
-impl ApiDetailTab {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Routes => "Routes",
-            // Self::Authorization => "Authorization",
-            // Self::Integrations => "Integrations",
-            // Self::Cors => "CORS",
-            // Self::Reimport => "Reimport",
-            // Self::Export => "Export",
-            // Self::Stages => "Stages",
-            // Self::Metrics => "Metrics",
-            // Self::Logging => "Logging",
-            // Self::Throttling => "Throttling",
-        }
-    }
-
-    pub fn as_str_for_api(&self, protocol_type: &str) -> &'static str {
-        if protocol_type.to_uppercase() == "REST" {
-            match self {
-                Self::Routes => "Resources",
-                // Self::Authorization => "Authorizers",
-                // Self::Integrations => "Gateway Responses",
-                // Self::Cors => "Models",
-                // Self::Reimport => "Resource Policy",
-                // Self::Export => "Documentation",
-                // Self::Stages => "Stages",
-                // Self::Metrics => "Dashboard",
-                // Self::Logging => "Settings",
-                // Self::Throttling => "API Keys",
-            }
-        } else {
-            self.as_str()
-        }
-    }
-
-    pub fn all() -> Vec<Self> {
-        vec![
-            Self::Routes,
-            // Self::Authorization,
-            // Self::Integrations,
-            // Self::Cors,
-            // Self::Reimport,
-            // Self::Export,
-            // Self::Stages,
-            // Self::Metrics,
-            // Self::Logging,
-            // Self::Throttling,
-        ]
-    }
-}
 
 pub struct State {
     /// Chosen in Preferences; see `crate::sort::Choice`.
@@ -135,7 +22,6 @@ pub struct State {
     pub(crate) inventory: crate::inventory_read::OwnedInventory<RestApi>,
     pub input_focus: InputFocus,
     pub current_api: Option<RestApi>,
-    pub detail_tab: ApiDetailTab,
     pub routes: TableState<Route>,
     pub expanded_routes: HashSet<String>,
     pub route_children: HashMap<String, Vec<Route>>,
@@ -166,7 +52,6 @@ impl State {
             inventory: Default::default(),
             input_focus: InputFocus::Filter,
             current_api: None,
-            detail_tab: ApiDetailTab::Routes,
             routes: TableState::new(),
             expanded_routes: HashSet::new(),
             route_children: HashMap::new(),
@@ -287,236 +172,208 @@ pub fn render_apis(frame: &mut Frame, app: &App, area: Rect) {
 
 fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(api) = &app.apig_state.current_api {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1), // Tabs
-                Constraint::Min(0),    // Content
-            ])
-            .split(area);
-
-        // Render tabs with API-type-specific names
-        let tabs: Vec<(&str, ApiDetailTab)> = ApiDetailTab::all()
-            .iter()
-            .map(|t| (t.as_str_for_api(&api.protocol_type), *t))
-            .collect();
-        render_tabs(frame, chunks[0], &tabs, &app.apig_state.detail_tab);
-
-        // Render tab content
-        let inner = chunks[1];
+        // One table, Routes or Resources, and so no ribbon.
+        let inner = area;
 
         // Format status with color
         let (_status_text, _status_color) = crate::apig::format_status(&api.status);
 
         // Show API details based on selected tab
-        match app.apig_state.detail_tab {
-            ApiDetailTab::Routes => {
-                // Split for filter and content
-                let route_chunks = Layout::default()
-                    .direction(ratatui::layout::Direction::Vertical)
-                    .constraints([
-                        Constraint::Length(3), // Filter
-                        Constraint::Min(0),    // Content
-                    ])
-                    .split(inner);
+        // Split for filter and content
+        let route_chunks = Layout::default()
+            .direction(ratatui::layout::Direction::Vertical)
+            .constraints([
+                Constraint::Length(3), // Filter
+                Constraint::Min(0),    // Content
+            ])
+            .split(inner);
 
-                // Render filter
-                render_simple_filter(
-                    frame,
-                    route_chunks[0],
-                    SimpleFilterConfig {
-                        filter_text: &app.apig_state.route_filter,
-                        placeholder: "Search",
-                        pagination: "",
-                        mode: app.mode,
-                        is_input_focused: app.mode == Mode::FilterInput
-                            && app.apig_state.current_api.is_some()
-                            && app.apig_state.detail_tab == ApiDetailTab::Routes,
-                        is_pagination_focused: false,
-                    },
+        // Render filter
+        render_simple_filter(
+            frame,
+            route_chunks[0],
+            SimpleFilterConfig {
+                filter_text: &app.apig_state.route_filter,
+                placeholder: "Search",
+                pagination: "",
+                mode: app.mode,
+                is_input_focused: app.mode == Mode::FilterInput
+                    && app.apig_state.current_api.is_some(),
+                is_pagination_focused: false,
+            },
+        );
+
+        let content_area = route_chunks[1];
+        let state = &app.apig_state;
+        let read = crate::apig::detail::status(state).unwrap_or_default();
+        if crate::ui::loading::render(
+            frame,
+            content_area,
+            read,
+            crate::apig::detail::label(state),
+            crate::apig::detail::error(state),
+        ) {
+            return;
+        }
+
+        // Check if this is a REST API (v1) - they have resources, not routes
+        if api.protocol_type.to_uppercase() == "REST" {
+            if app.apig_state.resources.items.is_empty() {
+                let empty = ratatui::widgets::Paragraph::new("No resources found")
+                    .style(Style::default().fg(Color::Yellow));
+                frame.render_widget(empty, content_area);
+            } else {
+                use crate::ui::tree::TreeRenderer;
+
+                // Apply filter
+                let (filtered_items, filtered_children) = filter_tree_items(
+                    &app.apig_state.resources.items,
+                    &app.apig_state.resource_children,
+                    &app.apig_state.route_filter,
                 );
 
-                let content_area = route_chunks[1];
-                let state = &app.apig_state;
-                let read = crate::apig::detail::status(state).unwrap_or_default();
-                if crate::ui::loading::render(
+                let renderer = TreeRenderer::<ApigResource>::new(
+                    &filtered_items,
+                    &app.apig_state.expanded_resources,
+                    &filtered_children,
+                    app.apig_state.resources.selected,
+                    0,
+                );
+
+                use crate::apig::resource::Column as ResourceColumn;
+                use crate::ui::table::Column as TableColumn;
+
+                // Get visible columns - always include first column (Resource)
+                let mut visible_columns: Vec<ResourceColumn> = vec![ResourceColumn::Path];
+                visible_columns.extend(
+                    app.apig_resource_visible_column_ids
+                        .iter()
+                        .filter_map(|id| ResourceColumn::from_id(id))
+                        .filter(|col| *col != ResourceColumn::Path),
+                );
+
+                let tree_rows = renderer.render(|resource, tree_prefix| {
+                    visible_columns
+                        .iter()
+                        .enumerate()
+                        .map(|(i, col)| {
+                            if i == 0 {
+                                let (text, _) = col.render(resource);
+                                ratatui::widgets::Cell::from(format!("{}{}", tree_prefix, text))
+                            } else {
+                                let (text, _) = col.render(resource);
+                                ratatui::widgets::Cell::from(text)
+                            }
+                        })
+                        .collect()
+                });
+
+                let header_labels: Vec<_> = visible_columns.iter().map(|col| col.name()).collect();
+                let headers: Vec<&str> = header_labels.iter().map(|s| s.as_ref()).collect();
+
+                let widths: Vec<Constraint> = visible_columns
+                    .iter()
+                    .map(|col| Constraint::Length(col.width()))
+                    .collect();
+
+                let rows: Vec<Row> = tree_rows
+                    .into_iter()
+                    .map(|(cells, style)| Row::new(cells).style(style))
+                    .collect();
+
+                crate::ui::table::render_tree_table(
                     frame,
                     content_area,
-                    read,
-                    crate::apig::detail::label(state),
-                    crate::apig::detail::error(state),
-                ) {
-                    return;
-                }
+                    format!("{} - Resources ", api.name),
+                    headers,
+                    rows,
+                    widths,
+                    app.mode != Mode::FilterInput,
+                );
+            }
+        } else {
+            // Render routes tree for HTTP/WebSocket APIs
+            if app.apig_state.routes.items.is_empty() {
+                let message = vec![
+                    Line::from(""),
+                    Line::from("No routes found for this API."),
+                    Line::from(""),
+                    Line::from(format!("API ID: {}", api.id)),
+                    Line::from(format!("Protocol: {}", api.protocol_type)),
+                ];
+                let paragraph = ratatui::widgets::Paragraph::new(message)
+                    .style(Style::default().fg(Color::Yellow));
+                frame.render_widget(paragraph, content_area);
+            } else {
+                use crate::ui::tree::TreeRenderer;
+                use ratatui::widgets::Row;
 
-                // Check if this is a REST API (v1) - they have resources, not routes
-                if api.protocol_type.to_uppercase() == "REST" {
-                    if app.apig_state.resources.items.is_empty() {
-                        let empty = ratatui::widgets::Paragraph::new("No resources found")
-                            .style(Style::default().fg(Color::Yellow));
-                        frame.render_widget(empty, content_area);
-                    } else {
-                        use crate::ui::tree::TreeRenderer;
+                // Apply filter
+                let (filtered_items, filtered_children) = filter_tree_items(
+                    &app.apig_state.routes.items,
+                    &app.apig_state.route_children,
+                    &app.apig_state.route_filter,
+                );
 
-                        // Apply filter
-                        let (filtered_items, filtered_children) = filter_tree_items(
-                            &app.apig_state.resources.items,
-                            &app.apig_state.resource_children,
-                            &app.apig_state.route_filter,
-                        );
+                let renderer = TreeRenderer::new(
+                    &filtered_items,
+                    &app.apig_state.expanded_routes,
+                    &filtered_children,
+                    app.apig_state.routes.selected,
+                    0,
+                );
 
-                        let renderer = TreeRenderer::<ApigResource>::new(
-                            &filtered_items,
-                            &app.apig_state.expanded_resources,
-                            &filtered_children,
-                            app.apig_state.resources.selected,
-                            0,
-                        );
+                use crate::apig::route::Column as RouteColumn;
+                use crate::ui::table::Column as TableColumn;
 
-                        use crate::apig::resource::Column as ResourceColumn;
-                        use crate::ui::table::Column as TableColumn;
+                // Get visible columns - always include first column (Route)
+                let mut visible_columns: Vec<RouteColumn> = vec![RouteColumn::RouteKey];
+                visible_columns.extend(
+                    app.apig_route_visible_column_ids
+                        .iter()
+                        .filter_map(|id| RouteColumn::from_id(id))
+                        .filter(|col| *col != RouteColumn::RouteKey), // Skip if already added
+                );
 
-                        // Get visible columns - always include first column (Resource)
-                        let mut visible_columns: Vec<ResourceColumn> = vec![ResourceColumn::Path];
-                        visible_columns.extend(
-                            app.apig_resource_visible_column_ids
-                                .iter()
-                                .filter_map(|id| ResourceColumn::from_id(id))
-                                .filter(|col| *col != ResourceColumn::Path),
-                        );
+                let tree_rows = renderer.render(|route, tree_prefix| {
+                    visible_columns
+                        .iter()
+                        .enumerate()
+                        .map(|(i, col)| {
+                            if i == 0 {
+                                // First column gets tree prefix
+                                let (text, _) = col.render(route);
+                                ratatui::widgets::Cell::from(format!("{}{}", tree_prefix, text))
+                            } else {
+                                let (text, _) = col.render(route);
+                                ratatui::widgets::Cell::from(text)
+                            }
+                        })
+                        .collect()
+                });
 
-                        let tree_rows = renderer.render(|resource, tree_prefix| {
-                            visible_columns
-                                .iter()
-                                .enumerate()
-                                .map(|(i, col)| {
-                                    if i == 0 {
-                                        let (text, _) = col.render(resource);
-                                        ratatui::widgets::Cell::from(format!(
-                                            "{}{}",
-                                            tree_prefix, text
-                                        ))
-                                    } else {
-                                        let (text, _) = col.render(resource);
-                                        ratatui::widgets::Cell::from(text)
-                                    }
-                                })
-                                .collect()
-                        });
+                let header_labels: Vec<_> = visible_columns.iter().map(|col| col.name()).collect();
+                let headers: Vec<&str> = header_labels.iter().map(|s| s.as_ref()).collect();
 
-                        let header_labels: Vec<_> =
-                            visible_columns.iter().map(|col| col.name()).collect();
-                        let headers: Vec<&str> = header_labels.iter().map(|s| s.as_ref()).collect();
+                let widths: Vec<Constraint> = visible_columns
+                    .iter()
+                    .map(|col| Constraint::Length(col.width()))
+                    .collect();
 
-                        let widths: Vec<Constraint> = visible_columns
-                            .iter()
-                            .map(|col| Constraint::Length(col.width()))
-                            .collect();
+                let rows: Vec<Row> = tree_rows
+                    .into_iter()
+                    .map(|(cells, style)| Row::new(cells).style(style))
+                    .collect();
 
-                        let rows: Vec<Row> = tree_rows
-                            .into_iter()
-                            .map(|(cells, style)| Row::new(cells).style(style))
-                            .collect();
-
-                        crate::ui::table::render_tree_table(
-                            frame,
-                            content_area,
-                            format!("{} - Resources ", api.name),
-                            headers,
-                            rows,
-                            widths,
-                            app.mode != Mode::FilterInput,
-                        );
-                    }
-                } else {
-                    // Render routes tree for HTTP/WebSocket APIs
-                    if app.apig_state.routes.items.is_empty() {
-                        let message = vec![
-                            Line::from(""),
-                            Line::from("No routes found for this API."),
-                            Line::from(""),
-                            Line::from(format!("API ID: {}", api.id)),
-                            Line::from(format!("Protocol: {}", api.protocol_type)),
-                        ];
-                        let paragraph = ratatui::widgets::Paragraph::new(message)
-                            .style(Style::default().fg(Color::Yellow));
-                        frame.render_widget(paragraph, content_area);
-                    } else {
-                        use crate::ui::tree::TreeRenderer;
-                        use ratatui::widgets::Row;
-
-                        // Apply filter
-                        let (filtered_items, filtered_children) = filter_tree_items(
-                            &app.apig_state.routes.items,
-                            &app.apig_state.route_children,
-                            &app.apig_state.route_filter,
-                        );
-
-                        let renderer = TreeRenderer::new(
-                            &filtered_items,
-                            &app.apig_state.expanded_routes,
-                            &filtered_children,
-                            app.apig_state.routes.selected,
-                            0,
-                        );
-
-                        use crate::apig::route::Column as RouteColumn;
-                        use crate::ui::table::Column as TableColumn;
-
-                        // Get visible columns - always include first column (Route)
-                        let mut visible_columns: Vec<RouteColumn> = vec![RouteColumn::RouteKey];
-                        visible_columns.extend(
-                            app.apig_route_visible_column_ids
-                                .iter()
-                                .filter_map(|id| RouteColumn::from_id(id))
-                                .filter(|col| *col != RouteColumn::RouteKey), // Skip if already added
-                        );
-
-                        let tree_rows = renderer.render(|route, tree_prefix| {
-                            visible_columns
-                                .iter()
-                                .enumerate()
-                                .map(|(i, col)| {
-                                    if i == 0 {
-                                        // First column gets tree prefix
-                                        let (text, _) = col.render(route);
-                                        ratatui::widgets::Cell::from(format!(
-                                            "{}{}",
-                                            tree_prefix, text
-                                        ))
-                                    } else {
-                                        let (text, _) = col.render(route);
-                                        ratatui::widgets::Cell::from(text)
-                                    }
-                                })
-                                .collect()
-                        });
-
-                        let header_labels: Vec<_> =
-                            visible_columns.iter().map(|col| col.name()).collect();
-                        let headers: Vec<&str> = header_labels.iter().map(|s| s.as_ref()).collect();
-
-                        let widths: Vec<Constraint> = visible_columns
-                            .iter()
-                            .map(|col| Constraint::Length(col.width()))
-                            .collect();
-
-                        let rows: Vec<Row> = tree_rows
-                            .into_iter()
-                            .map(|(cells, style)| Row::new(cells).style(style))
-                            .collect();
-
-                        crate::ui::table::render_tree_table(
-                            frame,
-                            content_area,
-                            format!("{} - Routes ", api.name),
-                            headers,
-                            rows,
-                            widths,
-                            app.mode != Mode::FilterInput,
-                        );
-                    }
-                }
+                crate::ui::table::render_tree_table(
+                    frame,
+                    content_area,
+                    format!("{} - Routes ", api.name),
+                    headers,
+                    rows,
+                    widths,
+                    app.mode != Mode::FilterInput,
+                );
             }
         }
     }

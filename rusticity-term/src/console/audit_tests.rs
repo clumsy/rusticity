@@ -1,7 +1,6 @@
 //! Additional regressions discovered by the cross-service console audit.
 use crate::apig::{api::RestApi, resource::Resource, route::Route};
 use crate::app::{App, Service};
-use crate::ui::apig::ApiDetailTab;
 
 fn api(protocol: &str) -> RestApi {
     RestApi {
@@ -20,7 +19,6 @@ fn app(protocol: &str) -> App {
     let mut app = App::new_without_client("test".into(), Some("eu-west-1".into()));
     app.current_service = Service::ApiGatewayApis;
     app.apig_state.current_api = Some(api(protocol));
-    app.apig_state.detail_tab = ApiDetailTab::Routes;
     app
 }
 fn resource(id: &str, label: &str, expandable: bool) -> Resource {

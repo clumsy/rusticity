@@ -150,6 +150,44 @@ async fn an_entered_api_shows_only_a_fresh_tree() {
 }
 
 #[tokio::test]
+async fn an_entered_api_shows_its_one_table_with_no_tab_ribbon() {
+    let words = |text: &str, word: &str| text.matches(word).count();
+
+    let mut app = opened(vec![api("http1", "HTTP")]);
+    app.handle_action(Action::Select);
+    let tx = start(&mut app).await;
+    let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
+    tx.send(Ok(Tree::Routes(roots, children))).unwrap();
+    assert!(settle(&mut app).await);
+    let text = screen(&app);
+    assert!(text.contains("http1-api - Routes"), "{text}");
+    assert_eq!(words(&text, "Routes"), 1, "the table title only: {text}");
+    // Tab has nowhere to go and leaves the API open.
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::PrevDetailTab);
+    assert!(app.apig_state.current_api.is_some());
+    assert_eq!(screen(&app), text);
+
+    let mut app = opened(vec![api("rest1", "REST")]);
+    app.handle_action(Action::Select);
+    let tx = start(&mut app).await;
+    let (roots, children) =
+        crate::ui::apig::build_resource_hierarchy(vec![crate::apig::resource::Resource {
+            id: "root".into(),
+            path: "/".into(),
+            parent_id: None,
+            methods: vec!["GET".into()],
+            display_name: "/".into(),
+            arn: String::new(),
+        }]);
+    tx.send(Ok(Tree::Resources(roots, children))).unwrap();
+    assert!(settle(&mut app).await);
+    let text = screen(&app);
+    assert!(text.contains("rest1-api - Resources"), "{text}");
+    assert_eq!(words(&text, "Resources"), 1, "the table title only: {text}");
+}
+
+#[tokio::test]
 async fn a_failed_tree_read_never_claims_there_are_no_resources() {
     let mut app = opened(vec![api("rest1", "REST")]);
     app.handle_action(Action::Select);

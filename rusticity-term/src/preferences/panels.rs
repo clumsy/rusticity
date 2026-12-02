@@ -3,7 +3,7 @@ use super::{PreferenceAction, PreferenceColumn, Preferences, PAGE_SIZE_OPTIONS};
 use crate::app::{AlarmViewMode, App, CloudTrailDetailFocus, Service, ViewMode};
 use crate::common::{ColumnId, PageSize};
 use crate::ui::table::Column as TableColumn;
-use crate::ui::{apig, cfn, iam, lambda, sqs};
+use crate::ui::{cfn, iam, lambda, sqs};
 use std::borrow::Cow;
 
 #[derive(Clone, Copy)]
@@ -74,9 +74,7 @@ impl Panel {
             },
             Service::ApiGatewayApis => {
                 if let Some(api) = &app.apig_state.current_api {
-                    if app.apig_state.detail_tab != apig::ApiDetailTab::Routes {
-                        Self::Empty
-                    } else if api.protocol_type.eq_ignore_ascii_case("REST") {
+                    if api.protocol_type.eq_ignore_ascii_case("REST") {
                         Self::ApiResources
                     } else {
                         Self::ApiRoutes

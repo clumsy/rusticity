@@ -1533,7 +1533,6 @@ impl App {
                         }
                     } else if self.current_service == Service::ApiGatewayApis
                         && self.apig_state.current_api.is_some()
-                        && self.apig_state.detail_tab == crate::ui::apig::ApiDetailTab::Routes
                     {
                         if crate::apig::actions::filter_char_allowed(self) {
                             self.apply_filter_operation(|f| f.push(c));
@@ -1812,7 +1811,7 @@ impl App {
                 } else if self.current_service == Service::ApiGatewayApis
                     && self.apig_state.current_api.is_some()
                 {
-                    crate::apig::actions::next_detail_tab(self);
+                    // One table and no ribbon: nothing to move to.
                 } else if self.current_service == Service::SqsQueues
                     && self.sqs_state.current_queue.is_some()
                 {
@@ -1882,7 +1881,7 @@ impl App {
                 } else if self.current_service == Service::ApiGatewayApis
                     && self.apig_state.current_api.is_some()
                 {
-                    crate::apig::actions::prev_detail_tab(self);
+                    // One table and no ribbon: nothing to move to.
                 } else if self.current_service == Service::SqsQueues
                     && self.sqs_state.current_queue.is_some()
                 {
@@ -17998,7 +17997,6 @@ mod lambda_version_tab_tests {
     #[test]
     fn test_apig_detail_tab_navigation() {
         use crate::apig::api::RestApi;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18015,34 +18013,27 @@ mod lambda_version_tab_tests {
         });
 
         // Should start on Routes tab
-        assert_eq!(app.apig_state.detail_tab, ApiDetailTab::Routes);
 
         // Next tab - should stay on Routes (only tab)
         app.handle_action(Action::NextDetailTab);
-        assert_eq!(app.apig_state.detail_tab, ApiDetailTab::Routes);
 
         // Prev tab - should stay on Routes (only tab)
         app.handle_action(Action::PrevDetailTab);
-        assert_eq!(app.apig_state.detail_tab, ApiDetailTab::Routes);
 
         // Another next
         app.handle_action(Action::NextDetailTab);
-        assert_eq!(app.apig_state.detail_tab, ApiDetailTab::Routes);
 
         // Prev tab should stay on Routes (only tab)
         app.handle_action(Action::PrevDetailTab);
-        assert_eq!(app.apig_state.detail_tab, ApiDetailTab::Routes);
 
         // Next tab should stay on Routes (only tab)
         app.handle_action(Action::NextDetailTab);
-        assert_eq!(app.apig_state.detail_tab, ApiDetailTab::Routes);
     }
 
     #[test]
     fn test_apig_routes_expand_collapse() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18057,7 +18048,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Create hierarchy with virtual parent
         let virtual_parent = Route {
@@ -18105,7 +18095,6 @@ mod lambda_version_tab_tests {
     fn test_apig_routes_navigation() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.mode = Mode::Normal;
@@ -18122,7 +18111,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
         app.apig_state.routes.items = vec![
             Route {
                 route_id: "1".to_string(),
@@ -18168,7 +18156,6 @@ mod lambda_version_tab_tests {
     fn test_apig_routes_expand_jumps_to_child() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
         use std::collections::HashMap;
 
         let mut app = test_app();
@@ -18186,7 +18173,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Set up hierarchy: /api with child /api/users
         app.apig_state.routes.items = vec![Route {
@@ -18231,7 +18217,6 @@ mod lambda_version_tab_tests {
     #[test]
     fn test_apig_filter_only_when_focused() {
         use crate::apig::api::RestApi;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18246,7 +18231,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
         app.mode = Mode::FilterInput;
 
         // When input_focus is NOT on Filter, typing should not update filter
@@ -18411,7 +18395,6 @@ mod lambda_version_tab_tests {
     fn test_apig_expand_with_filter() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
         use std::collections::HashMap;
 
         let mut app = test_app();
@@ -18427,7 +18410,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Setup routes with parent and child
         app.apig_state.routes.items = vec![Route {
@@ -18473,7 +18455,6 @@ mod lambda_version_tab_tests {
     fn test_apig_console_url_routes() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18496,7 +18477,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
         app.apig_state.routes.items = vec![Route {
             route_id: "eizmisr".to_string(),
             route_key: "GET /test".to_string(),
@@ -18519,7 +18499,6 @@ mod lambda_version_tab_tests {
     fn test_apig_console_url_resources() {
         use crate::apig::api::RestApi;
         use crate::apig::resource::Resource;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18537,7 +18516,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
         app.apig_state.resources.items = vec![Resource {
             id: "abc123".to_string(),
             path: "/test".to_string(),
@@ -18559,7 +18537,6 @@ mod lambda_version_tab_tests {
     fn test_apig_console_url_routes_parent_vs_leaf() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
         use std::collections::HashMap;
 
         let mut app = test_app();
@@ -18577,7 +18554,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Parent node (virtual path, no target)
         app.apig_state.routes.items = vec![Route {
@@ -18632,7 +18608,6 @@ mod lambda_version_tab_tests {
     #[test]
     fn test_apig_preferences_context() {
         use crate::apig::api::RestApi;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18655,7 +18630,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         assert!(
             app.apig_state.current_api.is_some(),
@@ -18692,7 +18666,6 @@ mod lambda_version_tab_tests {
     fn test_apig_yank_copies_route_arn() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18707,7 +18680,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Add routes with ARNs
         app.apig_state.routes.items = vec![
@@ -18745,7 +18717,6 @@ mod lambda_version_tab_tests {
     fn test_apig_yank_ignores_empty_arn() {
         use crate::apig::api::RestApi;
         use crate::apig::route::Route;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18760,7 +18731,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Add virtual parent node with empty ARN
         app.apig_state.routes.items = vec![Route {
@@ -18787,7 +18757,6 @@ mod lambda_version_tab_tests {
         use crate::apig::api::RestApi;
         use crate::apig::route::Column as RouteColumn;
         use crate::keymap::Action;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18803,7 +18772,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes;
 
         // Initially all columns visible
         assert_eq!(app.apig_route_visible_column_ids.len(), 5);
@@ -18839,7 +18807,6 @@ mod lambda_version_tab_tests {
         use crate::apig::api::RestApi;
         use crate::apig::resource::Column as ResourceColumn;
         use crate::keymap::Action;
-        use crate::ui::apig::ApiDetailTab;
 
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
@@ -18855,7 +18822,6 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         });
-        app.apig_state.detail_tab = ApiDetailTab::Routes; // Resources shown in Routes tab for REST APIs
 
         // Initially all columns visible
         assert_eq!(app.apig_resource_visible_column_ids.len(), 3);

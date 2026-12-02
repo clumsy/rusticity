@@ -201,7 +201,6 @@ fn version_alias_preferences_use_alias_page_size_without_touching_parent_tables(
 fn tree_preferences_lock_the_path_and_do_not_offer_fake_pagination() {
     let mut app = app();
     app.current_service = Service::ApiGatewayApis;
-    app.apig_state.detail_tab = apig::ApiDetailTab::Routes;
     for protocol in ["REST", "HTTP"] {
         app.apig_state.current_api = Some(RestApi {
             id: "api".into(),

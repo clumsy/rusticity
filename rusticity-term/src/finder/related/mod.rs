@@ -52,6 +52,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::VpcInternetGateways
         | Service::VpcEndpoints
         | Service::VpcElasticIps
+        | Service::BedrockFoundationModels
         | Service::VpcNatGateways
         | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => None,

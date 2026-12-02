@@ -137,6 +137,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcInternetGateways => "internet gateways",
         Service::VpcEndpoints => "VPC endpoints",
         Service::VpcElasticIps => "Elastic IP addresses",
+        Service::BedrockFoundationModels if app.bedrock_state.view.is_some() => "model details",
+        Service::BedrockFoundationModels => "foundation models",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
         Service::VpcNetworkAcls if app.network_acls_state.view.is_some() => "network ACL details",
@@ -377,6 +379,14 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
     {
         // Service-specific Items hints must precede the legacy ViewMode branches.
         dynamodb_items_hotkeys(app)
+    } else if app.mode == Mode::Normal && crate::bedrock::detail_active(app) {
+        // A model page holds panes only: no tabs, filter or preferences.
+        let mut hints = first_hint("y", "copy ARN");
+        hints.extend(hint("^o", "console"));
+        hints.extend(hint("^r", "refresh"));
+        hints.extend(hint("⎋", "back / cancel"));
+        hints.extend(last_hint("q", "quit"));
+        hints
     } else if app.mode == Mode::Normal
         && (crate::kms::detail::active(app)
             || crate::secretsmanager::detail::active(app)
@@ -448,6 +458,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcInternetGateways
                 | Service::VpcEndpoints
                 | Service::VpcElasticIps
+                | Service::BedrockFoundationModels
                 | Service::VpcNatGateways
                 | Service::VpcNetworkAcls
         )

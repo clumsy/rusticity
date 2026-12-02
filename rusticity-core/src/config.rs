@@ -383,6 +383,10 @@ impl AwsConfig {
         aws_sdk_apigatewayv2::Client::new(&self.sdk_config)
     }
 
+    pub fn bedrock_client(&self) -> aws_sdk_bedrock::Client {
+        aws_sdk_bedrock::Client::new(&self.sdk_config)
+    }
+
     pub fn alarms_client(&self) -> aws_sdk_cloudwatch::Client {
         aws_sdk_cloudwatch::Client::new(&self.sdk_config)
     }

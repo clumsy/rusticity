@@ -95,6 +95,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
         ))),
         Service::VpcElasticIps => Ok(Some(view("ec2 describe-addresses", json!({}), None, None))),
+        Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
@@ -412,6 +413,20 @@ fn subnets(app: &App) -> Target {
             None,
             None,
         ),
+    }
+}
+
+// Foundation models table → list-foundation-models. Entered model → that
+// model; its Access pane comes from get-foundation-model-availability.
+fn foundation_models(app: &App) -> Target {
+    match app.bedrock_state.view.as_ref() {
+        Some(model) => view(
+            "bedrock get-foundation-model",
+            json!({ "modelIdentifier": model.source.model_id }),
+            None,
+            None,
+        ),
+        None => view("bedrock list-foundation-models", json!({}), None, None),
     }
 }
 

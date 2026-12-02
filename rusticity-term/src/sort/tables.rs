@@ -349,6 +349,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
         Service::VpcElasticIps => spec_dyn(&app.elastic_ips_state.list),
+        Service::BedrockFoundationModels => spec_dyn(crate::bedrock::table(app)?),
         Service::VpcNatGateways => spec_dyn(crate::vpc::nat_gateways::table(app)),
         Service::VpcNetworkAcls => spec_dyn(crate::vpc::network_acls::table(app)),
         Service::ResourceExplorerResources => spec_dyn(&app.resource_explorer_state.list),
@@ -506,6 +507,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcInternetGateways
         | Service::VpcEndpoints
         | Service::VpcElasticIps
+        | Service::BedrockFoundationModels
         | Service::VpcNatGateways
         | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => {
@@ -517,6 +519,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
                 Service::VpcElasticIps => Some(&mut app.elastic_ips_state.list),
+                Service::BedrockFoundationModels => crate::bedrock::table_mut(app),
                 Service::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
                 Service::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),
                 Service::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),

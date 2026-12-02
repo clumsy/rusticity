@@ -177,6 +177,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::VpcInternetGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#igws:"),
         Service::VpcEndpoints => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Endpoints:"),
         Service::VpcElasticIps => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Addresses:"),
+        Service::BedrockFoundationModels => format!("https://{region}.console.aws.amazon.com/bedrock/home?region={region}#/model-catalog"),
         Service::VpcNatGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#NatGateways:"),
         Service::VpcNetworkAcls => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#acls:"),
         Service::ResourceExplorerResources => format!("https://{region}.console.aws.amazon.com/resource-explorer/home?region={region}#/search"),
@@ -235,6 +236,7 @@ impl App {
             }
             Service::VpcEndpoints => self.vpc_endpoints_state.list.rows.selected = selected,
             Service::VpcElasticIps => self.elastic_ips_state.list.rows.selected = selected,
+            Service::BedrockFoundationModels => self.bedrock_state.list.rows.selected = selected,
             Service::VpcNatGateways => self.nat_gateways_state.list.rows.selected = selected,
             Service::VpcNetworkAcls => self.network_acls_state.list.rows.selected = selected,
             _ => {}
@@ -593,6 +595,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
         Service::VpcElasticIps,
+        Service::BedrockFoundationModels,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,
@@ -691,6 +694,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
         Service::VpcElasticIps,
+        Service::BedrockFoundationModels,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,

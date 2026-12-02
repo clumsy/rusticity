@@ -203,6 +203,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-internet-gateways",
     "ec2 describe-vpc-endpoints",
     "ec2 describe-addresses",
+    "bedrock list-foundation-models",
+    "bedrock get-foundation-model",
     "ec2 describe-nat-gateways",
     "elbv2 describe-load-balancers",
     "elbv2 describe-listeners",

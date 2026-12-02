@@ -1,6 +1,7 @@
 pub mod acm;
 pub mod alarms;
 pub mod apig;
+pub mod bedrock;
 pub mod cfn;
 pub mod cloudtrail;
 pub mod config;
@@ -32,6 +33,7 @@ pub mod vpc;
 pub use acm::{AcmClient, Certificate};
 pub use alarms::{AlarmData, AlarmsClient, MetricStatsRequest, SubMetric};
 pub use apig::ApiGatewayClient;
+pub use bedrock::BedrockClient;
 pub use cfn::CloudFormationClient;
 pub use cloudtrail::CloudTrailClient;
 pub use config::AwsConfig;

@@ -315,6 +315,7 @@ fn view_targets() -> Vec<Target> {
             "iam get-group" => json!({"GroupName":"group"}),
             "apigateway get-resources" => json!({"restApiId":"abc123"}),
             "apigatewayv2 get-routes" => json!({"ApiId":"abc123"}),
+            "bedrock get-foundation-model" => json!({"modelIdentifier":"amazon.titan-text-express-v1"}),
             _ => json!({}),
         };
         Target::View { operation, input, region:None, scope:None }

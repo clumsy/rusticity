@@ -163,7 +163,9 @@ filter, Enter or Esc in the filter returns to the list, arrows, Enter and
 into the filter, and the filter keeps rows whose text holds every typed word
 in any case (`ec2 west`, `cloudwatch logs`). A picker whose rows do not fit
 shows a scrollbar on its right border. In the tab picker, Enter opens the
-tab and Esc closes the picker.
+tab and Esc closes the picker. Ctrl and Alt chords never type into a table
+filter, the log events filter or the Insights query either; AltGr characters
+(`@`, `{`) still type.
 
 ## Loading and freshness
 

@@ -110,7 +110,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             {
                 Some(Action::PrevTab)
             }
-            KeyCode::Char(c) if c.is_ascii_digit() => Some(Action::FilterInput(c)),
+            KeyCode::Char(c) if c.is_ascii_digit() && is_text(&key) => Some(Action::FilterInput(c)),
             KeyCode::Char('P') => Some(Action::ApplyFilter),
             KeyCode::Char('f') if key.modifiers.is_empty() => Some(Action::NextTableFocus),
             KeyCode::Char('F') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -213,7 +213,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 Some(Action::DeleteWord)
             }
-            KeyCode::Char(c) if c != ' ' => Some(Action::FilterInput(c)),
+            KeyCode::Char(c) if c != ' ' && is_text(&key) => Some(Action::FilterInput(c)),
             KeyCode::Backspace => Some(Action::FilterBackspace),
             _ => None,
         },
@@ -231,7 +231,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             }
             KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => Some(Action::WordLeft),
             KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => Some(Action::WordRight),
-            KeyCode::Char(c) if c != ' ' => Some(Action::FilterInput(c)),
+            KeyCode::Char(c) if c != ' ' && is_text(&key) => Some(Action::FilterInput(c)),
             KeyCode::Backspace => Some(Action::FilterBackspace),
             _ => None,
         },
@@ -250,7 +250,7 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Down => Some(Action::NextItem),
             KeyCode::Up => Some(Action::PrevItem),
             KeyCode::Char(' ') => Some(Action::ToggleFilterCheckbox),
-            KeyCode::Char(c) if c != ' ' => Some(Action::FilterInput(c)),
+            KeyCode::Char(c) if c != ' ' && is_text(&key) => Some(Action::FilterInput(c)),
             KeyCode::Backspace => Some(Action::FilterBackspace),
             _ => None,
         },
@@ -870,5 +870,139 @@ mod tests {
             "CancelQuit must return to Normal mode"
         );
         assert!(app.running, "app must still be running after cancel");
+    }
+
+    /// Every mode. The match fails to compile when a mode is added, so the
+    /// chord guard below always covers it.
+    fn every_mode() -> [Mode; 18] {
+        let all = [
+            Mode::Normal,
+            Mode::SpaceMenu,
+            Mode::ServicePicker,
+            Mode::ResourceFinder,
+            Mode::ColumnSelector,
+            Mode::FilterInput,
+            Mode::EventFilterInput,
+            Mode::InsightsInput,
+            Mode::ErrorModal,
+            Mode::HelpModal,
+            Mode::RegionPicker,
+            Mode::ProfilePicker,
+            Mode::CalendarPicker,
+            Mode::TabPicker,
+            Mode::BookmarkPicker,
+            Mode::SessionPicker,
+            Mode::QuitConfirm,
+            Mode::ViewerSearch,
+        ];
+        for mode in all {
+            match mode {
+                Mode::Normal
+                | Mode::SpaceMenu
+                | Mode::ServicePicker
+                | Mode::ResourceFinder
+                | Mode::ColumnSelector
+                | Mode::FilterInput
+                | Mode::EventFilterInput
+                | Mode::InsightsInput
+                | Mode::ErrorModal
+                | Mode::HelpModal
+                | Mode::RegionPicker
+                | Mode::ProfilePicker
+                | Mode::CalendarPicker
+                | Mode::TabPicker
+                | Mode::BookmarkPicker
+                | Mode::SessionPicker
+                | Mode::QuitConfirm
+                | Mode::ViewerSearch => {}
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_ctrl_or_alt_chord_never_types_in_any_mode() {
+        for mode in every_mode() {
+            for modifiers in [
+                KeyModifiers::CONTROL,
+                KeyModifiers::ALT,
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                KeyModifiers::ALT | KeyModifiers::SHIFT,
+            ] {
+                for c in '!'..='~' {
+                    let action = handle_key(KeyEvent::new(KeyCode::Char(c), modifiers), mode);
+                    assert!(
+                        !matches!(action, Some(Action::FilterInput(_))),
+                        "{mode:?} {modifiers:?}+{c} typed: {action:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plain_shifted_and_alt_gr_keys_still_type_in_the_text_inputs() {
+        for mode in [
+            Mode::FilterInput,
+            Mode::EventFilterInput,
+            Mode::InsightsInput,
+            Mode::ViewerSearch,
+        ] {
+            for (c, modifiers) in [
+                ('r', KeyModifiers::NONE),
+                ('7', KeyModifiers::NONE),
+                ('R', KeyModifiers::SHIFT),
+                // AltGr arrives as Ctrl+Alt on some keyboards.
+                ('@', KeyModifiers::CONTROL | KeyModifiers::ALT),
+                ('{', KeyModifiers::CONTROL | KeyModifiers::ALT),
+            ] {
+                assert_eq!(
+                    handle_key(KeyEvent::new(KeyCode::Char(c), modifiers), mode),
+                    Some(Action::FilterInput(c)),
+                    "{mode:?} {modifiers:?}+{c}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn chords_that_had_typed_keep_their_text_inputs_unchanged() {
+        use crate::app::{App, Service};
+        use crate::ui::cw::insights::InsightsFocus;
+        use crate::ui::cw::logs::EventFilterFocus;
+        fn press(app: &mut App, c: char, modifiers: KeyModifiers) {
+            if let Some(action) = handle_key(KeyEvent::new(KeyCode::Char(c), modifiers), app.mode) {
+                app.handle_action(action);
+            }
+        }
+        let mut app = App::new_without_client("default".to_string(), None);
+        app.current_service = Service::VpcSubnets;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        press(&mut app, 'i', KeyModifiers::NONE);
+        assert_eq!(app.mode, Mode::FilterInput);
+        press(&mut app, 'a', KeyModifiers::NONE);
+        for c in ['r', 'd', 'u', 'k'] {
+            press(&mut app, c, KeyModifiers::CONTROL);
+            press(&mut app, c, KeyModifiers::ALT);
+        }
+        assert_eq!(app.subnets_state.list.rows.filter, "a", "table filter");
+
+        app.mode = Mode::EventFilterInput;
+        app.log_groups_state.event_input_focus = EventFilterFocus::Filter;
+        app.log_groups_state.event_filter = "ERROR".into();
+        press(&mut app, 'k', KeyModifiers::CONTROL);
+        press(&mut app, 'f', KeyModifiers::ALT);
+        assert_eq!(app.log_groups_state.event_filter, "ERROR", "event filter");
+
+        app.mode = Mode::InsightsInput;
+        app.insights_state.insights.insights_focus = InsightsFocus::Query;
+        app.insights_state.insights.query_text = "fields @message".into();
+        press(&mut app, 'a', KeyModifiers::CONTROL);
+        press(&mut app, 'b', KeyModifiers::ALT);
+        assert_eq!(
+            app.insights_state.insights.query_text, "fields @message",
+            "Insights query"
+        );
     }
 }

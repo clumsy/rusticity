@@ -139,6 +139,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcElasticIps => "Elastic IP addresses",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
+        Service::VpcNetworkAcls if app.network_acls_state.view.is_some() => "network ACL details",
         Service::VpcNetworkAcls => "network ACLs",
         Service::ResourceExplorerResources => "resources",
         Service::SqsQueues
@@ -385,6 +386,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::security_groups::detail_active(app)
             || crate::vpc::route_tables::detail_active(app)
             || crate::vpc::nat_gateways::detail_active(app)
+            || crate::vpc::network_acls::detail_active(app)
             || crate::vpc::subnets::detail_active(app))
     {
         let mut hints = first_hint("⇤⇥", "tabs");

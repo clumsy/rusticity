@@ -2960,7 +2960,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb()),
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
-            Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb()),
+            Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb(self)),
             Service::ResourceExplorerResources => {
                 parts.extend(crate::resource_explorer::breadcrumb())
             }

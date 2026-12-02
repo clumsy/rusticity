@@ -95,12 +95,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
         ))),
         Service::VpcElasticIps => Ok(Some(view("ec2 describe-addresses", json!({}), None, None))),
-        Service::VpcNetworkAcls => Ok(Some(view(
-            "ec2 describe-network-acls",
-            json!({}),
-            None,
-            None,
-        ))),
+        Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
         Service::EfsFileSystems => efs(app),
@@ -428,6 +423,30 @@ fn nat_gateways(app: &App) -> Target {
         None => json!({}),
     };
     view("ec2 describe-nat-gateways", input, None, None)
+}
+
+// Network ACLs table → describe-network-acls. Entered ACL: Subnet
+// associations → describe-subnets of its VPC; every other tab → the ACL
+// itself.
+fn network_acls(app: &App) -> Target {
+    use crate::vpc::network_acls::Tab;
+    let Some(acl) = app.network_acls_state.view.as_ref() else {
+        return view("ec2 describe-network-acls", json!({}), None, None);
+    };
+    match acl.tab {
+        Tab::SubnetAssociations => view(
+            "ec2 describe-subnets",
+            json!({ "Filters": [{ "Name": "vpc-id", "Values": [acl.source.vpc_id] }] }),
+            None,
+            None,
+        ),
+        Tab::InboundRules | Tab::OutboundRules | Tab::Tags => view(
+            "ec2 describe-network-acls",
+            json!({ "NetworkAclIds": [acl.source.network_acl_id] }),
+            None,
+            None,
+        ),
+    }
 }
 
 // Route tables table → describe-route-tables. Entered table: the subnet

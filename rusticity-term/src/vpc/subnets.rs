@@ -125,7 +125,7 @@ fn rule_order(r: &NetworkAclRule) -> String {
 }
 
 /// A rules table, in evaluation order until a column is chosen.
-fn rules(spec: Spec<NetworkAclRule>) -> Table<NetworkAclRule> {
+pub(super) fn rules(spec: Spec<NetworkAclRule>) -> Table<NetworkAclRule> {
     Table::new(spec)
         .sorting("Rule number", rule_order)
         .sorted_by(crate::sort::SortOrder::new(

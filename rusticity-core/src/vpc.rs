@@ -18,7 +18,7 @@ pub use elastic_ip::ElasticIp;
 pub use endpoint::VpcEndpoint;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};
-pub use network_acl::NetworkAcl;
+pub use network_acl::{NetworkAcl, NetworkAclDetail};
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
 pub use subnet::{NetworkAclRule, SubnetDetail};

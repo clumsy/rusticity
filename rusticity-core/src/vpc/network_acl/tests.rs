@@ -105,3 +105,124 @@ async fn a_denied_read_fails_the_list() {
     let vpc = client(|_| (403, DENIED));
     assert!(vpc.list_network_acls().await.is_err());
 }
+
+/// One ACL with an ICMP deny, an HTTPS allow and the default rules, tagged,
+/// on two of the three subnets of its VPC.
+const ONE_ACL: &str = "<DescribeNetworkAclsResponse><networkAclSet><item>\
+<networkAclId>acl-b</networkAclId><vpcId>vpc-a</vpcId><default>false</default><ownerId>123456789012</ownerId>\
+<associationSet>\
+<item><networkAclAssociationId>aclassoc-2</networkAclAssociationId><networkAclId>acl-b</networkAclId><subnetId>subnet-2</subnetId></item>\
+<item><networkAclAssociationId>aclassoc-1</networkAclAssociationId><networkAclId>acl-b</networkAclId><subnetId>subnet-1</subnetId></item>\
+</associationSet>\
+<entrySet>\
+<item><ruleNumber>32767</ruleNumber><protocol>-1</protocol><ruleAction>deny</ruleAction><egress>false</egress><cidrBlock>0.0.0.0/0</cidrBlock></item>\
+<item><ruleNumber>100</ruleNumber><protocol>6</protocol><ruleAction>allow</ruleAction><egress>false</egress><cidrBlock>0.0.0.0/0</cidrBlock><portRange><from>443</from><to>443</to></portRange></item>\
+<item><ruleNumber>90</ruleNumber><protocol>1</protocol><ruleAction>deny</ruleAction><egress>false</egress><cidrBlock>10.9.0.0/16</cidrBlock><icmpTypeCode><type>8</type><code>-1</code></icmpTypeCode></item>\
+<item><ruleNumber>32767</ruleNumber><protocol>-1</protocol><ruleAction>deny</ruleAction><egress>true</egress><cidrBlock>0.0.0.0/0</cidrBlock></item>\
+</entrySet>\
+<tagSet><item><key>team</key><value>net</value></item><item><key>Name</key><value>web-acl</value></item></tagSet>\
+</item></networkAclSet></DescribeNetworkAclsResponse>";
+
+const VPC_SUBNETS: &str = "<DescribeSubnetsResponse><subnetSet>\
+<item><subnetId>subnet-2</subnetId><vpcId>vpc-a</vpcId><cidrBlock>10.0.2.0/24</cidrBlock></item>\
+<item><subnetId>subnet-3</subnetId><vpcId>vpc-a</vpcId><cidrBlock>10.0.3.0/24</cidrBlock></item>\
+<item><subnetId>subnet-1</subnetId><vpcId>vpc-a</vpcId><cidrBlock>10.0.1.0/24</cidrBlock>\
+<tagSet><item><key>Name</key><value>web-a</value></item></tagSet></item>\
+</subnetSet></DescribeSubnetsResponse>";
+
+#[tokio::test]
+async fn a_page_reads_its_rules_subnets_and_tags() {
+    let detail = client(|body| {
+        if body.contains("Action=DescribeNetworkAcls&") {
+            assert!(body.contains("NetworkAclId.1=acl-b"), "{body}");
+            (200, ONE_ACL)
+        } else {
+            assert!(body.contains("Action=DescribeSubnets&"), "{body}");
+            assert!(body.contains("Filter.1.Name=vpc-id"), "{body}");
+            assert!(body.contains("Filter.1.Value.1=vpc-a"), "{body}");
+            (200, VPC_SUBNETS)
+        }
+    })
+    .network_acl_details("acl-b", "vpc-a")
+    .await
+    .unwrap();
+    assert_eq!(detail.acl.network_acl_id, "acl-b");
+    assert_eq!(detail.acl.name, "web-acl");
+    assert_eq!(
+        (detail.acl.inbound_rules, detail.acl.outbound_rules),
+        (3, 1)
+    );
+
+    let numbers: Vec<_> = detail
+        .inbound
+        .iter()
+        .map(|r| r.rule_number.as_str())
+        .collect();
+    assert_eq!(
+        numbers,
+        ["90", "100", "*"],
+        "evaluation order, default last"
+    );
+    assert_eq!(detail.inbound[0].action, "Deny");
+    assert_eq!(detail.inbound[1].port_range, "443");
+    assert_eq!(detail.outbound.len(), 1);
+    assert_eq!(detail.outbound[0].rule_number, "*");
+
+    let subnets = detail.subnets.unwrap();
+    let ids: Vec<_> = subnets.iter().map(|s| s.subnet_id.as_str()).collect();
+    assert_eq!(ids, ["subnet-1", "subnet-2"], "only its own, by ID");
+    assert_eq!(subnets[0].name, "web-a");
+    assert_eq!(subnets[0].ipv4_cidr, "10.0.1.0/24");
+
+    assert_eq!(
+        detail.tags,
+        [
+            ("Name".into(), "web-acl".into()),
+            ("team".into(), "net".into())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_denied_subnets_read_fails_only_the_subnet_associations() {
+    let detail = client(|body| {
+        if body.contains("Action=DescribeNetworkAcls&") {
+            (200, ONE_ACL)
+        } else {
+            (403, DENIED)
+        }
+    })
+    .network_acl_details("acl-b", "vpc-a")
+    .await
+    .unwrap();
+    assert!(detail
+        .subnets
+        .unwrap_err()
+        .contains("UnauthorizedOperation"));
+    assert_eq!(detail.inbound.len(), 3, "the rules still show");
+}
+
+#[tokio::test]
+async fn a_missing_or_denied_acl_fails_the_page() {
+    let missing = client(|body| {
+        if body.contains("Action=DescribeNetworkAcls&") {
+            (
+                200,
+                "<DescribeNetworkAclsResponse><networkAclSet/></DescribeNetworkAclsResponse>",
+            )
+        } else {
+            (200, VPC_SUBNETS)
+        }
+    })
+    .network_acl_details("acl-b", "vpc-a")
+    .await;
+    assert!(missing.unwrap_err().to_string().contains("was not found"));
+    let denied = client(|body| {
+        if body.contains("Action=DescribeNetworkAcls&") {
+            (403, DENIED)
+        } else {
+            (200, VPC_SUBNETS)
+        }
+    });
+    assert!(denied.network_acl_details("acl-b", "vpc-a").await.is_err());
+}

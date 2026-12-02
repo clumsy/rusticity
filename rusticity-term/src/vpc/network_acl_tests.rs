@@ -124,9 +124,9 @@ fn the_filter_matches_the_name_tag() {
 }
 
 #[test]
-fn enter_expands_the_row_with_every_column() {
+fn right_expands_the_row_with_every_column() {
     let mut app = app();
-    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
     assert_eq!(app.network_acls_state.list.rows.expanded_item, Some(0));
     let text = screen(&app);
     assert!(text.contains("Associated with: 2 Subnets"), "{text}");
@@ -220,4 +220,214 @@ fn ctrl_o_y_and_ctrl_y_follow_the_list() {
     let line = crate::cli_command::invocation(&app).unwrap().display;
     assert!(line.contains("ec2 describe-network-acls"), "{line}");
     assert!(!line.contains("acl-b"), "never the highlighted row: {line}");
+}
+
+// ── One network ACL ──────────────────────────────────────────────────────
+
+fn acl_rule(number: &str, action: &str, peer: &str) -> rusticity_core::vpc::NetworkAclRule {
+    rusticity_core::vpc::NetworkAclRule {
+        rule_number: number.into(),
+        rule_type: "All traffic".into(),
+        protocol: "All".into(),
+        port_range: "All".into(),
+        peer: peer.into(),
+        action: action.into(),
+    }
+}
+
+fn detail() -> rusticity_core::vpc::NetworkAclDetail {
+    use rusticity_core::vpc::AssociatedSubnet;
+    rusticity_core::vpc::NetworkAclDetail {
+        acl: NetworkAcl {
+            owner_id: "210987654321".into(),
+            ..acl("acl-a", "main-acl", &["subnet-1", "subnet-2"], true)
+        },
+        inbound: vec![
+            acl_rule("100", "Allow", "10.0.0.0/16"),
+            acl_rule("*", "Deny", "0.0.0.0/0"),
+        ],
+        outbound: vec![
+            acl_rule("200", "Allow", "192.0.2.0/24"),
+            acl_rule("*", "Deny", "0.0.0.0/0"),
+        ],
+        subnets: Ok(vec![
+            AssociatedSubnet {
+                name: "web-a".into(),
+                subnet_id: "subnet-1".into(),
+                ipv4_cidr: "10.0.1.0/24".into(),
+                ipv6_cidr: String::new(),
+            },
+            AssociatedSubnet {
+                name: "web-b".into(),
+                subnet_id: "subnet-2".into(),
+                ipv4_cidr: "10.0.2.0/24".into(),
+                ipv6_cidr: String::new(),
+            },
+        ]),
+        tags: vec![("team".into(), "net".into())],
+    }
+}
+
+fn view(app: &App) -> &network_acls::View {
+    app.network_acls_state.view.as_ref().unwrap()
+}
+
+async fn entered(result: Result<rusticity_core::vpc::NetworkAclDetail, String>) -> App {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "vpc:network-acl:acl-a");
+    let view = app.network_acls_state.view.as_mut().unwrap();
+    let (started, _) = view
+        .read
+        .drive(&scope, "Network ACL read failed", || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(network_acls::poll(&mut app).await);
+    app
+}
+
+#[test]
+fn enter_opens_the_acl_and_shows_only_what_is_read() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(view(&app).source.network_acl_id, "acl-a");
+    assert_eq!(view(&app).tab, network_acls::Tab::InboundRules);
+    assert!(matches!(
+        app.network_acls_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    assert_eq!(
+        network_acls::breadcrumb(&app),
+        ["VPC", "Network ACLs", "acl-a"]
+    );
+    let text = screen(&app);
+    assert!(text.contains("Network ACL ID: acl-a"), "{text}");
+    assert!(
+        text.contains("Owner: …") && text.contains("Associated with: …"),
+        "the list row is not the fresh read: {text}"
+    );
+    for tab in [
+        "Inbound rules",
+        "Outbound rules",
+        "Subnet associations",
+        "Tags",
+    ] {
+        assert!(text.contains(tab), "{tab}");
+    }
+    assert!(text.contains("Loading…"));
+}
+
+#[tokio::test]
+async fn every_tab_shows_its_fresh_rows() {
+    let mut app = entered(Ok(detail())).await;
+    let text = screen(&app);
+    assert!(
+        text.contains("Owner: 210987654321"),
+        "fresh Details: {text}"
+    );
+    assert!(text.contains("Associated with: 2 Subnets"));
+    assert!(text.contains("Default: Yes"));
+    assert!(text.contains("10.0.0.0/16") && text.contains("Allow"));
+    assert!(!text.contains("192.0.2.0/24"), "one tab at a time");
+    let numbers: Vec<_> = view(&app)
+        .inbound
+        .filtered()
+        .iter()
+        .map(|r| r.rule_number.clone())
+        .collect();
+    assert_eq!(numbers, ["100", "*"], "the default rule last");
+
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Destination") && text.contains("192.0.2.0/24"));
+
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("web-a") && text.contains("subnet-2"));
+    assert!(text.contains("10.0.1.0/24"));
+
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("team") && text.contains("net"));
+}
+
+#[tokio::test]
+async fn a_denied_subnets_read_fails_only_the_subnet_associations() {
+    let error = "UnauthorizedOperation: ec2:DescribeSubnets";
+    let mut app = entered(Ok(rusticity_core::vpc::NetworkAclDetail {
+        subnets: Err(error.into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("10.0.0.0/16"), "the rules still show");
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("ec2:DescribeSubnets"), "{text}");
+    assert!(!text.contains("No subnets are associated"));
+}
+
+#[tokio::test]
+async fn a_failed_read_shows_its_error_and_no_rows() {
+    let mut app = entered(Err("UnauthorizedOperation: ec2:DescribeNetworkAcls".into())).await;
+    let text = screen(&app);
+    assert!(text.contains("ec2:DescribeNetworkAcls"));
+    assert!(text.contains("Owner: unavailable"), "{text}");
+    assert!(!text.contains("No inbound rules"));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert!(!screen(&app).contains("No subnets are associated"));
+}
+
+#[tokio::test]
+async fn refresh_clears_then_esc_cancels_and_then_goes_back() {
+    let mut app = entered(Ok(detail())).await;
+    app.handle_action(Action::Refresh);
+    assert!(view(&app).inbound.rows.items.is_empty());
+    assert!(view(&app).subnets.rows.items.is_empty());
+    assert!(!screen(&app).contains("10.0.0.0/16"));
+
+    press(&mut app, KeyCode::Esc);
+    assert!(app.network_acls_state.view.is_some(), "first Esc cancels");
+    assert!(screen(&app).contains("Cancelled"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.network_acls_state.view.is_none());
+    assert_eq!(app.network_acls_state.list.rows.items.len(), 3);
+}
+
+#[tokio::test]
+async fn ctrl_y_copies_the_read_behind_each_tab_and_ctrl_o_opens_the_acl() {
+    let mut app = entered(Ok(detail())).await;
+    let commands = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    for _ in 0..2 {
+        let text = commands(&app);
+        assert!(
+            text.contains("describe-network-acls") && text.contains("acl-a"),
+            "{text}"
+        );
+        press(&mut app, KeyCode::Tab);
+    }
+    let text = commands(&app);
+    assert!(
+        text.contains("describe-subnets") && text.contains("vpc-a"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    assert!(commands(&app).contains("describe-network-acls"));
+    assert!(network_acls::console_url(&app).ends_with("#NetworkAclDetails:networkAclId=acl-a"));
+    assert_eq!(
+        network_acls::selected_arn(&app).as_deref(),
+        Some("arn:aws:ec2:us-east-2:123456789012:network-acl/acl-a")
+    );
+}
+
+#[tokio::test]
+async fn an_aws_context_change_closes_the_acl() {
+    let mut app = entered(Ok(detail())).await;
+    app.aws.config.region = "eu-west-1".into();
+    assert!(network_acls::poll(&mut app).await);
+    assert!(app.network_acls_state.view.is_none());
 }

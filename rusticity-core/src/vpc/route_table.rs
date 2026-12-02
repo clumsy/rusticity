@@ -108,7 +108,7 @@ pub(super) fn route(route: &SdkRoute) -> Route {
     }
 }
 
-fn associated(subnet: &Subnet) -> AssociatedSubnet {
+pub(super) fn associated(subnet: &Subnet) -> AssociatedSubnet {
     AssociatedSubnet {
         name: subnet.name.clone(),
         subnet_id: subnet.subnet_id.clone(),

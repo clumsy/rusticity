@@ -131,7 +131,7 @@ impl Subnets {
 }
 
 /// A subnets table, ordered by subnet ID until a column is chosen.
-fn subnet_table() -> Table<AssociatedSubnet> {
+pub(super) fn subnet_table() -> Table<AssociatedSubnet> {
     Table::new(SUBNET_COLUMNS).sorted_by(crate::sort::SortOrder::new(
         "Subnet ID",
         crate::common::SortDirection::Asc,

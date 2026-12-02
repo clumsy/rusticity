@@ -83,7 +83,7 @@ fn rule(entry: &NetworkAclEntry) -> NetworkAclRule {
 
 /// The inbound and outbound rules of `acl`, each by rule number with the
 /// default rule last, as the ACL evaluates them.
-fn rules(acl: &SdkNetworkAcl) -> (Vec<NetworkAclRule>, Vec<NetworkAclRule>) {
+pub(super) fn rules(acl: &SdkNetworkAcl) -> (Vec<NetworkAclRule>, Vec<NetworkAclRule>) {
     let mut entries: Vec<&NetworkAclEntry> = acl.entries().iter().collect();
     entries.sort_by_key(|e| e.rule_number().unwrap_or_default());
     let (mut inbound, mut outbound) = (Vec::new(), Vec::new());

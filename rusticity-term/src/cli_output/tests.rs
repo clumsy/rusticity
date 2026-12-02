@@ -285,6 +285,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::VpcSecurityGroups,
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
+        Service::VpcEndpoints,
         Service::VpcElasticIps,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,

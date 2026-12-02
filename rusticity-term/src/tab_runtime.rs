@@ -85,6 +85,7 @@ enum Snapshot {
     VpcSecurityGroups(Box<crate::vpc::security_groups::State>, ViewMode),
     VpcRouteTables(Box<crate::vpc::route_tables::State>, ViewMode),
     VpcInternetGateways(Box<crate::vpc::internet_gateways::State>, ViewMode),
+    VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     VpcElasticIps(Box<crate::vpc::elastic_ips::State>, ViewMode),
     VpcNatGateways(Box<crate::vpc::nat_gateways::State>, ViewMode),
     VpcNetworkAcls(Box<crate::vpc::network_acls::State>, ViewMode),
@@ -129,6 +130,7 @@ impl Snapshot {
             Snapshot::VpcSecurityGroups(..) => Service::VpcSecurityGroups,
             Snapshot::VpcRouteTables(..) => Service::VpcRouteTables,
             Snapshot::VpcInternetGateways(..) => Service::VpcInternetGateways,
+            Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::VpcElasticIps(..) => Service::VpcElasticIps,
             Snapshot::VpcNatGateways(..) => Service::VpcNatGateways,
             Snapshot::VpcNetworkAcls(..) => Service::VpcNetworkAcls,
@@ -220,6 +222,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         ),
         Service::VpcInternetGateways => Snapshot::VpcInternetGateways(
             Box::new(std::mem::take(&mut app.internet_gateways_state)),
+            view_mode,
+        ),
+        Service::VpcEndpoints => Snapshot::VpcEndpoints(
+            Box::new(std::mem::take(&mut app.vpc_endpoints_state)),
             view_mode,
         ),
         Service::VpcElasticIps => Snapshot::VpcElasticIps(
@@ -359,6 +365,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::VpcInternetGateways(s, vm) => {
             app.internet_gateways_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::VpcEndpoints(s, vm) => {
+            app.vpc_endpoints_state = *s;
             app.view_mode = vm;
         }
         Snapshot::VpcElasticIps(s, vm) => {
@@ -681,6 +691,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcSecurityGroups => crate::vpc::security_groups::request(app),
         Service::VpcRouteTables => crate::vpc::route_tables::request(app),
         Service::VpcInternetGateways => crate::vpc::internet_gateways::request(app),
+        Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::VpcElasticIps => crate::vpc::elastic_ips::request(app),
         Service::VpcNatGateways => crate::vpc::nat_gateways::request(app),
         Service::VpcNetworkAcls => crate::vpc::network_acls::request(app),
@@ -795,6 +806,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcSecurityGroups
             | Service::VpcRouteTables
             | Service::VpcInternetGateways
+            | Service::VpcEndpoints
             | Service::VpcElasticIps
             | Service::VpcNatGateways
             | Service::VpcNetworkAcls
@@ -859,6 +871,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcSecurityGroups => app.security_groups_state.load_status(),
         Service::VpcRouteTables => app.route_tables_state.load_status(),
         Service::VpcInternetGateways => app.internet_gateways_state.load_status(),
+        Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::VpcElasticIps => app.elastic_ips_state.load_status(),
         Service::VpcNatGateways => app.nat_gateways_state.load_status(),
         Service::VpcNetworkAcls => app.network_acls_state.load_status(),
@@ -901,6 +914,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcSecurityGroups(s, _) => s.load_status(),
         Snapshot::VpcRouteTables(s, _) => s.load_status(),
         Snapshot::VpcInternetGateways(s, _) => s.load_status(),
+        Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::VpcElasticIps(s, _) => s.load_status(),
         Snapshot::VpcNatGateways(s, _) => s.load_status(),
         Snapshot::VpcNetworkAcls(s, _) => s.load_status(),
@@ -1141,6 +1155,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcSecurityGroups => crate::vpc::security_groups::poll(app).await,
         Service::VpcRouteTables => crate::vpc::route_tables::poll(app).await,
         Service::VpcInternetGateways => crate::vpc::internet_gateways::poll(app).await,
+        Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::VpcElasticIps => crate::vpc::elastic_ips::poll(app).await,
         Service::VpcNatGateways => crate::vpc::nat_gateways::poll(app).await,
         Service::VpcNetworkAcls => crate::vpc::network_acls::poll(app).await,

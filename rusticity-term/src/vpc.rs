@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod columns;
 pub mod elastic_ips;
+pub mod endpoints;
 pub mod internet_gateways;
 pub mod inventory;
 pub(crate) mod list;
@@ -14,13 +15,18 @@ use crate::console::{component, ConsoleUrl};
 use ratatui::style::Color;
 use std::collections::HashMap;
 
-/// A VPC, subnet or NAT gateway state as the VPC lists show it.
+/// A VPC, subnet, NAT gateway or VPC endpoint state as the VPC lists show
+/// it.
 pub(crate) fn state_label(raw: &str) -> (String, Color) {
     match raw.to_ascii_lowercase().as_str() {
         "available" => ("✅ Available".into(), Color::Green),
         "pending" => ("⏳ Pending".into(), Color::Yellow),
+        "pendingacceptance" => ("⏳ Pending acceptance".into(), Color::Yellow),
         "deleting" => ("⏳ Deleting".into(), Color::Yellow),
         "deleted" => ("Deleted".into(), Color::White),
+        "expired" => ("Expired".into(), Color::White),
+        "partial" => ("Partial".into(), Color::Yellow),
+        "rejected" => ("Rejected".into(), Color::Red),
         "failed" => ("Failed".into(), Color::Red),
         _ => (raw.to_string(), Color::White),
     }
@@ -76,6 +82,8 @@ pub fn console_url(region: &str) -> String {
 
 #[cfg(test)]
 mod elastic_ip_tests;
+#[cfg(test)]
+mod endpoint_tests;
 #[cfg(test)]
 mod gateway_tests;
 #[cfg(test)]

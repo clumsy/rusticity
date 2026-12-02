@@ -143,9 +143,9 @@ pub(crate) fn yes_no(value: Option<bool>) -> String {
 pub(crate) fn style(text: &str) -> Style {
     let color = if text.starts_with('✅') {
         Some(Color::Green)
-    } else if text.starts_with('⏳') || text == "Unavailable" {
+    } else if text.starts_with('⏳') || text == "Unavailable" || text == "Partial" {
         Some(Color::Yellow)
-    } else if text.starts_with("failed") || text == "Failed" || text == "unavailable" {
+    } else if text.starts_with("failed") || matches!(text, "Failed" | "Rejected" | "unavailable") {
         Some(Color::Red)
     } else {
         None

@@ -1,0 +1,259 @@
+//! App-level tests for VPC › Endpoints. Reads are injected through the
+//! shared list read; no test makes an AWS request.
+use super::endpoints;
+use crate::app::{App, Service};
+use crate::async_read::ReadStatus;
+use crate::keymap::{handle_key, Action, Mode};
+use crate::preferences::bindings;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::vpc::VpcEndpoint;
+
+fn endpoint(id: &str, name: &str, kind: &str, service: &str, state: &str) -> VpcEndpoint {
+    VpcEndpoint {
+        name: name.into(),
+        vpc_endpoint_id: id.into(),
+        vpc_id: "vpc-a".into(),
+        service_name: service.into(),
+        endpoint_type: kind.into(),
+        state: state.into(),
+        created: "2026-11-30 10:00:00 (UTC)".into(),
+        owner_id: "123456789012".into(),
+        arn: format!("arn:aws:ec2:us-east-2:123456789012:vpc-endpoint/{id}"),
+    }
+}
+
+fn app() -> App {
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    app.current_service = Service::VpcEndpoints;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    app.vpc_endpoints_state.list.rows.items = vec![
+        endpoint(
+            "vpce-b",
+            "partner-api",
+            "Interface",
+            "com.amazonaws.vpce.us-east-2.vpce-svc-1",
+            "PendingAcceptance",
+        ),
+        endpoint(
+            "vpce-a",
+            "s3-gateway",
+            "Gateway",
+            "com.amazonaws.us-east-2.s3",
+            "Available",
+        ),
+        endpoint("vpce-c", "old", "Interface", "", "Rejected"),
+    ];
+    endpoints::mark_loaded(&mut app);
+    app
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    let action = handle_key(KeyEvent::new(key, KeyModifiers::NONE), app.mode).unwrap();
+    app.handle_action(action);
+}
+
+fn screen(app: &App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(240, 40)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| c.symbol())
+        .collect()
+}
+
+fn ids(app: &App) -> Vec<String> {
+    app.vpc_endpoints_state
+        .list
+        .filtered()
+        .iter()
+        .map(|e| e.vpc_endpoint_id.clone())
+        .collect()
+}
+
+#[test]
+fn the_list_follows_security_groups_in_the_picker() {
+    let app = App::new_without_client("beta".into(), None);
+    let services = &app.service_picker.services;
+    let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
+    assert_eq!(at("VPC › Endpoints"), at("VPC › Security groups") + 1);
+    assert_eq!(Service::VpcEndpoints.name(), "VPC › Endpoints");
+}
+
+#[test]
+fn endpoints_show_service_type_and_status_ordered_by_id() {
+    let app = app();
+    let columns: Vec<_> = bindings::model_for(&app, Service::VpcEndpoints)
+        .columns()
+        .map(|c| c.id.to_string())
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            "VPC endpoint ID",
+            "VPC ID",
+            "Service name",
+            "Endpoint type",
+            "Status",
+            "Creation time",
+        ],
+        "the console columns, in console order, and no Name"
+    );
+    let text = screen(&app);
+    assert!(text.contains("Endpoints (3)"), "{text}");
+    assert!(text.contains("VPC endpoint ID ↑"));
+    for cell in [
+        "com.amazonaws.us-east-2.s3",
+        "com.amazonaws.vpce.us-east-2.vpce-svc-1",
+        "Gateway",
+        "Interface",
+        "Available",
+        "Pending acceptance",
+        "Rejected",
+        "2026-11-30 10:00:00 (UTC)",
+    ] {
+        assert!(text.contains(cell), "{cell}");
+    }
+    assert!(
+        !text.contains("PendingAcceptance"),
+        "the API state is not shown raw"
+    );
+    assert_eq!(ids(&app), ["vpce-a", "vpce-b", "vpce-c"]);
+}
+
+#[test]
+fn endpoint_states_carry_the_shared_colors() {
+    use ratatui::style::Color;
+    for (raw, color) in [
+        ("Available", Some(Color::Green)),
+        ("PendingAcceptance", Some(Color::Yellow)),
+        ("Pending", Some(Color::Yellow)),
+        ("Partial", Some(Color::Yellow)),
+        ("Rejected", Some(Color::Red)),
+        ("Failed", Some(Color::Red)),
+        ("Expired", None),
+    ] {
+        let label = super::state_label(raw).0;
+        assert_eq!(super::list::style(&label).fg, color, "{raw}: {label}");
+    }
+}
+
+#[test]
+fn the_filter_matches_the_name_tag() {
+    let mut app = app();
+    app.handle_action(Action::StartFilter);
+    for c in "partner-api".chars() {
+        app.handle_action(Action::FilterInput(c));
+    }
+    assert_eq!(ids(&app), ["vpce-b"]);
+}
+
+#[test]
+fn enter_expands_the_row_with_every_column() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.vpc_endpoints_state.list.rows.expanded_item, Some(0));
+    let text = screen(&app);
+    assert!(
+        text.contains("Service name: com.amazonaws.us-east-2.s3"),
+        "{text}"
+    );
+    assert!(text.contains("Endpoint type: Gateway"));
+}
+
+#[tokio::test]
+async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
+    let mut app = app();
+    app.handle_action(Action::Refresh);
+    assert!(app.vpc_endpoints_state.list.rows.items.is_empty());
+    assert!(matches!(
+        app.vpc_endpoints_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    assert!(!screen(&app).contains("vpce-a"));
+    let scope = endpoints::scope(&app);
+    let state = &mut app.vpc_endpoints_state;
+    super::list::drive(
+        &mut state.inventory,
+        &mut state.list,
+        &scope,
+        "VPC endpoints read",
+        async { Err(anyhow::anyhow!("UnauthorizedOperation")) },
+    )
+    .await;
+    tokio::task::yield_now().await;
+    super::list::drive(
+        &mut state.inventory,
+        &mut state.list,
+        &scope,
+        "VPC endpoints read",
+        std::future::pending(),
+    )
+    .await;
+    assert_eq!(state.load_status(), ReadStatus::Failed);
+    assert!(state.list.rows.items.is_empty());
+    let text = screen(&app);
+    assert!(text.contains("UnauthorizedOperation") && !text.contains("vpce-a"));
+}
+
+#[test]
+fn esc_cancels_a_running_read() {
+    let mut app = app();
+    app.handle_action(Action::Refresh);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.vpc_endpoints_state.load_status(), ReadStatus::Failed);
+    let error = app.vpc_endpoints_state.inventory.error().unwrap();
+    assert!(error.contains("Cancelled"), "{error}");
+    assert_eq!(app.current_service, Service::VpcEndpoints);
+}
+
+#[test]
+fn a_new_tab_starts_its_own_read_in_the_background() {
+    use crate::tab_runtime::{self, TabId};
+    let service = Service::VpcEndpoints;
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    let id = TabId::new();
+    app.tabs.push(crate::app::Tab {
+        id,
+        service,
+        title: service.name().into(),
+        breadcrumb: service.name().into(),
+    });
+    app.current_tab = 0;
+    app.current_service = service;
+    app.service_selected = true;
+    tab_runtime::sync_active(&mut app);
+    // Bind the tab as a newly opened owner: that queues its first read.
+    tab_runtime::reset_for_session_replace(&mut app);
+    tab_runtime::sync_active(&mut app);
+    assert!(matches!(
+        tab_runtime::status_for(&app, id),
+        ReadStatus::Loading { .. }
+    ));
+    assert!(tab_runtime::has_background_work(&app));
+}
+
+#[test]
+fn ctrl_o_y_and_ctrl_y_follow_the_list() {
+    let mut app = app();
+    assert_eq!(
+        app.get_console_url(),
+        "https://us-east-2.console.aws.amazon.com/vpcconsole/home?region=us-east-2#Endpoints:"
+    );
+    assert_eq!(
+        endpoints::selected_arn(&app).as_deref(),
+        Some("arn:aws:ec2:us-east-2:123456789012:vpc-endpoint/vpce-a")
+    );
+    press(&mut app, KeyCode::Down);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(line.contains("ec2 describe-vpc-endpoints"), "{line}");
+    assert!(
+        !line.contains("vpce-b"),
+        "never the highlighted row: {line}"
+    );
+}

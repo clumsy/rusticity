@@ -201,6 +201,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-route-tables",
     "ec2 describe-network-acls",
     "ec2 describe-internet-gateways",
+    "ec2 describe-vpc-endpoints",
     "ec2 describe-addresses",
     "ec2 describe-nat-gateways",
     "elbv2 describe-load-balancers",

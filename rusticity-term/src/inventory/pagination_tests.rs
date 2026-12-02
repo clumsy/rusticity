@@ -203,6 +203,11 @@ fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.internet_gateways_state.list.rows.selected,
         ),
         (
+            Service::VpcEndpoints,
+            |a| fill(&mut a.vpc_endpoints_state.list.rows),
+            |a| a.vpc_endpoints_state.list.rows.selected,
+        ),
+        (
             Service::VpcElasticIps,
             |a| fill(&mut a.elastic_ips_state.list.rows),
             |a| a.elastic_ips_state.list.rows.selected,

@@ -135,6 +135,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcRouteTables if app.route_tables_state.view.is_some() => "route table details",
         Service::VpcRouteTables => "route tables",
         Service::VpcInternetGateways => "internet gateways",
+        Service::VpcEndpoints => "VPC endpoints",
         Service::VpcElasticIps => "Elastic IP addresses",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
@@ -443,6 +444,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcSecurityGroups
                 | Service::VpcRouteTables
                 | Service::VpcInternetGateways
+                | Service::VpcEndpoints
                 | Service::VpcElasticIps
                 | Service::VpcNatGateways
                 | Service::VpcNetworkAcls

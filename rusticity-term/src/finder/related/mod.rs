@@ -50,6 +50,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::VpcSecurityGroups
         | Service::VpcRouteTables
         | Service::VpcInternetGateways
+        | Service::VpcEndpoints
         | Service::VpcElasticIps
         | Service::VpcNatGateways
         | Service::VpcNetworkAcls

@@ -1,6 +1,10 @@
 //! Bedrock › Foundation models: the read-only model list of the Region, then
-//! one model with its Details and Access panes. Enter opens a model; one
-//! read fills both, see `rusticity_core::bedrock::FoundationModelDetail`.
+//! one model with its Details, Pricing and Access panes. Enter opens a
+//! model; one read fills all three, see
+//! `rusticity_core::bedrock::FoundationModelDetail`. The console model page
+//! also shows a description, categories, release date, versions, context
+//! size and languages; no public Bedrock API returns them, so they are not
+//! shown.
 //!
 //! Each level owns one cancelable read scoped to the tab, the AWS context
 //! and the model. Entering, refreshing or leaving a level clears it at
@@ -20,7 +24,9 @@ use crate::{
     spec_table::{AnyTable, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
-use rusticity_core::bedrock::{BedrockClient, FoundationModel, FoundationModelDetail, ModelAccess};
+use rusticity_core::bedrock::{
+    BedrockClient, FoundationModel, FoundationModelDetail, ModelAccess, ModelPrice,
+};
 
 /// `ON_DEMAND` -> `On demand`, `TEXT` -> `Text`.
 fn label(raw: &str) -> String {
@@ -29,6 +35,19 @@ fn label(raw: &str) -> String {
 
 fn labels(raw: &[String]) -> String {
     raw.iter().map(|r| label(r)).collect::<Vec<_>>().join(", ")
+}
+
+/// The inference types as the console model page names them.
+fn inference_types(raw: &[String]) -> String {
+    raw.iter()
+        .map(|r| match r.as_str() {
+            "ON_DEMAND" => "On-demand".to_string(),
+            "PROVISIONED" => "Provisioned throughput".to_string(),
+            "INFERENCE_PROFILE" => "Cross-region inference".to_string(),
+            other => label(other),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn yes_no(value: Option<bool>) -> String {
@@ -44,7 +63,7 @@ pub(crate) const COLUMNS: Spec<FoundationModel> = &[
     ("Input modalities", |m| labels(&m.input_modalities)),
     ("Output modalities", |m| labels(&m.output_modalities)),
     ("Streaming", |m| yes_no(m.streaming)),
-    ("Inference types", |m| labels(&m.inference_types)),
+    ("Inference type", |m| inference_types(&m.inference_types)),
     ("Customizations", |m| labels(&m.customizations)),
     ("Lifecycle status", |m| label(&m.lifecycle)),
     ("Legacy date", |m| m.legacy_time.clone()),
@@ -324,25 +343,69 @@ pub(crate) fn table_mut(app: &mut App) -> Option<&mut dyn AnyTable> {
     Some(&mut state.list)
 }
 
-/// The Details pane: the model ID from the entered row, every other field
-/// only from the fresh read.
+/// The Details pane. The fields the console model page shows come first, in
+/// its order (`Provider` is its `Sold by`), then the ones only the API
+/// returns. The model ID comes from the entered row, every other field only
+/// from the fresh read.
 pub(crate) fn fields(
     source: &FoundationModel,
     detail: Option<&FoundationModelDetail>,
     status: ReadStatus,
 ) -> Vec<(&'static str, String)> {
     use crate::spec_table::value;
-    COLUMNS
-        .iter()
-        .map(|(name, cell)| {
-            let text = if *name == "Model ID" {
-                value(&cell(source))
-            } else {
-                fresh(status, detail, |d| value(&cell(&d.model)))
-            };
-            (*name, text)
-        })
-        .collect()
+    let f =
+        |read: fn(&FoundationModel) -> String| fresh(status, detail, |d| value(&read(&d.model)));
+    vec![
+        ("Model name", f(|m| m.model_name.clone())),
+        ("Sold by", f(|m| m.provider.clone())),
+        ("Model ID", value(&source.model_id)),
+        ("Input modalities", f(|m| labels(&m.input_modalities))),
+        ("Output modalities", f(|m| labels(&m.output_modalities))),
+        ("Inference type", f(|m| inference_types(&m.inference_types))),
+        ("Streaming", f(|m| yes_no(m.streaming))),
+        ("Customizations", f(|m| labels(&m.customizations))),
+        ("Lifecycle status", f(|m| label(&m.lifecycle))),
+        ("Legacy date", f(|m| m.legacy_time.clone())),
+        ("End of life", f(|m| m.end_of_life_time.clone())),
+        ("Model ARN", f(|m| m.arn.clone())),
+    ]
+}
+
+/// `0.80 per 1M tokens`, as the offer rate card states it.
+fn rate(r: &ModelPrice) -> String {
+    match (r.price.as_str(), r.unit.as_str()) {
+        ("", _) => String::new(),
+        (price, "") => price.to_string(),
+        (price, unit) => format!("{price} per {unit}"),
+    }
+}
+
+/// The Pricing pane: each rate of the public offer, named by its
+/// description, else its dimension. A model with no public offer says so.
+pub(crate) fn pricing_fields(
+    detail: Option<&FoundationModelDetail>,
+    status: ReadStatus,
+) -> Vec<(String, String)> {
+    use crate::spec_table::value;
+    match detail.map(|d| d.pricing.as_ref()) {
+        Some(Ok(rates)) if rates.is_empty() => vec![("Public offer".into(), "None".into())],
+        Some(Ok(rates)) => rates
+            .iter()
+            .map(|r| {
+                let name = if r.description.is_empty() {
+                    &r.dimension
+                } else {
+                    &r.description
+                };
+                (value(name), value(&rate(r)))
+            })
+            .collect(),
+        Some(Err(_)) => vec![("Public offer".into(), "unavailable".into())],
+        None => vec![(
+            "Public offer".into(),
+            fresh(status, None::<&ModelPrice>, |_| String::new()),
+        )],
+    }
 }
 
 /// `AUTHORIZED` -> `Authorized`; a failed agreement says why.
@@ -394,27 +457,46 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     };
     let status = view.read.status();
     let detail = view.read.detail();
-    let used = summary("Details", fields(&view.source, detail, status)).render(frame, area);
-    let rest = Rect {
-        y: area.y + used.height,
-        height: area.height.saturating_sub(used.height),
-        ..area
+    let mut rest = area;
+    let mut pane = |title, fields: Vec<(String, String)>| {
+        let used = summary(title, fields).render(frame, rest);
+        rest = Rect {
+            y: rest.y + used.height,
+            height: rest.height.saturating_sub(used.height),
+            ..rest
+        };
     };
-    let used = summary("Access", access_fields(detail, status)).render(frame, rest);
-    let rest = Rect {
-        y: rest.y + used.height,
-        height: rest.height.saturating_sub(used.height),
-        ..rest
+    let own = |fields: Vec<(&'static str, String)>| {
+        fields
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect::<Vec<_>>()
     };
-    // Loading, or why the model or its access could not be read.
-    let access_error = detail.and_then(|d| d.access.as_ref().err());
-    match access_error {
-        Some(error) if status == ReadStatus::Ready => {
-            crate::ui::loading::render(frame, rest, ReadStatus::Failed, "", Some(error));
-        }
-        _ => {
-            crate::ui::loading::render(frame, rest, status, "", view.read.error());
-        }
+    pane("Details", own(fields(&view.source, detail, status)));
+    pane("Pricing", pricing_fields(detail, status));
+    pane("Access", own(access_fields(detail, status)));
+    // Loading, or why the model, or a part of its page, could not be read.
+    let failed: Vec<String> = detail
+        .map(|d| {
+            [
+                ("Pricing", d.pricing.as_ref().err()),
+                ("Access", d.access.as_ref().err()),
+            ]
+            .into_iter()
+            .filter_map(|(part, error)| error.map(|e| format!("{part}: {e}")))
+            .collect()
+        })
+        .unwrap_or_default();
+    if status == ReadStatus::Ready && !failed.is_empty() {
+        crate::ui::loading::render(
+            frame,
+            rest,
+            ReadStatus::Failed,
+            "",
+            Some(&failed.join("\n")),
+        );
+    } else {
+        crate::ui::loading::render(frame, rest, status, "", view.read.error());
     }
 }
 

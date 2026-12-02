@@ -1,10 +1,11 @@
 //! Amazon Bedrock foundation models as the console model catalog shows
 //! them. The list is one ListFoundationModels call (it has no pages); one
-//! model reads GetFoundationModel and GetFoundationModelAvailability in
-//! parallel. Every call is read-only.
+//! model reads GetFoundationModel, GetFoundationModelAvailability and the
+//! public offer of ListFoundationModelAgreementOffers in parallel. Every call
+//! is read-only.
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
-use aws_sdk_bedrock::types::{FoundationModelDetails, FoundationModelSummary};
+use aws_sdk_bedrock::types::{FoundationModelDetails, FoundationModelSummary, OfferType};
 use std::time::Duration;
 
 /// Bound on each of the reads.
@@ -45,12 +46,24 @@ pub struct ModelAccess {
     pub agreement_error: String,
 }
 
+/// One rate of the public offer of a model, as the API returns it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelPrice {
+    pub dimension: String,
+    pub description: String,
+    pub price: String,
+    pub unit: String,
+}
+
 /// The page of one model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundationModelDetail {
     pub model: FoundationModel,
     /// Or why its availability could not be read.
     pub access: Result<ModelAccess, String>,
+    /// The rate card of every public offer, or why the offers could not be
+    /// read.
+    pub pricing: Result<Vec<ModelPrice>, String>,
 }
 
 pub struct BedrockClient {
@@ -117,8 +130,9 @@ impl BedrockClient {
         Ok(rows)
     }
 
-    /// One model with its access. A model that is not offered here is an
-    /// error; the availability failing only marks the access fields.
+    /// One model with its access and pricing. A model that is not offered
+    /// here is an error; the availability or the offers failing only marks
+    /// what they fill.
     pub async fn foundation_model_details(&self, model_id: &str) -> Result<FoundationModelDetail> {
         let client = self.config.bedrock_client();
         let model = client
@@ -129,9 +143,15 @@ impl BedrockClient {
             .get_foundation_model_availability()
             .model_id(model_id)
             .send();
-        let (model, access) = tokio::join!(
+        let offers = client
+            .list_foundation_model_agreement_offers()
+            .model_id(model_id)
+            .offer_type(OfferType::Public)
+            .send();
+        let (model, access, offers) = tokio::join!(
             tokio::time::timeout(TIMEOUT, model),
             tokio::time::timeout(TIMEOUT, access),
+            tokio::time::timeout(TIMEOUT, offers),
         );
         let model =
             model.map_err(|_| anyhow!("Model read timed out after {}s", TIMEOUT.as_secs()))??;
@@ -160,7 +180,31 @@ impl BedrockClient {
                 TIMEOUT.as_secs()
             )),
         };
-        Ok(FoundationModelDetail { model, access })
+        let pricing = match offers {
+            Ok(Ok(out)) => Ok(out
+                .offers()
+                .iter()
+                .filter_map(|o| o.term_details())
+                .filter_map(|t| t.usage_based_pricing_term())
+                .flat_map(|p| p.rate_card())
+                .map(|r| ModelPrice {
+                    dimension: r.dimension().unwrap_or_default().to_string(),
+                    description: r.description().unwrap_or_default().to_string(),
+                    price: r.price().unwrap_or_default().to_string(),
+                    unit: r.unit().unwrap_or_default().to_string(),
+                })
+                .collect()),
+            Ok(Err(error)) => Err(format!("{:#}", anyhow::Error::from(error))),
+            Err(_) => Err(format!(
+                "Model offers read timed out after {}s",
+                TIMEOUT.as_secs()
+            )),
+        };
+        Ok(FoundationModelDetail {
+            model,
+            access,
+            pricing,
+        })
     }
 }
 

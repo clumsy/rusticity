@@ -38,6 +38,20 @@ fn detail() -> FoundationModelDetail {
             agreement: "ERROR".into(),
             agreement_error: "Offer expired".into(),
         }),
+        pricing: Ok(vec![
+            rusticity_core::bedrock::ModelPrice {
+                dimension: "input".into(),
+                description: "Input tokens".into(),
+                price: "0.80".into(),
+                unit: "1M tokens".into(),
+            },
+            rusticity_core::bedrock::ModelPrice {
+                dimension: "output".into(),
+                description: String::new(),
+                price: "4.00".into(),
+                unit: "1M tokens".into(),
+            },
+        ]),
     }
 }
 
@@ -160,7 +174,7 @@ fn right_expands_a_row_and_enter_opens_the_model() {
     let mut app = app();
     press(&mut app, KeyCode::Right);
     assert_eq!(app.bedrock_state.list.rows.expanded_item, Some(0));
-    assert!(screen(&app).contains("Inference types: On demand, Provisioned"));
+    assert!(screen(&app).contains("Inference type: On-demand, Provisioned throughput"));
 
     press(&mut app, KeyCode::Enter);
     let view = app.bedrock_state.view.as_ref().unwrap();
@@ -188,6 +202,10 @@ async fn the_page_shows_the_fresh_model_and_its_access() {
     let text = screen(&app);
     for field in [
         "Model name: Text One",
+        "Sold by: Bee",
+        "Inference type: On-demand, Provisioned throughput",
+        "Input tokens: 0.80 per 1M tokens",
+        "output: 4.00 per 1M tokens",
         "Streaming: No",
         "Lifecycle status: Legacy",
         "Legacy date: 2026-06-01 00:00:00 (UTC)",
@@ -293,4 +311,52 @@ async fn an_aws_context_change_closes_the_model() {
     app.aws.config.region = "us-west-2".into();
     assert!(poll(&mut app).await);
     assert!(app.bedrock_state.view.is_none());
+}
+
+#[test]
+fn the_details_pane_follows_the_console_model_page() {
+    let names: Vec<_> = fields(&model("m", "M", "P"), None, ReadStatus::Ready)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names[..6],
+        [
+            "Model name",
+            "Sold by",
+            "Model ID",
+            "Input modalities",
+            "Output modalities",
+            "Inference type",
+        ],
+        "the console fields first, in its order"
+    );
+    assert_eq!(
+        inference_types(&["INFERENCE_PROFILE".into(), "ON_DEMAND".into()]),
+        "Cross-region inference, On-demand"
+    );
+}
+
+#[tokio::test]
+async fn pricing_says_when_there_is_no_public_offer_or_it_cannot_be_read() {
+    let app = entered(Ok(FoundationModelDetail {
+        pricing: Ok(Vec::new()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("Public offer: None"));
+
+    let error = "AccessDeniedException: bedrock:ListFoundationModelAgreementOffers";
+    let app = entered(Ok(FoundationModelDetail {
+        pricing: Err(error.into()),
+        ..detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("Public offer: unavailable"), "{text}");
+    assert!(text.contains("bedrock:ListFoundationModelAgreementOffers"));
+    assert!(
+        text.contains("Authorization: Authorized"),
+        "access still shows"
+    );
 }

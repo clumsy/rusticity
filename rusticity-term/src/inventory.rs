@@ -153,4 +153,4 @@ pub fn handle_action<T>(input: InventoryInput<'_, T>, action: &Action) -> bool {
 }
 
 #[cfg(test)]
-mod pagination_tests;
+pub(crate) mod pagination_tests;

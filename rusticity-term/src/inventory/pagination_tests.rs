@@ -16,10 +16,11 @@ fn fill<T: Default>(table: &mut TableState<T>) {
     table.items = (0..ROWS).map(|_| T::default()).collect();
 }
 
-type Seed = fn(&mut App);
-type Selected = fn(&App) -> usize;
+pub(crate) type Seed = fn(&mut App);
+pub(crate) type Selected = fn(&App) -> usize;
 
-fn cases() -> Vec<(Service, Seed, Selected)> {
+/// Every list in the service picker with a way to fill it with rows.
+pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
     vec![
         (
             Service::AcmCertificates,

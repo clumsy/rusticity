@@ -53,7 +53,7 @@ pub fn render_query_editor(frame: &mut Frame, config: QueryEditorConfig) {
     let paragraph = Paragraph::new(lines)
         .block(
             Block::default()
-                .title(config.title)
+                .title(super::format_title(config.title))
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .border_style(border_style)

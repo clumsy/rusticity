@@ -185,8 +185,16 @@ pub fn rounded_block() -> Block<'static> {
         .border_type(BorderType::Rounded)
 }
 
+/// A border title as every box shows it: `╭─ Title ─────╮`. A title that is
+/// already framed is left as it is, so the shared renderers can frame
+/// whatever they are given.
 pub fn format_title(title: &str) -> String {
-    format!("─ {} ─", title.trim())
+    let title = title.trim();
+    if title.starts_with('─') {
+        title.to_string()
+    } else {
+        format!("─ {title} ─")
+    }
 }
 
 pub fn titled_block(title: impl Into<String>) -> Block<'static> {
@@ -316,7 +324,7 @@ pub fn horizontal(
 
 // Block helpers
 pub fn block(title: &str) -> Block<'_> {
-    rounded_block().title(title)
+    rounded_block().title(format_title(title))
 }
 
 pub fn block_with_style(title: &str, style: Style) -> Block<'_> {
@@ -1422,7 +1430,7 @@ fn render_help_modal(frame: &mut Frame, area: Rect) {
         .block(
             Block::default()
                 .title(Span::styled(
-                    " Help ",
+                    format_title("Help"),
                     Style::default().add_modifier(Modifier::BOLD),
                 ))
                 .borders(Borders::ALL)
@@ -2022,6 +2030,9 @@ pub fn render_last_accessed_section<F>(
 {
     render_table(frame, area);
 }
+
+#[cfg(test)]
+mod title_tests;
 
 #[cfg(test)]
 mod tests {

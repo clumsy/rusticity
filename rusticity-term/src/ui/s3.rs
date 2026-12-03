@@ -45,6 +45,8 @@ pub struct State {
     pub(crate) tree: crate::s3::tree::Reads,
     /// The bucket and folder `objects` was read for.
     pub(crate) objects_for: Option<(String, String)>,
+    /// When `objects` was read.
+    pub(crate) objects_read_at: Option<chrono::DateTime<chrono::Utc>>,
     pub(crate) objects_error: Option<String>,
     pub properties_scroll: u16,
     /// The Properties tab read of the entered bucket.
@@ -97,6 +99,7 @@ impl State {
             prefix_errors: HashMap::new(),
             tree: Default::default(),
             objects_for: None,
+            objects_read_at: None,
             objects_error: None,
             properties_scroll: 0,
             properties: None,
@@ -870,14 +873,12 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
             height: chunks[2].height.saturating_sub(3),
         };
         if body.width > 0 && body.height > 0 {
-            if status == crate::async_read::ReadStatus::Ready
-                && app.s3_state.buckets.items.is_empty()
-            {
+            if status.is_ready() && app.s3_state.buckets.items.is_empty() {
                 frame.render_widget(
                     ratatui::widgets::Paragraph::new("No buckets in this account."),
                     body,
                 );
-            } else if status != crate::async_read::ReadStatus::Ready {
+            } else if !status.is_ready() {
                 crate::ui::loading::render(
                     frame,
                     body,
@@ -1046,8 +1047,8 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
 
     let count = filtered_objects.len();
     let status = crate::s3::tree::objects_status(&app.s3_state)
-        .unwrap_or(crate::async_read::ReadStatus::Ready);
-    let ready = status == crate::async_read::ReadStatus::Ready;
+        .unwrap_or(crate::async_read::ReadStatus::UNTIMED);
+    let ready = status.is_ready();
     // No count before a fresh listing lands.
     let title = if ready {
         format_title(&format!("Objects ({})", count))

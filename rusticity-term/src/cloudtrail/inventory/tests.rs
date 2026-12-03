@@ -106,7 +106,7 @@ async fn the_first_page_reads_in_the_background() {
     tx.send(Ok(page(&["RunInstances", "StopInstances"], Some("t2"))))
         .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(status(&app), ReadStatus::Ready);
+    assert!(status(&app).is_ready());
     assert_eq!(names(&app), ["RunInstances", "StopInstances"]);
     assert_eq!(app.cloudtrail_state.table.next_token.as_deref(), Some("t2"));
     assert!(screen(&app).contains("RunInstances"));

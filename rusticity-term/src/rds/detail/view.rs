@@ -68,7 +68,7 @@ pub(crate) fn summary_fields(
     status: ReadStatus,
 ) -> Vec<(&'static str, String)> {
     let fresh = |field: fn(&RdsInstanceDetail) -> String| match (status, detail) {
-        (ReadStatus::Ready, Some(d)) => field(d),
+        (ReadStatus::Ready { .. }, Some(d)) => field(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
         _ => "…".into(),
     };
@@ -609,7 +609,7 @@ fn render_slot(
     let table = view.table(slot);
     // A failed section fails only its own table.
     let (status, error) = match view.section_error(slot) {
-        Some(error) if status == ReadStatus::Ready => (ReadStatus::Failed, Some(error)),
+        Some(error) if status.is_ready() => (ReadStatus::Failed, Some(error)),
         _ => (status, view.error()),
     };
     let prepared = table

@@ -26,6 +26,9 @@ fn app_with_tab(service: Service) -> (App, TabId) {
     (app, id)
 }
 
+/// The header read time, in place of a clock.
+const READ_TIME: &str = "Last read: ";
+
 fn screen(app: &App) -> String {
     use ratatui::{backend::TestBackend, Terminal};
     let mut t = Terminal::new(TestBackend::new(200, 30)).unwrap();
@@ -92,18 +95,20 @@ macro_rules! inventory_contract {
             async fn success_fills_rows_and_marks_the_tab() {
                 let (mut app, id) = app_with_tab($service);
                 finish(&mut app, Ok(rows())).await;
-                assert_eq!(status_for(&app, id), ReadStatus::Ready);
+                assert!(status_for(&app, id).is_ready());
                 assert_eq!(app.$state.$table.items.len(), 2);
                 let text = screen(&app);
                 assert!(text.contains("alpha") && text.contains("beta"));
                 assert!(text.contains(" ✓"));
+                assert!(status_for(&app, id).read_at().is_some());
+                assert!(text.contains(READ_TIME), "the header shows the read time");
             }
 
             #[tokio::test]
             async fn empty_success_says_so_only_after_the_read() {
                 let (mut app, id) = app_with_tab($service);
                 finish(&mut app, Ok(vec![])).await;
-                assert_eq!(status_for(&app, id), ReadStatus::Ready);
+                assert!(status_for(&app, id).is_ready());
                 assert!(screen(&app).contains($empty));
             }
 
@@ -121,6 +126,7 @@ macro_rules! inventory_contract {
                 assert_eq!(status_for(&app, id), ReadStatus::Failed);
                 let text = screen(&app);
                 assert!(text.contains("AccessDeniedException") && !text.contains("alpha"));
+                assert!(!text.contains(READ_TIME), "no time for a failed read");
                 assert_eq!(app.mode, Mode::Normal, "inline error, no modal focus steal");
             }
 
@@ -162,7 +168,7 @@ macro_rules! inventory_contract {
                 tokio::task::yield_now().await;
                 assert!(tab_runtime::poll(&mut app).await);
                 assert_eq!(app.current_tab, 1);
-                assert_eq!(status_for(&app, first), ReadStatus::Ready);
+                assert!(status_for(&app, first).is_ready());
                 assert!(
                     app.$state.$table.items.is_empty(),
                     "second tab owns its rows"
@@ -189,7 +195,7 @@ macro_rules! inventory_contract {
                         "and the read is queued"
                     );
                 } else {
-                    assert_eq!(status_for(&app, id), ReadStatus::Ready, "no stuck spinner");
+                    assert!(status_for(&app, id).is_ready(), "no stuck spinner");
                 }
             }
 
@@ -214,7 +220,8 @@ macro_rules! inventory_contract {
                     !tab_runtime::poll(&mut app).await,
                     "queued read was dropped"
                 );
-                assert_eq!(status_for(&app, id), ReadStatus::Ready);
+                assert!(status_for(&app, id).is_ready());
+                assert!(status_for(&app, id).read_at().is_some(), "read in-line");
                 assert_eq!(app.$state.$table.items.len(), 1);
             }
         }

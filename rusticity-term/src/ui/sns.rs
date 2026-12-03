@@ -57,8 +57,8 @@ impl State {
             return self.subscriptions.read_status();
         }
         match self.inventory.status() {
-            ReadStatus::Ready if self.inventory_error.is_some() => ReadStatus::Failed,
-            ReadStatus::Idle if !self.topics.items.is_empty() => ReadStatus::Ready,
+            ReadStatus::Ready { .. } if self.inventory_error.is_some() => ReadStatus::Failed,
+            ReadStatus::Idle if !self.topics.items.is_empty() => self.inventory.ready(),
             status => status,
         }
     }

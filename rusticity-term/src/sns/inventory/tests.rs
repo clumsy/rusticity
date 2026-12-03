@@ -57,7 +57,7 @@ async fn success_populates_rows_and_marks_ready() {
     assert_eq!(app.sns_state.topics.items.len(), 2);
     assert!(app.sns_state.inventory_error.is_none());
     assert!(!app.sns_state.topics.loading);
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 }
 
 #[tokio::test]
@@ -66,11 +66,11 @@ async fn successfully_empty_inventory_is_ready_not_loading() {
     assert!(finish(&mut app, Ok(vec![])).await);
     assert!(app.sns_state.topics.items.is_empty());
     assert!(app.sns_state.inventory_error.is_none());
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
     // A populated legacy/seeded inventory with an Idle AsyncRead renders too.
     app.sns_state.inventory.reset();
     app.sns_state.topics.items = vec![topic("seeded")];
-    assert_eq!(app.sns_state.load_status(), ReadStatus::Ready);
+    assert!(app.sns_state.load_status().is_ready());
     app.sns_state.topics.items.clear();
     assert_eq!(app.sns_state.load_status(), ReadStatus::Idle);
 }
@@ -102,7 +102,7 @@ async fn retry_from_error_requeues_and_recovers() {
 
     assert!(finish(&mut app, Ok(vec![topic("recovered")])).await);
     assert_eq!(app.sns_state.topics.items.len(), 1);
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 }
 
 #[tokio::test]

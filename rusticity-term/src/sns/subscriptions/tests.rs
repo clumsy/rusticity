@@ -269,10 +269,7 @@ async fn empty_success_and_denied_reads_are_distinct_and_refresh_clears_previous
     // A successful empty read is Ready, shown as the genuine empty state.
     press(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
     finish(&mut app, Ok(vec![])).await;
-    assert_eq!(
-        app.sns_state.subscriptions.read_status(),
-        crate::async_read::ReadStatus::Ready
-    );
+    assert!(app.sns_state.subscriptions.read_status().is_ready());
     assert!(screen(&app, 240, 40).contains("No subscriptions for this topic"));
     // Load one row, then refresh: the row is dropped the instant the refresh
     // begins and never reappears while loading.

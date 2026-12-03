@@ -4,7 +4,7 @@
 //! exact instance once the list is in.
 use crate::{
     app::{App, Service},
-    async_read::{ReadScope, ReadStatus},
+    async_read::ReadScope,
     keymap::{Action, Mode},
 };
 use rusticity_core::Ec2Client;
@@ -77,7 +77,7 @@ pub async fn poll(app: &mut App) -> bool {
             },
         )
         .await;
-    if changed && app.ec2_state.inventory.status() == ReadStatus::Ready {
+    if changed && app.ec2_state.inventory.status().is_ready() {
         if let Some(target) = app.ec2_state.pending_focus.take() {
             let state = &mut app.ec2_state;
             state.table.filter.clear();

@@ -202,7 +202,8 @@ fn section_status(loading: Option<ReadStatus>, has_error: bool, loaded: bool) ->
     } else if has_error {
         ReadStatus::Failed
     } else if loaded {
-        ReadStatus::Ready
+        // Only drawn: the page status carries the read time.
+        ReadStatus::UNTIMED
     } else {
         ReadStatus::Idle
     }
@@ -238,7 +239,7 @@ impl State {
         if view.error.is_some() || view.tabs.iter().any(|tab| tab.error.is_some()) {
             ReadStatus::Failed
         } else if view.metadata.is_some() {
-            ReadStatus::Ready
+            self.read.ready()
         } else {
             ReadStatus::Idle
         }

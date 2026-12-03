@@ -114,7 +114,7 @@ impl State {
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
         let list = self.inventory.status(&self.file_systems);
         match crate::fsx::backups::status(self) {
-            Some(tab) if list == crate::async_read::ReadStatus::Ready => tab,
+            Some(tab) if list.is_ready() => tab,
             _ => list,
         }
     }

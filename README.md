@@ -40,6 +40,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
 - 📦 **ECR**: Elastic Container Registry (public and private repositories)
 - 📂 **EFS**: Elastic File System — file systems with detail view and tags
+- ☸ **EKS**: Clusters of the Region (ARN, API server endpoint, status, Kubernetes version, support period of that version, upgrade policy, created, certificate authority, provider, EKS Auto Mode, VPC, authentication mode, control plane scaling tier and location)
 - ⚡ **EventBridge**: Read-only event buses, rules per bus, and rule details (event pattern or schedule, targets, monitoring, tags)
 - 🗄️ **FSx**: File systems (Windows, Lustre, ONTAP, OpenZFS) — list with customizable columns
 - 👤 **IAM**: Users, roles, groups, policies, and permissions
@@ -173,7 +174,7 @@ filter, the log events filter or the Insights query either; AltGr characters
 ## Loading and freshness
 
 Tab-owned asynchronous loading currently covers ACM, API Gateway (APIs and
-their routes or resources), Bedrock foundation models, CloudFormation stacks, CloudTrail event history,
+their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters, CloudTrail event history,
 CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, EFS and FSx file systems and their
 detail tabs, EventBridge, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step
@@ -193,7 +194,10 @@ Refresh immediately removes old results; a failed read shows an error, not cache
 data. Successful empty collections and filters hiding all rows have distinct
 messages. Recognized permission and expired-credential errors include recovery
 guidance; retries remain manual with `Ctrl+R`. The checkmark means the latest
-request completed, not that AWS is continuously live. Other service readers have
+request completed, not that AWS is continuously live. The header shows when the
+view on screen was read (`Last read: 2026-12-03 18:20:53 (UTC)`) instead of a clock;
+nothing shows while a read runs, after it fails, or in a view not yet on this
+lifecycle. Other service readers have
 not yet been migrated to this loading lifecycle.
 
 ## Resource bookmarks

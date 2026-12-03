@@ -109,7 +109,7 @@ async fn a_tab_with_a_read_shows_only_a_fresh_one() {
     tx.send(Ok(TabData::Triggers(vec![trigger("orders-worker")])))
         .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(tab_status(&app), Some(ReadStatus::Ready));
+    assert!(tab_status(&app).is_some_and(ReadStatus::is_ready));
     assert!(screen(&app).contains("orders-worker"));
 
     // Going back a tab and forward again reads it again, with no old rows.

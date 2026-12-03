@@ -396,7 +396,7 @@ async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
     state
         .drive(&scope, "Subnets read", std::future::pending())
         .await;
-    assert_eq!(state.load_status(), ReadStatus::Ready);
+    assert!(state.load_status().is_ready());
     assert_eq!(subnet_ids(&app), ["subnet-c"]);
 }
 

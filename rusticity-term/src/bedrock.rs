@@ -487,7 +487,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             .collect()
         })
         .unwrap_or_default();
-    if status == ReadStatus::Ready && !failed.is_empty() {
+    if status.is_ready() && !failed.is_empty() {
         crate::ui::loading::render(
             frame,
             rest,

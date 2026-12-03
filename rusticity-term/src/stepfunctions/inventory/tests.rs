@@ -56,7 +56,7 @@ async fn success_populates_rows_and_marks_ready() {
     assert_eq!(app.stepfunctions_state.machines.items.len(), 2);
     assert!(app.stepfunctions_state.inventory_error.is_none());
     assert!(!app.stepfunctions_state.machines.loading);
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 }
 
 #[tokio::test]
@@ -64,11 +64,11 @@ async fn successfully_empty_inventory_is_ready_and_seeded_rows_render() {
     let mut app = app();
     assert!(finish(&mut app, Ok(vec![])).await);
     assert!(app.stepfunctions_state.machines.items.is_empty());
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 
     app.stepfunctions_state.inventory.reset();
     app.stepfunctions_state.machines.items = vec![machine("seeded")];
-    assert_eq!(app.stepfunctions_state.load_status(), ReadStatus::Ready);
+    assert!(app.stepfunctions_state.load_status().is_ready());
     app.stepfunctions_state.machines.items.clear();
     assert_eq!(app.stepfunctions_state.load_status(), ReadStatus::Idle);
 }
@@ -105,7 +105,7 @@ async fn retry_from_error_requeues_and_recovers() {
 
     assert!(finish(&mut app, Ok(vec![machine("recovered")])).await);
     assert_eq!(app.stepfunctions_state.machines.items.len(), 1);
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 }
 
 #[tokio::test]

@@ -37,7 +37,9 @@ impl<T: Send + 'static> ListRead<T> {
     /// Only a fresh successful read is Ready; nothing loaded yet stays Idle.
     pub(crate) fn status(&self) -> ReadStatus {
         match self.read.status() {
-            ReadStatus::Ready | ReadStatus::Idle if self.error.is_some() => ReadStatus::Failed,
+            ReadStatus::Ready { .. } | ReadStatus::Idle if self.error.is_some() => {
+                ReadStatus::Failed
+            }
             status => status,
         }
     }

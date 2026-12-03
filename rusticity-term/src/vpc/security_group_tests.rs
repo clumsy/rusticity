@@ -146,7 +146,7 @@ fn enter_opens_the_group_and_shows_only_what_is_read() {
 #[tokio::test]
 async fn the_fresh_read_fills_the_details_and_every_tab() {
     let mut app = entered(Ok(detail())).await;
-    assert_eq!(app.security_groups_state.load_status(), ReadStatus::Ready);
+    assert!(app.security_groups_state.load_status().is_ready());
     let text = screen(&app);
     for cell in [
         "fresh description",

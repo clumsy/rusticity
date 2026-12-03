@@ -98,7 +98,7 @@ async fn backups_show_only_a_fresh_read_of_the_file_system() {
 
     tx.send(Ok(vec![backup("backup-0a1")])).unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(app.fsx_state.load_status(), ReadStatus::Ready);
+    assert!(app.fsx_state.load_status().is_ready());
     assert!(screen(&app).contains("backup-0a1"));
 
     // Leaving the tab drops the rows; coming back reads again.

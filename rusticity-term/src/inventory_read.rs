@@ -136,7 +136,7 @@ impl<T> OwnedInventory<T> {
     pub(crate) fn status(&self, table: &TableState<T>) -> ReadStatus {
         match self.read.status() {
             _ if self.error.is_some() && !self.read.is_busy() => ReadStatus::Failed,
-            ReadStatus::Idle if !table.items.is_empty() => ReadStatus::Ready,
+            ReadStatus::Idle if !table.items.is_empty() => self.read.ready(),
             status => status,
         }
     }
@@ -331,7 +331,7 @@ impl<T> PagedInventory<T> {
     pub(crate) fn status(&self, table: &TableState<T>) -> ReadStatus {
         match self.read.status() {
             _ if self.error.is_some() && !self.read.is_busy() => ReadStatus::Failed,
-            ReadStatus::Idle if !table.items.is_empty() => ReadStatus::Ready,
+            ReadStatus::Idle if !table.items.is_empty() => self.read.ready(),
             status => status,
         }
     }
@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(changed, Some(true), "the read started");
         assert_eq!(settle(&mut inv, &mut table, &scope0).await, Some(true));
         assert_eq!(table.items, [7, 8]);
-        assert_eq!(inv.status(&table), ReadStatus::Ready);
+        assert!(inv.status(&table).is_ready());
         app.aws.config.region = "eu-west-1".into();
         assert_eq!(settle(&mut inv, &mut table, &scope(&app)).await, None);
         assert!(table.items.is_empty());
@@ -478,7 +478,7 @@ mod tests {
         inv.request(&mut table, scope.clone());
         table.items = vec![42];
         inv.mark_loaded(scope.clone());
-        assert_eq!(inv.status(&table), ReadStatus::Ready);
+        assert!(inv.status(&table).is_ready());
         let changed = inv
             .poll(
                 &mut table,
@@ -498,6 +498,6 @@ mod tests {
         let inv = OwnedInventory::<u32>::default();
         assert_eq!(inv.status(&table), ReadStatus::Idle);
         table.items = vec![1];
-        assert_eq!(inv.status(&table), ReadStatus::Ready);
+        assert!(inv.status(&table).is_ready());
     }
 }

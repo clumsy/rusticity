@@ -265,10 +265,7 @@ async fn completion_fills_every_tab_from_fresh_metadata() {
     let mut app = app();
     open_first(&mut app);
     finish(&mut app, Ok(detail(Ok(versions())))).await;
-    assert_eq!(
-        app.secretsmanager_state.detail.read_status(),
-        ReadStatus::Ready
-    );
+    assert!(app.secretsmanager_state.detail.read_status().is_ready());
 
     let text = screen(&app);
     assert!(text.contains("fresh description") && text.contains("alias/prod"));
@@ -621,7 +618,7 @@ async fn background_tab_keeps_loading_and_completes_without_focus() {
     assert!(tab_runtime::poll(&mut app).await);
     assert_eq!(app.current_tab, 1, "completion never steals focus");
     assert!(!active(&app));
-    assert_eq!(status_for(&app, first), ReadStatus::Ready);
+    assert!(status_for(&app, first).is_ready());
     assert!(screen(&app).contains("Secrets Manager › Secrets ✓"));
 
     app.handle_action(Action::PrevTab);

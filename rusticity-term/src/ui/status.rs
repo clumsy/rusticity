@@ -142,14 +142,18 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcElasticIps => "Elastic IP addresses",
         Service::BedrockFoundationModels if app.bedrock_state.view.is_some() => "model details",
         Service::BedrockFoundationModels => "foundation models",
+        Service::EksClusters => "clusters",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
         Service::VpcNetworkAcls if app.network_acls_state.view.is_some() => "network ACL details",
         Service::VpcNetworkAcls => "network ACLs",
         Service::ResourceExplorerResources => "resources",
         Service::SqsQueues
-            if app.sqs_state.inventory.status(&app.sqs_state.queues)
-                == crate::async_read::ReadStatus::Ready =>
+            if app
+                .sqs_state
+                .inventory
+                .status(&app.sqs_state.queues)
+                .is_ready() =>
         {
             crate::sqs::detail::label(app)
         }
@@ -159,8 +163,11 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::DynamoDbTables => "DynamoDB tables",
         Service::CloudWatchAlarms
             if app.alarms_state.current_alarm.is_some()
-                && app.alarms_state.inventory.status(&app.alarms_state.table)
-                    == crate::async_read::ReadStatus::Ready =>
+                && app
+                    .alarms_state
+                    .inventory
+                    .status(&app.alarms_state.table)
+                    .is_ready() =>
         {
             "metrics"
         }
@@ -170,15 +177,21 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         }
         Service::ApiGatewayApis => "APIs",
         Service::EfsFileSystems
-            if app.efs_state.inventory.status(&app.efs_state.file_systems)
-                == crate::async_read::ReadStatus::Ready =>
+            if app
+                .efs_state
+                .inventory
+                .status(&app.efs_state.file_systems)
+                .is_ready() =>
         {
             crate::efs::detail::label(&app.efs_state)
         }
         Service::EfsFileSystems => "file systems",
         Service::FsxFileSystems
-            if app.fsx_state.inventory.status(&app.fsx_state.file_systems)
-                == crate::async_read::ReadStatus::Ready =>
+            if app
+                .fsx_state
+                .inventory
+                .status(&app.fsx_state.file_systems)
+                .is_ready() =>
         {
             "backups"
         }
@@ -472,6 +485,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::VpcElasticIps
                 | Service::BedrockFoundationModels
+                | Service::EksClusters
                 | Service::VpcNatGateways
                 | Service::VpcNetworkAcls
         )

@@ -96,6 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
+        Service::EksClusters => Ok(Some(view("eks list-clusters", json!({}), None, None))),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),

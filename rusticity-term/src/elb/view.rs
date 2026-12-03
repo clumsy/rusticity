@@ -42,7 +42,7 @@ pub(crate) fn fresh<D>(
     read: impl Fn(&D) -> String,
 ) -> String {
     match (status, detail) {
-        (ReadStatus::Ready, Some(d)) => read(d),
+        (ReadStatus::Ready { .. }, Some(d)) => read(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
         _ => "…".into(),
     }
@@ -233,7 +233,7 @@ pub(crate) fn tab_table<T: 'static>(
     area: Rect,
 ) {
     let (status, error) = match section_error {
-        Some(error) if status == ReadStatus::Ready => (ReadStatus::Failed, Some(error)),
+        Some(error) if status.is_ready() => (ReadStatus::Failed, Some(error)),
         _ => (status, read_error),
     };
     spec_table::render(frame, app, table, texts, status, error, style, area);

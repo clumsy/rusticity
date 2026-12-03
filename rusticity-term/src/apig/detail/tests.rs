@@ -139,7 +139,7 @@ async fn an_entered_api_shows_only_a_fresh_tree() {
     let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
     tx.send(Ok(Tree::Routes(roots, children))).unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(app.apig_state.load_status(), ReadStatus::Ready);
+    assert!(app.apig_state.load_status().is_ready());
     assert!(screen(&app).contains("/orders"));
 
     // Leaving drops the tree; another API reads its own.

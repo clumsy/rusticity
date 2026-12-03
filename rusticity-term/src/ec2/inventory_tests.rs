@@ -61,7 +61,7 @@ async fn the_list_loads_and_never_claims_empty_before_success() {
     let text = screen(&app);
     assert!(text.contains("Loading…") && !text.contains("No instances"));
     finish(&mut app, Ok(vec![instance("i-0a", "running")])).await;
-    assert_eq!(app.ec2_state.load_status(), ReadStatus::Ready);
+    assert!(app.ec2_state.load_status().is_ready());
     assert!(screen(&app).contains("i-0a"));
     inventory::request(&mut app);
     finish(&mut app, Ok(vec![])).await;

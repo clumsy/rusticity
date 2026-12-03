@@ -70,7 +70,7 @@ impl<T: Send + 'static> State<T> {
         F: Future<Output = anyhow::Result<Vec<T>>> + Send + 'static,
     {
         let changed = drive(&mut self.inventory, &mut self.list, scope, what, read).await;
-        if changed && self.inventory.status() == ReadStatus::Ready {
+        if changed && self.inventory.status().is_ready() {
             if let Some(target) = self.pending.take() {
                 isolate(&mut self.inventory, &mut self.list, &target, self.id);
             }

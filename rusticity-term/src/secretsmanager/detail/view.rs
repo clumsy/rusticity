@@ -43,7 +43,7 @@ pub(crate) fn secret_details_fields(
     status: ReadStatus,
 ) -> Vec<(&'static str, String)> {
     let fresh = |field: fn(&SecretDescription) -> String| match (status, meta) {
-        (ReadStatus::Ready, Some(meta)) => field(meta),
+        (ReadStatus::Ready { .. }, Some(meta)) => field(meta),
         (ReadStatus::Failed, _) => "unavailable".into(),
         _ => "…".into(),
     };

@@ -424,7 +424,7 @@ async fn background_tab_keeps_loading_and_never_steals_focus() {
     tokio::task::yield_now().await;
     assert!(tab_runtime::poll(&mut app).await);
     assert_eq!(app.current_tab, 1, "completion never steals focus");
-    assert_eq!(status_for(&app, first), ReadStatus::Ready);
+    assert!(status_for(&app, first).is_ready());
     app.handle_action(Action::PrevTab);
     assert!(active(&app) && screen(&app).contains("orders.example"));
 }
@@ -553,7 +553,7 @@ mod console_tabs {
         let app = opened(full()).await;
         let source = app.rds_state.detail.source.as_ref().unwrap();
         let view = app.rds_state.detail.view().unwrap();
-        let fields = view::summary_fields(source, view.detail(), ReadStatus::Ready);
+        let fields = view::summary_fields(source, view.detail(), ReadStatus::UNTIMED);
         assert_eq!(
             fields,
             [
@@ -592,7 +592,7 @@ mod console_tabs {
         .await;
         let source = app.rds_state.detail.source.as_ref().unwrap();
         let view = app.rds_state.detail.view().unwrap();
-        let fields = view::summary_fields(source, view.detail(), ReadStatus::Ready);
+        let fields = view::summary_fields(source, view.detail(), ReadStatus::UNTIMED);
         for label in ["CPU", "Current activity", "Recommendations"] {
             let value = &fields.iter().find(|(l, _)| *l == label).unwrap().1;
             assert_eq!(value, "Unavailable", "{label}");

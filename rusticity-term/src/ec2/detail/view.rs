@@ -94,14 +94,14 @@ pub(crate) fn summary_fields(
 ) -> Vec<Line<'static>> {
     let fresh = |label: &str, read: &dyn Fn(&Ec2InstanceDetail) -> String| {
         let text = match (status, detail) {
-            (ReadStatus::Ready, Some(d)) => read(d),
+            (ReadStatus::Ready { .. }, Some(d)) => read(d),
             (ReadStatus::Failed, _) => "unavailable".into(),
             _ => "…".into(),
         };
         field(label, text)
     };
     let state = match (status, detail) {
-        (ReadStatus::Ready, Some(d)) => {
+        (ReadStatus::Ready { .. }, Some(d)) => {
             let (text, color) = crate::ec2::format_state(&d.state);
             ui::labeled_field_colored("Instance state", text, color)
         }
@@ -636,7 +636,7 @@ fn render_table_tab(frame: &mut Frame, app: &App, area: Rect) {
     // A failed section fails only its own table.
     let (status, error) = match state.section_error(focused) {
         Some(error) => (ReadStatus::Failed, Some(error)),
-        None => (ReadStatus::Ready, None),
+        None => (ReadStatus::UNTIMED, None),
     };
     let spec = focused.columns();
     let columns = columns(spec, &table.visible_column_ids);

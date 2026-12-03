@@ -146,7 +146,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
     // before it arrives (or if General failed) it is shown as unknown, never the
     // stale list-snapshot state.
     let status_field = match view.general_status(loading) {
-        ReadStatus::Ready => {
+        ReadStatus::Ready { .. } => {
             let s = view
                 .metadata()
                 .map(|m| m.key_state.as_str())

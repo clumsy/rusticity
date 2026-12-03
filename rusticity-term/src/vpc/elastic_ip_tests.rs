@@ -269,6 +269,17 @@ async fn the_summary_and_tags_show_the_fresh_read_with_no_ribbon() {
 }
 
 #[tokio::test]
+async fn the_page_has_its_own_read_time_and_the_list_keeps_its_own() {
+    let mut app = entered(Ok(detail())).await;
+    let list_at = app.elastic_ips_state.inventory.status().read_at().unwrap();
+    let page_at = app.elastic_ips_state.load_status().read_at().unwrap();
+    assert!(page_at > list_at, "the page read, not the list read");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.elastic_ips_state.view.is_none());
+    assert_eq!(app.elastic_ips_state.load_status().read_at(), Some(list_at));
+}
+
+#[tokio::test]
 async fn a_failed_read_shows_its_error_and_no_tags() {
     let app = entered(Err("UnauthorizedOperation: ec2:DescribeAddresses".into())).await;
     let text = screen(&app);

@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.bedrock_state.list.rows.selected,
         ),
         (
+            Service::EksClusters,
+            |a| fill(&mut a.eks_state.list.rows),
+            |a| a.eks_state.list.rows.selected,
+        ),
+        (
             Service::VpcNatGateways,
             |a| fill(&mut a.nat_gateways_state.list.rows),
             |a| a.nat_gateways_state.list.rows.selected,

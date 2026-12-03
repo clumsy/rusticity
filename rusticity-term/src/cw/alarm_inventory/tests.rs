@@ -135,7 +135,7 @@ async fn the_list_reads_in_the_background_by_name() {
     tx.send(Ok(alarm_rows(vec![data("zeta"), data("alpha")])))
         .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(app.alarms_state.load_status(), ReadStatus::Ready);
+    assert!(app.alarms_state.load_status().is_ready());
     let names: Vec<_> = app
         .alarms_state
         .table
@@ -180,7 +180,7 @@ async fn an_entered_alarm_charts_only_a_fresh_read() {
     tx.send(Ok(vec![(1_700_000_000, 50.0), (1_700_000_300, 60.0)]))
         .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(metrics_status(&app.alarms_state), ReadStatus::Ready);
+    assert!(metrics_status(&app.alarms_state).is_ready());
     assert_eq!(metric_data(&app.alarms_state).map(<[_]>::len), Some(2));
     assert!(!screen(&app).contains("Loading…"));
 
@@ -276,7 +276,7 @@ async fn a_read_keeps_going_on_a_tab_left_for_another_service() {
     app.cloudtrail_state.inventory = Default::default();
     tab_runtime::poll(&mut app).await;
     let alarms_tab = app.tabs[0].id;
-    assert_eq!(tab_runtime::status_for(&app, alarms_tab), ReadStatus::Ready);
+    assert!(tab_runtime::status_for(&app, alarms_tab).is_ready());
 }
 
 #[test]

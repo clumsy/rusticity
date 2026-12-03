@@ -100,7 +100,7 @@ async fn a_tab_with_a_read_shows_only_a_fresh_one() {
     tx.send(Ok(TabData::AccessPoints(vec![access_point("fsap-1")])))
         .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(app.efs_state.load_status(), ReadStatus::Ready);
+    assert!(app.efs_state.load_status().is_ready());
     assert!(screen(&app).contains("fsap-1"));
 }
 

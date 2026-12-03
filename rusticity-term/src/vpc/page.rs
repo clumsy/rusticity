@@ -271,7 +271,7 @@ pub(crate) fn request_focus<P: Page>(app: &mut App, id: &str) {
 /// keeps only its row. A missing one fails the list read and says so.
 pub(crate) fn open_pending<P: Page>(app: &mut App) {
     let state = P::state_mut(app);
-    if state.inventory.status() != ReadStatus::Ready {
+    if !state.inventory.status().is_ready() {
         return;
     }
     let Some(target) = state.pending.take() else {

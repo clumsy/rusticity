@@ -1,6 +1,7 @@
 //! Shared ownership of finite background reads. Views own presentation policy:
 //! this module owns queueing, abort-on-drop and accepting only current results.
 use crate::app::App;
+use chrono::{DateTime, Utc};
 use std::{future::Future, time::Instant};
 
 /// View-facing state of the most recent request, never inferred from row count.
@@ -11,8 +12,28 @@ pub(crate) enum ReadStatus {
     Loading {
         started: Instant,
     },
-    Ready,
+    /// `at` is when the shown data was read, or None when there is no time to
+    /// show (seeded rows, a view with nothing to read, a status only drawn).
+    Ready {
+        at: Option<DateTime<Utc>>,
+    },
     Failed,
+}
+impl ReadStatus {
+    /// Ready with no read time to show.
+    pub(crate) const UNTIMED: Self = Self::Ready { at: None };
+
+    pub(crate) fn is_ready(self) -> bool {
+        matches!(self, Self::Ready { .. })
+    }
+
+    /// When the shown data was read, only while it is Ready.
+    pub(crate) fn read_at(self) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Ready { at } => at,
+            _ => None,
+        }
+    }
 }
 use tokio::task::{JoinError, JoinHandle};
 
@@ -84,6 +105,9 @@ pub(crate) struct AsyncRead<T> {
     scope: Option<ReadScope>,
     pending: bool,
     status: ReadStatus,
+    // The last successful read, kept while a newer one runs or is cancelled
+    // because the shown data is still the one it read.
+    read_at: Option<DateTime<Utc>>,
     running: Option<Running<T>>,
 }
 impl<T> Default for AsyncRead<T> {
@@ -92,6 +116,7 @@ impl<T> Default for AsyncRead<T> {
             scope: None,
             pending: false,
             status: ReadStatus::Idle,
+            read_at: None,
             running: None,
         }
     }
@@ -100,12 +125,14 @@ impl<T> AsyncRead<T> {
     /// Completed local fixture; production reads must go through start/take_ready.
     #[cfg(test)]
     pub(crate) fn resolved(scope: ReadScope, success: bool) -> Self {
+        let read_at = success.then(Utc::now);
         Self {
             scope: Some(scope),
             pending: false,
             running: None,
+            read_at,
             status: if success {
-                ReadStatus::Ready
+                ReadStatus::Ready { at: read_at }
             } else {
                 ReadStatus::Failed
             },
@@ -118,6 +145,7 @@ impl<T> AsyncRead<T> {
             status: ReadStatus::Loading {
                 started: Instant::now(),
             },
+            read_at: None,
             running: None,
         }
     }
@@ -141,7 +169,8 @@ impl<T> AsyncRead<T> {
         self.running = None;
         self.pending = false;
         self.scope = Some(scope);
-        self.status = ReadStatus::Ready;
+        self.read_at = Some(Utc::now());
+        self.status = self.ready();
     }
     /// Cancel work while retaining the scope of any cached view data.
     pub(crate) fn cancel(&mut self) {
@@ -151,6 +180,11 @@ impl<T> AsyncRead<T> {
     }
     pub(crate) fn status(&self) -> ReadStatus {
         self.status
+    }
+    /// Ready for data this read produced: its views derive Ready from the data
+    /// they hold, and the time of the read that produced it goes with it.
+    pub(crate) fn ready(&self) -> ReadStatus {
+        ReadStatus::Ready { at: self.read_at }
     }
     pub(crate) fn matches_scope(&self, scope: &ReadScope) -> bool {
         self.scope.as_ref() == Some(scope)
@@ -193,7 +227,8 @@ impl<T> AsyncRead<T> {
             Err(error) => Err(ReadError::Task(error)),
         };
         self.status = if result.is_ok() {
-            ReadStatus::Ready
+            self.read_at = Some(Utc::now());
+            self.ready()
         } else {
             ReadStatus::Failed
         };

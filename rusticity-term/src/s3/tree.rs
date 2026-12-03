@@ -116,15 +116,19 @@ pub(crate) fn objects_status(state: &State) -> Option<ReadStatus> {
             started: std::time::Instant::now(),
         });
     }
-    Some(ReadStatus::Ready)
+    Some(ReadStatus::Ready {
+        at: state.objects_read_at.filter(|_| shown),
+    })
 }
 
-/// A running or failed listing of the tab, for its status.
+/// A running or failed listing of the tab, else the objects table on screen,
+/// for its status.
 pub(crate) fn status(state: &State) -> Option<ReadStatus> {
-    if state.object_tab == ObjectTab::Objects {
-        if let Some(status) = objects_status(state).filter(|s| *s != ReadStatus::Ready) {
-            return Some(status);
-        }
+    let objects = (state.object_tab == ObjectTab::Objects)
+        .then(|| objects_status(state))
+        .flatten();
+    if let Some(status) = objects.filter(|s| !s.is_ready()) {
+        return Some(status);
     }
     state
         .tree
@@ -132,6 +136,7 @@ pub(crate) fn status(state: &State) -> Option<ReadStatus> {
         .values()
         .find(|read| read.is_busy())
         .map(AsyncRead::status)
+        .or(objects)
 }
 
 /// The entered bucket or folder changed: drop the objects of the old one at
@@ -139,6 +144,7 @@ pub(crate) fn status(state: &State) -> Option<ReadStatus> {
 pub(crate) fn entered(state: &mut State) {
     state.objects.clear();
     state.objects_for = None;
+    state.objects_read_at = None;
     state.objects_error = None;
     state.selected_object = 0;
     state.object_scroll_offset = 0;
@@ -154,6 +160,7 @@ pub(crate) fn mark_loaded(state: &mut State) {
             prefix: prefix.clone(),
         });
         state.objects_for = Some((bucket, prefix));
+        state.objects_read_at = Some(chrono::Utc::now());
         state.objects_error = None;
     }
 }
@@ -454,6 +461,7 @@ fn apply(app: &mut App, node: Node, result: Result<Listing, String>) {
             Ok(objects) => {
                 state.objects = objects;
                 state.objects_for = Some((bucket, prefix));
+                state.objects_read_at = Some(chrono::Utc::now());
                 state.objects_error = None;
                 state.selected_object = 0;
                 state.object_scroll_offset = 0;

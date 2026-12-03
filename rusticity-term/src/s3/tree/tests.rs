@@ -131,7 +131,7 @@ async fn an_expanded_bucket_lists_in_the_background_while_the_cursor_moves() {
     assert!(!rows.iter().any(|row| row.contains("Loading…")));
     // The cursor stays on b1, now below the new rows.
     assert_eq!(app.s3_state.selected_row, 3);
-    assert_eq!(app.s3_state.load_status(), ReadStatus::Ready);
+    assert!(app.s3_state.load_status().is_ready());
 }
 
 #[tokio::test]
@@ -196,7 +196,7 @@ async fn a_parked_tab_finishes_its_listing_and_focus_never_moves() {
 
     tx.send(Ok(listing(&["a.txt"]))).unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(tab_runtime::status_for(&app, owner), ReadStatus::Ready);
+    assert!(tab_runtime::status_for(&app, owner).is_ready());
     assert_eq!(app.current_tab, 1, "focus never moves");
     assert!(app.s3_state.bucket_preview.is_empty());
 
@@ -221,7 +221,7 @@ async fn entering_a_bucket_clears_the_table_and_only_its_own_listing_lands() {
     tx.send(Ok(listing(&["logs/", "a.txt"]))).unwrap();
     assert!(settle(&mut app).await);
     assert_eq!(app.s3_state.objects.len(), 2);
-    assert_eq!(app.s3_state.load_status(), ReadStatus::Ready);
+    assert!(app.s3_state.load_status().is_ready());
     assert!(screen(&app).join("\n").contains("Objects (2)"));
 
     // Into a folder, then back out before its listing lands: it never shows.
@@ -248,6 +248,23 @@ async fn entering_a_bucket_clears_the_table_and_only_its_own_listing_lands() {
     tokio::time::sleep(Duration::from_millis(10)).await;
     poll(&mut app).await;
     assert!(app.s3_state.objects.is_empty());
+}
+
+#[tokio::test]
+async fn the_objects_table_has_its_own_read_time_and_the_bucket_list_keeps_its_own() {
+    let mut app = app();
+    let list_at = app.s3_state.list_status().read_at().unwrap();
+    app.handle_action(Action::Select);
+    assert_eq!(app.s3_state.load_status().read_at(), None, "not read yet");
+    let tx = start(&mut app, &objects_node("b0", ""));
+    tx.send(Ok(listing(&["a.txt"]))).unwrap();
+    assert!(settle(&mut app).await);
+    let objects_at = app.s3_state.load_status().read_at().unwrap();
+    assert!(objects_at > list_at, "the listing, not the bucket list");
+
+    app.handle_action(Action::GoBack);
+    assert!(app.s3_state.current_bucket.is_none());
+    assert_eq!(app.s3_state.load_status().read_at(), Some(list_at));
 }
 
 #[tokio::test]

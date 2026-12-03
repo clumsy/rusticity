@@ -17,7 +17,7 @@ pub(crate) fn marker(status: ReadStatus) -> Option<Span<'static>> {
             let index = (started.elapsed().as_millis() / 100) as usize % frames.len();
             Some(Span::raw(frames[index]))
         }
-        ReadStatus::Ready => Some(Span::raw("✓")),
+        ReadStatus::Ready { .. } => Some(Span::raw("✓")),
         ReadStatus::Failed => Some(Span::raw("!")),
     }
 }
@@ -33,7 +33,7 @@ pub(crate) fn render(
     error: Option<&str>,
 ) -> bool {
     let (text, style) = match status {
-        ReadStatus::Ready => return false,
+        ReadStatus::Ready { .. } => return false,
         ReadStatus::Idle => (error.unwrap_or("Not loaded").into(), Style::default()),
         // The tab owns the spinner; the status bar owns elapsed time and hints.
         ReadStatus::Loading { .. } => ("Loading…".into(), Style::default()),
@@ -58,7 +58,7 @@ pub(crate) fn render_table<T>(
 ) -> bool {
     let area = config.area;
     let is_empty = config.items.is_empty();
-    if status != ReadStatus::Ready {
+    if !status.is_ready() {
         config.items.clear();
         config.expanded_index = None;
         config.title = super::format_title(label);
@@ -71,7 +71,7 @@ pub(crate) fn render_table<T>(
             width: area.width - 2,
             height: area.height - 3,
         };
-        if status == ReadStatus::Ready && is_empty {
+        if status.is_ready() && is_empty {
             frame.render_widget(
                 Paragraph::new(empty_state.text()).wrap(Wrap { trim: false }),
                 body,
@@ -80,7 +80,7 @@ pub(crate) fn render_table<T>(
             render(frame, body, status, label, error);
         }
     }
-    status != ReadStatus::Ready
+    !status.is_ready()
 }
 
 #[cfg(test)]
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn indicators_distinguish_idle_loading_success_and_failure() {
         assert!(marker(ReadStatus::Idle).is_none());
-        assert_eq!(marker(ReadStatus::Ready).unwrap().content, "✓");
+        assert_eq!(marker(ReadStatus::UNTIMED).unwrap().content, "✓");
         assert_eq!(marker(ReadStatus::Failed).unwrap().content, "!");
         let now = Instant::now();
         let first = marker(ReadStatus::Loading { started: now }).unwrap();
@@ -304,7 +304,15 @@ mod tests {
                 assert!(!text.contains('\x1b'));
             }
             terminal
-                .draw(|f| assert!(!render(f, f.area(), ReadStatus::Ready, "executions", None)))
+                .draw(|f| {
+                    assert!(!render(
+                        f,
+                        f.area(),
+                        ReadStatus::UNTIMED,
+                        "executions",
+                        None
+                    ))
+                })
                 .unwrap();
         }
     }

@@ -117,7 +117,7 @@ pub(crate) fn summary_fields(
     status: ReadStatus,
 ) -> Vec<(&'static str, String)> {
     let fresh = |field: fn(&RuleDetail) -> String| match (status, detail) {
-        (ReadStatus::Ready, Some(d)) => field(d),
+        (ReadStatus::Ready { .. }, Some(d)) => field(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
         _ => "…".into(),
     };
@@ -322,9 +322,7 @@ fn section<'a, T>(
     section: Option<&'a rusticity_core::eventbridge::Section<T>>,
 ) -> (ReadStatus, Option<&'a str>) {
     match section {
-        Some(Err(message)) if status == ReadStatus::Ready => {
-            (ReadStatus::Failed, Some(message.as_str()))
-        }
+        Some(Err(message)) if status.is_ready() => (ReadStatus::Failed, Some(message.as_str())),
         _ => (status, error),
     }
 }

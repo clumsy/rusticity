@@ -94,7 +94,7 @@ impl CloudWatchAlarmsState {
     pub(crate) fn load_status(&self) -> ReadStatus {
         let list = self.inventory.status(&self.table);
         match (&self.current_alarm, &self.metrics) {
-            (Some(_), Some(metrics)) if list == ReadStatus::Ready => metrics.status(),
+            (Some(_), Some(metrics)) if list.is_ready() => metrics.status(),
             _ => list,
         }
     }

@@ -602,14 +602,12 @@ pub fn render_cloudformation_stack_list(frame: &mut Frame, app: &App, area: Rect
             height: chunks[1].height.saturating_sub(3),
         };
         if body.width > 0 && body.height > 0 {
-            if status == crate::async_read::ReadStatus::Ready
-                && app.cfn_state.table.items.is_empty()
-            {
+            if status.is_ready() && app.cfn_state.table.items.is_empty() {
                 frame.render_widget(
                     ratatui::widgets::Paragraph::new("No stacks in this Region."),
                     body,
                 );
-            } else if status != crate::async_read::ReadStatus::Ready {
+            } else if !status.is_ready() {
                 crate::ui::loading::render(
                     frame,
                     body,

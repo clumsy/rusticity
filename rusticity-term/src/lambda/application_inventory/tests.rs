@@ -81,7 +81,7 @@ async fn the_list_reads_in_the_background_and_shows_newest_first() {
     ]))
     .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(status(&app), ReadStatus::Ready);
+    assert!(status(&app).is_ready());
     let names: Vec<_> = crate::ui::lambda::filtered_lambda_applications(&app)
         .iter()
         .map(|a| a.name.clone())
@@ -171,7 +171,7 @@ async fn an_application_shows_only_the_resources_its_stack_read_returned() {
     ]))
     .unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(status(&app), ReadStatus::Ready);
+    assert!(status(&app).is_ready());
     let text = screen(&app);
     assert!(text.contains("Resources (2)") && text.contains("OrdersFunction"));
     assert!(text.contains("2026-11-20 10:00:00 (UTC)"));

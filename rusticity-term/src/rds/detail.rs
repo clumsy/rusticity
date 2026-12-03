@@ -364,7 +364,8 @@ impl View {
         } else if self.error.is_some() {
             ReadStatus::Failed
         } else if self.detail.is_some() {
-            ReadStatus::Ready
+            // Drawn; the page status carries the read time.
+            ReadStatus::UNTIMED
         } else {
             ReadStatus::Idle
         }
@@ -562,8 +563,13 @@ impl State {
     }
 
     pub(crate) fn read_status(&self) -> ReadStatus {
-        match self.view.as_ref() {
-            Some(view) => view.status(self.loading_status()),
+        match self
+            .view
+            .as_ref()
+            .map(|view| view.status(self.loading_status()))
+        {
+            Some(ReadStatus::Ready { .. }) => self.read.ready(),
+            Some(status) => status,
             None => ReadStatus::Idle,
         }
     }

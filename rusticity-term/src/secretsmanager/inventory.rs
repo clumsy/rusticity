@@ -3,7 +3,7 @@
 //! the exact secret by ARN once the list is in.
 use crate::{
     app::{App, Service},
-    async_read::{ReadScope, ReadStatus},
+    async_read::ReadScope,
     keymap::{Action, Mode},
 };
 use rusticity_core::SecretsManagerClient;
@@ -76,7 +76,7 @@ pub async fn poll(app: &mut App) -> bool {
             },
         )
         .await;
-    if changed && app.secretsmanager_state.inventory.status() == ReadStatus::Ready {
+    if changed && app.secretsmanager_state.inventory.status().is_ready() {
         if let Some(target) = app.secretsmanager_state.pending_focus.take() {
             let state = &mut app.secretsmanager_state;
             state.secrets.filter.clear();

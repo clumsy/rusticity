@@ -161,7 +161,7 @@ async fn loading_keeps_filter_and_headers_and_shows_spinner_in_the_tab() {
 #[tokio::test]
 async fn success_shows_fresh_rows_by_domain_then_arn_with_console_labels() {
     let (app, id) = loaded().await;
-    assert_eq!(status_for(&app, id), ReadStatus::Ready);
+    assert!(status_for(&app, id).is_ready());
     assert_eq!(ids(&app), ["cert-a1", "cert-a2", "cert-b", "cert-p"]);
     let text = screen(&app);
     assert!(text.contains("Certificates (4)") && text.contains("ACM › Certificates ✓"));
@@ -264,7 +264,7 @@ async fn empty_success_says_so_only_after_the_read() {
     let (mut app, id) = app();
     assert!(!screen(&app).contains("No certificates in this Region."));
     finish(&mut app, Ok(vec![])).await;
-    assert_eq!(status_for(&app, id), ReadStatus::Ready);
+    assert!(status_for(&app, id).is_ready());
     assert!(screen(&app).contains("No certificates in this Region."));
 }
 
@@ -402,7 +402,7 @@ async fn background_tab_finishes_without_stealing_focus() {
     tokio::task::yield_now().await;
     assert!(tab_runtime::poll(&mut app).await);
     assert_eq!(app.current_tab, 1);
-    assert_eq!(status_for(&app, first), ReadStatus::Ready);
+    assert!(status_for(&app, first).is_ready());
     assert!(
         app.acm_state.list.rows.items.is_empty(),
         "second tab owns its own rows"

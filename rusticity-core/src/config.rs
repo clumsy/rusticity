@@ -387,6 +387,10 @@ impl AwsConfig {
         aws_sdk_bedrock::Client::new(&self.sdk_config)
     }
 
+    pub fn eks_client(&self) -> aws_sdk_eks::Client {
+        aws_sdk_eks::Client::new(&self.sdk_config)
+    }
+
     pub fn alarms_client(&self) -> aws_sdk_cloudwatch::Client {
         aws_sdk_cloudwatch::Client::new(&self.sdk_config)
     }

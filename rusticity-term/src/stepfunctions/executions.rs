@@ -253,7 +253,8 @@ impl State {
     /// read's failure, Ready once completed, Idle when no machine is entered.
     pub(crate) fn read_status(&self) -> ReadStatus {
         if self.unsupported() {
-            return ReadStatus::Ready;
+            // Nothing is read for it.
+            return ReadStatus::UNTIMED;
         }
         if self.read.is_busy() {
             self.read.status()
@@ -695,10 +696,7 @@ mod lifecycle_tests {
         // A successful empty retry is Ready, not Idle, and clears the error.
         app.handle_action(Action::Refresh);
         finish(&mut app, Ok(vec![])).await;
-        assert_eq!(
-            app.stepfunctions_state.executions.read_status(),
-            ReadStatus::Ready
-        );
+        assert!(app.stepfunctions_state.executions.read_status().is_ready());
         assert!(app.stepfunctions_state.executions.table.items.is_empty());
         assert!(app.stepfunctions_state.executions.error.is_none());
     }

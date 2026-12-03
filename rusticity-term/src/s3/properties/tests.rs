@@ -108,7 +108,7 @@ async fn the_tab_shows_nothing_until_its_read_lands_then_only_read_values() {
     assert!(!text.contains("Default encryption"));
 
     finish(&mut app, Ok(read())).await;
-    assert_eq!(app.s3_state.load_status(), ReadStatus::Ready);
+    assert!(app.s3_state.load_status().is_ready());
     let text = screen(&app);
     for shown in [
         "AWS Region: us-east-1",

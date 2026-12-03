@@ -597,6 +597,13 @@ pub fn render(frame: &mut Frame, app: &App) {
     }
 }
 
+/// When the view on screen was read, only while that read is fresh: nothing
+/// while it loads, after it failed, or for data no read produced.
+fn read_at(app: &App) -> Option<chrono::DateTime<chrono::Utc>> {
+    let tab = app.tabs.get(app.current_tab)?;
+    crate::tab_runtime::status_for(app, tab.id).read_at()
+}
+
 fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
     // Split into 2 lines: profile info on top, tabs below
     let chunks = Layout::default()
@@ -605,9 +612,6 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     // Profile info line (highlighted)
-    let now = chrono::Utc::now();
-    let timestamp = now.format("%Y-%m-%d %H:%M:%S").to_string();
-
     let (identity_label, identity_value) = if app.aws.config.role_arn.is_empty() {
         ("Identity:", "N/A".to_string())
     } else if let Some(role_part) = app.aws.config.role_arn.split("assumed-role/").nth(1) {
@@ -627,7 +631,7 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
         format!(" {} ⋮ ", app.aws.config.region)
     };
 
-    let info_spans = vec![
+    let mut info_spans = vec![
         Span::styled(
             "Profile:",
             Style::default()
@@ -662,20 +666,23 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!(" {} ⋮ ", identity_value),
-            Style::default().fg(Color::White),
-        ),
-        Span::styled(
-            "Timestamp:",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!(" {} (UTC)", timestamp),
+            format!(" {}", identity_value),
             Style::default().fg(Color::White),
         ),
     ];
+    if let Some(at) = read_at(app) {
+        info_spans.push(Span::styled(" ⋮ ", Style::default().fg(Color::White)));
+        info_spans.push(Span::styled(
+            "Last read:",
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ));
+        info_spans.push(Span::styled(
+            format!(" {} (UTC)", at.format("%Y-%m-%d %H:%M:%S")),
+            Style::default().fg(Color::White),
+        ));
+    }
 
     let info_widget = Paragraph::new(Line::from(info_spans))
         .alignment(Alignment::Right)
@@ -800,6 +807,7 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
         Service::VpcEndpoints => crate::vpc::endpoints::render(frame, app, area),
         Service::VpcElasticIps => crate::vpc::elastic_ips::render(frame, app, area),
         Service::BedrockFoundationModels => crate::bedrock::render(frame, app, area),
+        Service::EksClusters => crate::eks::render(frame, app, area),
         Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
         Service::VpcNetworkAcls => crate::vpc::network_acls::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
@@ -1299,6 +1307,7 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
         Service::VpcEndpoints => crate::vpc::endpoints::render(frame, app, area),
         Service::VpcElasticIps => crate::vpc::elastic_ips::render(frame, app, area),
         Service::BedrockFoundationModels => crate::bedrock::render(frame, app, area),
+        Service::EksClusters => crate::eks::render(frame, app, area),
         Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
         Service::VpcNetworkAcls => crate::vpc::network_acls::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
@@ -6084,5 +6093,79 @@ mod upstream_layout_tests {
         let bottom = area.bottom() - popup.bottom();
         assert!(left.abs_diff(right) <= 1);
         assert!(top.abs_diff(bottom) <= 1);
+    }
+}
+
+#[cfg(test)]
+mod read_time_tests {
+    use super::*;
+    use crate::app::Tab;
+    use crate::async_read::{AsyncRead, ReadScope};
+    use crate::keymap::Mode;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    type Read = AsyncRead<Vec<rusticity_core::SnsTopic>>;
+
+    fn sns_app(read: impl FnOnce(ReadScope) -> Read) -> App {
+        let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+        app.current_service = Service::SnsTopics;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        app.tabs = vec![Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: Service::SnsTopics,
+            title: "SNS › Topics".into(),
+            breadcrumb: "SNS › Topics".into(),
+        }];
+        app.current_tab = 0;
+        app.sns_state.topics.items = vec![Default::default()];
+        let scope = ReadScope::from_app(&app, "");
+        app.sns_state.inventory = read(scope);
+        app
+    }
+
+    fn header(app: &App) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(200, 2)).unwrap();
+        terminal
+            .draw(|f| render_tabs_row(f, app, f.area()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..buffer.area.width)
+            .map(|x| buffer[(x, 0)].symbol())
+            .collect()
+    }
+
+    #[test]
+    fn the_header_shows_when_the_view_was_read_and_no_clock() {
+        let app = sns_app(|scope| AsyncRead::resolved(scope, true));
+        let at = app.sns_state.load_status().read_at().unwrap();
+        let text = header(&app);
+        let shown = format!("⋮ Last read: {} (UTC)", at.format("%Y-%m-%d %H:%M:%S"));
+        assert!(text.trim_end().ends_with(&shown), "{text}");
+        assert!(!text.contains("Timestamp"), "{text}");
+    }
+
+    #[test]
+    fn no_time_while_loading_after_a_failure_or_for_unread_rows() {
+        let cases: [fn(ReadScope) -> Read; 3] = [
+            AsyncRead::requested,
+            |scope| AsyncRead::resolved(scope, false),
+            |_| AsyncRead::default(),
+        ];
+        for read in cases {
+            let text = header(&sns_app(read));
+            assert!(!text.contains("Last read"), "{text}");
+            assert!(
+                text.trim_end().ends_with("N/A"),
+                "no dangling separator: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_time_without_a_tab() {
+        let mut app = sns_app(|scope| AsyncRead::resolved(scope, true));
+        app.tabs.clear();
+        assert!(!header(&app).contains("Last read"));
     }
 }

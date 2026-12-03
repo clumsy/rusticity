@@ -1019,7 +1019,7 @@ fn function_url(app: &App) -> String {
     let state = &app.lambda_state;
     match crate::lambda::detail::config_status(state).0 {
         crate::async_read::ReadStatus::Failed => return "unavailable".into(),
-        crate::async_read::ReadStatus::Ready => {}
+        crate::async_read::ReadStatus::Ready { .. } => {}
         _ => return "…".into(),
     }
     match crate::lambda::detail::config(state).and_then(|d| d.function_url.as_ref()) {
@@ -1190,7 +1190,7 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
         Box::new(LayerColumn::VersionArn),
     ];
     let (status, error) = match &d.layers {
-        Ok(_) => (crate::async_read::ReadStatus::Ready, None),
+        Ok(_) => (crate::async_read::ReadStatus::UNTIMED, None),
         Err(error) => (crate::async_read::ReadStatus::Failed, Some(error.as_str())),
     };
     let config = TableConfig {

@@ -105,7 +105,7 @@ async fn success_populates_rows_and_marks_ready() {
     assert_eq!(app.kms_state.keys.items.len(), 2);
     assert!(app.kms_state.inventory_error.is_none());
     assert!(!app.kms_state.keys.loading);
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 }
 
 #[tokio::test]
@@ -113,11 +113,11 @@ async fn successfully_empty_inventory_is_ready_and_seeded_rows_render() {
     let mut app = app();
     assert!(finish(&mut app, Ok(vec![])).await);
     assert!(app.kms_state.keys.items.is_empty());
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 
     app.kms_state.inventory.reset();
     app.kms_state.keys.items = vec![ui_key("seeded", "alias/seeded")];
-    assert_eq!(app.kms_state.load_status(), ReadStatus::Ready);
+    assert!(app.kms_state.load_status().is_ready());
     app.kms_state.keys.items.clear();
     assert_eq!(app.kms_state.load_status(), ReadStatus::Idle);
 }
@@ -148,7 +148,7 @@ async fn retry_from_error_requeues_and_recovers() {
 
     assert!(finish(&mut app, Ok(vec![ui_key("recovered", "alias/recovered")])).await);
     assert_eq!(app.kms_state.keys.items.len(), 1);
-    assert_eq!(read_status(&app), ReadStatus::Ready);
+    assert!(read_status(&app).is_ready());
 }
 
 #[tokio::test]

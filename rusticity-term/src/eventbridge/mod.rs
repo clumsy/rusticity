@@ -114,7 +114,7 @@ impl RuleView {
         } else if self.error.is_some() {
             ReadStatus::Failed
         } else if self.detail.is_some() {
-            ReadStatus::Ready
+            self.read.ready()
         } else {
             ReadStatus::Idle
         }

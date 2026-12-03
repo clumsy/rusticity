@@ -3,7 +3,7 @@
 //! list to the exact VPC once it is in.
 use crate::{
     app::{App, Service},
-    async_read::{ReadScope, ReadStatus},
+    async_read::ReadScope,
     keymap::{Action, Mode},
 };
 use rusticity_core::VpcClient;
@@ -81,7 +81,7 @@ pub async fn poll(app: &mut App) -> bool {
             }
         })
         .await;
-    if changed && app.vpc_state.inventory.status() == ReadStatus::Ready {
+    if changed && app.vpc_state.inventory.status().is_ready() {
         if let Some(target) = app.vpc_state.pending_focus.take() {
             if app.vpc_state.vpcs.items.iter().any(|v| v.vpc_id == target) {
                 app.vpc_state.vpcs.filter = target.clone();

@@ -300,7 +300,7 @@ async fn duplicate_tabs_finish_independently_without_stealing_focus_or_cancellin
     assert!(poll(&mut app).await);
     assert_eq!(app.current_tab, 1);
     assert_eq!(app.current_service, Service::SnsTopics);
-    assert_eq!(status_for(&app, a), ReadStatus::Ready);
+    assert!(status_for(&app, a).is_ready());
     assert!(matches!(status_for(&app, b), ReadStatus::Loading { .. }));
     assert!(app.sns_state.topics.items.is_empty());
     let rendered = screen(&app);
@@ -324,11 +324,11 @@ async fn duplicate_tabs_finish_independently_without_stealing_focus_or_cancellin
     tokio::task::yield_now().await;
     assert!(poll(&mut app).await);
     assert_eq!(app.tabs[app.current_tab].id, a);
-    assert_eq!(status_for(&app, b), ReadStatus::Ready); // empty success is loaded
+    assert!(status_for(&app, b).is_ready()); // empty success is loaded
     assert!(screen(&app).contains("Second SNS ✓"));
     app.handle_action(crate::keymap::Action::NextTab);
     assert_eq!(app.tabs[app.current_tab].id, b);
-    assert_eq!(app.sns_state.inventory.status(), ReadStatus::Ready);
+    assert!(app.sns_state.inventory.status().is_ready());
     assert!(app.sns_state.topics.items.is_empty());
     assert!(!has_background_work(&app));
 }
@@ -403,14 +403,14 @@ async fn a_context_change_resets_only_its_own_tab() {
     poll(&mut app).await;
     let b = push_tab(&mut app, Service::SnsTopics);
     sync_active(&mut app);
-    assert_eq!(status_for(&app, a), ReadStatus::Ready);
+    assert!(status_for(&app, a).is_ready());
     // Tab b moves to eu-west-1: it starts over there; tab a keeps us-east-1.
     let west = app.aws.in_region("eu-west-1");
     set_current_context(&mut app, west);
     assert_eq!(app.tabs[app.current_tab].id, b);
     assert!(app.context_changed);
     assert!(matches!(status_for(&app, b), ReadStatus::Loading { .. }));
-    assert_eq!(status_for(&app, a), ReadStatus::Ready);
+    assert!(status_for(&app, a).is_ready());
     assert_eq!(context_of(&app, a).config.region, "us-east-1");
     assert_eq!(app.aws.config.region, "eu-west-1");
     app.handle_action(crate::keymap::Action::PrevTab);
@@ -456,11 +456,7 @@ async fn a_background_tab_finishes_its_read_in_its_own_region() {
         app.aws.config.region, "eu-west-1",
         "the visible tab is untouched"
     );
-    assert_eq!(
-        status_for(&app, a),
-        ReadStatus::Ready,
-        "accepted, not cancelled"
-    );
+    assert!(status_for(&app, a).is_ready(), "accepted, not cancelled");
     app.handle_action(crate::keymap::Action::PrevTab);
     assert_eq!(app.sns_state.topics.items[0].name, "EAST-ROW");
 }

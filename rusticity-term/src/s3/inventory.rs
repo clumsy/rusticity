@@ -109,7 +109,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.sync_pending = false;
         return true;
     };
-    if changed && app.s3_state.list_status() == crate::async_read::ReadStatus::Ready {
+    if changed && app.s3_state.list_status().is_ready() {
         app.s3_state.sync_pending = true;
     }
     changed
@@ -247,10 +247,7 @@ mod tests {
             }
         }
         assert!(armed);
-        assert_eq!(
-            app.s3_state.load_status(),
-            crate::async_read::ReadStatus::Ready
-        );
+        assert!(app.s3_state.load_status().is_ready());
         assert_eq!(app.s3_state.buckets.items.len(), 1);
         assert!(app.s3_state.sync_pending);
     }

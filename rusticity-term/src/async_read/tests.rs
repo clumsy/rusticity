@@ -165,3 +165,48 @@ fn app_scope_captures_identity_and_explicit_resource_not_row_selection() {
     app.sns_state.topics.selected = usize::MAX;
     assert_eq!(ReadScope::from_app(&app, "resource"), scope("resource"));
 }
+
+#[tokio::test]
+async fn ready_carries_the_time_of_the_read_that_produced_the_data() {
+    let key = scope("resource");
+    let mut read = AsyncRead::requested(key.clone());
+    assert_eq!(read.status().read_at(), None, "nothing read yet");
+    let before = Utc::now();
+    assert!(read.start(async { Ok(1) }));
+    tokio::task::yield_now().await;
+    read.take_ready(&key).await.unwrap().unwrap();
+    let at = read.status().read_at().expect("a successful read is timed");
+    assert!(before <= at && at <= Utc::now());
+    assert_eq!(read.ready(), read.status());
+
+    // A newer read hides the time while it runs, and a cancelled one leaves
+    // the data it would have replaced, with that data's time.
+    read.request(key.clone());
+    assert_eq!(read.status().read_at(), None);
+    read.cancel();
+    assert_eq!(read.status(), ReadStatus::Idle);
+    assert_eq!(read.ready().read_at(), Some(at));
+
+    // A failed read shows no time.
+    read.request(key.clone());
+    read.start(async { Err("AccessDenied".into()) });
+    tokio::task::yield_now().await;
+    read.take_ready(&key).await.unwrap().unwrap_err();
+    assert_eq!(read.status(), ReadStatus::Failed);
+    assert_eq!(read.status().read_at(), None);
+
+    // Another identity drops the data and its time.
+    read.invalidate_if_changed(&scope("different resource"));
+    assert_eq!(read.ready().read_at(), None);
+}
+
+#[test]
+fn an_inline_load_is_timed_and_seeded_ready_is_not() {
+    let key = scope("resource");
+    let mut read = AsyncRead::<()>::default();
+    read.mark_loaded(key);
+    assert!(read.status().read_at().is_some());
+    assert!(ReadStatus::UNTIMED.is_ready());
+    assert_eq!(ReadStatus::UNTIMED.read_at(), None);
+    assert_eq!(AsyncRead::<()>::default().ready(), ReadStatus::UNTIMED);
+}

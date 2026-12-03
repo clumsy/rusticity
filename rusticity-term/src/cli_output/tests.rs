@@ -288,6 +288,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::VpcEndpoints,
         Service::VpcElasticIps,
         Service::BedrockFoundationModels,
+        Service::EksClusters,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,
@@ -390,10 +391,7 @@ async fn switching_focus_to_another_tab_never_invalidates_a_cli_tab() {
         .text
         .contains("context changed"));
     // status_for reports the background tab's own completed state.
-    assert_eq!(
-        app.cli_output.status_for(first),
-        crate::async_read::ReadStatus::Ready
-    );
+    assert!(app.cli_output.status_for(first).is_ready());
     // Finishing the focused tab works too; neither disturbs the other.
     finish(&mut app, second, Ok("{\"second\":2}".into())).await;
     assert!(app

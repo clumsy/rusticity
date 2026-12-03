@@ -566,7 +566,7 @@ mod tab_owned_list {
         let mut app = app();
         inventory::request(&mut app);
         finish(&mut app, Ok(vec![db("orders")])).await;
-        assert_eq!(app.rds_state.load_status(), ReadStatus::Ready);
+        assert!(app.rds_state.load_status().is_ready());
         assert!(screen(&app, 240, 45).contains("Databases (1)"));
         app.handle_action(Action::Refresh);
         assert!(!screen(&app, 240, 45).contains("orders"), "cleared at once");

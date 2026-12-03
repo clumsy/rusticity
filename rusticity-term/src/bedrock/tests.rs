@@ -315,7 +315,7 @@ async fn an_aws_context_change_closes_the_model() {
 
 #[test]
 fn the_details_pane_follows_the_console_model_page() {
-    let names: Vec<_> = fields(&model("m", "M", "P"), None, ReadStatus::Ready)
+    let names: Vec<_> = fields(&model("m", "M", "P"), None, ReadStatus::UNTIMED)
         .into_iter()
         .map(|(name, _)| name)
         .collect();

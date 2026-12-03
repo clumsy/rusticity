@@ -1,0 +1,220 @@
+//! Amazon EKS clusters as the console Clusters list shows them. Read-only:
+//! ListClusters for the names (every page), DescribeCluster for each, at
+//! most `CONCURRENCY` at a time, and one DescribeClusterVersions for the
+//! support dates of each Kubernetes version, in parallel with the clusters.
+use crate::config::AwsConfig;
+use anyhow::{anyhow, Result};
+use aws_sdk_eks::types::Cluster;
+use futures::{stream, StreamExt, TryStreamExt};
+use std::collections::HashMap;
+use std::time::Duration;
+
+/// Bound on each of the reads.
+const TIMEOUT: Duration = Duration::from_secs(30);
+/// DescribeCluster calls in flight.
+const CONCURRENCY: usize = 8;
+
+/// One cluster. Enum values keep the API names (`ACTIVE`, `STANDARD`);
+/// empty strings are fields the API did not return.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EksCluster {
+    pub name: String,
+    pub arn: String,
+    /// `ACTIVE`, `CREATING`, `UPDATING`, `DELETING`, `FAILED` or `PENDING`.
+    pub status: String,
+    /// The Kubernetes version, such as `1.31`.
+    pub version: String,
+    /// The upgrade policy: `STANDARD` or `EXTENDED`.
+    pub support_type: String,
+    /// The provider of a connected cluster, such as `EKS_ANYWHERE`; empty
+    /// for an EKS cluster.
+    pub connector_provider: String,
+    /// The support of its version: see [`VersionSupport`]. None when the
+    /// versions read failed.
+    pub support: Option<VersionSupport>,
+    /// The API server endpoint URL.
+    pub endpoint: String,
+    /// RFC 3339, in UTC.
+    pub created: String,
+    /// The base64 certificate authority data.
+    pub certificate_authority: String,
+    /// EKS Auto Mode compute; None when the API did not say.
+    pub auto_mode: Option<bool>,
+    pub vpc_id: String,
+    /// `API`, `API_AND_CONFIG_MAP` or `CONFIG_MAP`.
+    pub authentication_mode: String,
+    /// `standard`, `tier-xl`, `tier-2xl`, `tier-4xl` or `tier-8xl`.
+    pub scaling_tier: String,
+    /// The control plane runs on AWS Outposts.
+    pub on_outposts: bool,
+}
+
+/// Where a Kubernetes version is in its EKS lifecycle.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VersionSupport {
+    /// `STANDARD_SUPPORT`, `EXTENDED_SUPPORT` or `UNSUPPORTED`.
+    pub status: String,
+    /// `YYYY-MM-DD`, in UTC.
+    pub end_of_standard: String,
+    pub end_of_extended: String,
+}
+
+pub struct EksClient {
+    config: AwsConfig,
+}
+
+fn date(value: Option<&aws_smithy_types::DateTime>) -> String {
+    value
+        .and_then(|d| d.fmt(aws_smithy_types::date_time::Format::DateTime).ok())
+        .map(|d| d.chars().take(10).collect())
+        .unwrap_or_default()
+}
+
+impl EksCluster {
+    fn from_sdk(cluster: &Cluster) -> Self {
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        Self {
+            name: text(cluster.name()),
+            arn: text(cluster.arn()),
+            status: cluster
+                .status()
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            version: text(cluster.version()),
+            support_type: cluster
+                .upgrade_policy()
+                .and_then(|p| p.support_type())
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            connector_provider: cluster
+                .connector_config()
+                .and_then(|c| c.provider())
+                .map(|p| p.to_string())
+                .unwrap_or_default(),
+            support: None,
+            endpoint: text(cluster.endpoint()),
+            created: cluster
+                .created_at()
+                .and_then(|d| d.fmt(aws_smithy_types::date_time::Format::DateTime).ok())
+                .unwrap_or_default(),
+            certificate_authority: text(cluster.certificate_authority().and_then(|c| c.data())),
+            auto_mode: cluster.compute_config().and_then(|c| c.enabled()),
+            vpc_id: text(cluster.resources_vpc_config().and_then(|v| v.vpc_id())),
+            authentication_mode: cluster
+                .access_config()
+                .and_then(|a| a.authentication_mode())
+                .map(|m| m.as_str().to_string())
+                .unwrap_or_default(),
+            scaling_tier: cluster
+                .control_plane_scaling_config()
+                .and_then(|s| s.tier())
+                .map(|t| t.as_str().to_string())
+                .unwrap_or_default(),
+            on_outposts: cluster.outpost_config().is_some(),
+        }
+    }
+}
+
+impl EksClient {
+    pub fn new(config: AwsConfig) -> Self {
+        Self { config }
+    }
+
+    /// Every cluster in the Region, by name. A failed versions read leaves
+    /// each support period unread instead of failing the list.
+    pub async fn list_clusters(&self) -> Result<Vec<EksCluster>> {
+        let client = self.config.eks_client();
+        let clusters = async {
+            let names: Vec<String> = client
+                .list_clusters()
+                .into_paginator()
+                .items()
+                .send()
+                .try_collect()
+                .await?;
+            stream::iter(names)
+                .map(|name| {
+                    let client = client.clone();
+                    async move {
+                        let described = tokio::time::timeout(
+                            TIMEOUT,
+                            client.describe_cluster().name(&name).send(),
+                        )
+                        .await
+                        .map_err(|_| {
+                            anyhow!(
+                                "EKS cluster {name} read timed out after {}s",
+                                TIMEOUT.as_secs()
+                            )
+                        })??;
+                        described
+                            .cluster()
+                            .map(EksCluster::from_sdk)
+                            .ok_or_else(|| anyhow!("EKS cluster {name} was not returned"))
+                    }
+                })
+                .buffer_unordered(CONCURRENCY)
+                .try_collect::<Vec<_>>()
+                .await
+        };
+        let versions = client
+            .describe_cluster_versions()
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Vec<_>>();
+        let (clusters, versions) = tokio::join!(
+            tokio::time::timeout(TIMEOUT * 4, clusters),
+            tokio::time::timeout(TIMEOUT, versions),
+        );
+        let mut clusters = clusters.map_err(|_| {
+            anyhow!(
+                "EKS clusters read timed out after {}s",
+                (TIMEOUT * 4).as_secs()
+            )
+        })??;
+        let versions: Option<HashMap<String, VersionSupport>> = match versions {
+            Ok(items) => {
+                let mut supports = HashMap::new();
+                let mut failed = false;
+                for item in items {
+                    match item {
+                        Ok(v) => {
+                            supports.insert(
+                                v.cluster_version().unwrap_or_default().to_string(),
+                                VersionSupport {
+                                    status: v
+                                        .version_status()
+                                        .map(|s| s.as_str().to_string())
+                                        .unwrap_or_default(),
+                                    end_of_standard: date(v.end_of_standard_support_date()),
+                                    end_of_extended: date(v.end_of_extended_support_date()),
+                                },
+                            );
+                        }
+                        Err(error) => {
+                            tracing::warn!("EKS versions unavailable: {error}");
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+                (!failed).then_some(supports)
+            }
+            Err(_) => {
+                tracing::warn!("EKS versions read timed out");
+                None
+            }
+        };
+        for cluster in &mut clusters {
+            cluster.support = versions
+                .as_ref()
+                .map(|v| v.get(&cluster.version).cloned().unwrap_or_default());
+        }
+        clusters.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(clusters)
+    }
+}
+
+#[cfg(test)]
+mod tests;

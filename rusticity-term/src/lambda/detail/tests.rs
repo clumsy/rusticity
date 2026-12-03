@@ -204,7 +204,7 @@ async fn versions_tab_clears_old_rows_reads_in_the_background_and_fills_the_tabl
         None,
         "the Code tab owns no table read"
     );
-    assert_eq!(app.lambda_state.load_status(), ReadStatus::Ready);
+    assert!(app.lambda_state.load_status().is_ready());
     app.lambda_state.version_table.items = vec![version("old")];
     tab_to(&mut app, DetailTab::Versions);
     assert!(app.lambda_state.version_table.items.is_empty());
@@ -218,7 +218,7 @@ async fn versions_tab_clears_old_rows_reads_in_the_background_and_fills_the_tabl
     let tx = start_versions(&mut app);
     tx.send(Ok(vec![version("2"), version("1")])).unwrap();
     assert!(settle(&mut app).await);
-    assert_eq!(app.lambda_state.load_status(), ReadStatus::Ready);
+    assert!(app.lambda_state.load_status().is_ready());
     assert_eq!(app.lambda_state.version_table.items.len(), 2);
     let text = screen(&app);
     assert!(text.contains("Versions (2)") && text.contains("row-2"));
@@ -394,7 +394,7 @@ async fn a_background_tab_keeps_reading_and_finishes_on_its_own() {
     tx.send(Ok(vec![alias("live", "1")])).unwrap();
     tokio::time::sleep(Duration::from_millis(10)).await;
     assert!(tab_runtime::poll(&mut app).await);
-    assert_eq!(tab_runtime::status_for(&app, owner), ReadStatus::Ready);
+    assert!(tab_runtime::status_for(&app, owner).is_ready());
     assert!(
         app.lambda_state.current_function.is_none(),
         "focus never moves"

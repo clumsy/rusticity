@@ -242,6 +242,26 @@ fn open_log_group(
     Ok(())
 }
 
+/// Open the resource a finder result or a Resource Explorer row handed to the
+/// event loop. True when the ordinary Enter path should run in its view; a
+/// failure shows in the error dialog.
+pub async fn open_pending(app: &mut App) -> bool {
+    let Some(resource) = app.resource_finder.pending_open.take() else {
+        return false;
+    };
+    let enter = match open_resource(app, resource).await {
+        Ok(enter) => enter,
+        Err(error) => {
+            app.error_message = Some(format!("Failed to open resource: {error:#}"));
+            app.error_scroll = 0;
+            app.mode = Mode::ErrorModal;
+            false
+        }
+    };
+    app.resource_finder.opening = false;
+    enter
+}
+
 /// Returns true when the event loop should run its ordinary Enter path, including
 /// that resource view's existing loaders. Managed inventories enter on completion.
 ///

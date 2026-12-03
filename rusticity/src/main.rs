@@ -143,24 +143,18 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         }
 
                         // Finder edits and idle results never wait for service inventory
-                        // loaders in the main action path. Only Enter opens a resource.
-                        if app.mode == Mode::ResourceFinder {
+                        // loaders in the main action path. Only Enter opens a resource,
+                        // a finder result or a Resource Explorer row alike.
+                        if app.mode == Mode::ResourceFinder
+                            || rusticity_term::resource_explorer::opens(&app, handle_key(key, app.mode)) {
                             if let Some(action) = handle_key(key, app.mode) { app.handle_action(action); }
                             let frame = terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                             if clipboard.flush(&mut app.clipboard, frame.buffer) {
                                 terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                             }
                             let mut enter_resource = false;
-                            if let Some(resource) = app.resource_finder.pending_open.take() {
-                                match finder::navigation::open_resource(&mut app, resource).await {
-                                    Ok(enter) => enter_resource = enter,
-                                    Err(error) => {
-                                        app.error_message = Some(format!("Failed to open resource: {error:#}"));
-                                        app.error_scroll = 0;
-                                        app.mode = Mode::ErrorModal;
-                                    }
-                                }
-                                app.resource_finder.opening = false;
+                            if app.resource_finder.pending_open.is_some() {
+                                enter_resource = finder::navigation::open_pending(&mut app).await;
                                 terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                             }
                             if !enter_resource { continue; }

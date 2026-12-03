@@ -6,7 +6,9 @@
 //!
 //! The tab searches when it opens (an empty query: everything the view
 //! holds). Enter in the filter searches the typed query, Esc puts back the
-//! query on screen, and Ctrl+R runs that query again. A query of filters
+//! query on screen, and Ctrl+R runs that query again. Enter on a result opens
+//! it in its Rusticity view, in a new tab, as a finder result opens; a type
+//! with no view only expands its row. A query of filters
 //! only is listed past 1,000 resources; one with keywords stops at 1,000.
 //! Every search clears the results at once and reads the views again, and a
 //! change of the tab's AWS context goes back to the default view and searches
@@ -22,6 +24,7 @@ use crate::{
     spec_table::{Spec, Table, Texts},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::resource_explorer::{self, ExplorerResource, ResourceSearch};
 
 /// The query template dropdown.
@@ -69,9 +72,28 @@ pub(crate) const TEMPLATE_QUERIES: &[&str] = &[
     "service:ec2 -resourcetype:ec2:instance application:",
 ];
 
-/// An expanded result: its ARN and report time, then each tag.
+/// The resource Enter opens, when its type has a Rusticity view. A bucket or
+/// an IAM ARN names no Region; the result does.
+fn target(r: &ExplorerResource) -> Option<Resource> {
+    let mut resource =
+        Resource::from_arn(&r.arn).filter(|found| found.kind != ResourceKind::Reference)?;
+    if resource.region.is_empty() {
+        resource.region = r.region.clone();
+    }
+    Some(resource)
+}
+
+/// An expanded result: its ARN, where Enter opens it, its report time, then
+/// each tag.
 fn details(r: &ExplorerResource) -> Vec<String> {
     let mut lines = vec![format!("ARN: {}", r.arn)];
+    lines.push(match target(r) {
+        Some(resource) => format!(
+            "Rusticity view: {}",
+            crate::finder::navigation::service(resource.kind).name()
+        ),
+        None => "Rusticity view: none for this resource type yet".into(),
+    });
     if !r.last_reported_at.is_empty() {
         lines.push(format!(
             "Last reported: {}",
@@ -238,6 +260,26 @@ fn fill_views(list: &mut Table<ExplorerResource>, found: &ResourceSearch) {
     list.set_dropdown(VIEW, label, options, current);
 }
 
+/// Enter on a result: hand it to the event loop, which opens it as it opens a
+/// finder result. A type with no view expands instead; its details say why.
+fn open(app: &mut App) -> bool {
+    let list = &mut app.resource_explorer_state.list;
+    let rows = list.filtered();
+    let Some(found) = list.rows.get_selected(&rows).map(target) else {
+        return true;
+    };
+    match found {
+        Some(resource) => app.resource_finder.pending_open = Some(resource),
+        None => list.rows.toggle_expand(),
+    }
+    true
+}
+
+/// The key opens the highlighted result, through the event loop.
+pub fn opens(app: &App, action: Option<Action>) -> bool {
+    active(app) && app.mode == Mode::Normal && action == Some(Action::Select)
+}
+
 /// The ARN `y` copies.
 pub(crate) fn selected_arn(app: &App) -> Option<String> {
     let list = &app.resource_explorer_state.list;
@@ -305,6 +347,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                 return true;
             }
             Action::GoBack => return cancel(app),
+            Action::Select => return open(app),
             Action::OpenColumnSelector => return false,
             _ if crate::elb::global(action) => return false,
             _ => {}

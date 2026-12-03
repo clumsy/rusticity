@@ -290,21 +290,26 @@ async fn a_partial_result_says_there_are_more() {
 }
 
 #[tokio::test]
-async fn enter_on_a_result_shows_its_arn_and_every_tag() {
+async fn right_on_a_result_shows_its_arn_its_view_and_every_tag() {
     let mut app = searched().await;
     press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
     let text = screen(&app);
     for line in [
         "ARN: arn:aws:ec2:us-east-2:123456789012:instance/i-0b",
+        "Rusticity view: EC2 › Instances",
         "Last reported:",
         "Tag: Name: web",
         "Tag: Stage: prod",
     ] {
         assert!(text.contains(line), "{line}");
     }
+    assert!(
+        app.resource_finder.pending_open.is_none(),
+        "Right only expands"
+    );
     press(&mut app, KeyCode::Up);
-    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
     assert!(screen(&app).contains("Tag: Stage: (empty value)"));
 }
 
@@ -318,8 +323,134 @@ async fn a_view_without_tags_says_so() {
         ..Default::default()
     };
     finish(&mut app, Ok(found)).await;
-    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
     assert!(screen(&app).contains("Tags: the view does not include tags"));
+}
+
+/// One result, `arn` in `region`, searched in a signed-in tab.
+async fn one(arn: &str, resource_type: &str, region: &str) -> App {
+    let mut app = app();
+    app.aws.connected = true;
+    app.tabs.push(crate::app::Tab {
+        id: crate::tab_runtime::TabId::new(),
+        service: Service::ResourceExplorerResources,
+        title: "Resource Explorer › Resources".into(),
+        breadcrumb: "Resource Explorer › Resources".into(),
+    });
+    crate::tab_runtime::sync_active(&mut app);
+    request(&mut app);
+    let found = ResourceSearch {
+        resources: vec![ExplorerResource {
+            arn: arn.into(),
+            resource_type: resource_type.into(),
+            region: region.into(),
+            ..resource("only", None)
+        }],
+        complete: true,
+        ..Default::default()
+    };
+    finish(&mut app, Ok(found)).await;
+    app
+}
+
+#[tokio::test]
+async fn enter_opens_the_result_in_a_new_tab_and_keeps_the_search() {
+    let arn = "arn:aws:ec2:us-east-2:123456789012:instance/i-0a";
+    let mut app = one(arn, "ec2:instance", "us-east-2").await;
+    let explorer = app.tabs[0].id;
+    assert!(opens(
+        &app,
+        handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), app.mode)
+    ));
+    press(&mut app, KeyCode::Enter);
+    let target = app.resource_finder.pending_open.clone().unwrap();
+    assert_eq!(target.kind, ResourceKind::Instance);
+    assert_eq!((target.id.as_str(), target.arn.as_str()), ("i-0a", arn));
+    assert_eq!(app.resource_explorer_state.list.rows.expanded_item, None);
+
+    // The event loop opens it as it opens a finder result.
+    assert!(!crate::finder::navigation::open_pending(&mut app).await);
+    assert!(app.resource_finder.pending_open.is_none());
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.current_service, Service::Ec2Instances);
+    assert_eq!(app.ec2_state.pending_focus.as_deref(), Some("i-0a"));
+    app.handle_action(Action::PrevTab);
+    assert_eq!(app.tabs[app.current_tab].id, explorer);
+    assert_eq!(app.resource_explorer_state.list.rows.items.len(), 1);
+}
+
+#[tokio::test]
+async fn a_result_in_another_region_opens_there() {
+    let arn = "arn:aws:ec2:us-west-2:123456789012:instance/i-0a";
+    let mut app = one(arn, "ec2:instance", "us-west-2").await;
+    press(&mut app, KeyCode::Enter);
+    crate::finder::navigation::open_pending(&mut app).await;
+    assert_eq!(app.current_service, Service::Ec2Instances);
+    assert_eq!(app.aws.config.region, "us-west-2");
+    assert_eq!(
+        crate::tab_runtime::context_of(&app, app.tabs[0].id)
+            .config
+            .region,
+        "us-east-2",
+        "the search tab keeps its Region"
+    );
+}
+
+#[tokio::test]
+async fn a_bucket_opens_in_the_region_of_the_result() {
+    let mut app = one("arn:aws:s3:::logs", "s3:bucket", "eu-west-1").await;
+    press(&mut app, KeyCode::Enter);
+    let target = app.resource_finder.pending_open.clone().unwrap();
+    assert_eq!(target.kind, ResourceKind::Bucket);
+    assert_eq!(
+        (target.id.as_str(), target.region.as_str()),
+        ("logs", "eu-west-1")
+    );
+}
+
+#[tokio::test]
+async fn a_type_with_no_view_only_expands_and_says_so() {
+    let arn = "arn:aws:ec2:us-east-2:123456789012:volume/vol-1";
+    let mut app = one(arn, "ec2:volume", "us-east-2").await;
+    press(&mut app, KeyCode::Enter);
+    assert!(app.resource_finder.pending_open.is_none());
+    assert_eq!(app.resource_explorer_state.list.rows.expanded_item, Some(0));
+    assert!(screen(&app).contains("Rusticity view: none for this resource type yet"));
+    assert!(!crate::finder::navigation::open_pending(&mut app).await);
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.mode, Mode::Normal);
+}
+
+#[tokio::test]
+async fn a_result_of_another_account_opens_nothing_and_says_why() {
+    let arn = "arn:aws:ec2:us-east-2:999999999999:instance/i-0a";
+    let mut app = one(arn, "ec2:instance", "us-east-2").await;
+    press(&mut app, KeyCode::Enter);
+    assert!(!crate::finder::navigation::open_pending(&mut app).await);
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.current_service, Service::ResourceExplorerResources);
+    assert_eq!(app.mode, Mode::ErrorModal);
+    assert!(app
+        .error_message
+        .as_deref()
+        .unwrap()
+        .contains("account 999999999999"));
+}
+
+#[tokio::test]
+async fn enter_in_the_filter_still_searches_and_opens_nothing() {
+    let mut app = one(
+        "arn:aws:ec2:us-east-2:123456789012:instance/i-0a",
+        "ec2:instance",
+        "us-east-2",
+    )
+    .await;
+    press(&mut app, KeyCode::Char('i'));
+    assert!(!opens(&app, Some(Action::Select)));
+    assert!(!opens(&app, Some(Action::ApplyFilter)));
+    press(&mut app, KeyCode::Enter);
+    assert!(busy(&app), "searched");
+    assert!(app.resource_finder.pending_open.is_none());
 }
 
 #[tokio::test]

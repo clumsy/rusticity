@@ -412,7 +412,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             app.apig_state.current_api = None;
             app.load_apis().await?;
             crate::apig::inventory::mark_loaded(app);
-            focus!(app.apig_state.apis, id);
+            focus!(app.apig_state.list.rows, id);
         }
         ResourceKind::Queue => {
             app.sqs_state.current_queue = None;

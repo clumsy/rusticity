@@ -223,7 +223,7 @@ impl App {
             Service::LambdaFunctions => self.lambda_state.table.selected = selected,
             Service::LambdaApplications => self.lambda_application_state.table.selected = selected,
             Service::CloudFormationStacks => self.cfn_state.table.selected = selected,
-            Service::ApiGatewayApis => self.apig_state.apis.selected = selected,
+            Service::ApiGatewayApis => self.apig_state.list.rows.selected = selected,
             Service::IamUsers => self.iam_state.users.selected = selected,
             Service::IamRoles => self.iam_state.roles.selected = selected,
             Service::IamUserGroups => self.iam_state.groups.selected = selected,

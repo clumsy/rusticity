@@ -16,7 +16,6 @@ pub(super) enum Panel {
     LogStreams,
     LogEvents,
     LogTags,
-    Apis,
     ApiRoutes,
     ApiResources,
     Ec2,
@@ -80,7 +79,8 @@ impl Panel {
                         Self::ApiRoutes
                     }
                 } else {
-                    Self::Apis
+                    // The list is a spec table: see `bindings::Source`.
+                    Self::Empty
                 }
             }
             Service::Ec2Instances => Self::Ec2,
@@ -237,12 +237,6 @@ impl Panel {
                 &app.cw_log_tag_column_ids,
                 &app.cw_log_tag_visible_column_ids,
                 |id| crate::cw::TagColumn::from_id(id).map(|column| column.name().to_string()),
-                false,
-            ),
-            Self::Apis => columns(
-                &app.apig_api_column_ids,
-                &app.apig_api_visible_column_ids,
-                |id| crate::apig::api::Column::from_id(id).map(|column| column.name().to_string()),
                 false,
             ),
             Self::ApiRoutes => columns(
@@ -490,7 +484,6 @@ impl Panel {
             Self::Trail => Some(app.cloudtrail_state.table.page_size),
             Self::LogGroups => Some(app.log_groups_state.log_groups.page_size),
             Self::LogTags => Some(app.log_groups_state.tags.page_size),
-            Self::Apis => Some(app.apig_state.apis.page_size),
             Self::Ec2 => Some(app.ec2_state.table.page_size),
             Self::Queues => Some(app.sqs_state.queues.page_size),
             Self::Triggers => Some(app.sqs_state.triggers.page_size),
@@ -532,7 +525,6 @@ impl Panel {
             }
             Self::LogGroups => app.log_groups_state.log_groups.page_size = size,
             Self::LogTags => app.log_groups_state.tags.page_size = size,
-            Self::Apis => app.apig_state.apis.page_size = size,
             Self::Ec2 => app.ec2_state.table.page_size = size,
             Self::Queues => app.sqs_state.queues.page_size = size,
             Self::Triggers => app.sqs_state.triggers.page_size = size,
@@ -577,7 +569,6 @@ impl Panel {
             Self::LogStreams => &mut app.cw_log_stream_visible_column_ids,
             Self::LogEvents => &mut app.cw_log_event_visible_column_ids,
             Self::LogTags => &mut app.cw_log_tag_visible_column_ids,
-            Self::Apis => &mut app.apig_api_visible_column_ids,
             Self::ApiRoutes => &mut app.apig_route_visible_column_ids,
             Self::ApiResources => &mut app.apig_resource_visible_column_ids,
             Self::Ec2 => &mut app.ec2_visible_column_ids,

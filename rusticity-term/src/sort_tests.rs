@@ -295,11 +295,7 @@ fn every_list_starts_in_its_default_order_and_marks_it() {
             crate::cw::logs::LogGroupColumn::LogGroup.id(),
             Asc,
         ),
-        (
-            Service::ApiGatewayApis,
-            crate::apig::api::Column::Name.id(),
-            Asc,
-        ),
+        (Service::ApiGatewayApis, "Name", Asc),
         (
             Service::CloudFormationStacks,
             crate::cfn::Column::CreatedTime.id(),

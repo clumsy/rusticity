@@ -4,12 +4,38 @@ pub mod detail;
 pub mod inventory;
 pub mod resource;
 pub mod route;
+use crate::app::App;
 use crate::console::{component, ConsoleUrl};
+use crate::elb::keys;
+use crate::keymap::{Action, Mode};
 use ratatui::style::Color;
 use std::collections::HashMap;
 
 pub fn init(i18n: &mut HashMap<String, String>) {
     api::init(i18n);
+}
+
+/// The APIs list: Enter opens the selected API, the rest are the shared
+/// table keys. Refresh, retry and Esc while loading are
+/// `inventory::handle_action`; an entered API keeps its tree keys.
+pub fn handle_action(app: &mut App, action: &Action) -> bool {
+    if !inventory::active(app) || !matches!(app.mode, Mode::Normal | Mode::FilterInput) {
+        return false;
+    }
+    if app.mode == Mode::Normal {
+        match action {
+            Action::Select => {
+                actions::select_item(app);
+                return true;
+            }
+            Action::OpenColumnSelector => return false,
+            _ if crate::elb::global(action) => return false,
+            _ => {}
+        }
+    }
+    // APIs carry no ARN for `y`.
+    let (state, keys) = keys!(app, apig_state, None);
+    crate::spec_table::input(&mut state.list, keys, action)
 }
 
 pub fn format_status(status: &str) -> (String, Color) {
@@ -54,6 +80,9 @@ pub fn console_url_routes(region: &str, api_id: &str, route_id: Option<&str>) ->
     }
     url.finish()
 }
+
+#[cfg(test)]
+mod list_tests;
 
 #[cfg(test)]
 mod console_url_tests {

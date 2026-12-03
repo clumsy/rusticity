@@ -1,8 +1,10 @@
+//! Keys of an entered API: its routes or resources tree. The APIs list
+//! takes the shared table keys (see `crate::apig::handle_action`).
 use crate::apig::resource::Resource as ApigResource;
 use crate::apig::route::Route;
 use crate::app::App;
 use crate::common::InputFocus;
-use crate::ui::apig::{filtered_apis, FILTER_CONTROLS};
+use crate::ui::apig::filtered_apis;
 use crate::ui::tree::TreeItem;
 use std::collections::HashMap;
 
@@ -12,33 +14,26 @@ pub fn get_active_filter_mut(app: &mut App) -> Option<&mut String> {
     if app.apig_state.current_api.is_some() {
         Some(&mut app.apig_state.route_filter)
     } else {
-        Some(&mut app.apig_state.apis.filter)
+        Some(&mut app.apig_state.list.rows.filter)
     }
 }
 
 pub fn apply_filter_reset(app: &mut App) {
-    app.apig_state.apis.reset();
+    app.apig_state.list.rows.reset();
 }
 
 pub fn is_pagination_focused(app: &App) -> bool {
-    app.apig_state.input_focus == InputFocus::Pagination
+    app.apig_state.current_api.is_none() && app.apig_state.list.focus == InputFocus::Pagination
 }
 
-/// Whether FilterInput character should be passed to the filter.
+/// Whether a FilterInput character goes to the tree filter, the only
+/// control of an entered API.
 pub fn filter_char_allowed(app: &App) -> bool {
-    app.apig_state.current_api.is_some() && app.apig_state.input_focus == InputFocus::Filter
+    app.apig_state.current_api.is_some()
 }
 
 pub fn start_filter(app: &mut App) {
-    app.apig_state.input_focus = InputFocus::Filter;
-}
-
-pub fn next_filter_focus(app: &mut App) {
-    app.apig_state.input_focus = app.apig_state.input_focus.next(&FILTER_CONTROLS);
-}
-
-pub fn prev_filter_focus(app: &mut App) {
-    app.apig_state.input_focus = app.apig_state.input_focus.prev(&FILTER_CONTROLS);
+    app.apig_state.list.focus = InputFocus::Filter;
 }
 
 // ── Navigation ────────────────────────────────────────────────────────────────
@@ -69,7 +64,7 @@ pub fn next_item(app: &mut App) {
         }
     } else {
         let filtered = filtered_apis(app);
-        app.apig_state.apis.next_item(filtered.len());
+        app.apig_state.list.rows.next_item(filtered.len());
     }
 }
 
@@ -86,7 +81,7 @@ pub fn prev_item(app: &mut App) {
             }
         }
     } else {
-        app.apig_state.apis.prev_item();
+        app.apig_state.list.rows.prev_item();
     }
 }
 
@@ -145,7 +140,7 @@ pub fn expand_row(app: &mut App) {
             }
         }
     } else {
-        app.apig_state.apis.expand();
+        app.apig_state.list.rows.expand();
     }
 }
 
@@ -190,12 +185,12 @@ pub fn collapse_row(app: &mut App) {
             }
         }
     } else {
-        app.apig_state.apis.collapse();
+        app.apig_state.list.rows.collapse();
     }
 }
 
 pub fn prev_pane(app: &mut App) {
-    app.apig_state.apis.collapse();
+    app.apig_state.list.rows.collapse();
 }
 
 // ── Select / go back ──────────────────────────────────────────────────────────
@@ -203,7 +198,7 @@ pub fn prev_pane(app: &mut App) {
 pub fn select_item(app: &mut App) {
     if app.apig_state.current_api.is_none() {
         let filtered = filtered_apis(app);
-        if let Some(api) = app.apig_state.apis.get_selected(&filtered) {
+        if let Some(api) = app.apig_state.list.rows.get_selected(&filtered) {
             // The tree read follows the entered API (see `crate::apig::detail`).
             app.apig_state.current_api = Some((*api).clone());
             app.update_current_tab_breadcrumb();

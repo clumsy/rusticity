@@ -29,8 +29,8 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
         ),
         (
             Service::ApiGatewayApis,
-            |a| fill(&mut a.apig_state.apis),
-            |a| a.apig_state.apis.selected,
+            |a| fill(&mut a.apig_state.list.rows),
+            |a| a.apig_state.list.rows.selected,
         ),
         (
             Service::EventBridgeEventBuses,

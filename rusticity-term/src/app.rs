@@ -1,5 +1,4 @@
 pub use crate::acm::State as AcmState;
-use crate::apig::api::Column as ApigColumn;
 use crate::apig::resource::Column as ResourceColumn;
 use crate::apig::route::Column as RouteColumn;
 pub use crate::aws::{filter_profiles, Profile as AwsProfile, Region as AwsRegion};
@@ -47,9 +46,7 @@ use crate::sqs::{
 };
 use crate::tab_runtime::{TabId, TabRuntime};
 use crate::table::TableState;
-pub use crate::ui::apig::{
-    filtered_apis, State as ApigState, FILTER_CONTROLS as APIG_FILTER_CONTROLS,
-};
+pub use crate::ui::apig::State as ApigState;
 pub use crate::ui::cfn::{
     change_set_column_ids, change_set_visible_column_ids, event_column_ids,
     event_visible_column_ids, filtered_change_sets, filtered_cloudformation_stacks,
@@ -217,8 +214,6 @@ pub struct App {
     pub fsx_column_ids: Vec<ColumnId>,
     pub dynamodb_visible_column_ids: Vec<ColumnId>,
     pub dynamodb_column_ids: Vec<ColumnId>,
-    pub apig_api_visible_column_ids: Vec<ColumnId>,
-    pub apig_api_column_ids: Vec<ColumnId>,
     pub apig_route_visible_column_ids: Vec<ColumnId>,
     pub apig_route_column_ids: Vec<ColumnId>,
     pub apig_resource_visible_column_ids: Vec<ColumnId>,
@@ -812,8 +807,6 @@ impl App {
             fsx_column_ids: FsxColumn::ids(),
             dynamodb_visible_column_ids: DynamoDbColumn::default_visible_ids(),
             dynamodb_column_ids: DynamoDbColumn::ids(),
-            apig_api_visible_column_ids: ApigColumn::ids(),
-            apig_api_column_ids: ApigColumn::ids(),
             apig_route_visible_column_ids: RouteColumn::all().iter().map(|c| c.id()).collect(),
             apig_route_column_ids: RouteColumn::all().iter().map(|c| c.id()).collect(),
             apig_resource_visible_column_ids: ResourceColumn::all()
@@ -1027,6 +1020,7 @@ impl App {
         if crate::secretsmanager::detail::handle_action(self, &action)
             || crate::secretsmanager::actions::handle_action(self, &action)
             || crate::acm::handle_action(self, &action)
+            || crate::apig::handle_action(self, &action)
             || crate::eventbridge::handle_action(self, &action)
             || crate::elb::load_balancers::handle_action(self, &action)
             || crate::elb::target_groups::handle_action(self, &action)
@@ -2103,7 +2097,7 @@ impl App {
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::ApiGatewayApis
                 {
-                    crate::apig::actions::next_filter_focus(self);
+                    // An entered API has one control, its filter.
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::EcrRepositories
                     && self.ecr_state.current_repository.is_none()
@@ -2138,7 +2132,7 @@ impl App {
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::ApiGatewayApis
                 {
-                    crate::apig::actions::prev_filter_focus(self);
+                    // An entered API has one control, its filter.
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::S3Buckets
                 {
@@ -3472,11 +3466,6 @@ impl App {
     fn page_from_control(&mut self, forward: bool) -> bool {
         use crate::inventory::page_from_control;
         match self.current_service {
-            Service::ApiGatewayApis if self.apig_state.current_api.is_none() => {
-                let count = crate::ui::apig::filtered_apis(self).len();
-                let state = &mut self.apig_state;
-                page_from_control(state.input_focus, &mut state.apis, count, forward)
-            }
             Service::Ec2Instances if self.ec2_state.current_instance.is_none() => {
                 let count = crate::ui::ec2::filtered_ec2_instances(self).len();
                 let state = &mut self.ec2_state;
@@ -4741,7 +4730,8 @@ impl App {
     /// In-line APIs read for a finder open; the tab read is
     /// `crate::apig::inventory`.
     pub async fn load_apis(&mut self) -> anyhow::Result<()> {
-        self.apig_state.apis.items = crate::apig::inventory::fetch(self.aws.config.clone()).await?;
+        self.apig_state.list.rows.items =
+            crate::apig::inventory::fetch(self.aws.config.clone()).await?;
         Ok(())
     }
 
@@ -10967,10 +10957,10 @@ mod region_latency_tests {
         app.handle_action(Action::FilterInput('e'));
         app.handle_action(Action::FilterInput('s'));
         app.handle_action(Action::FilterInput('t'));
-        assert_eq!(app.apig_state.apis.filter, "test");
+        assert_eq!(app.apig_state.list.rows.filter, "test");
 
         app.handle_action(Action::FilterBackspace);
-        assert_eq!(app.apig_state.apis.filter, "tes");
+        assert_eq!(app.apig_state.list.rows.filter, "tes");
     }
 
     #[test]
@@ -10982,7 +10972,7 @@ mod region_latency_tests {
 
         app.handle_action(Action::StartFilter);
         assert_eq!(app.mode, Mode::FilterInput);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Filter);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Filter);
     }
 
     #[test]
@@ -10991,15 +10981,15 @@ mod region_latency_tests {
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
         app.mode = Mode::FilterInput;
-        app.apig_state.input_focus = InputFocus::Filter;
+        app.apig_state.list.focus = InputFocus::Filter;
 
         // Tab cycles from Filter to Pagination
         app.handle_action(Action::NextFilterFocus);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Pagination);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Pagination);
 
         // Tab cycles back to Filter
         app.handle_action(Action::NextFilterFocus);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Filter);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Filter);
     }
 
     #[test]
@@ -11008,15 +10998,15 @@ mod region_latency_tests {
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
         app.mode = Mode::FilterInput;
-        app.apig_state.input_focus = InputFocus::Filter;
+        app.apig_state.list.focus = InputFocus::Filter;
 
         // Shift+Tab cycles from Filter to Pagination (backward)
         app.handle_action(Action::PrevFilterFocus);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Pagination);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Pagination);
 
         // Shift+Tab cycles back to Filter
         app.handle_action(Action::PrevFilterFocus);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Filter);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Filter);
     }
 
     #[test]
@@ -11027,7 +11017,7 @@ mod region_latency_tests {
         app.mode = Mode::Normal;
 
         // Create test APIs
-        app.apig_state.apis.items = vec![
+        app.apig_state.list.rows.items = vec![
             crate::apig::api::RestApi {
                 id: "api1".to_string(),
                 name: "test-api".to_string(),
@@ -11055,22 +11045,22 @@ mod region_latency_tests {
         // User presses 'i' to enter filter mode
         app.handle_action(Action::StartFilter);
         assert_eq!(app.mode, Mode::FilterInput);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Filter);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Filter);
 
         // User types "test"
         app.handle_action(Action::FilterInput('t'));
         app.handle_action(Action::FilterInput('e'));
         app.handle_action(Action::FilterInput('s'));
         app.handle_action(Action::FilterInput('t'));
-        assert_eq!(app.apig_state.apis.filter, "test");
+        assert_eq!(app.apig_state.list.rows.filter, "test");
 
         // User presses Tab to switch to pagination
         app.handle_action(Action::NextFilterFocus);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Pagination);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Pagination);
 
         // User presses Tab again to go back to filter
         app.handle_action(Action::NextFilterFocus);
-        assert_eq!(app.apig_state.input_focus, InputFocus::Filter);
+        assert_eq!(app.apig_state.list.focus, InputFocus::Filter);
     }
 
     #[test]
@@ -11078,7 +11068,7 @@ mod region_latency_tests {
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
-        app.apig_state.apis.items = vec![crate::apig::api::RestApi {
+        app.apig_state.list.rows.items = vec![crate::apig::api::RestApi {
             id: "api1".to_string(),
             name: "test-api".to_string(),
             description: "Test API".to_string(),
@@ -11089,25 +11079,25 @@ mod region_latency_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         }];
-        app.apig_state.apis.selected = 0;
+        app.apig_state.list.rows.selected = 0;
+        app.mode = Mode::Normal;
+        let key =
+            |code| crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE);
+        let press = |app: &mut App, code| {
+            let action = crate::keymap::handle_key(key(code), app.mode).unwrap();
+            app.handle_action(action);
+        };
 
-        assert_eq!(app.apig_state.apis.expanded_item, None);
-
-        // Right arrow (NextPane) should NOT expand rows
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.apig_state.apis.expanded_item, None);
-
-        // Manually expand using ExpandRow action
-        app.handle_action(Action::ExpandRow);
-        assert_eq!(app.apig_state.apis.expanded_item, Some(0));
-
-        // Right arrow should NOT collapse expanded row
-        app.handle_action(Action::NextPane);
-        assert_eq!(app.apig_state.apis.expanded_item, Some(0));
-
-        // Left arrow (PrevPane) should collapse
-        app.handle_action(Action::PrevPane);
-        assert_eq!(app.apig_state.apis.expanded_item, None);
+        assert_eq!(app.apig_state.list.rows.expanded_item, None);
+        // Right expands, as in every list on the shared table.
+        press(&mut app, crossterm::event::KeyCode::Right);
+        assert_eq!(app.apig_state.list.rows.expanded_item, Some(0));
+        // Left collapses.
+        press(&mut app, crossterm::event::KeyCode::Left);
+        assert_eq!(app.apig_state.list.rows.expanded_item, None);
+        // Enter opens the API instead.
+        press(&mut app, crossterm::event::KeyCode::Enter);
+        assert_eq!(app.apig_state.current_api.as_ref().unwrap().id, "api1");
     }
 
     #[test]
@@ -11117,8 +11107,8 @@ mod region_latency_tests {
         app.service_selected = true;
 
         // All columns should be visible by default
-        let initial_count = app.apig_api_visible_column_ids.len();
-        assert_eq!(initial_count, app.apig_api_column_ids.len());
+        let initial_count = app.apig_state.list.visible.len();
+        assert_eq!(initial_count, app.apig_state.list.ids().0.len());
 
         // Open preferences
         app.handle_action(Action::OpenColumnSelector);
@@ -11126,19 +11116,19 @@ mod region_latency_tests {
 
         // Toggle first column (index 1, since 0 is header)
         app.column_selector_index = 1;
-        let first_col = app.apig_api_column_ids[0];
-        assert!(app.apig_api_visible_column_ids.contains(&first_col));
+        let first_col = app.apig_state.list.ids().0[0];
+        assert!(app.apig_state.list.visible.contains(&first_col));
 
         app.handle_action(Action::ToggleColumn);
 
         // First column should now be hidden
-        assert!(!app.apig_api_visible_column_ids.contains(&first_col));
-        assert_eq!(app.apig_api_visible_column_ids.len(), initial_count - 1);
+        assert!(!app.apig_state.list.visible.contains(&first_col));
+        assert_eq!(app.apig_state.list.visible.len(), initial_count - 1);
 
         // Toggle it back
         app.handle_action(Action::ToggleColumn);
-        assert!(app.apig_api_visible_column_ids.contains(&first_col));
-        assert_eq!(app.apig_api_visible_column_ids.len(), initial_count);
+        assert!(app.apig_state.list.visible.contains(&first_col));
+        assert_eq!(app.apig_state.list.visible.len(), initial_count);
     }
 
     #[test]
@@ -11150,7 +11140,7 @@ mod region_latency_tests {
         app.service_selected = true;
 
         // Default page size
-        assert_eq!(app.apig_state.apis.page_size, PageSize::Fifty);
+        assert_eq!(app.apig_state.list.rows.page_size, PageSize::Fifty);
 
         // Open preferences
         app.handle_action(Action::OpenColumnSelector);
@@ -11159,14 +11149,14 @@ mod region_latency_tests {
         // So indices are: 11 (header), 12 (10), 13 (25), 14 (50), 15 (100)
         // But the code uses: column_count + 3, +4, +5, +6
         // With 8 columns: 11, 12, 13, 14
-        app.column_selector_index = app.apig_api_column_ids.len() + 3;
+        app.column_selector_index = app.apig_state.list.ids().0.len() + 3;
         app.handle_action(Action::ToggleColumn);
-        assert_eq!(app.apig_state.apis.page_size, PageSize::Ten);
+        assert_eq!(app.apig_state.list.rows.page_size, PageSize::Ten);
 
         // Select page size 100
-        app.column_selector_index = app.apig_api_column_ids.len() + 6;
+        app.column_selector_index = app.apig_state.list.ids().0.len() + 6;
         app.handle_action(Action::ToggleColumn);
-        assert_eq!(app.apig_state.apis.page_size, PageSize::OneHundred);
+        assert_eq!(app.apig_state.list.rows.page_size, PageSize::OneHundred);
     }
 
     #[test]
@@ -11287,8 +11277,8 @@ mod region_latency_tests {
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
         app.mode = Mode::Normal; // Ensure we're in Normal mode
-        app.apig_state.apis.filter = String::new(); // Ensure filter is empty
-        app.apig_state.apis.items = vec![
+        app.apig_state.list.rows.filter = String::new(); // Ensure filter is empty
+        app.apig_state.list.rows.items = vec![
             crate::apig::api::RestApi {
                 id: "api1".to_string(),
                 name: "test-api-1".to_string(),
@@ -11312,15 +11302,15 @@ mod region_latency_tests {
                 status: "AVAILABLE".to_string(),
             },
         ];
-        app.apig_state.apis.selected = 0;
+        app.apig_state.list.rows.selected = 0;
 
         // Down arrow should move to next item
         app.handle_action(Action::NextItem);
-        assert_eq!(app.apig_state.apis.selected, 1);
+        assert_eq!(app.apig_state.list.rows.selected, 1);
 
         // Up arrow should move to previous item
         app.handle_action(Action::PrevItem);
-        assert_eq!(app.apig_state.apis.selected, 0);
+        assert_eq!(app.apig_state.list.rows.selected, 0);
     }
 
     #[test]
@@ -11328,7 +11318,7 @@ mod region_latency_tests {
         let mut app = test_app();
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
-        app.apig_state.apis.items = vec![crate::apig::api::RestApi {
+        app.apig_state.list.rows.items = vec![crate::apig::api::RestApi {
             id: "api1".to_string(),
             name: "test-api".to_string(),
             description: "Test API".to_string(),
@@ -11339,12 +11329,12 @@ mod region_latency_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
         }];
-        app.apig_state.apis.selected = 0;
-        app.apig_state.apis.expanded_item = Some(0);
+        app.apig_state.list.rows.selected = 0;
+        app.apig_state.list.rows.expanded_item = Some(0);
 
         // Left arrow should collapse
         app.handle_action(Action::CollapseRow);
-        assert_eq!(app.apig_state.apis.expanded_item, None);
+        assert_eq!(app.apig_state.list.rows.expanded_item, None);
     }
 
     #[test]
@@ -11353,8 +11343,8 @@ mod region_latency_tests {
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
         app.mode = Mode::FilterInput;
-        app.apig_state.input_focus = InputFocus::Filter;
-        app.apig_state.apis.items = vec![
+        app.apig_state.list.focus = InputFocus::Filter;
+        app.apig_state.list.rows.items = vec![
             crate::apig::api::RestApi {
                 id: "api1".to_string(),
                 name: "alpha-api".to_string(),
@@ -11380,16 +11370,16 @@ mod region_latency_tests {
         ];
 
         // Select second item and expand it
-        app.apig_state.apis.selected = 1;
-        app.apig_state.apis.expanded_item = Some(1);
+        app.apig_state.list.rows.selected = 1;
+        app.apig_state.list.rows.expanded_item = Some(1);
 
         // Type a filter character
         app.handle_action(Action::FilterInput('a'));
 
         // Selection and expansion should be reset
-        assert_eq!(app.apig_state.apis.selected, 0);
-        assert_eq!(app.apig_state.apis.expanded_item, None);
-        assert_eq!(app.apig_state.apis.filter, "a");
+        assert_eq!(app.apig_state.list.rows.selected, 0);
+        assert_eq!(app.apig_state.list.rows.expanded_item, None);
+        assert_eq!(app.apig_state.list.rows.filter, "a");
     }
 
     #[test]
@@ -18250,15 +18240,15 @@ mod lambda_version_tab_tests {
         });
         app.mode = Mode::FilterInput;
 
-        // When input_focus is NOT on Filter, typing should not update filter
-        app.apig_state.input_focus = InputFocus::Pagination;
-        app.handle_action(Action::FilterInput('x'));
-        assert_eq!(app.apig_state.route_filter, "");
-
-        // When input_focus IS on Filter, typing should update filter
-        app.apig_state.input_focus = InputFocus::Filter;
+        // The tree filter is the only control: Tab stays on it, and text
+        // goes there, never to the list behind it.
+        app.handle_action(Action::NextFilterFocus);
         app.handle_action(Action::FilterInput('x'));
         assert_eq!(app.apig_state.route_filter, "x");
+        app.handle_action(Action::PrevFilterFocus);
+        app.handle_action(Action::FilterInput('y'));
+        assert_eq!(app.apig_state.route_filter, "xy");
+        assert!(app.apig_state.list.rows.filter.is_empty());
     }
 
     #[test]

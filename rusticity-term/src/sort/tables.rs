@@ -206,16 +206,9 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::cw::logs::default_sort(),
             )
         }
-        Service::ApiGatewayApis if app.apig_state.current_api.is_none() => Described::choice(
-            columns(
-                &app.apig_api_column_ids,
-                &app.apig_api_visible_column_ids,
-                |id| crate::apig::api::Column::from_id(id).map(|c| c.default_name()),
-            ),
-            &app.apig_api_visible_column_ids,
-            app.apig_state.sort,
-            crate::ui::apig::default_sort(),
-        ),
+        Service::ApiGatewayApis if app.apig_state.current_api.is_none() => {
+            spec_dyn(&app.apig_state.list)
+        }
         Service::CloudFormationStacks
             if app.cfn_state.current_stack.is_none() && !app.cfn_state.view_nested =>
         {
@@ -440,10 +433,6 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             toggle_choice(&mut app.log_groups_state.sort);
             app.log_groups_state.log_groups.reset();
         }
-        Service::ApiGatewayApis => {
-            toggle_choice(&mut app.apig_state.sort);
-            app.apig_state.apis.reset();
-        }
         Service::CloudFormationStacks => {
             toggle_choice(&mut app.cfn_state.sort);
             app.cfn_state.table.reset();
@@ -485,6 +474,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             app.stepfunctions_state.machines.reset();
         }
         Service::AcmCertificates
+        | Service::ApiGatewayApis
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
         | Service::VpcSubnets
@@ -499,6 +489,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::ResourceExplorerResources => {
             let table: Option<&mut dyn crate::spec_table::AnyTable> = match service {
                 Service::AcmCertificates => Some(&mut app.acm_state.list),
+                Service::ApiGatewayApis => Some(&mut app.apig_state.list),
                 Service::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
                 Service::Ec2TargetGroups => crate::elb::target_groups::table_mut(app),
                 Service::VpcSubnets => Some(crate::vpc::subnets::table_mut(app)),

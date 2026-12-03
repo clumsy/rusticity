@@ -1,13 +1,13 @@
-use crate::common::translate_column;
-use crate::common::{format_iso_timestamp, ColumnId, UTC_TIMESTAMP_WIDTH};
-use crate::ui::table::Column as TableColumn;
-use ratatui::prelude::*;
+//! The APIs list: REST, HTTP and WebSocket APIs on the shared spec table,
+//! in console column order.
+use crate::common::format_iso_timestamp;
+use crate::spec_table::Spec;
 use std::collections::HashMap;
 
 pub fn init(i18n: &mut HashMap<String, String>) {
-    for col in Column::all() {
-        i18n.entry(col.id().to_string())
-            .or_insert_with(|| col.default_name().to_string());
+    for (name, key) in LABELS {
+        i18n.entry(key.to_string())
+            .or_insert_with(|| name.to_string());
     }
 }
 
@@ -25,157 +25,62 @@ pub struct RestApi {
     pub status: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Column {
-    Name,
-    Description,
-    Id,
-    Protocol,
-    EndpointType,
-    Created,
-    SecurityPolicy,
-    ApiStatus,
-}
+pub(crate) const COLUMNS: Spec<RestApi> = &[
+    ("Name", |a| a.name.clone()),
+    ("Description", |a| a.description.clone()),
+    ("ID", |a| a.id.clone()),
+    ("Protocol", protocol),
+    ("API endpoint type", endpoint_type),
+    ("Created", |a| format_iso_timestamp(&a.created_date)),
+    ("Security policy", security_policy),
+    ("API status", api_status),
+];
 
-impl Column {
-    const ID_NAME: &'static str = "column.apig.api.name";
-    const ID_DESCRIPTION: &'static str = "column.apig.api.description";
-    const ID_ID: &'static str = "column.apig.api.id";
-    const ID_PROTOCOL: &'static str = "column.apig.api.protocol";
-    const ID_ENDPOINT_TYPE: &'static str = "column.apig.api.endpoint_type";
-    const ID_CREATED: &'static str = "column.apig.api.created";
-    const ID_SECURITY_POLICY: &'static str = "column.apig.api.security_policy";
-    const ID_API_STATUS: &'static str = "column.apig.api.api_status";
+/// The config keys of the column names, under `[columns.apig.api]`.
+pub(crate) const LABELS: &[(&str, &str)] = &[
+    ("Name", "column.apig.api.name"),
+    ("Description", "column.apig.api.description"),
+    ("ID", "column.apig.api.id"),
+    ("Protocol", "column.apig.api.protocol"),
+    ("API endpoint type", "column.apig.api.endpoint_type"),
+    ("Created", "column.apig.api.created"),
+    ("Security policy", "column.apig.api.security_policy"),
+    ("API status", "column.apig.api.api_status"),
+];
 
-    pub const fn id(&self) -> &'static str {
-        match self {
-            Column::Name => Self::ID_NAME,
-            Column::Description => Self::ID_DESCRIPTION,
-            Column::Id => Self::ID_ID,
-            Column::Protocol => Self::ID_PROTOCOL,
-            Column::EndpointType => Self::ID_ENDPOINT_TYPE,
-            Column::Created => Self::ID_CREATED,
-            Column::SecurityPolicy => Self::ID_SECURITY_POLICY,
-            Column::ApiStatus => Self::ID_API_STATUS,
-        }
-    }
-
-    pub const fn default_name(&self) -> &'static str {
-        match self {
-            Column::Name => "Name",
-            Column::Description => "Description",
-            Column::Id => "ID",
-            Column::Protocol => "Protocol",
-            Column::EndpointType => "API endpoint type",
-            Column::Created => "Created",
-            Column::SecurityPolicy => "Security policy",
-            Column::ApiStatus => "API status",
-        }
-    }
-
-    pub const fn all() -> [Column; 8] {
-        [
-            Column::Name,
-            Column::Description,
-            Column::Id,
-            Column::Protocol,
-            Column::EndpointType,
-            Column::Created,
-            Column::SecurityPolicy,
-            Column::ApiStatus,
-        ]
-    }
-
-    pub fn ids() -> Vec<ColumnId> {
-        Self::all().iter().map(|c| c.id()).collect()
-    }
-
-    pub fn from_id(id: &str) -> Option<Self> {
-        match id {
-            Self::ID_NAME => Some(Column::Name),
-            Self::ID_DESCRIPTION => Some(Column::Description),
-            Self::ID_ID => Some(Column::Id),
-            Self::ID_PROTOCOL => Some(Column::Protocol),
-            Self::ID_ENDPOINT_TYPE => Some(Column::EndpointType),
-            Self::ID_CREATED => Some(Column::Created),
-            Self::ID_SECURITY_POLICY => Some(Column::SecurityPolicy),
-            Self::ID_API_STATUS => Some(Column::ApiStatus),
-            _ => None,
-        }
-    }
-
-    pub fn name(&self) -> String {
-        translate_column(self.id(), self.default_name())
+/// `Http` → `HTTP`, `Websocket` → `WEBSOCKET`.
+fn protocol(api: &RestApi) -> String {
+    match api.protocol_type.to_uppercase().as_str() {
+        known @ ("HTTP" | "WEBSOCKET" | "REST") => known.to_string(),
+        _ => api.protocol_type.clone(),
     }
 }
 
-impl TableColumn<RestApi> for Column {
-    fn name(&self) -> std::borrow::Cow<'_, str> {
-        translate_column(self.id(), self.default_name()).into()
+/// `REGIONAL` → `Regional`, `EDGE` → `Edge-optimized`.
+fn endpoint_type(api: &RestApi) -> String {
+    match api.endpoint_configuration.to_uppercase().as_str() {
+        "REGIONAL" => "Regional".into(),
+        "EDGE" => "Edge-optimized".into(),
+        "PRIVATE" => "Private".into(),
+        _ => api.endpoint_configuration.clone(),
     }
+}
 
-    fn width(&self) -> u16 {
-        let translated = translate_column(self.id(), self.default_name());
-        translated.len().max(match self {
-            Column::Name => 30,
-            Column::Description => 40,
-            Column::Id => 15,
-            Column::Protocol => 10,
-            Column::EndpointType => 20,
-            Column::Created => UTC_TIMESTAMP_WIDTH as usize,
-            Column::SecurityPolicy => 18,
-            Column::ApiStatus => 15,
-        }) as u16
+/// A REST API shows its policy on its custom domain, not here.
+fn security_policy(api: &RestApi) -> String {
+    if api.protocol_type.eq_ignore_ascii_case("REST") {
+        "-".into()
+    } else {
+        "TLS 1.2".into()
     }
+}
 
-    fn render(&self, item: &RestApi) -> (String, Style) {
-        match self {
-            Column::Name => (item.name.clone(), Style::default()),
-            Column::Description => (item.description.clone(), Style::default()),
-            Column::Id => (item.id.clone(), Style::default()),
-            Column::Protocol => {
-                // Capitalize protocol: Http -> HTTP, Websocket -> WEBSOCKET
-                let protocol = match item.protocol_type.to_uppercase().as_str() {
-                    "HTTP" => "HTTP",
-                    "WEBSOCKET" => "WEBSOCKET",
-                    "REST" => "REST",
-                    _ => &item.protocol_type,
-                };
-                (protocol.to_string(), Style::default())
-            }
-            Column::EndpointType => {
-                // Format endpoint type: REGIONAL -> Regional, EDGE -> Edge-optimized
-                let endpoint = match item.endpoint_configuration.to_uppercase().as_str() {
-                    "REGIONAL" => "Regional",
-                    "EDGE" => "Edge-optimized",
-                    "PRIVATE" => "Private",
-                    _ => &item.endpoint_configuration,
-                };
-                (endpoint.to_string(), Style::default())
-            }
-            Column::Created => (format_iso_timestamp(&item.created_date), Style::default()),
-            Column::SecurityPolicy => {
-                // Security policy only applies to REST APIs with custom domains
-                // Regional APIs don't have a security policy in the API itself
-                let policy = if item.protocol_type.to_uppercase() == "REST" {
-                    "-" // REST APIs show security policy on custom domain, not API
-                } else {
-                    "TLS 1.2"
-                };
-                (policy.to_string(), Style::default())
-            }
-            Column::ApiStatus => {
-                // Show Available with green checkmark emoji
-                if item.disable_execute_api_endpoint {
-                    ("Disabled".to_string(), Style::default())
-                } else {
-                    (
-                        "✅ Available".to_string(),
-                        Style::default().fg(Color::Green),
-                    )
-                }
-            }
-        }
+/// `✅ Available` unless the default execute-api endpoint is disabled.
+fn api_status(api: &RestApi) -> String {
+    if api.disable_execute_api_endpoint {
+        "Disabled".into()
+    } else {
+        "✅ Available".into()
     }
 }
 
@@ -183,149 +88,63 @@ impl TableColumn<RestApi> for Column {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_column_ids_have_correct_prefix() {
-        for col in Column::all() {
-            assert!(
-                col.id().starts_with("column.apig.api."),
-                "Column ID '{}' should start with 'column.apig.api.'",
-                col.id()
-            );
+    fn cell(column: &str, api: &RestApi) -> String {
+        let (_, read) = COLUMNS.iter().find(|(id, _)| *id == column).unwrap();
+        crate::spec_table::value(&read(api))
+    }
+
+    fn api(protocol: &str) -> RestApi {
+        RestApi {
+            id: "test".into(),
+            name: "Test".into(),
+            protocol_type: protocol.into(),
+            ..Default::default()
         }
     }
 
     #[test]
-    fn test_all_columns_count() {
-        assert_eq!(Column::all().len(), 8);
+    fn every_column_has_its_config_key_in_column_order() {
+        assert_eq!(COLUMNS.len(), 8);
+        assert_eq!(LABELS.len(), COLUMNS.len());
+        for ((name, _), (label, key)) in COLUMNS.iter().zip(LABELS) {
+            assert_eq!(name, label);
+            assert!(key.starts_with("column.apig.api."), "{key}");
+        }
+        let mut i18n = HashMap::new();
+        init(&mut i18n);
+        assert_eq!(i18n["column.apig.api.endpoint_type"], "API endpoint type");
     }
 
     #[test]
-    fn test_column_from_id() {
-        assert_eq!(Column::from_id("column.apig.api.name"), Some(Column::Name));
+    fn protocol_is_capitalized() {
+        assert_eq!(cell("Protocol", &api("Http")), "HTTP");
+        assert_eq!(cell("Protocol", &api("Websocket")), "WEBSOCKET");
     }
 
     #[test]
-    fn test_protocol_capitalization() {
-        use crate::ui::table::Column as TableColumn;
-
-        let api = RestApi {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            description: "".to_string(),
-            created_date: "".to_string(),
-            api_key_source: "".to_string(),
-            endpoint_configuration: "".to_string(),
-            protocol_type: "Http".to_string(),
-            disable_execute_api_endpoint: false,
-            status: "".to_string(),
-        };
-
-        let (text, _) = Column::Protocol.render(&api);
-        assert_eq!(text, "HTTP");
+    fn endpoint_type_is_formatted() {
+        let mut api = api("HTTP");
+        api.endpoint_configuration = "REGIONAL".into();
+        assert_eq!(cell("API endpoint type", &api), "Regional");
+        api.endpoint_configuration = "EDGE".into();
+        assert_eq!(cell("API endpoint type", &api), "Edge-optimized");
     }
 
     #[test]
-    fn test_endpoint_type_formatting() {
-        use crate::ui::table::Column as TableColumn;
-
-        let mut api = RestApi {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            description: "".to_string(),
-            created_date: "".to_string(),
-            api_key_source: "".to_string(),
-            endpoint_configuration: "REGIONAL".to_string(),
-            protocol_type: "HTTP".to_string(),
-            disable_execute_api_endpoint: false,
-            status: "".to_string(),
-        };
-
-        let (text, _) = Column::EndpointType.render(&api);
-        assert_eq!(text, "Regional");
-
-        api.endpoint_configuration = "EDGE".to_string();
-        let (text, _) = Column::EndpointType.render(&api);
-        assert_eq!(text, "Edge-optimized");
+    fn api_status_is_available_in_green_unless_disabled() {
+        let mut api = api("HTTP");
+        assert_eq!(cell("API status", &api), "✅ Available");
+        assert_eq!(
+            crate::vpc::list::style(&cell("API status", &api)).fg,
+            Some(ratatui::style::Color::Green)
+        );
+        api.disable_execute_api_endpoint = true;
+        assert_eq!(cell("API status", &api), "Disabled");
     }
 
     #[test]
-    fn test_api_status_available_green() {
-        use crate::ui::table::Column as TableColumn;
-
-        let api = RestApi {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            description: "".to_string(),
-            created_date: "".to_string(),
-            api_key_source: "".to_string(),
-            endpoint_configuration: "".to_string(),
-            protocol_type: "HTTP".to_string(),
-            disable_execute_api_endpoint: false,
-            status: "".to_string(),
-        };
-
-        let (text, style) = Column::ApiStatus.render(&api);
-        assert_eq!(text, "✅ Available");
-        assert_eq!(style.fg, Some(Color::Green));
-    }
-
-    #[test]
-    fn test_api_status_disabled() {
-        use crate::ui::table::Column as TableColumn;
-
-        let api = RestApi {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            description: "".to_string(),
-            created_date: "".to_string(),
-            api_key_source: "".to_string(),
-            endpoint_configuration: "".to_string(),
-            protocol_type: "HTTP".to_string(),
-            disable_execute_api_endpoint: true,
-            status: "".to_string(),
-        };
-
-        let (text, _) = Column::ApiStatus.render(&api);
-        assert_eq!(text, "Disabled");
-    }
-
-    #[test]
-    fn test_security_policy_rest_api() {
-        use crate::ui::table::Column as TableColumn;
-
-        let api = RestApi {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            description: "".to_string(),
-            created_date: "".to_string(),
-            api_key_source: "".to_string(),
-            endpoint_configuration: "".to_string(),
-            protocol_type: "REST".to_string(),
-            disable_execute_api_endpoint: false,
-            status: "".to_string(),
-        };
-
-        let (text, _) = Column::SecurityPolicy.render(&api);
-        assert_eq!(text, "-");
-    }
-
-    #[test]
-    fn test_security_policy_http_api() {
-        use crate::ui::table::Column as TableColumn;
-
-        let api = RestApi {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            description: "".to_string(),
-            created_date: "".to_string(),
-            api_key_source: "".to_string(),
-            endpoint_configuration: "".to_string(),
-            protocol_type: "HTTP".to_string(),
-            disable_execute_api_endpoint: false,
-            status: "".to_string(),
-        };
-
-        let (text, _) = Column::SecurityPolicy.render(&api);
-        assert_eq!(text, "TLS 1.2");
+    fn security_policy_by_protocol() {
+        assert_eq!(cell("Security policy", &api("REST")), "-");
+        assert_eq!(cell("Security policy", &api("HTTP")), "TLS 1.2");
     }
 }

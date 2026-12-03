@@ -216,7 +216,7 @@ fn s3_objects_table_lists_prefix_independent_of_file_or_folder_selection() {
 #[test]
 fn api_protocol_comes_from_selected_or_open_api() {
     let mut app = app(Service::ApiGatewayApis);
-    app.apig_state.apis.items = vec![crate::apig::api::RestApi {
+    app.apig_state.list.rows.items = vec![crate::apig::api::RestApi {
         id: "http-api".into(),
         name: "chosen".into(),
         protocol_type: "HTTP".into(),
@@ -228,7 +228,7 @@ fn api_protocol_comes_from_selected_or_open_api() {
         status: String::new(),
     }];
     assert!(invocation(&app).err().unwrap().contains("combines REST"));
-    app.apig_state.current_api = Some(app.apig_state.apis.items[0].clone());
+    app.apig_state.current_api = Some(app.apig_state.list.rows.items[0].clone());
     assert!(copy(&mut app).starts_with("aws apigatewayv2 get-routes "));
     app.apig_state.current_api.as_mut().unwrap().protocol_type = "REST".into();
     app.apig_state.current_api.as_mut().unwrap().id = "rest-api".into();

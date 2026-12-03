@@ -116,7 +116,7 @@ fn http_and_websocket_routes_use_filtered_children_not_raw_positions() {
 fn apig_closed_detail_restores_api_list_despite_highlighted_row() {
     let mut app = app("REST");
     app.apig_state.current_api = None;
-    app.apig_state.apis.items = vec![api("REST")];
+    app.apig_state.list.rows.items = vec![api("REST")];
     assert_eq!(
         app.get_console_url(),
         "https://eu-west-1.console.aws.amazon.com/apigateway/main/apis?region=eu-west-1"

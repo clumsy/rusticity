@@ -41,6 +41,7 @@ fn translations() {
                 "column.acm.certificate.domain".into(),
                 "Certificate custom label".into(),
             ),
+            ("column.apig.api.name".into(), "API custom label".into()),
         ]));
     });
 }
@@ -258,4 +259,26 @@ fn acm_custom_column_names_apply_to_header_and_preferences() {
             .any(|l| l.contains("Certificate custom label") && l.contains('⬜')),
         "a Preferences row"
     );
+}
+
+/// API Gateway keeps its `[columns.apig.api]` names on the shared spec table.
+#[test]
+fn apig_custom_column_names_apply_to_the_apis_header() {
+    translations();
+    let mut app = rusticity_term::app::App::new_without_client("beta".into(), None);
+    app.current_service = rusticity_term::app::Service::ApiGatewayApis;
+    app.service_selected = true;
+    app.mode = rusticity_term::keymap::Mode::Normal;
+    let mut terminal = Terminal::new(TestBackend::new(160, 30)).unwrap();
+    terminal
+        .draw(|frame| rusticity_term::ui::render(frame, &app))
+        .unwrap();
+    let text: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(text.contains("API custom label ↑"), "{text}");
 }

@@ -155,7 +155,7 @@ fn selected(app: &App) -> Result<Target, String> {
             .apig_state
             .current_api
             .as_ref()
-            .or_else(|| app.apig_state.apis.get_selected(&filtered))
+            .or_else(|| app.apig_state.list.rows.get_selected(&filtered))
             .ok_or("No API selected")?;
         return Ok(Target::Api {
             id: api.id.clone(),

@@ -49,7 +49,7 @@ pub(crate) async fn fetch(config: AwsConfig) -> anyhow::Result<Vec<RestApi>> {
 pub fn request(app: &mut App) {
     let scope = scope(app);
     let state = &mut app.apig_state;
-    state.inventory.request(&mut state.apis, scope);
+    state.inventory.request(&mut state.list.rows, scope);
 }
 
 /// Rows were loaded in-line by a finder open.
@@ -65,7 +65,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     match (app.mode, action) {
         (Mode::Normal, Action::GoBack) => {
             let state = &mut app.apig_state;
-            state.inventory.cancel(&mut state.apis)
+            state.inventory.cancel(&mut state.list.rows)
         }
         (Mode::Normal, Action::Refresh) | (Mode::ErrorModal, Action::RetryLoad) => {
             crate::inventory::dismiss_error(app);
@@ -83,7 +83,9 @@ pub async fn poll(app: &mut App) -> bool {
     let state = &mut app.apig_state;
     let list = match state
         .inventory
-        .poll(&mut state.apis, &scope, "APIs", TIMEOUT, || fetch(config))
+        .poll(&mut state.list.rows, &scope, "APIs", TIMEOUT, || {
+            fetch(config)
+        })
         .await
     {
         Some(changed) => changed,

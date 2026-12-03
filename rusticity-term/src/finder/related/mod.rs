@@ -211,7 +211,7 @@ pub fn selected(app: &App) -> Option<Resource> {
                 return Some(resource(ResourceKind::Api, &api.id, &api.name, region));
             }
             let filtered = crate::ui::apig::filtered_apis(app);
-            let api = filtered.get(app.apig_state.apis.selected)?;
+            let api = filtered.get(app.apig_state.list.rows.selected)?;
             Some(resource(ResourceKind::Api, &api.id, &api.name, region))
         }
 

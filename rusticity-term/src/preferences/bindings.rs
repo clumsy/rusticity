@@ -55,6 +55,7 @@ enum Source {
     VpcNatGateways,
     VpcNetworkAcls,
     ResourceExplorerResources,
+    ApiGatewayApis,
     EventBridge,
 }
 
@@ -196,6 +197,7 @@ impl Source {
             Service::VpcNatGateways => Self::VpcNatGateways,
             Service::VpcNetworkAcls => Self::VpcNetworkAcls,
             Service::ResourceExplorerResources => Self::ResourceExplorerResources,
+            Service::ApiGatewayApis if app.apig_state.current_api.is_none() => Self::ApiGatewayApis,
             _ => return None,
         })
     }
@@ -401,7 +403,8 @@ impl Source {
             | Self::BedrockFoundationModels
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
-            | Self::ResourceExplorerResources => {
+            | Self::ResourceExplorerResources
+            | Self::ApiGatewayApis => {
                 // Panes carry no columns.
                 let Some(table) = spec_table_of(app, self) else {
                     return Preferences::columns_only(Vec::new(), false).read_only();
@@ -525,6 +528,7 @@ impl Source {
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
             Self::VpcNetworkAcls => crate::vpc::network_acls::table(app).page_size(),
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
+            Self::ApiGatewayApis => app.apig_state.list.rows.page_size,
             Self::RdsInstanceDetails => rds_detail(app).active_table().rows.page_size,
             Self::Ec2InstanceDetails => ec2_detail(app).rows.page_size,
             Self::Ec2Tags => app.ec2_state.tags.page_size,
@@ -593,7 +597,8 @@ impl Source {
             | Self::BedrockFoundationModels
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
-            | Self::ResourceExplorerResources => {
+            | Self::ResourceExplorerResources
+            | Self::ApiGatewayApis => {
                 if let Some(table) = spec_table_mut(app, self) {
                     table.set_page_size(size);
                 }
@@ -661,9 +666,8 @@ impl Source {
             | Self::BedrockFoundationModels
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
-            | Self::ResourceExplorerResources => {
-                return spec_table_mut(app, self).map(|t| t.visible_mut())
-            }
+            | Self::ResourceExplorerResources
+            | Self::ApiGatewayApis => return spec_table_mut(app, self).map(|t| t.visible_mut()),
             Self::RdsInstanceDetails => {
                 &mut rds_detail_mut(app).active_table_mut().visible_column_ids
             }
@@ -688,6 +692,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table(app)),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
+        Source::ApiGatewayApis => Some(&app.apig_state.list),
         _ => crate::elb::target_groups::table(app),
     }
 }
@@ -706,6 +711,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
+        Source::ApiGatewayApis => Some(&mut app.apig_state.list),
         _ => crate::elb::target_groups::table_mut(app),
     }
 }

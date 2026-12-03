@@ -2,25 +2,20 @@ use crate::apig::api::{self, RestApi};
 use crate::apig::resource::Resource as ApigResource;
 use crate::apig::route::Route;
 use crate::app::App;
-use crate::common::{filter_by_field, render_pagination_text, InputFocus, SortDirection};
 use crate::keymap::Mode;
+use crate::spec_table::{Table, Texts};
 use crate::table::TableState;
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
-use crate::ui::table::{expanded_from_columns, Column as TableColumn, TableConfig};
 use crate::ui::tree::TreeItem;
 use ratatui::prelude::*;
 use ratatui::widgets::Row;
 use std::collections::{HashMap, HashSet};
 
-pub const FILTER_CONTROLS: [InputFocus; 2] = [InputFocus::Filter, InputFocus::Pagination];
-
 pub struct State {
-    /// Chosen in Preferences; see `crate::sort::Choice`.
-    pub sort: crate::sort::Choice,
-    pub apis: TableState<RestApi>,
+    /// The APIs, on the shared spec table: rows, filter, columns and order.
+    pub(crate) list: Table<RestApi>,
     /// The APIs read (see `crate::apig::inventory`).
     pub(crate) inventory: crate::inventory_read::OwnedInventory<RestApi>,
-    pub input_focus: InputFocus,
     pub current_api: Option<RestApi>,
     pub routes: TableState<Route>,
     pub expanded_routes: HashSet<String>,
@@ -42,15 +37,14 @@ impl Default for State {
 impl State {
     /// The tree read of an entered API, else the APIs read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        crate::apig::detail::status(self).unwrap_or_else(|| self.inventory.status(&self.apis))
+        crate::apig::detail::status(self).unwrap_or_else(|| self.inventory.status(&self.list.rows))
     }
 
     pub fn new() -> Self {
         Self {
-            sort: Default::default(),
-            apis: TableState::new(),
+            // Every column, by name.
+            list: Table::new(api::COLUMNS).labeled(api::LABELS),
             inventory: Default::default(),
-            input_focus: InputFocus::Filter,
             current_api: None,
             routes: TableState::new(),
             expanded_routes: HashSet::new(),
@@ -64,19 +58,9 @@ impl State {
     }
 }
 
+/// The APIs on screen: filtered on every column, in the chosen order.
 pub fn filtered_apis(app: &App) -> Vec<&RestApi> {
-    let mut rows = filter_by_field(
-        &app.apig_state.apis.items,
-        &app.apig_state.apis.filter,
-        |a| &a.name,
-    );
-    app.apig_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.apig_api_visible_column_ids,
-        |row, id| crate::sort::cell(crate::apig::api::Column::from_id(id), row),
-    );
-    rows
+    app.apig_state.list.filtered()
 }
 
 pub fn render_apis(frame: &mut Frame, app: &App, area: Rect) {
@@ -85,89 +69,20 @@ pub fn render_apis(frame: &mut Frame, app: &App, area: Rect) {
         render_api_detail(frame, app, area);
         return;
     }
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Filter
-            Constraint::Min(0),    // Table
-        ])
-        .split(area);
-
-    // Calculate pagination
-    let filtered: Vec<_> = filtered_apis(app);
-    let filtered_count = filtered.len();
-
-    let page_size = app.apig_state.apis.page_size.value();
-    let total_pages = filtered_count.div_ceil(page_size);
-    let current_page = app.apig_state.apis.selected / page_size;
-    let pagination = render_pagination_text(current_page, total_pages);
-
-    // Filter
-    render_simple_filter(
-        frame,
-        chunks[0],
-        SimpleFilterConfig {
-            filter_text: &app.apig_state.apis.filter,
-            placeholder: "Find APIs",
-            pagination: &pagination,
-            mode: app.mode,
-            is_input_focused: app.apig_state.input_focus == InputFocus::Filter,
-            is_pagination_focused: app.apig_state.input_focus == InputFocus::Pagination,
-        },
-    );
-
-    // Apply pagination
-    let start_idx = current_page * page_size;
-    let end_idx = (start_idx + page_size).min(filtered.len());
-    let paginated: Vec<_> = filtered[start_idx..end_idx].to_vec();
-
-    let title = format!("APIs ({}) ", filtered_count);
-
-    // Define columns
-    let columns: Vec<Box<dyn TableColumn<RestApi>>> = app
-        .apig_api_visible_column_ids
-        .iter()
-        .filter_map(|col_id| {
-            api::Column::from_id(col_id).map(|col| Box::new(col) as Box<dyn TableColumn<RestApi>>)
-        })
-        .collect();
-
-    let expanded_index = app.apig_state.apis.expanded_item.and_then(|idx| {
-        if idx >= start_idx && idx < end_idx {
-            Some(idx - start_idx)
-        } else {
-            None
-        }
-    });
-
-    let config = TableConfig {
-        items: paginated,
-        selected_index: app.apig_state.apis.selected % page_size,
-        expanded_index,
-        columns: &columns,
-        sort_column: &api_sort_header(app).0,
-        sort_direction: api_sort_header(app).1,
-        title,
-        area: chunks[1],
-        get_expanded_content: Some(Box::new(|api: &RestApi| {
-            expanded_from_columns(&columns, api)
-        })),
-        column_scroll: Some(&app.column_scroll),
-        is_active: app.mode != Mode::FilterInput,
-    };
-
     let state = &app.apig_state;
-    crate::ui::loading::render_table(
+    crate::spec_table::render(
         frame,
-        config,
-        state.inventory.status(&state.apis),
-        "APIs",
-        state.inventory.error(),
-        crate::ui::loading::EmptyState {
+        app,
+        &state.list,
+        Texts {
+            title: "APIs",
+            placeholder: "Find APIs",
             no_items: "No APIs in this Region.",
-            has_unfiltered_items: !state.apis.items.is_empty(),
         },
+        state.inventory.status(&state.list.rows),
+        state.inventory.error(),
+        crate::vpc::list::style,
+        area,
     );
 }
 
@@ -666,18 +581,4 @@ fn matches_filter<T: TreeItem + Clone>(
     }
 
     false
-}
-
-/// Header of the order in effect: the chosen column, else the table default.
-fn api_sort_header(app: &App) -> (String, SortDirection) {
-    app.apig_state
-        .sort
-        .header(default_sort(), &app.apig_api_visible_column_ids, |id| {
-            crate::sort::name::<RestApi, _>(crate::apig::api::Column::from_id(id))
-        })
-}
-
-/// The order until a column is chosen in Sort by.
-pub fn default_sort() -> crate::sort::SortOrder {
-    crate::sort::SortOrder::new(crate::apig::api::Column::Name.id(), SortDirection::Asc)
 }

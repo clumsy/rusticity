@@ -446,7 +446,7 @@ fn cfn_stack_id_as_arn() {
 fn apig_api_id_and_name() {
     use crate::apig::api::RestApi;
     let mut app = app_for(Service::ApiGatewayApis);
-    app.apig_state.apis.items = vec![RestApi {
+    app.apig_state.list.rows.items = vec![RestApi {
         id: "abc123".into(),
         name: "my-api".into(),
         description: String::new(),
@@ -457,7 +457,7 @@ fn apig_api_id_and_name() {
         disable_execute_api_endpoint: false,
         status: String::new(),
     }];
-    app.apig_state.apis.selected = 0;
+    app.apig_state.list.rows.selected = 0;
 
     let r = selected(&app).unwrap();
     assert_eq!(r.kind, ResourceKind::Api);

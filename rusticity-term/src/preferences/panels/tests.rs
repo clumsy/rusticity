@@ -12,7 +12,6 @@ const PANELS: &[Panel] = &[
     Panel::LogStreams,
     Panel::LogEvents,
     Panel::LogTags,
-    Panel::Apis,
     Panel::ApiRoutes,
     Panel::ApiResources,
     Panel::Ec2,

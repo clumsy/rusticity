@@ -1131,7 +1131,7 @@ mod tests {
             || app.lambda_state.table.loading
             || app.alarms_state.table.loading
             || app.cloudtrail_state.table.loading
-            || app.apig_state.apis.loading
+            || app.apig_state.list.rows.loading
             || app.sqs_state.queues.loading;
         assert!(!is_loading, "spinner must be OFF when nothing is loading");
     }

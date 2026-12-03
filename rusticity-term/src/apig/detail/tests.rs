@@ -34,7 +34,7 @@ fn opened(apis: Vec<RestApi>) -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     tab_runtime::sync_active(&mut app);
-    app.apig_state.apis.items = apis;
+    app.apig_state.list.rows.items = apis;
     crate::apig::inventory::mark_loaded(&mut app);
     app
 }
@@ -214,7 +214,11 @@ async fn esc_cancels_the_tree_read_then_goes_back_and_refresh_reads_again() {
         app.apig_state.load_status(),
         ReadStatus::Loading { .. }
     ));
-    assert_eq!(app.apig_state.apis.items.len(), 1, "the list rows stay");
+    assert_eq!(
+        app.apig_state.list.rows.items.len(),
+        1,
+        "the list rows stay"
+    );
     app.handle_action(Action::GoBack);
     app.handle_action(Action::GoBack);
     assert!(app.apig_state.current_api.is_none());

@@ -1,12 +1,12 @@
 //! The keys every VPC detail page shares (see `super::page`), run against
 //! each page: a new page is covered by adding one line. No AWS request.
 use super::page::{self, Page};
-use super::{nat_gateways, network_acls, route_tables, security_groups, subnets};
+use super::{elastic_ips, nat_gateways, network_acls, route_tables, security_groups, subnets};
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use rusticity_core::vpc::{NatGateway, NetworkAcl, RouteTable, SecurityGroup, Subnet};
+use rusticity_core::vpc::{ElasticIp, NatGateway, NetworkAcl, RouteTable, SecurityGroup, Subnet};
 
 fn press(app: &mut App, key: KeyCode) {
     let action = handle_key(KeyEvent::new(key, KeyModifiers::NONE), app.mode).unwrap();
@@ -119,5 +119,12 @@ fn every_vpc_page_shares_the_same_keys() {
             arn: arn("security-group", id),
             ..Default::default()
         }
+    });
+    // One tab: Tab and Shift+Tab stay on it.
+    shares_the_page_keys::<elastic_ips::Tables>(Service::VpcElasticIps, |id| ElasticIp {
+        public_ip: if id == "a" { "10.0.0.1" } else { "10.0.0.2" }.into(),
+        allocation_id: format!("eipalloc-{id}"),
+        arn: arn("elastic-ip", id),
+        ..Default::default()
     });
 }

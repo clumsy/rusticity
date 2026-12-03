@@ -11,11 +11,11 @@ use rusticity_core::LogGroup;
 pub fn has_detail(kind: ResourceKind) -> bool {
     match kind {
         // These VPC lists expand a row in place; they have no page.
-        ResourceKind::Reference
-        | ResourceKind::InternetGateway
-        | ResourceKind::VpcEndpoint
-        | ResourceKind::ElasticIp => false,
-        ResourceKind::Subnet
+        ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
+            false
+        }
+        ResourceKind::ElasticIp
+        | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
         | ResourceKind::NatGateway
@@ -508,8 +508,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             app.vpc_endpoints_state.request_focus(scope, &resource.id);
         }
         ResourceKind::ElasticIp => {
-            let scope = vpc::elastic_ips::scope(app);
-            app.elastic_ips_state.request_focus(scope, &resource.id);
+            vpc::page::request_focus::<vpc::elastic_ips::Tables>(app, &resource.id)
         }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
@@ -529,6 +528,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::RouteTable
                 | ResourceKind::NatGateway
                 | ResourceKind::NetworkAcl
+                | ResourceKind::ElasticIp
         ))
 }
 

@@ -247,14 +247,18 @@ pub(crate) fn frame_detail(
     selected: usize,
     area: Rect,
 ) -> Rect {
+    // One table needs no ribbon: it sits right below the pane.
+    let ribbon = if tabs.len() > 1 { 1 } else { 0 };
     let chunks = Layout::vertical([
         Constraint::Length(header.height(area.width)),
-        Constraint::Length(1),
+        Constraint::Length(ribbon),
         Constraint::Min(0),
     ])
     .split(area);
     header.render_fill(frame, chunks[0]);
-    ui::render_tabs(frame, chunks[1], tabs, &selected);
+    if ribbon > 0 {
+        ui::render_tabs(frame, chunks[1], tabs, &selected);
+    }
     chunks[2]
 }
 

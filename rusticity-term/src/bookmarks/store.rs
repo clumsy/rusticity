@@ -254,11 +254,11 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::RouteTable => "route_table",
         ResourceKind::NatGateway => "nat_gateway",
         ResourceKind::NetworkAcl => "network_acl",
+        ResourceKind::ElasticIp => "elastic_ip",
         // No page to open: not bookmarkable.
-        ResourceKind::Reference
-        | ResourceKind::InternetGateway
-        | ResourceKind::VpcEndpoint
-        | ResourceKind::ElasticIp => return None,
+        ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
+            return None
+        }
     })
 }
 
@@ -292,6 +292,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "route_table" => ResourceKind::RouteTable,
         "nat_gateway" => ResourceKind::NatGateway,
         "network_acl" => ResourceKind::NetworkAcl,
+        "elastic_ip" => ResourceKind::ElasticIp,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -818,10 +819,15 @@ mod tests {
                 "arn:aws:ec2:us-east-2:123456789012:network-acl/acl-0abc",
                 "us-east-2",
             ),
-            ResourceKind::Reference
-            | ResourceKind::InternetGateway
-            | ResourceKind::VpcEndpoint
-            | ResourceKind::ElasticIp => unreachable!("{kind:?} is not bookmarkable"),
+            ResourceKind::ElasticIp => (
+                "eipalloc-0abc",
+                "web-ip",
+                "arn:aws:ec2:us-east-2:123456789012:elastic-ip/eipalloc-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
+                unreachable!("{kind:?} is not bookmarkable")
+            }
         };
         Bookmark::new(
             "default".into(),
@@ -852,8 +858,8 @@ mod tests {
             .filter(|kind| crate::finder::navigation::has_detail(*kind))
             .map(sample)
             .collect();
-        // 22 inventories and the 5 VPC lists with a page.
-        assert_eq!(all.len(), 27);
+        // 22 inventories and the 6 VPC lists with a page.
+        assert_eq!(all.len(), 28);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

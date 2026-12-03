@@ -94,7 +94,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
-        Service::VpcElasticIps => Ok(Some(view("ec2 describe-addresses", json!({}), None, None))),
+        Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
@@ -428,6 +428,16 @@ fn foundation_models(app: &App) -> Target {
         ),
         None => view("bedrock list-foundation-models", json!({}), None, None),
     }
+}
+
+// Elastic IP addresses table → describe-addresses. Entered address: its
+// Summary and Tags → the address itself.
+fn elastic_ips(app: &App) -> Target {
+    let input = match app.elastic_ips_state.view.as_ref() {
+        Some(address) => json!({ "AllocationIds": [address.source.allocation_id] }),
+        None => json!({}),
+    };
+    view("ec2 describe-addresses", input, None, None)
 }
 
 // NAT gateways table → describe-nat-gateways. Entered gateway: every tab →

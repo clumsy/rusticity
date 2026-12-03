@@ -43,6 +43,8 @@ pub(crate) trait Page: Sized + 'static {
     const KIND: &'static str;
     /// The list in the breadcrumb, such as `Route tables`.
     const TITLE: &'static str;
+    /// The title of the pane above the tabs, as the console names it.
+    const SUMMARY: &'static str = "Details";
     const LIST_TEXTS: Texts<'static>;
     /// The reads as their errors name them.
     const LIST_READ: &'static str;
@@ -483,7 +485,7 @@ pub(crate) fn render<P: Page>(frame: &mut Frame, app: &App, area: Rect) {
     };
     let status = view.read.status();
     let header = summary(
-        "Details",
+        P::SUMMARY,
         P::fields(&view.source, view.read.detail(), status),
     );
     let (names, selected) = view.page.tabs();

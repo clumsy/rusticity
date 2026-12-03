@@ -124,3 +124,70 @@ async fn a_denied_address_read_fails_the_list() {
     });
     assert!(vpc.list_elastic_ips().await.is_err());
 }
+
+/// One address with tags, its scope and pool.
+const ONE: &str = "<DescribeAddressesResponse><addressesSet>\
+<item><publicIp>198.51.100.7</publicIp><allocationId>eipalloc-a</allocationId><domain>vpc</domain>\
+<instanceId>i-1</instanceId><associationId>eipassoc-1</associationId><networkInterfaceId>eni-1</networkInterfaceId>\
+<networkInterfaceOwnerId>123456789012</networkInterfaceOwnerId><privateIpAddress>10.0.1.5</privateIpAddress>\
+<publicIpv4Pool>amazon</publicIpv4Pool><networkBorderGroup>us-east-1</networkBorderGroup>\
+<tagSet><item><key>team</key><value>web</value></item><item><key>Name</key><value>web-ip</value></item></tagSet>\
+</item></addressesSet></DescribeAddressesResponse>";
+
+#[tokio::test]
+async fn one_address_reads_with_its_record_tags_scope_and_pool() {
+    let detail = client(|body| {
+        assert!(body.contains("AllocationId.1=eipalloc-a"), "scoped: {body}");
+        if body.contains("Action=DescribeAddressesAttribute&") {
+            (200, RECORDS_1)
+        } else {
+            (200, ONE)
+        }
+    })
+    .elastic_ip_details("eipalloc-a")
+    .await
+    .unwrap();
+    let a = &detail.address;
+    assert_eq!(a.public_ip, "198.51.100.7");
+    assert_eq!(a.reverse_dns, "web.example.com.");
+    assert_eq!(a.network_interface_id, "eni-1");
+    assert_eq!(
+        (a.scope.as_str(), a.address_pool.as_str()),
+        ("vpc", "amazon")
+    );
+    assert_eq!(
+        detail.tags,
+        [
+            ("Name".to_string(), "web-ip".to_string()),
+            ("team".to_string(), "web".to_string())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_denied_record_marks_only_it_and_a_missing_address_fails() {
+    let detail = client(|body| {
+        if body.contains("Action=DescribeAddressesAttribute&") {
+            (403, DENIED)
+        } else {
+            (200, ONE)
+        }
+    })
+    .elastic_ip_details("eipalloc-a")
+    .await
+    .unwrap();
+    assert_eq!(detail.address.reverse_dns, "Unavailable");
+    assert_eq!(detail.address.instance_id, "i-1");
+
+    let error = client(|body| {
+        if body.contains("Action=DescribeAddressesAttribute&") {
+            (200, RECORDS_2)
+        } else {
+            (200, ONE)
+        }
+    })
+    .elastic_ip_details("eipalloc-gone")
+    .await
+    .unwrap_err();
+    assert!(format!("{error:#}").contains("eipalloc-gone"), "{error:#}");
+}

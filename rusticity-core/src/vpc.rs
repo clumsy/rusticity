@@ -14,7 +14,7 @@ mod network_acl;
 mod route_table;
 mod security_group;
 mod subnet;
-pub use elastic_ip::ElasticIp;
+pub use elastic_ip::{ElasticIp, ElasticIpDetail};
 pub use endpoint::VpcEndpoint;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};

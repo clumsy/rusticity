@@ -1,5 +1,5 @@
-//! App-level tests for VPC › Elastic IPs. Reads are injected through the
-//! shared list read; no test makes an AWS request.
+//! App-level tests for VPC › Elastic IPs and one address: its Summary and
+//! Tags. Reads are injected; no test makes an AWS request.
 use super::elastic_ips;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
@@ -7,7 +7,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crate::preferences::bindings;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::vpc::ElasticIp;
+use rusticity_core::vpc::{ElasticIp, ElasticIpDetail};
 
 fn address(ip: &str, id: &str, name: &str, instance: &str) -> ElasticIp {
     let associated = !instance.is_empty();
@@ -157,10 +157,10 @@ fn the_filter_matches_the_name_tag() {
 }
 
 #[test]
-fn enter_expands_the_row_with_every_column() {
+fn right_expands_the_row_with_every_column() {
     let mut app = app();
     press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Right);
     assert_eq!(app.elastic_ips_state.list.rows.expanded_item, Some(1));
     let text = screen(&app);
     assert!(
@@ -168,6 +168,128 @@ fn enter_expands_the_row_with_every_column() {
         "{text}"
     );
     assert!(text.contains("Association ID: eipassoc-1"));
+}
+
+/// What the page read of `eipalloc-b` returns.
+fn detail() -> ElasticIpDetail {
+    ElasticIpDetail {
+        address: ElasticIp {
+            reverse_dns: "web.example.com.".into(),
+            network_interface_id: "eni-1".into(),
+            scope: "vpc".into(),
+            address_pool: "amazon".into(),
+            ..address("198.51.100.10", "eipalloc-b", "web-ip", "i-1")
+        },
+        tags: vec![
+            ("Name".into(), "web-ip".into()),
+            ("team".into(), "web".into()),
+        ],
+    }
+}
+
+/// The page of `eipalloc-b`, its read finished with `result`.
+async fn entered(result: Result<ElasticIpDetail, String>) -> App {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "vpc:elastic-ip:eipalloc-b");
+    let view = app.elastic_ips_state.view.as_mut().unwrap();
+    let (started, _) = view
+        .read
+        .drive(&scope, "Elastic IP address read failed", || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(elastic_ips::poll(&mut app).await);
+    app
+}
+
+#[test]
+fn enter_opens_the_address_and_shows_only_what_is_read() {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let view = app.elastic_ips_state.view.as_ref().unwrap();
+    assert_eq!(view.source.allocation_id, "eipalloc-b");
+    assert_eq!(
+        elastic_ips::breadcrumb(&app),
+        ["VPC", "Elastic IPs", "eipalloc-b"]
+    );
+    let text = screen(&app);
+    assert!(text.contains("Summary") && text.contains("Allocation ID: eipalloc-b"));
+    assert!(
+        !text.contains("i-1") && text.contains("…"),
+        "the list row is not the fresh read: {text}"
+    );
+    // Not read, so not shown.
+    for hidden in ["Type", "Public DNS", "NAT Gateway ID"] {
+        assert!(!text.contains(hidden), "{hidden}");
+    }
+}
+
+#[tokio::test]
+async fn the_summary_and_tags_show_the_fresh_read_with_no_ribbon() {
+    let app = entered(Ok(detail())).await;
+    let text = screen(&app);
+    for field in [
+        "Allocated IPv4 address: 198.51.100.10",
+        "Reverse DNS record: web.example.com.",
+        "Association ID: eipassoc-1",
+        "Scope: VPC",
+        "Associated instance ID: i-1",
+        "Private IP address: 10.0.1.5",
+        "Network interface ID: eni-1",
+        "Network interface owner account ID: 123456789012",
+        "Address pool: Amazon",
+        "Network border group: us-east-2",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    assert!(text.contains("Tags (2)") && text.contains("team"));
+    // One table: no tab ribbon, and no tab hint.
+    assert!(!text.contains("⇤⇥"), "{text}");
+    let lines: Vec<String> = {
+        let mut terminal = Terminal::new(TestBackend::new(260, 40)).unwrap();
+        terminal.draw(|f| crate::ui::render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect()
+    };
+    assert!(
+        !lines.iter().any(|l| l.trim() == "Tags"),
+        "a ribbon line with one tab"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_read_shows_its_error_and_no_tags() {
+    let app = entered(Err("UnauthorizedOperation: ec2:DescribeAddresses".into())).await;
+    let text = screen(&app);
+    assert!(text.contains("ec2:DescribeAddresses"), "{text}");
+    assert!(text.contains("Scope: unavailable"));
+    assert!(!text.contains("No tags are associated"));
+}
+
+#[tokio::test]
+async fn ctrl_y_y_and_ctrl_o_point_at_the_entered_address() {
+    let app = entered(Ok(detail())).await;
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.contains("ec2 describe-addresses") && line.contains("eipalloc-b"),
+        "{line}"
+    );
+    assert_eq!(
+        elastic_ips::selected_arn(&app).as_deref(),
+        Some("arn:aws:ec2:us-east-2:123456789012:elastic-ip/eipalloc-b")
+    );
+    assert!(elastic_ips::console_url(&app).ends_with("#ElasticIpDetails:AllocationId=eipalloc-b"));
 }
 
 #[tokio::test]

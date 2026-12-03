@@ -102,7 +102,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         ),
         Service::VpcElasticIps => vpc_row(
             ResourceKind::ElasticIp,
-            app.elastic_ips_state.selected(),
+            page::selected::<vpc::elastic_ips::Tables>(app),
             |a| (&a.allocation_id, &a.name, &a.arn),
             region,
         ),

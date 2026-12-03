@@ -136,6 +136,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcRouteTables => "route tables",
         Service::VpcInternetGateways => "internet gateways",
         Service::VpcEndpoints => "VPC endpoints",
+        Service::VpcElasticIps if app.elastic_ips_state.view.is_some() => {
+            "Elastic IP address details"
+        }
         Service::VpcElasticIps => "Elastic IP addresses",
         Service::BedrockFoundationModels if app.bedrock_state.view.is_some() => "model details",
         Service::BedrockFoundationModels => "foundation models",
@@ -397,9 +400,15 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::route_tables::detail_active(app)
             || crate::vpc::nat_gateways::detail_active(app)
             || crate::vpc::network_acls::detail_active(app)
-            || crate::vpc::subnets::detail_active(app))
+            || crate::vpc::subnets::detail_active(app)
+            || crate::vpc::elastic_ips::detail_active(app))
     {
-        let mut hints = first_hint("⇤⇥", "tabs");
+        // An Elastic IP address has one table and so no tabs.
+        let mut hints = if crate::vpc::elastic_ips::detail_active(app) {
+            Vec::new()
+        } else {
+            first_hint("⇤⇥", "tabs")
+        };
         if let Some(label) = crate::rds::detail::table_focus_hint(app)
             .or_else(|| crate::ec2::detail::table_focus_hint(app))
             .or_else(|| crate::vpc::route_tables::table_focus_hint(app))
@@ -407,7 +416,11 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         {
             hints.extend(hint("f/F", label));
         }
-        hints.extend(hint("↑↓", "scroll / select"));
+        hints.extend(if hints.is_empty() {
+            first_hint("↑↓", "scroll / select")
+        } else {
+            hint("↑↓", "scroll / select")
+        });
         hints.extend(hint("i", "filter table"));
         hints.extend(hint("p", "preferences"));
         hints.extend(hint("^u/^d", "page"));

@@ -306,7 +306,6 @@ async fn a_related_gateway_shows_alone_in_its_list() {
     for (kind, service, id) in [
         ("internet-gateway", Service::VpcInternetGateways, "igw-2"),
         ("vpc-endpoint", Service::VpcEndpoints, "vpce-2"),
-        ("elastic-ip", Service::VpcElasticIps, "eipalloc-2"),
     ] {
         let mut app = app(Service::SqsQueues);
         let target = Resource::from_arn(&arn(&format!("{kind}/{id}"))).unwrap();
@@ -334,7 +333,7 @@ async fn a_related_gateway_shows_alone_in_its_list() {
                     .map(|g| g.internet_gateway_id.clone())
                     .collect::<Vec<_>>()
             }
-            Service::VpcEndpoints => {
+            _ => {
                 let scope = endpoints::scope(&app);
                 let rows = ["vpce-1", "vpce-2"].map(|id| VpcEndpoint {
                     vpc_endpoint_id: id.into(),
@@ -353,28 +352,34 @@ async fn a_related_gateway_shows_alone_in_its_list() {
                     .map(|e| e.vpc_endpoint_id.clone())
                     .collect()
             }
-            _ => {
-                let scope = elastic_ips::scope(&app);
-                let rows = ["eipalloc-1", "eipalloc-2"].map(|id| ElasticIp {
-                    allocation_id: id.into(),
-                    ..Default::default()
-                });
-                let state = &mut app.elastic_ips_state;
-                state
-                    .drive(&scope, "read", async move { Ok(rows.to_vec()) })
-                    .await;
-                tokio::task::yield_now().await;
-                state.drive(&scope, "read", std::future::pending()).await;
-                state
-                    .list
-                    .filtered()
-                    .iter()
-                    .map(|a| a.allocation_id.clone())
-                    .collect()
-            }
         };
         assert_eq!(ids, [id], "{service:?}");
     }
+}
+
+#[tokio::test]
+async fn a_related_elastic_ip_opens_its_page_once_the_list_is_in() {
+    let mut app = app(Service::SqsQueues);
+    let target = Resource::from_arn(&arn("elastic-ip/eipalloc-2")).unwrap();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::VpcElasticIps);
+    let scope = page::scope::<elastic_ips::Tables>(&app);
+    let rows = ["eipalloc-1", "eipalloc-2"].map(|id| ElasticIp {
+        allocation_id: id.into(),
+        ..Default::default()
+    });
+    let state = &mut app.elastic_ips_state;
+    state
+        .drive(&scope, "read", async move { Ok(rows.to_vec()) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, "read", std::future::pending()).await;
+    page::open_pending::<elastic_ips::Tables>(&mut app);
+    let view = app.elastic_ips_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.allocation_id, "eipalloc-2");
 }
 
 #[test]

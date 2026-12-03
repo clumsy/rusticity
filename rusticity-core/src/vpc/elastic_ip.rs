@@ -23,9 +23,23 @@ pub struct ElasticIp {
     pub instance_id: String,
     pub private_ip: String,
     pub association_id: String,
+    pub network_interface_id: String,
     pub network_interface_owner_id: String,
     pub network_border_group: String,
+    /// `vpc` or `standard`, as the API names the domain.
+    pub scope: String,
+    /// The public IPv4 pool, such as `amazon` or a BYOIP pool ID.
+    pub address_pool: String,
     pub arn: String,
+}
+
+/// The page of one Elastic IP address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElasticIpDetail {
+    /// With its reverse DNS record, `Unavailable` when its read failed.
+    pub address: ElasticIp,
+    /// Sorted by key.
+    pub tags: Vec<(String, String)>,
 }
 
 impl VpcClient {
@@ -90,6 +104,64 @@ impl VpcClient {
         rows.sort_by(|a, b| a.public_ip.cmp(&b.public_ip));
         Ok(rows)
     }
+
+    /// One Elastic IP address with what its page shows: DescribeAddresses
+    /// for the address and its tags, and DescribeAddressesAttribute for its
+    /// reverse DNS record, in parallel. An address that is not in this
+    /// Region is an error; a failed reverse DNS read marks only that field.
+    pub async fn elastic_ip_details(&self, allocation_id: &str) -> Result<ElasticIpDetail> {
+        let client = self.config.ec2_client();
+        let addresses = client
+            .describe_addresses()
+            .allocation_ids(allocation_id)
+            .send();
+        let record = client
+            .describe_addresses_attribute()
+            .allocation_ids(allocation_id)
+            .attribute(AddressAttributeName::DomainName)
+            .send();
+        let (addresses, record) = tokio::join!(
+            tokio::time::timeout(TIMEOUT, addresses),
+            tokio::time::timeout(TIMEOUT, record),
+        );
+        let addresses = addresses.map_err(|_| {
+            anyhow!(
+                "Elastic IP address read timed out after {}s",
+                TIMEOUT.as_secs()
+            )
+        })??;
+        let sdk = addresses
+            .addresses()
+            .iter()
+            .find(|a| a.allocation_id() == Some(allocation_id))
+            .ok_or_else(|| {
+                anyhow!("Elastic IP address {allocation_id} was not found in this Region")
+            })?;
+        let (region, partition) = (&self.config.region, self.partition());
+        let mut address = ElasticIp::from_sdk(sdk, region, partition, &self.config.account_id);
+        address.reverse_dns = match record {
+            Ok(Ok(record)) => record
+                .addresses()
+                .iter()
+                .find(|r| r.allocation_id() == Some(allocation_id))
+                .and_then(|r| r.ptr_record())
+                .unwrap_or_default()
+                .to_string(),
+            _ => "Unavailable".into(),
+        };
+        let mut tags: Vec<(String, String)> = sdk
+            .tags()
+            .iter()
+            .map(|t| {
+                (
+                    t.key().unwrap_or_default().to_string(),
+                    t.value().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        tags.sort();
+        Ok(ElasticIpDetail { address, tags })
+    }
 }
 
 impl ElasticIp {
@@ -103,8 +175,14 @@ impl ElasticIp {
             instance_id: text(address.instance_id()),
             private_ip: text(address.private_ip_address()),
             association_id: text(address.association_id()),
+            network_interface_id: text(address.network_interface_id()),
             network_interface_owner_id: text(address.network_interface_owner_id()),
             network_border_group: text(address.network_border_group()),
+            scope: address
+                .domain()
+                .map(|d| d.as_str().to_string())
+                .unwrap_or_default(),
+            address_pool: text(address.public_ipv4_pool()),
             arn: resource_arn(partition, region, owner, "elastic-ip", &allocation_id),
             allocation_id,
         }

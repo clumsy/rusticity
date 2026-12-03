@@ -1,15 +1,14 @@
-//! App-level tests for the ACM inventory: registration, tab-owned loading,
-//! fresh-only refresh and failure, cancellation, columns, filter, console,
-//! CLI, preferences and background tabs. No test makes an AWS request.
+//! App-level tests for the ACM list on the shared spec table: registration,
+//! tab-owned loading, fresh-only refresh and failure, cancellation, columns,
+//! custom column names, filter, console, CLI, preferences and background
+//! tabs. No test makes an AWS request.
 use super::*;
 use crate::{
     app::{App, Service, Tab},
     async_read::ReadStatus,
     keymap::{handle_key, Action, Mode},
     tab_runtime::{self, status_for, TabId},
-    ui::acm::filtered_certificates,
 };
-use columns::Column;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect, Terminal};
 use rusticity_core::Certificate;
@@ -30,10 +29,12 @@ fn cert(id: &str, domain: &str) -> Certificate {
     }
 }
 
+/// As ListCertificates returns them: not in domain order, two for one domain.
 fn rows() -> Vec<Certificate> {
     vec![
         cert("cert-b", "beta.example"),
-        cert("cert-a", "alpha.example"),
+        cert("cert-a2", "alpha.example"),
+        cert("cert-a1", "alpha.example"),
         Certificate {
             status: "PENDING_VALIDATION".into(),
             in_use: None,
@@ -61,15 +62,26 @@ fn app() -> (App, TabId) {
     (app, id)
 }
 
-async fn finish(app: &mut App, result: Result<Vec<Certificate>, String>) {
-    assert!(app.acm_state.inventory.start(async move { result }));
+/// Run the queued read with `result`, as the poll does.
+async fn finish(app: &mut App, result: anyhow::Result<Vec<Certificate>>) {
+    let scope = scope(app);
+    assert!(
+        app.acm_state
+            .drive(&scope, "ACM certificates read", async move { result })
+            .await
+    );
     tokio::task::yield_now().await;
-    assert!(inventory::poll(app).await);
+    assert!(
+        app.acm_state
+            .drive(&scope, "ACM certificates read", std::future::pending())
+            .await
+    );
 }
 
+/// As the poll leaves them.
 async fn loaded() -> (App, TabId) {
     let (mut app, id) = app();
-    finish(&mut app, Ok(rows())).await;
+    finish(&mut app, Ok(ordered(rows()))).await;
     (app, id)
 }
 
@@ -88,6 +100,24 @@ fn screen(app: &App) -> String {
         .iter()
         .map(|c| c.symbol())
         .collect()
+}
+
+fn ids(app: &App) -> Vec<String> {
+    app.acm_state
+        .list
+        .filtered()
+        .iter()
+        .map(|c| c.id.clone())
+        .collect()
+}
+
+/// The cell `column` shows for `cert`.
+fn cell(column: &str, cert: &Certificate) -> String {
+    let (_, read) = columns::COLUMNS
+        .iter()
+        .find(|(id, _)| *id == column)
+        .unwrap();
+    crate::spec_table::value(&read(cert))
 }
 
 #[test]
@@ -129,39 +159,41 @@ async fn loading_keeps_filter_and_headers_and_shows_spinner_in_the_tab() {
 }
 
 #[tokio::test]
-async fn success_shows_fresh_rows_sorted_by_domain_with_console_labels() {
+async fn success_shows_fresh_rows_by_domain_then_arn_with_console_labels() {
     let (app, id) = loaded().await;
     assert_eq!(status_for(&app, id), ReadStatus::Ready);
-    let domains: Vec<_> = filtered_certificates(&app)
-        .iter()
-        .map(|c| c.domain_name.as_str())
-        .collect();
-    assert_eq!(
-        domains,
-        ["alpha.example", "beta.example", "pending.example"]
-    );
+    assert_eq!(ids(&app), ["cert-a1", "cert-a2", "cert-b", "cert-p"]);
     let text = screen(&app);
-    assert!(text.contains("Certificates (3)") && text.contains("ACM › Certificates ✓"));
+    assert!(text.contains("Certificates (4)") && text.contains("ACM › Certificates ✓"));
     assert!(text.contains("Amazon issued") && text.contains("Issued"));
     assert!(text.contains("Pending validation") && text.contains("Eligible"));
     assert!(text.contains("RSA 2048"));
+    // Sorted by Domain name, ascending, as the header shows.
+    assert!(text.contains("Domain name ↑"));
+}
+
+#[tokio::test]
+async fn equal_cells_keep_domain_then_arn_order_under_another_sort() {
+    let (mut app, _) = loaded().await;
+    // Every row but one is Issued: by Status, ties stay by domain, then ARN.
+    app.acm_state.list.toggle_sort("Status");
+    assert_eq!(ids(&app), ["cert-a1", "cert-a2", "cert-b", "cert-p"]);
+    app.acm_state.list.toggle_sort("Status");
+    assert_eq!(ids(&app), ["cert-p", "cert-a1", "cert-a2", "cert-b"]);
 }
 
 #[test]
 fn columns_render_console_labels_and_never_invent_values() {
     let mut labels = std::collections::HashMap::new();
     init(&mut labels);
-    for column in Column::ALL {
-        assert!(column.id().starts_with("column.acm.certificate."));
-        assert_eq!(Column::from_id(column.id()), Some(column));
-        assert_eq!(labels[column.id()], column.default_name());
+    assert_eq!(columns::LABELS.len(), columns::COLUMNS.len());
+    for ((name, _), (label_name, key)) in columns::COLUMNS.iter().zip(columns::LABELS) {
+        assert_eq!(name, label_name, "labels in column order");
+        assert!(key.starts_with("column.acm.certificate."));
+        assert_eq!(labels[*key], *name);
     }
-    let names: Vec<_> = Column::default_visible_ids()
-        .into_iter()
-        .map(|id| Column::from_id(id).unwrap().default_name())
-        .collect();
     assert_eq!(
-        names,
+        State::default().list.visible,
         [
             "Certificate ID",
             "Domain name",
@@ -173,48 +205,58 @@ fn columns_render_console_labels_and_never_invent_values() {
         ]
     );
     let empty = Certificate::default();
-    for column in Column::ALL {
-        let text = column.render(&empty).0;
-        match column {
+    for (name, _) in columns::COLUMNS {
+        let text = cell(name, &empty);
+        match *name {
             // The console shows No rather than a blank for these flags.
-            Column::InUse | Column::Exported => assert_eq!(text, "No"),
-            _ => assert_eq!(text, "-", "{column:?}"),
+            "In use" | "Exported" => assert_eq!(text, "No"),
+            _ => assert_eq!(text, "-", "{name}"),
         }
     }
     let c = cert("id-1", "example.com");
-    assert_eq!(Column::InUse.render(&c).0, "Yes");
-    assert_eq!(Column::AdditionalNames.render(&c).0, "www.example.com");
+    assert_eq!(cell("In use", &c), "Yes");
+    assert_eq!(cell("Additional names", &c), "www.example.com");
     let truncated = Certificate {
         more_names: true,
         ..c.clone()
     };
-    assert_eq!(
-        Column::AdditionalNames.render(&truncated).0,
-        "www.example.com, …"
-    );
-    assert_eq!(Column::NotAfter.render(&c).0, "2027-01-02 03:04:05 (UTC)");
-    assert_eq!(
-        Column::Status.render(&c).1.fg,
-        Some(ratatui::style::Color::Green)
-    );
+    assert_eq!(cell("Additional names", &truncated), "www.example.com, …");
+    assert_eq!(cell("Not after", &c), "2027-01-02 03:04:05 (UTC)");
+    use ratatui::style::Color;
+    assert_eq!(columns::style(&cell("Status", &c)).fg, Some(Color::Green));
+    assert_eq!(columns::style("Pending validation").fg, Some(Color::Yellow));
+    assert_eq!(columns::style("Expired").fg, Some(Color::Red));
+    assert_eq!(columns::style("alpha.example").fg, None);
     let hostile = Certificate {
         domain_name: "bad\x1b[31m.example".into(),
         ..Default::default()
     };
-    assert!(!Column::DomainName.render(&hostile).0.contains('\x1b'));
+    assert!(!cell("Domain name", &hostile).contains('\x1b'));
+}
+
+/// Custom names from the config: see `tests/column_labels.rs`, which owns
+/// the process-wide labels.
+#[tokio::test]
+async fn an_expanded_row_lists_every_column_with_its_name() {
+    let (mut app, _) = loaded().await;
+    press(&mut app, KeyCode::Right, KeyModifiers::NONE);
+    let text = screen(&app);
+    assert!(text.contains("Domain name: alpha.example"), "{text}");
+    assert!(text.contains("Managed by: -"), "hidden columns too");
 }
 
 #[tokio::test]
-async fn filter_matches_the_displayed_text() {
+async fn filter_matches_the_displayed_text_and_the_arn() {
     let (mut app, _) = loaded().await;
-    app.acm_state.certificates.filter = "pending validation".into();
-    let rows = filtered_certificates(&app);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].id, "cert-p");
-    app.acm_state.certificates.filter = "cert-a".into();
-    assert_eq!(filtered_certificates(&app)[0].domain_name, "alpha.example");
-    app.acm_state.certificates.filter = "www.beta".into();
-    assert_eq!(filtered_certificates(&app)[0].id, "cert-b");
+    app.acm_state.list.rows.filter = "pending validation".into();
+    assert_eq!(ids(&app), ["cert-p"]);
+    app.acm_state.list.rows.filter = "cert-b".into();
+    assert_eq!(ids(&app), ["cert-b"]);
+    app.acm_state.list.rows.filter = "www.beta".into();
+    assert_eq!(ids(&app), ["cert-b"]);
+    // Not a column, but the filter finds it as before.
+    app.acm_state.list.rows.filter = "certificate/cert-a2".into();
+    assert_eq!(ids(&app), ["cert-a2"]);
 }
 
 #[tokio::test]
@@ -230,14 +272,16 @@ async fn empty_success_says_so_only_after_the_read() {
 async fn refresh_clears_rows_before_the_next_draw_and_failure_never_restores_them() {
     let (mut app, id) = loaded().await;
     press(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
-    assert!(app.acm_state.certificates.items.is_empty());
+    assert!(app.acm_state.list.rows.items.is_empty());
     assert!(matches!(status_for(&app, id), ReadStatus::Loading { .. }));
     let text = screen(&app);
     assert!(!text.contains("alpha.example") && text.contains("Loading…"));
 
     finish(
         &mut app,
-        Err("AccessDeniedException: acm:ListCertificates".into()),
+        Err(anyhow::anyhow!(
+            "AccessDeniedException: acm:ListCertificates"
+        )),
     )
     .await;
     assert_eq!(status_for(&app, id), ReadStatus::Failed);
@@ -250,10 +294,11 @@ async fn refresh_clears_rows_before_the_next_draw_and_failure_never_restores_the
 async fn esc_cancels_the_read_without_showing_older_rows() {
     let (mut app, id) = loaded().await;
     press(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
-    assert!(app
-        .acm_state
-        .inventory
-        .start(async { std::future::pending::<Result<Vec<Certificate>, String>>().await }));
+    let scope = scope(&app);
+    app.acm_state
+        .drive(&scope, "ACM certificates read", std::future::pending())
+        .await;
+    assert!(app.acm_state.inventory.is_busy());
     press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
     assert!(!app.acm_state.inventory.is_busy());
     assert_eq!(status_for(&app, id), ReadStatus::Failed);
@@ -265,8 +310,8 @@ async fn esc_cancels_the_read_without_showing_older_rows() {
 async fn aws_context_change_drops_rows() {
     let (mut app, _) = loaded().await;
     app.aws.config.region = "eu-west-1".into();
-    assert!(inventory::poll(&mut app).await);
-    assert!(app.acm_state.certificates.items.is_empty());
+    assert!(poll(&mut app).await);
+    assert!(app.acm_state.list.rows.items.is_empty());
 }
 
 #[tokio::test]
@@ -276,7 +321,7 @@ async fn console_and_cli_follow_the_table_not_the_highlighted_row() {
         "https://us-east-1.console.aws.amazon.com/acm/home?region=us-east-1#/certificates/list";
     assert_eq!(app.get_console_url(), list);
     press(&mut app, KeyCode::Down, KeyModifiers::NONE);
-    app.acm_state.certificates.filter = "beta".into();
+    app.acm_state.list.rows.filter = "beta".into();
     assert_eq!(app.get_console_url(), list);
     let command = crate::cli_command::invocation(&app).unwrap().display;
     assert!(
@@ -290,7 +335,7 @@ async fn console_and_cli_follow_the_table_not_the_highlighted_row() {
 #[tokio::test]
 async fn copy_takes_the_selected_filtered_certificate_arn() {
     let (mut app, _) = loaded().await;
-    app.acm_state.certificates.filter = "beta".into();
+    app.acm_state.list.rows.filter = "beta".into();
     press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
     let mut copied = None;
     assert!(app
@@ -311,8 +356,9 @@ async fn preferences_expose_every_column_and_hide_one() {
     let (mut app, _) = loaded().await;
     assert_eq!(model_for(&app, Service::AcmCertificates).column_count(), 16);
     app.acm_state
-        .visible_column_ids
-        .retain(|id| *id != Column::KeyAlgorithm.id());
+        .list
+        .visible
+        .retain(|id| *id != "Key algorithm");
     assert!(!screen(&app).contains("Key algorithm"));
 }
 
@@ -327,11 +373,13 @@ async fn certificates_are_not_bookmarkable_without_a_detail_view() {
 #[tokio::test]
 async fn background_tab_finishes_without_stealing_focus() {
     let (mut app, first) = app();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    assert!(app
-        .acm_state
-        .inventory
-        .start(async move { rx.await.unwrap() }));
+    let (tx, rx) = tokio::sync::oneshot::channel::<Vec<Certificate>>();
+    let scope = scope(&app);
+    app.acm_state
+        .drive(&scope, "ACM certificates read", async move {
+            Ok(rx.await.unwrap())
+        })
+        .await;
     let second = TabId::new();
     app.tabs.push(Tab {
         id: second,
@@ -350,15 +398,15 @@ async fn background_tab_finishes_without_stealing_focus() {
         ReadStatus::Loading { .. }
     ));
 
-    tx.send(Ok(rows())).unwrap();
+    tx.send(ordered(rows())).unwrap();
     tokio::task::yield_now().await;
     assert!(tab_runtime::poll(&mut app).await);
     assert_eq!(app.current_tab, 1);
     assert_eq!(status_for(&app, first), ReadStatus::Ready);
     assert!(
-        app.acm_state.certificates.items.is_empty(),
+        app.acm_state.list.rows.items.is_empty(),
         "second tab owns its own rows"
     );
     app.handle_action(Action::PrevTab);
-    assert_eq!(app.acm_state.certificates.items.len(), 3);
+    assert_eq!(app.acm_state.list.rows.items.len(), 4);
 }

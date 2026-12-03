@@ -37,6 +37,10 @@ fn translations() {
                 "column.lambda.function.name".into(),
                 "Function custom label".into(),
             ),
+            (
+                "column.acm.certificate.domain".into(),
+                "Certificate custom label".into(),
+            ),
         ]));
     });
 }
@@ -218,4 +222,40 @@ fn custom_labels_survive_repeated_table_and_expanded_row_rendering() {
             baseline = Some(buffer.clone());
         }
     }
+}
+
+/// ACM keeps its `[columns.acm.certificate]` names on the shared spec table:
+/// the header, with the sort arrow of its default order, and Preferences.
+#[test]
+fn acm_custom_column_names_apply_to_header_and_preferences() {
+    translations();
+    let mut app = rusticity_term::app::App::new_without_client("beta".into(), None);
+    app.current_service = rusticity_term::app::Service::AcmCertificates;
+    app.service_selected = true;
+    app.mode = rusticity_term::keymap::Mode::Normal;
+    let lines = |app: &rusticity_term::app::App| -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(160, 30)).unwrap();
+        terminal
+            .draw(|frame| rusticity_term::ui::render(frame, app))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect()
+    };
+    let screen = lines(&app).join("\n");
+    assert!(screen.contains("Certificate custom label ↑"), "{screen}");
+    assert!(!screen.contains("Domain name"), "{screen}");
+
+    app.handle_action(rusticity_term::keymap::Action::OpenColumnSelector);
+    assert!(
+        lines(&app)
+            .iter()
+            .any(|l| l.contains("Certificate custom label") && l.contains('⬜')),
+        "a Preferences row"
+    );
 }

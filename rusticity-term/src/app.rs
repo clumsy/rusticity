@@ -1,3 +1,4 @@
+pub use crate::acm::State as AcmState;
 use crate::apig::api::Column as ApigColumn;
 use crate::apig::resource::Column as ResourceColumn;
 use crate::apig::route::Column as RouteColumn;
@@ -46,7 +47,6 @@ use crate::sqs::{
 };
 use crate::tab_runtime::{TabId, TabRuntime};
 use crate::table::TableState;
-pub use crate::ui::acm::State as AcmState;
 pub use crate::ui::apig::{
     filtered_apis, State as ApigState, FILTER_CONTROLS as APIG_FILTER_CONTROLS,
 };
@@ -505,9 +505,6 @@ impl App {
         if self.current_service == Service::SecretsManagerSecrets {
             return Some(&mut self.secretsmanager_state.secrets.filter);
         }
-        if self.current_service == Service::AcmCertificates {
-            return Some(&mut self.acm_state.certificates.filter);
-        }
         if self.current_service == Service::SnsTopics {
             return Some(if self.sns_state.subscriptions.topic.is_some() {
                 &mut self.sns_state.subscriptions.table.filter
@@ -625,8 +622,6 @@ impl App {
                 }
             } else if self.current_service == Service::SecretsManagerSecrets {
                 self.secretsmanager_state.secrets.reset();
-            } else if self.current_service == Service::AcmCertificates {
-                self.acm_state.certificates.reset();
             }
             // Automatically reset selection for all services
             if self.current_service == Service::CloudWatchAlarms {
@@ -1031,7 +1026,7 @@ impl App {
         }
         if crate::secretsmanager::detail::handle_action(self, &action)
             || crate::secretsmanager::actions::handle_action(self, &action)
-            || crate::acm::actions::handle_action(self, &action)
+            || crate::acm::handle_action(self, &action)
             || crate::eventbridge::handle_action(self, &action)
             || crate::elb::load_balancers::handle_action(self, &action)
             || crate::elb::target_groups::handle_action(self, &action)
@@ -1261,7 +1256,6 @@ impl App {
                     Service::VpcVpcs => self.vpc_state.vpcs.reset(),
                     Service::SnsTopics => self.sns_state.topics.reset(),
                     Service::SecretsManagerSecrets => self.secretsmanager_state.secrets.reset(),
-                    Service::AcmCertificates => self.acm_state.certificates.reset(),
                     Service::StepFunctionsStateMachines => {
                         self.stepfunctions_state.machines.reset()
                     }
@@ -2967,7 +2961,7 @@ impl App {
                     parts.push(machine.name.clone());
                 }
             }
-            Service::AcmCertificates => parts.extend(["ACM".into(), "Certificates".into()]),
+            Service::AcmCertificates => parts.extend(crate::acm::breadcrumb()),
             Service::EventBridgeEventBuses => parts.extend(crate::eventbridge::breadcrumb(self)),
             Service::Ec2LoadBalancers => parts.extend(crate::elb::load_balancers::breadcrumb(self)),
             Service::Ec2TargetGroups => parts.extend(crate::elb::target_groups::breadcrumb(self)),
@@ -3083,7 +3077,7 @@ impl App {
             Service::SnsTopics => crate::sns::actions::console_url(self),
             Service::StepFunctionsStateMachines => crate::stepfunctions::actions::console_url(self),
             Service::SecretsManagerSecrets => crate::secretsmanager::actions::console_url(self),
-            Service::AcmCertificates => crate::acm::actions::console_url(self),
+            Service::AcmCertificates => crate::acm::console_url(self),
             Service::EventBridgeEventBuses => crate::eventbridge::console_url(self),
             Service::Ec2LoadBalancers => crate::elb::load_balancers::console_url(self),
             Service::Ec2TargetGroups => crate::elb::target_groups::console_url(self),
@@ -3899,10 +3893,6 @@ impl App {
         }
         if self.current_service == Service::SecretsManagerSecrets {
             crate::secretsmanager::actions::go_to_page(self, page);
-            return;
-        }
-        if self.current_service == Service::AcmCertificates {
-            crate::acm::actions::go_to_page(self, page);
             return;
         }
         if page == 0 {

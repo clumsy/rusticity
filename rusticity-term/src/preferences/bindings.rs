@@ -389,7 +389,8 @@ impl Source {
                     None,
                 )
             }
-            Self::Ec2LoadBalancers
+            Self::AcmCertificates
+            | Self::Ec2LoadBalancers
             | Self::Ec2TargetGroups
             | Self::VpcSubnets
             | Self::VpcSecurityGroups
@@ -406,7 +407,7 @@ impl Source {
                     return Preferences::columns_only(Vec::new(), false).read_only();
                 };
                 let (ids, visible) = table.columns();
-                columns(&ids, &visible, |id| Some(id.into()), None)
+                columns(&ids, &visible, |id| Some(table.label(id)), None)
             }
             Self::EventBridge => {
                 // Summary tabs carry no columns.
@@ -416,12 +417,6 @@ impl Source {
                 let (ids, visible) = crate::eventbridge::columns(app);
                 columns(&ids, &visible, |id| Some(id.into()), None)
             }
-            Self::AcmCertificates => columns(
-                &app.acm_state.column_ids,
-                &app.acm_state.visible_column_ids,
-                |id| crate::acm::columns::Column::from_id(id).map(|c| c.name()),
-                None,
-            ),
             Self::SecretsManagerSecretDetails => {
                 let view = secret_detail(app);
                 // Summary panes carry no columns and leak no inventory preferences.
@@ -512,7 +507,7 @@ impl Source {
             Self::SfnStateMachines => app.stepfunctions_state.machines.page_size,
             Self::SecretsManagerSecrets => app.secretsmanager_state.secrets.page_size,
             Self::SecretsManagerSecretDetails => secret_detail(app).data().table.page_size,
-            Self::AcmCertificates => app.acm_state.certificates.page_size,
+            Self::AcmCertificates => app.acm_state.list.rows.page_size,
             Self::EventBridge => crate::eventbridge::page_size(app),
             Self::Ec2LoadBalancers => spec_table_of(app, self)
                 .map(|t| t.page_size())
@@ -585,9 +580,9 @@ impl Source {
             Self::SecretsManagerSecretDetails => {
                 secret_detail_mut(app).data_mut().table.set_page_size(size)
             }
-            Self::AcmCertificates => app.acm_state.certificates.set_page_size(size),
             Self::EventBridge => crate::eventbridge::set_page_size(app, size),
-            Self::Ec2LoadBalancers
+            Self::AcmCertificates
+            | Self::Ec2LoadBalancers
             | Self::Ec2TargetGroups
             | Self::VpcSubnets
             | Self::VpcSecurityGroups
@@ -653,9 +648,9 @@ impl Source {
             Self::SecretsManagerSecretDetails => {
                 &mut secret_detail_mut(app).data_mut().visible_column_ids
             }
-            Self::AcmCertificates => &mut app.acm_state.visible_column_ids,
             Self::EventBridge => crate::eventbridge::visible_mut(app),
-            Self::Ec2LoadBalancers
+            Self::AcmCertificates
+            | Self::Ec2LoadBalancers
             | Self::Ec2TargetGroups
             | Self::VpcSubnets
             | Self::VpcSecurityGroups
@@ -681,6 +676,7 @@ impl Source {
 /// The spec table on screen for a spec table source; none on a pane tab.
 fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::AnyTable> {
     match source {
+        Source::AcmCertificates => Some(&app.acm_state.list),
         Source::Ec2LoadBalancers => crate::elb::load_balancers::table(app),
         Source::VpcSubnets => Some(crate::vpc::subnets::table(app)),
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table(app)),
@@ -698,6 +694,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
 
 fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_table::AnyTable> {
     match source {
+        Source::AcmCertificates => Some(&mut app.acm_state.list),
         Source::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
         Source::VpcSubnets => Some(crate::vpc::subnets::table_mut(app)),
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table_mut(app)),

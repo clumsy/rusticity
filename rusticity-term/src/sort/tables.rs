@@ -142,18 +142,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::secretsmanager::default_sort(),
             )
         }
-        Service::AcmCertificates => {
-            let s = &app.acm_state;
-            use crate::acm::columns::Column;
-            Described::order(
-                columns(&s.column_ids, &s.visible_column_ids, |id| {
-                    Column::from_id(id).map(|c| c.default_name())
-                }),
-                &s.visible_column_ids,
-                s.sort,
-                crate::ui::acm::default_sort(),
-            )
-        }
+        Service::AcmCertificates => spec_dyn(&app.acm_state.list),
         Service::Ec2Instances if crate::ec2::detail::active(app) => {
             let slot = crate::ec2::detail::slot(&app.ec2_state)?;
             let table = app.ec2_state.detail.table(slot);
@@ -425,10 +414,6 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             );
             app.secretsmanager_state.secrets.reset();
         }
-        Service::AcmCertificates => {
-            toggle_order(&mut app.acm_state.sort, crate::ui::acm::default_sort());
-            app.acm_state.certificates.reset();
-        }
         Service::Ec2Instances if crate::ec2::detail::active(app) => {
             let slot = crate::ec2::detail::slot(&app.ec2_state).unwrap();
             let t = app.ec2_state.detail.table_mut(slot);
@@ -499,7 +484,8 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             toggle_choice(&mut app.stepfunctions_state.sort);
             app.stepfunctions_state.machines.reset();
         }
-        Service::Ec2LoadBalancers
+        Service::AcmCertificates
+        | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
         | Service::VpcSubnets
         | Service::VpcSecurityGroups
@@ -512,6 +498,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => {
             let table: Option<&mut dyn crate::spec_table::AnyTable> = match service {
+                Service::AcmCertificates => Some(&mut app.acm_state.list),
                 Service::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
                 Service::Ec2TargetGroups => crate::elb::target_groups::table_mut(app),
                 Service::VpcSubnets => Some(crate::vpc::subnets::table_mut(app)),

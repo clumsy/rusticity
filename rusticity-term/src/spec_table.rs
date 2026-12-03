@@ -48,6 +48,9 @@ pub(crate) struct Table<T: 'static> {
     pub(crate) partial: bool,
     /// Columns that sort by a key other than the text they show.
     sort_keys: Vec<Cell<T>>,
+    /// (column id, config key) of columns whose names can be customized
+    /// under `[columns]` in the config file.
+    labels: &'static [(&'static str, &'static str)],
     spec: Spec<T>,
 }
 
@@ -76,7 +79,31 @@ impl<T: 'static> Table<T> {
             dropdowns: Vec::new(),
             partial: false,
             sort_keys: Vec::new(),
+            labels: &[],
             spec,
+        }
+    }
+
+    /// Column names can be customized under these config keys, as
+    /// (column id, key) such as `("Domain name", "column.acm.certificate.domain")`.
+    pub(crate) fn labeled(mut self, labels: &'static [(&'static str, &'static str)]) -> Self {
+        self.labels = labels;
+        self
+    }
+
+    /// The config key of column `id`, if its name can be customized.
+    fn key(&self, id: &str) -> Option<&'static str> {
+        self.labels
+            .iter()
+            .find(|(column, _)| *column == id)
+            .map(|(_, key)| *key)
+    }
+
+    /// The name column `id` shows: its customized name, else the id.
+    pub(crate) fn label(&self, id: &str) -> String {
+        match self.key(id) {
+            Some(key) => crate::common::translate_column(key, id),
+            None => id.to_string(),
         }
     }
 
@@ -252,6 +279,8 @@ pub(crate) trait AnyTable {
     fn toggle_sort(&mut self, value: &'static str);
     /// Back to the first row, as after a new order.
     fn reset(&mut self);
+    /// The name column `id` shows.
+    fn label(&self, id: &str) -> String;
 }
 
 impl<T: 'static> AnyTable for Table<T> {
@@ -278,6 +307,9 @@ impl<T: 'static> AnyTable for Table<T> {
     }
     fn reset(&mut self) {
         self.rows.reset()
+    }
+    fn label(&self, id: &str) -> String {
+        Table::label(self, id)
     }
 }
 
@@ -436,7 +468,7 @@ pub(crate) fn render<T: 'static>(
             let cell = *cell;
             // Fit the header and the rows on screen, with no upper bound.
             Box::new(ui::table::OwnedColumn::new(
-                name,
+                table.key(name).unwrap_or(name),
                 name,
                 u16::MAX,
                 true,
@@ -450,7 +482,8 @@ pub(crate) fn render<T: 'static>(
         .collect();
     let details = table.details;
     let order = table.order();
-    let sort_header = (order.column.to_string(), order.direction);
+    let sort_header = (table.label(order.column), order.direction);
+    let labels: Vec<String> = spec.iter().map(|(name, _)| table.label(name)).collect();
     render_table(
         frame,
         TableConfig {
@@ -470,7 +503,8 @@ pub(crate) fn render<T: 'static>(
             get_expanded_content: Some(Box::new(move |row: &T| {
                 let columns = spec
                     .iter()
-                    .map(|(name, cell)| format!("{name}: {}", value(&cell(row))));
+                    .zip(&labels)
+                    .map(|((_, cell), name)| format!("{name}: {}", value(&cell(row))));
                 let extra = details.map(|lines| lines(row)).unwrap_or_default();
                 columns
                     .chain(extra.iter().map(|line| clean(line)))

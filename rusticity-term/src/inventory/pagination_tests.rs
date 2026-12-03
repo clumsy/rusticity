@@ -24,8 +24,8 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
     vec![
         (
             Service::AcmCertificates,
-            |a| fill(&mut a.acm_state.certificates),
-            |a| a.acm_state.certificates.selected,
+            |a| fill(&mut a.acm_state.list.rows),
+            |a| a.acm_state.list.rows.selected,
         ),
         (
             Service::ApiGatewayApis,

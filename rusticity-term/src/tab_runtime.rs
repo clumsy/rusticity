@@ -689,7 +689,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::SnsTopics => crate::sns::inventory::request(app),
         Service::StepFunctionsStateMachines => crate::stepfunctions::inventory::request(app),
         Service::KmsKeys => crate::kms::inventory::request(app),
-        Service::AcmCertificates => crate::acm::inventory::request(app),
+        Service::AcmCertificates => crate::acm::request(app),
         Service::RdsInstances => crate::rds::inventory::request(app),
         Service::VpcVpcs => crate::vpc::inventory::request(app),
         Service::Ec2Instances => crate::ec2::inventory::request(app),
@@ -974,7 +974,6 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
             crate::stepfunctions::inventory::handle_action(app, action)
         }
         Service::KmsKeys => crate::kms::inventory::handle_action(app, action),
-        Service::AcmCertificates => crate::acm::inventory::handle_action(app, action),
         Service::RdsInstances => crate::rds::inventory::handle_action(app, action),
         Service::VpcVpcs => crate::vpc::inventory::handle_action(app, action),
         Service::Ec2Instances => crate::ec2::inventory::handle_action(app, action),
@@ -1161,7 +1160,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
             let inventory = crate::ec2::inventory::poll(app).await;
             crate::ec2::detail::poll(app).await || inventory
         }
-        Service::AcmCertificates => crate::acm::inventory::poll(app).await,
+        Service::AcmCertificates => crate::acm::poll(app).await,
         Service::EventBridgeEventBuses => crate::eventbridge::poll(app).await,
         Service::Ec2LoadBalancers => crate::elb::load_balancers::poll(app).await,
         Service::Ec2TargetGroups => crate::elb::target_groups::poll(app).await,

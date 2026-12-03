@@ -1,6 +1,5 @@
 #[cfg(test)]
 use crate::{cw::AlarmColumn, s3::BucketColumn};
-pub mod acm;
 pub mod apig;
 pub mod cfn;
 pub mod cloudtrail;
@@ -790,7 +789,7 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
         Service::LambdaApplications => lambda::render_applications(frame, app, area),
         Service::S3Buckets => s3::render_buckets(frame, app, area),
         Service::SecretsManagerSecrets => secretsmanager::render_secrets(frame, app, area),
-        Service::AcmCertificates => acm::render_certificates(frame, app, area),
+        Service::AcmCertificates => crate::acm::render(frame, app, area),
         Service::EventBridgeEventBuses => crate::eventbridge::render(frame, app, area),
         Service::Ec2LoadBalancers => crate::elb::render_load_balancers(frame, app, area),
         Service::Ec2TargetGroups => crate::elb::render_target_groups(frame, app, area),
@@ -1289,7 +1288,7 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
         Service::LambdaApplications => lambda::render_applications(frame, app, area),
         Service::S3Buckets => s3::render_buckets(frame, app, area),
         Service::SecretsManagerSecrets => secretsmanager::render_secrets(frame, app, area),
-        Service::AcmCertificates => acm::render_certificates(frame, app, area),
+        Service::AcmCertificates => crate::acm::render(frame, app, area),
         Service::EventBridgeEventBuses => crate::eventbridge::render(frame, app, area),
         Service::Ec2LoadBalancers => crate::elb::render_load_balancers(frame, app, area),
         Service::Ec2TargetGroups => crate::elb::render_target_groups(frame, app, area),

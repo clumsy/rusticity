@@ -136,18 +136,20 @@ impl State {
 }
 
 pub fn filtered_fsx_file_systems(app: &App) -> Vec<&FsxFileSystem> {
-    let mut rows = filter_by_fields(
-        &app.fsx_state.file_systems.items,
-        &app.fsx_state.file_systems.filter,
-        |fs| [&fs.name, &fs.file_system_id, &fs.file_system_type],
-    );
-    app.fsx_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.fsx_visible_column_ids,
-        |row, id| crate::sort::cell(crate::fsx::fs::Column::from_id(id), row),
-    );
-    rows
+    let order = app
+        .fsx_state
+        .sort
+        .order(default_sort(), &app.fsx_visible_column_ids);
+    let table = &app.fsx_state.file_systems;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_fields(items, &table.filter, |fs| {
+            [&fs.name, &fs.file_system_id, &fs.file_system_type]
+        });
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::fsx::fs::Column::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub fn render_file_systems(frame: &mut Frame, app: &App, area: Rect) {
@@ -736,7 +738,8 @@ mod tests {
         app.fsx_state.file_systems.items = vec![
             make_fs("fs-001", "prod-lustre", "LUSTRE"),
             make_fs("fs-002", "dev-windows", "WINDOWS"),
-        ];
+        ]
+        .into();
 
         app.fsx_state.file_systems.filter = "prod".to_string();
         assert_eq!(filtered_fsx_file_systems(&app).len(), 1);
@@ -754,7 +757,7 @@ mod tests {
     #[test]
     fn test_filtered_fsx_unicode_case_insensitive_and_no_trim() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.fsx_state.file_systems.items = vec![make_fs("fs-001", "café-fsx", "LUSTRE")];
+        app.fsx_state.file_systems.items = vec![make_fs("fs-001", "café-fsx", "LUSTRE")].into();
 
         app.fsx_state.file_systems.filter = "CAFÉ".to_string();
         assert_eq!(filtered_fsx_file_systems(&app).len(), 1);
@@ -844,7 +847,7 @@ mod tests {
         // Regression: the Tags detail tab must NOT expose the File systems
         // columns in the preferences selector — only the 2 fixed Key/Value cols.
         let mut app = App::new_without_client("default".to_string(), None);
-        app.fsx_state.file_systems.items = vec![make_fs("fs-1", "n", "LUSTRE")];
+        app.fsx_state.file_systems.items = vec![make_fs("fs-1", "n", "LUSTRE")].into();
 
         // List view → all 13 file-system columns.
         assert_eq!(crate::fsx::actions::column_count(&app), 13);
@@ -917,7 +920,7 @@ mod tests {
     #[test]
     fn test_column_count_per_detail_tab() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.fsx_state.file_systems.items = vec![make_fs("fs-1", "n", "LUSTRE")];
+        app.fsx_state.file_systems.items = vec![make_fs("fs-1", "n", "LUSTRE")].into();
         // List view → 13 file-system columns.
         assert_eq!(crate::fsx::actions::column_count(&app), 13);
 

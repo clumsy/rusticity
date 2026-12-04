@@ -231,11 +231,11 @@ impl page::Page for Tables {
     }
 
     fn fill(&mut self, d: &RouteTableDetail) {
-        self.routes.rows.items = d.routes.clone();
-        self.explicit.rows.items = d.explicit_subnets.clone().unwrap_or_default();
-        self.implicit.rows.items = d.implicit_subnets.clone().unwrap_or_default();
-        self.edges.rows.items = d.edges.clone();
-        self.tags.rows.items = crate::elb::tag_rows(&d.tags);
+        self.routes.rows.items = d.routes.clone().into();
+        self.explicit.rows.items = d.explicit_subnets.clone().unwrap_or_default().into();
+        self.implicit.rows.items = d.implicit_subnets.clone().unwrap_or_default().into();
+        self.edges.rows.items = d.edges.clone().into();
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     fn table(&self) -> &dyn AnyTable {

@@ -84,7 +84,7 @@ fn app() -> App {
     app.current_service = Service::VpcSubnets;
     app.service_selected = true;
     app.mode = Mode::Normal;
-    app.subnets_state.list.rows.items = vec![subnet("subnet-b"), subnet("subnet-a")];
+    app.subnets_state.list.rows.items = vec![subnet("subnet-b"), subnet("subnet-a")].into();
     subnets::mark_loaded(&mut app);
     app
 }

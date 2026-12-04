@@ -61,7 +61,7 @@ fn app() -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     app.kms_state.tab = crate::ui::kms::Tab::CustomerManaged;
-    app.kms_state.keys.items = vec![list_key(ARN)];
+    app.kms_state.keys.items = vec![list_key(ARN)].into();
     app
 }
 

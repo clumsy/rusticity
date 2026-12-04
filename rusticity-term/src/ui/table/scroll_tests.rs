@@ -48,7 +48,8 @@ fn subnets() -> App {
         subnet_id: "subnet-0123456789abcdef0".into(),
         vpc_id: "vpc-0123456789abcdef0".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     // Every column, far wider than the screen.
     app.subnets_state.list.visible = crate::vpc::subnets::COLUMNS
         .iter()
@@ -61,7 +62,7 @@ fn subnets() -> App {
 /// EC2 › Instances with all of its columns, as in the report.
 fn instances() -> App {
     let mut app = app(Service::Ec2Instances);
-    app.ec2_state.table.items = vec![Default::default(); 3];
+    app.ec2_state.table.items = vec![Default::default(); 3].into();
     app.ec2_visible_column_ids = crate::ec2::Column::ids();
     app
 }
@@ -158,7 +159,8 @@ fn a_table_that_fits_shows_every_column_and_does_not_scroll() {
     app.internet_gateways_state.list.rows.items = vec![InternetGateway {
         internet_gateway_id: "igw-1".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     crate::vpc::internet_gateways::mark_loaded(&mut app);
     let text = lines(&app, 200).join("\n");
     assert!(!text.contains('«') && !text.contains('»'), "{text}");

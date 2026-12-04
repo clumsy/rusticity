@@ -107,7 +107,7 @@ impl<T: Send + 'static> ListRead<T> {
             table.reset();
             match result {
                 Ok(rows) => {
-                    table.items = rows;
+                    table.items = rows.into();
                     self.error = None;
                 }
                 Err(error) => self.error = Some(clean(error.into_message(what))),

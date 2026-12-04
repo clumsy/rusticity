@@ -94,7 +94,8 @@ fn logs_streams_table_describes_streams_of_entered_group_not_selected_stream() {
     let mut app = self::app(Service::CloudWatchLogGroups);
     app.view_mode = ViewMode::Detail;
     app.log_groups_state.detail_tab = LogsDetailTab::LogStreams;
-    app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a"), log_group("entered")];
+    app.log_groups_state.log_groups.items =
+        vec![log_group("/aws/lambda/a"), log_group("entered")].into();
     app.log_groups_state.log_groups.selected = 1;
     // A highlighted stream must NOT leak into the command.
     app.log_groups_state.log_streams = vec![log_stream("ignored-stream")];
@@ -110,7 +111,7 @@ fn logs_streams_table_describes_streams_of_entered_group_not_selected_stream() {
 fn logs_events_table_uses_current_stream_and_honors_time_and_filter() {
     let mut app = self::app(Service::CloudWatchLogGroups);
     app.view_mode = ViewMode::Events;
-    app.log_groups_state.log_groups.items = vec![log_group("grp")];
+    app.log_groups_state.log_groups.items = vec![log_group("grp")].into();
     app.log_groups_state.log_groups.selected = 0;
     app.log_groups_state.log_streams = vec![log_stream("stream-a"), log_stream("stream-b")];
     app.log_groups_state.selected_stream = 1;
@@ -136,7 +137,7 @@ fn logs_events_table_uses_current_stream_and_honors_time_and_filter() {
 fn logs_events_without_a_stream_is_an_explicit_error() {
     let mut app = self::app(Service::CloudWatchLogGroups);
     app.view_mode = ViewMode::Events;
-    app.log_groups_state.log_groups.items = vec![log_group("grp")];
+    app.log_groups_state.log_groups.items = vec![log_group("grp")].into();
     // selected_stream points past an empty stream list.
     app.log_groups_state.log_streams = vec![];
     app.log_groups_state.selected_stream = 3;
@@ -148,7 +149,7 @@ fn logs_tags_table_lists_tags_for_entered_group() {
     let mut app = self::app(Service::CloudWatchLogGroups);
     app.view_mode = ViewMode::Detail;
     app.log_groups_state.detail_tab = LogsDetailTab::Tags;
-    app.log_groups_state.log_groups.items = vec![log_group("grp")];
+    app.log_groups_state.log_groups.items = vec![log_group("grp")].into();
     let (op, input, _, _) = resolved(&app);
     assert_eq!(op, "logs list-tags-for-resource");
     assert!(input["resourceArn"]
@@ -255,7 +256,7 @@ fn dynamodb_items_scan_mirrors_index_and_projection_never_blind() {
         partition_key: "customer_id (S)".into(),
         ..Default::default()
     }];
-    app.dynamodb_state.tables.items = vec![table];
+    app.dynamodb_state.tables.items = vec![table].into();
     app.dynamodb_state.current_table = Some("orders".into());
     app.dynamodb_state.detail_tab = DdbDetailTab::Items;
     app.dynamodb_state.item_operation = ItemOperation::Scan;
@@ -283,7 +284,7 @@ fn dynamodb_items_scan_mirrors_index_and_projection_never_blind() {
 #[test]
 fn dynamodb_items_query_requires_a_partition_value_and_types_it() {
     let mut app = self::app(Service::DynamoDbTables);
-    app.dynamodb_state.tables.items = vec![ddb_table("orders")];
+    app.dynamodb_state.tables.items = vec![ddb_table("orders")].into();
     app.dynamodb_state.current_table = Some("orders".into());
     app.dynamodb_state.detail_tab = DdbDetailTab::Items;
     app.dynamodb_state.item_operation = ItemOperation::Query;
@@ -308,7 +309,7 @@ fn dynamodb_items_query_requires_a_partition_value_and_types_it() {
 #[test]
 fn dynamodb_index_and_replica_tables_describe_the_whole_parent_not_a_row() {
     let mut app = self::app(Service::DynamoDbTables);
-    app.dynamodb_state.tables.items = vec![ddb_table("orders")];
+    app.dynamodb_state.tables.items = vec![ddb_table("orders")].into();
     app.dynamodb_state.current_table = Some("orders".into());
     for tab in [DdbDetailTab::Indexes, DdbDetailTab::GlobalTables] {
         app.dynamodb_state.detail_tab = tab;
@@ -322,7 +323,7 @@ fn dynamodb_index_and_replica_tables_describe_the_whole_parent_not_a_row() {
 #[test]
 fn dynamodb_tags_and_backups_are_scoped_lists() {
     let mut app = self::app(Service::DynamoDbTables);
-    app.dynamodb_state.tables.items = vec![ddb_table("orders")];
+    app.dynamodb_state.tables.items = vec![ddb_table("orders")].into();
     app.dynamodb_state.current_table = Some("orders".into());
 
     app.dynamodb_state.detail_tab = DdbDetailTab::Backups;

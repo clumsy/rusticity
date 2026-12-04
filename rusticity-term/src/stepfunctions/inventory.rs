@@ -116,7 +116,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.machines.loading = false;
         match result {
             Ok(rows) => {
-                state.machines.items = rows;
+                state.machines.items = rows.into();
                 state.machines.reset();
                 state.inventory_error = None;
                 apply_pending_focus(app);

@@ -47,7 +47,7 @@ fn entered() -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     tab_runtime::sync_active(&mut app);
-    app.s3_state.buckets.items = vec![bucket("web"), bucket("other")];
+    app.s3_state.buckets.items = vec![bucket("web"), bucket("other")].into();
     app.s3_state.current_bucket = Some("web".into());
     app
 }

@@ -12,7 +12,8 @@ fn app() -> App {
     app.sns_state.topics.items =
         vec![
             rusticity_core::SnsTopic::from_arn("arn:aws:sns:us-east-1:123456789012:test").unwrap(),
-        ];
+        ]
+        .into();
     app.tabs.push(Tab {
         id: crate::tab_runtime::TabId::new(),
         service: Service::SnsTopics,

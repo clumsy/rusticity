@@ -288,7 +288,7 @@ impl State {
     #[cfg(test)]
     pub(super) fn test_ready_with(&mut self, scope: ReadScope, rows: Vec<ExecutionMetadata>) {
         self.read = AsyncRead::resolved(scope, true);
-        self.table.items = rows;
+        self.table.items = rows.into();
         self.table.loading = false;
         self.table.reset();
         self.error = None;
@@ -514,7 +514,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.table.loading = false;
         match result {
             Ok(rows) => {
-                state.table.items = rows;
+                state.table.items = rows.into();
                 state.error = None;
                 state.table.reset();
             }
@@ -638,7 +638,8 @@ mod lifecycle_tests {
             arn: "arn:aws:states:us-east-1:123456789012:stateMachine:orders".into(),
             machine_type: "STANDARD".into(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
         app.handle_action(Action::Select);
         app
     }

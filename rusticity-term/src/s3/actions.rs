@@ -461,7 +461,7 @@ pub fn expand_row(app: &mut App) {
         let mut found = false;
 
         // Clone what we need to avoid borrow conflicts
-        let buckets: Vec<_> = app.s3_state.buckets.items.clone();
+        let buckets: Vec<_> = app.s3_state.buckets.items.to_vec();
 
         for bucket in &buckets {
             if row_idx == app.s3_state.selected_row {

@@ -155,7 +155,7 @@ async fn esc_cancels_refresh_clears_and_a_failure_shows_no_rows() {
     assert_eq!(app.alarms_state.load_status(), ReadStatus::Failed);
     assert!(screen(&app).contains("Cancelled"));
 
-    app.alarms_state.table.items = vec![alarm("stale-alarm")];
+    app.alarms_state.table.items = vec![alarm("stale-alarm")].into();
     app.handle_action(Action::Refresh);
     assert!(app.alarms_state.table.items.is_empty());
     let tx = start(&mut app);

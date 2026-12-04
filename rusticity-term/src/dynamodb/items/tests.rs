@@ -34,7 +34,8 @@ fn app() -> App {
             ..Default::default()
         }],
         ..Default::default()
-    }];
+    }]
+    .into();
     let request = context(&app).unwrap();
     app.dynamodb_state.begin_items_request(request);
     app.dynamodb_state.finish_items_request(DdbItemsPage {

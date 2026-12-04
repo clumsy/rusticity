@@ -160,7 +160,8 @@ fn action_routes_keep_list_detail_and_context_behavior_without_opening_browser()
     app.secretsmanager_state.secrets.items = vec![rusticity_core::SecretMetadata {
         name: "selected/secret".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     assert_eq!(
         app.get_console_url(),
         "https://cn-north-1.console.amazonaws.cn/secretsmanager/listsecrets?region=cn-north-1"

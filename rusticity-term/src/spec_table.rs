@@ -238,39 +238,50 @@ impl<T: 'static> Table<T> {
                 .is_some_and(|text| text(row).to_lowercase().contains(filter))
     }
 
-    /// How many rows the filter keeps. Unlike `filtered` it never sorts, and
-    /// with no filter it reads no cell: a key that moves through a long list
-    /// costs the same as in a short one.
+    /// How many rows the filter keeps. It never sorts, and reads no cell with
+    /// no filter or once the rows were ordered for the filter on screen: a
+    /// key that moves through a long list costs the same as in a short one.
     pub(crate) fn filtered_len(&self) -> usize {
         let filter = self.rows.filter.to_lowercase();
         if self.query || filter.is_empty() {
             return self.rows.items.len();
         }
+        if let Some(len) = self.rows.ordered_len(self.order_key()) {
+            return len;
+        }
         let rows = &self.rows.items;
         rows.iter().filter(|row| self.matches(row, &filter)).count()
     }
 
+    /// What the order of the rows depends on besides the rows.
+    fn order_key(&self) -> u64 {
+        crate::table::order_key((&self.rows.filter, self.order(), self.query))
+    }
+
+    /// The rows the filter keeps, in the order in effect. Ordered again only
+    /// when the rows, the filter or the order change.
     pub(crate) fn filtered(&self) -> Vec<&T> {
-        let filter = self.rows.filter.to_lowercase();
-        let mut rows: Vec<&T> = self
-            .rows
-            .items
-            .iter()
-            .filter(|row| self.matches(row, &filter))
-            .collect();
-        let (spec, keys) = (self.spec, &self.sort_keys);
-        crate::sort::apply(&mut rows, self.order(), |row, id| {
-            keys.iter()
-                .find(|(name, _)| *name == id)
-                .map(|(_, key)| key(row))
-                .or_else(|| {
-                    spec.iter()
-                        .find(|(name, ..)| *name == id)
-                        .map(|(_, cell)| cell(row))
-                })
-                .unwrap_or_default()
-        });
-        rows
+        let order = self.order();
+        self.rows.ordered(self.order_key(), |items| {
+            let filter = self.rows.filter.to_lowercase();
+            let mut rows: Vec<&T> = items
+                .iter()
+                .filter(|row| self.matches(row, &filter))
+                .collect();
+            let (spec, keys) = (self.spec, &self.sort_keys);
+            crate::sort::apply(&mut rows, order, |row, id| {
+                keys.iter()
+                    .find(|(name, _)| *name == id)
+                    .map(|(_, key)| key(row))
+                    .or_else(|| {
+                        spec.iter()
+                            .find(|(name, ..)| *name == id)
+                            .map(|(_, cell)| cell(row))
+                    })
+                    .unwrap_or_default()
+            });
+            rows
+        })
     }
 
     pub(crate) fn clear(&mut self) {
@@ -650,9 +661,12 @@ mod cost_tests {
         let mut table = table(100);
         table.rows.filter = "row-0009".into();
         assert_eq!(table.filtered_len(), 10);
-        assert_eq!(table.filtered().len(), 10);
-        // One read per row to match, none for an order.
+        // Before a draw: one read per row to match, none for an order.
         assert_eq!(reads(&mut table, &Action::NextItem), 100);
+        // Once drawn, the order on screen gives the count.
+        assert_eq!(table.filtered().len(), 10);
+        assert_eq!(reads(&mut table, &Action::NextItem), 0);
+        assert_eq!(table.filtered_len(), 10);
     }
 
     #[test]

@@ -71,31 +71,38 @@ impl State {
 }
 
 pub fn filtered_instances(app: &App) -> Vec<&RdsInstance> {
-    let mut instances = filter_by_fields(
-        &app.rds_state.instances.items,
-        &app.rds_state.instances.filter,
-        |instance| {
-            [
-                &instance.identifier,
-                &instance.engine,
-                &instance.engine_version,
-                &instance.status,
-                &instance.instance_class,
-                &instance.region,
-                &instance.availability_zone,
-                &instance.endpoint,
-                &instance.arn,
-                &instance.cluster_identifier,
-                &instance.vpc,
-                &instance.subnet_group,
-            ]
-        },
-    );
-    instances.sort_by(|a, b| a.identifier.cmp(&b.identifier));
-    let order = app
-        .rds_state
+    let state = &app.rds_state;
+    let order = state
         .sort
-        .effective(default_sort(), &app.rds_state.visible_column_ids);
+        .effective(default_sort(), &state.visible_column_ids);
+    let key = crate::table::order_key((&state.instances.filter, order));
+    state
+        .instances
+        .ordered(key, |items| ordered_instances(state, items, order))
+}
+
+fn ordered_instances<'a>(
+    state: &State,
+    items: &'a [RdsInstance],
+    order: crate::sort::SortOrder,
+) -> Vec<&'a RdsInstance> {
+    let mut instances = filter_by_fields(items, &state.instances.filter, |instance| {
+        [
+            &instance.identifier,
+            &instance.engine,
+            &instance.engine_version,
+            &instance.status,
+            &instance.instance_class,
+            &instance.region,
+            &instance.availability_zone,
+            &instance.endpoint,
+            &instance.arn,
+            &instance.cluster_identifier,
+            &instance.vpc,
+            &instance.subnet_group,
+        ]
+    });
+    instances.sort_by(|a, b| a.identifier.cmp(&b.identifier));
     crate::sort::apply(&mut instances, order, |row, id| {
         Column::from_id(id)
             .map(|c| c.render(row).0)
@@ -180,7 +187,8 @@ mod filter_tests {
         app.rds_state.instances.items = vec![
             instance("db-zeta", "postgres", "available"),
             instance("db-alpha", "mysql", "available"),
-        ];
+        ]
+        .into();
 
         // Engine match returns only the mysql row.
         app.rds_state.instances.filter = "MYSQL".to_string();
@@ -200,7 +208,7 @@ mod filter_tests {
     #[test]
     fn empty_filter_returns_all_and_whitespace_is_significant() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.rds_state.instances.items = vec![instance("db-1", "postgres", "available")];
+        app.rds_state.instances.items = vec![instance("db-1", "postgres", "available")].into();
 
         app.rds_state.instances.filter = String::new();
         assert_eq!(filtered_instances(&app).len(), 1);
@@ -213,7 +221,7 @@ mod filter_tests {
     #[test]
     fn unicode_case_folding_matches() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.rds_state.instances.items = vec![instance("café-db", "postgres", "available")];
+        app.rds_state.instances.items = vec![instance("café-db", "postgres", "available")].into();
         app.rds_state.instances.filter = "CAFÉ".to_string();
         assert_eq!(filtered_instances(&app).len(), 1);
     }

@@ -240,14 +240,18 @@ pub fn filtered_queues<'a>(queues: &'a [Queue], filter: &str) -> Vec<&'a Queue> 
 
 /// The queue list as shown: prefix filter, then the chosen order.
 pub fn visible_queues(app: &App) -> Vec<&Queue> {
-    let mut rows = filtered_queues(&app.sqs_state.queues.items, &app.sqs_state.queues.filter);
-    app.sqs_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.sqs_visible_column_ids,
-        |row, id| crate::sort::cell(SqsColumn::from_id(id), row),
-    );
-    rows
+    let order = app
+        .sqs_state
+        .sort
+        .order(default_sort(), &app.sqs_visible_column_ids);
+    let table = &app.sqs_state.queues;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filtered_queues(items, &table.filter);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(SqsColumn::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub fn filtered_lambda_triggers(app: &App) -> Vec<&LambdaTrigger> {
@@ -306,7 +310,7 @@ pub fn filtered_eventbridge_pipes(app: &App) -> Vec<&EventBridgePipe> {
 /// open; the tab read is `crate::sqs::inventory`.
 pub async fn load_sqs_queues(app: &mut App, prefix: &str) -> anyhow::Result<()> {
     let queues = app.aws.sqs_client.list_queues(prefix).await?;
-    app.sqs_state.queues.items = queue_rows(queues);
+    app.sqs_state.queues.items = queue_rows(queues).into();
     Ok(())
 }
 
@@ -1970,7 +1974,8 @@ mod tests {
                 key: "app".to_string(),
                 value: "api".to_string(),
             },
-        ];
+        ]
+        .into();
 
         let mut sorted = state.tags.items.clone();
         sorted.sort_by(|a, b| a.value.cmp(&b.value));
@@ -2010,7 +2015,8 @@ mod tests {
                 key: "Team".to_string(),
                 value: "backend".to_string(),
             },
-        ];
+        ]
+        .into();
         assert_eq!(state.tags.items.len(), 2);
         assert_eq!(state.tags.selected, 0);
         assert_eq!(state.tags.filter, "");

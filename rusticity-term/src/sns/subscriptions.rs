@@ -232,7 +232,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.table.loading = false;
         match result {
             Ok(rows) => {
-                state.table.items = rows;
+                state.table.items = rows.into();
                 state.error = None;
                 state.table.reset();
             }

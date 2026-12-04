@@ -91,7 +91,7 @@ fn detail() -> LambdaFunctionDetail {
 fn entering() -> App {
     let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
     push_tab(&mut app);
-    app.lambda_state.table.items = vec![function("fn-a")];
+    app.lambda_state.table.items = vec![function("fn-a")].into();
     crate::lambda::inventory::mark_loaded(&mut app);
     app.handle_action(Action::Select);
     assert_eq!(app.lambda_state.current_function.as_deref(), Some("fn-a"));
@@ -205,7 +205,7 @@ async fn versions_tab_clears_old_rows_reads_in_the_background_and_fills_the_tabl
         "the Code tab owns no table read"
     );
     assert!(app.lambda_state.load_status().is_ready());
-    app.lambda_state.version_table.items = vec![version("old")];
+    app.lambda_state.version_table.items = vec![version("old")].into();
     tab_to(&mut app, DetailTab::Versions);
     assert!(app.lambda_state.version_table.items.is_empty());
     assert!(loading(&app));
@@ -234,7 +234,7 @@ async fn failure_shows_its_error_and_refresh_reads_again_with_no_rows() {
     assert_eq!(app.lambda_state.load_status(), ReadStatus::Failed);
     assert!(screen(&app).contains("AccessDeniedException"));
 
-    app.lambda_state.alias_table.items = vec![alias("stale", "1")];
+    app.lambda_state.alias_table.items = vec![alias("stale", "1")].into();
     app.handle_action(Action::Refresh);
     assert!(loading(&app));
     assert!(app.lambda_state.alias_table.items.is_empty());

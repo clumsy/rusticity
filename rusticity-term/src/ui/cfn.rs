@@ -374,7 +374,16 @@ pub fn filtered_change_sets(app: &App) -> Vec<&StackChangeSet> {
 }
 
 pub fn filtered_cloudformation_stacks(app: &App) -> Vec<&CfnStack> {
-    let items = &app.cfn_state.table.items;
+    let state = &app.cfn_state;
+    let order = state
+        .sort
+        .order(default_sort(), &app.cfn_visible_column_ids);
+    let status = std::mem::discriminant(&state.status_filter);
+    let key = crate::table::order_key((&state.table.filter, status, state.view_nested, order));
+    state.table.ordered(key, |items| ordered_stacks(app, items))
+}
+
+fn ordered_stacks<'a>(app: &App, items: &'a [CfnStack]) -> Vec<&'a CfnStack> {
     let filter = crate::common::TextFilter::new(&app.cfn_state.table.filter);
     let status_filter = &app.cfn_state.status_filter;
 
@@ -1250,7 +1259,8 @@ mod tests {
             ("Environment".to_string(), "Production".to_string()),
             ("Application".to_string(), "WebApp".to_string()),
             ("Owner".to_string(), "TeamA".to_string()),
-        ];
+        ]
+        .into();
 
         // No filter
         app.cfn_state.tags.filter = String::new();
@@ -2278,7 +2288,8 @@ mod parameter_tests {
                 value: "Value2".to_string(),
                 resolved_value: "Resolved2".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.parameters.filter = String::new();
 
         let filtered = filtered_parameters(&app);
@@ -2299,7 +2310,8 @@ mod parameter_tests {
                 value: "t2.micro".to_string(),
                 resolved_value: "t2.micro".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.parameters.filter = "database".to_string();
 
         let filtered = filtered_parameters(&app);
@@ -2321,7 +2333,8 @@ mod parameter_tests {
                 value: "staging".to_string(),
                 resolved_value: "staging".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.parameters.filter = "prod".to_string();
 
         let filtered = filtered_parameters(&app);
@@ -2349,7 +2362,8 @@ mod parameter_tests {
             key: "Param1".to_string(),
             value: "Value1".to_string(),
             resolved_value: "Resolved1".to_string(),
-        }];
+        }]
+        .into();
 
         assert_eq!(app.cfn_state.parameters.expanded_item, None);
 
@@ -2388,7 +2402,8 @@ mod output_tests {
                 description: "Desc2".to_string(),
                 export_name: "Export2".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.outputs.filter = String::new();
 
         let filtered = filtered_outputs(&app);
@@ -2411,7 +2426,8 @@ mod output_tests {
                 description: "S3 bucket".to_string(),
                 export_name: "MyBucket".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.outputs.filter = "api".to_string();
 
         let filtered = filtered_outputs(&app);
@@ -2435,7 +2451,8 @@ mod output_tests {
                 description: "S3 bucket".to_string(),
                 export_name: "MyBucket".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.outputs.filter = "my-bucket".to_string();
 
         let filtered = filtered_outputs(&app);
@@ -2462,7 +2479,8 @@ mod output_tests {
             value: "Value1".to_string(),
             description: "Desc1".to_string(),
             export_name: "Export1".to_string(),
-        }];
+        }]
+        .into();
 
         assert_eq!(app.cfn_state.outputs.expanded_item, None);
 
@@ -2538,7 +2556,8 @@ mod resource_tests {
                 module_info: String::new(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.resources.filter = String::new();
 
         let filtered: Vec<&StackResource> = if app.cfn_state.resources.filter.is_empty() {
@@ -2578,7 +2597,8 @@ mod resource_tests {
                 module_info: String::new(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.resources.filter = "bucket".to_string();
 
         let filtered: Vec<&StackResource> = app
@@ -2616,7 +2636,8 @@ mod resource_tests {
                 module_info: String::new(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.resources.filter = "lambda".to_string();
 
         let filtered: Vec<&StackResource> = app
@@ -2654,7 +2675,8 @@ mod resource_tests {
                 module_info: String::new(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // Resources should be sorted by logical_id in the API response
         // but let's verify the order
@@ -2672,7 +2694,8 @@ mod resource_tests {
             status: "CREATE_COMPLETE".to_string(),
             module_info: String::new(),
             last_updated: String::new(),
-        }];
+        }]
+        .into();
 
         assert_eq!(app.cfn_state.resources.expanded_item, None);
 
@@ -2728,7 +2751,8 @@ mod resource_tests {
                 module_info: "ParentModule".to_string(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // Initially not expanded
         assert!(!app.cfn_state.expanded_items.contains("ParentModule"));
@@ -2768,7 +2792,8 @@ mod resource_tests {
                 module_info: String::new(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.cfn_state.resources.selected, 0);
 
@@ -2802,7 +2827,8 @@ mod resource_tests {
                 module_info: String::new(),
                 last_updated: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // No filter
         app.cfn_state.resources.filter = String::new();
@@ -2997,7 +3023,8 @@ mod events_tests {
             let mut e = make_event("DELETE_IN_PROGRESS");
             e.logical_id = "OtherResource".to_string();
             e
-        }];
+        }]
+        .into();
         app.cfn_state.events.filter = "MyBucket".to_string();
 
         let filtered = filtered_events(&app);
@@ -3033,7 +3060,7 @@ mod events_tests {
         app.service_selected = true;
         app.cfn_state.current_stack = Some("my-stack".to_string());
         app.cfn_state.detail_tab = DetailTab::Events;
-        app.cfn_state.events.items = vec![make_event("CREATE_COMPLETE")];
+        app.cfn_state.events.items = vec![make_event("CREATE_COMPLETE")].into();
         app.cfn_state.events.selected = 0;
 
         assert_eq!(app.cfn_state.events.expanded_item, None, "starts collapsed");

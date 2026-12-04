@@ -1265,7 +1265,8 @@ mod dynamodb_hint_tests {
             name: "orders".into(),
             partition_key: "pk (S)".into(),
             ..Default::default()
-        }];
+        }]
+        .into();
         app.dynamodb_state.items_context = context(&app);
         app.dynamodb_state.items_cursor = Some(
             [("pk".into(), AttributeValue::S("next".into()))]

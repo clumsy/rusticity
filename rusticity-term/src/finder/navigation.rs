@@ -233,7 +233,7 @@ fn open_log_group(
     let mut state = ui::cw::logs::CloudWatchLogGroupsState::new();
     state.log_groups.page_size = page_size;
     state.stream_page_size = stream_page_size;
-    state.log_groups.items = vec![group];
+    state.log_groups.items = vec![group].into();
     state.log_groups.filter.clear();
     state.exact_match = true;
     start_resource_view(app, ResourceKind::LogGroup, target);
@@ -330,7 +330,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::Bucket => {
             app.s3_state = ui::s3::State::new();
             let config = app.aws.config.clone();
-            app.s3_state.buckets.items = crate::s3::inventory::fetch(config).await?;
+            app.s3_state.buckets.items = crate::s3::inventory::fetch(config).await?.into();
             crate::s3::inventory::mark_loaded(app);
             focus!(app.s3_state.buckets, name);
             app.s3_state.current_bucket = Some(resource.id.clone());
@@ -593,7 +593,8 @@ mod log_group_navigation_tests {
                 id: "api-b-suffix".into(),
                 name: "same name".into(),
             },
-        ];
+        ]
+        .into();
         table.filter = "same name".into();
         let source = table.clone();
         isolate_resource(&mut table, "api-b", |row| &row.id).unwrap();
@@ -604,7 +605,8 @@ mod log_group_navigation_tests {
         assert_eq!(source.filter, "same name");
         assert_eq!(source.items.len(), 3);
         assert!(isolate_resource(&mut table, "missing", |row| &row.id).is_err());
-        table.items.push(table.items[0].clone());
+        let first = table.items[0].clone();
+        table.items.push(first);
         assert!(isolate_resource(&mut table, "api-b", |row| &row.id).is_err());
     }
 
@@ -662,7 +664,7 @@ mod log_group_navigation_tests {
             title: Service::CloudWatchLogGroups.name().into(),
             breadcrumb: Service::CloudWatchLogGroups.name().into(),
         });
-        app.log_groups_state.log_groups.items = vec![group("old")];
+        app.log_groups_state.log_groups.items = vec![group("old")].into();
         crate::tab_runtime::sync_active(&mut app);
         open_log_group(&mut app, "new", Ok(Some(group("new"))), None).unwrap();
         assert_eq!(app.log_groups_state.log_groups.items[0].name, "new");
@@ -683,7 +685,7 @@ mod log_group_navigation_tests {
             app.current_service = Service::LambdaFunctions;
             app.service_selected = true;
             app.mode = Mode::ResourceFinder;
-            app.log_groups_state.log_groups.items = vec![group("old")];
+            app.log_groups_state.log_groups.items = vec![group("old")].into();
             app.log_groups_state.log_groups.filter = "old-filter".into();
             app.page_input = "2".into();
             let tabs = app.tabs.len();

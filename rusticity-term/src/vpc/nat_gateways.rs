@@ -167,8 +167,8 @@ impl page::Page for Tables {
     }
 
     fn fill(&mut self, d: &NatGatewayDetail) {
-        self.addresses.rows.items = d.secondary.clone();
-        self.tags.rows.items = crate::elb::tag_rows(&d.tags);
+        self.addresses.rows.items = d.secondary.clone().into();
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     fn table(&self) -> &dyn AnyTable {

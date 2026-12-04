@@ -84,7 +84,7 @@ fn ctrl_y_has_its_own_action_and_does_not_type_into_filters() {
 #[test]
 fn sns_table_copies_list_command_independent_of_highlighted_row() {
     let mut app = app(Service::SnsTopics);
-    app.sns_state.topics.items = vec![topic("other"), topic("chosen")];
+    app.sns_state.topics.items = vec![topic("other"), topic("chosen")].into();
     app.sns_state.topics.filter = "CHOSEN".into();
     let before = app.sns_state.topics.items.clone();
     let text = copy(&mut app);
@@ -158,7 +158,8 @@ fn ecr_image_list_and_open_detail_use_immutable_digest_and_intercept_service_act
     app.ecr_state.images.items = vec![
         image("ignore", "sha256:other"),
         image("chosen", "sha256:correct"),
-    ];
+    ]
+    .into();
     app.ecr_state.images.filter = "chosen".into();
     let list = copy(&mut app);
     assert!(list.starts_with("aws ecr describe-images "));
@@ -194,7 +195,8 @@ fn s3_objects_table_lists_prefix_independent_of_file_or_folder_selection() {
         name: "bucket".into(),
         region: "eu-west-1".into(),
         creation_date: String::new(),
-    }];
+    }]
+    .into();
     app.s3_state.objects = vec![crate::s3::Object {
         key: "file://literal's $(text)".into(),
         is_prefix: false,
@@ -226,7 +228,8 @@ fn api_protocol_comes_from_selected_or_open_api() {
         endpoint_configuration: String::new(),
         disable_execute_api_endpoint: false,
         status: String::new(),
-    }];
+    }]
+    .into();
     assert!(invocation(&app).err().unwrap().contains("combines REST"));
     app.apig_state.current_api = Some(app.apig_state.list.rows.items[0].clone());
     assert!(copy(&mut app).starts_with("aws apigatewayv2 get-routes "));
@@ -240,7 +243,7 @@ fn api_protocol_comes_from_selected_or_open_api() {
 #[test]
 fn current_profile_changes_are_reflected_and_foreign_finder_accounts_are_refused() {
     let mut app = app(Service::SnsTopics);
-    app.sns_state.topics.items = vec![topic("chosen")];
+    app.sns_state.topics.items = vec![topic("chosen")].into();
     assert!(copy(&mut app).contains("--profile='beta'"));
     app.aws.profile = "different".into();
     assert!(copy(&mut app).contains("--profile='different'"));
@@ -349,7 +352,8 @@ fn sfn_inventory_cli_ignores_selection_and_express_type_until_entered() {
         arn: "arn:aws:states:us-east-1:123456789012:stateMachine:fast".into(),
         machine_type: "EXPRESS".into(),
         creation_date: String::new(),
-    }];
+    }]
+    .into();
     let base = copy(&mut app);
     assert!(base.starts_with("aws stepfunctions list-state-machines "));
     app.stepfunctions_state.machines.selected = usize::MAX;
@@ -391,7 +395,7 @@ fn sqs_nested_table_commands_use_entered_url_not_highlighted_row() {
         policy: String::new(),
     };
     app.sqs_state.current_queue = Some(queue.url.clone());
-    app.sqs_state.queues.items = vec![queue];
+    app.sqs_state.queues.items = vec![queue].into();
     app.sqs_state.queues.selected = usize::MAX;
     app.sqs_state.detail_tab = QueueDetailTab::Tagging;
     let invocation = invocation(&app).unwrap();

@@ -64,13 +64,19 @@ impl State {
     }
 }
 pub fn filtered_topics(app: &App) -> Vec<&SnsTopic> {
-    let mut rows = filter_by_fields(
-        &app.sns_state.topics.items,
-        &app.sns_state.topics.filter,
-        |topic| [&topic.name, &topic.arn, &topic.topic_type],
-    );
-    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     let state = &app.sns_state;
+    let order = state.sort.order(default_sort(), &state.visible_column_ids);
+    let key = crate::table::order_key((&state.topics.filter, order));
+    state
+        .topics
+        .ordered(key, |items| ordered_topics(state, items))
+}
+
+fn ordered_topics<'a>(state: &State, items: &'a [SnsTopic]) -> Vec<&'a SnsTopic> {
+    let mut rows = filter_by_fields(items, &state.topics.filter, |topic| {
+        [&topic.name, &topic.arn, &topic.topic_type]
+    });
+    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     state.sort.apply(
         &mut rows,
         default_sort(),
@@ -172,7 +178,8 @@ mod filter_tests {
         app.sns_state.topics.items = vec![
             topic("zeta", "arn:aws:sns:us-east-1:1:zeta", "Standard"),
             topic("alpha", "arn:aws:sns:us-east-1:1:alpha", "FIFO"),
-        ];
+        ]
+        .into();
 
         // Type match (case-insensitive).
         app.sns_state.topics.filter = "fifo".to_string();
@@ -192,7 +199,7 @@ mod filter_tests {
     #[test]
     fn empty_filter_returns_all_and_whitespace_is_significant() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.sns_state.topics.items = vec![topic("alpha", "arn:1", "Standard")];
+        app.sns_state.topics.items = vec![topic("alpha", "arn:1", "Standard")].into();
 
         app.sns_state.topics.filter = String::new();
         assert_eq!(filtered_topics(&app).len(), 1);

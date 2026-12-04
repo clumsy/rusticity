@@ -63,20 +63,27 @@ impl State {
 }
 
 pub fn filtered_machines(app: &App) -> Vec<&StateMachineMetadata> {
-    let mut rows = filter_by_fields(
-        &app.stepfunctions_state.machines.items,
-        &app.stepfunctions_state.machines.filter,
-        |machine| {
-            [
-                &machine.name,
-                &machine.arn,
-                &machine.machine_type,
-                &machine.creation_date,
-            ]
-        },
-    );
-    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     let state = &app.stepfunctions_state;
+    let order = state.sort.order(default_sort(), &state.visible_column_ids);
+    let key = crate::table::order_key((&state.machines.filter, order));
+    state
+        .machines
+        .ordered(key, |items| ordered_machines(state, items))
+}
+
+fn ordered_machines<'a>(
+    state: &State,
+    items: &'a [StateMachineMetadata],
+) -> Vec<&'a StateMachineMetadata> {
+    let mut rows = filter_by_fields(items, &state.machines.filter, |machine| {
+        [
+            &machine.name,
+            &machine.arn,
+            &machine.machine_type,
+            &machine.creation_date,
+        ]
+    });
+    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     state.sort.apply(
         &mut rows,
         default_sort(),
@@ -191,7 +198,8 @@ mod filter_tests {
                 "EXPRESS",
                 "2024-02-02T00:00:00Z",
             ),
-        ];
+        ]
+        .into();
 
         // Type match (case-insensitive).
         app.stepfunctions_state.machines.filter = "express".to_string();
@@ -216,7 +224,8 @@ mod filter_tests {
             "arn:1",
             "STANDARD",
             "2024-01-01T00:00:00Z",
-        )];
+        )]
+        .into();
 
         app.stepfunctions_state.machines.filter = String::new();
         assert_eq!(filtered_machines(&app).len(), 1);

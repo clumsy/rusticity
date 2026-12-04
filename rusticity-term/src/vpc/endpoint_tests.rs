@@ -45,7 +45,8 @@ fn app() -> App {
             "Available",
         ),
         endpoint("vpce-c", "old", "Interface", "", "Rejected"),
-    ];
+    ]
+    .into();
     endpoints::mark_loaded(&mut app);
     app
 }

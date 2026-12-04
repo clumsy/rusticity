@@ -49,7 +49,7 @@ fn push_tab(app: &mut App, service: Service) -> TabId {
 fn app() -> App {
     let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
     push_tab(&mut app, Service::S3Buckets);
-    app.s3_state.buckets.items = vec![bucket("b0", "eu-west-1"), bucket("b1", "eu-west-1")];
+    app.s3_state.buckets.items = vec![bucket("b0", "eu-west-1"), bucket("b1", "eu-west-1")].into();
     app.s3_state.bucket_visible_rows.set(20);
     crate::s3::inventory::mark_loaded(&mut app);
     app
@@ -270,7 +270,8 @@ async fn the_objects_table_has_its_own_read_time_and_the_bucket_list_keeps_its_o
 #[test]
 fn refreshing_the_bucket_list_keeps_its_columns_and_title_in_place() {
     let mut app = app();
-    app.s3_state.buckets.items = vec![bucket("a-bucket-with-a-rather-long-name", "eu-west-1")];
+    app.s3_state.buckets.items =
+        vec![bucket("a-bucket-with-a-rather-long-name", "eu-west-1")].into();
     crate::s3::inventory::mark_loaded(&mut app);
     let headers = |app: &App| {
         let rows = screen(app);

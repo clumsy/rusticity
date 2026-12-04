@@ -27,7 +27,8 @@ fn entered(policy: &str) -> App {
         url: URL.into(),
         policy: policy.into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     crate::sqs::inventory::mark_loaded(&mut app);
     app.handle_action(Action::Select);
     assert_eq!(app.sqs_state.current_queue.as_deref(), Some(URL));

@@ -77,7 +77,7 @@ fn core_keys_map_to_ui_keys_field_for_field() {
 #[test]
 fn request_clears_rows_resets_selection_drops_error_and_only_queues() {
     let mut app = app();
-    app.kms_state.keys.items = vec![ui_key("stale", "alias/stale")];
+    app.kms_state.keys.items = vec![ui_key("stale", "alias/stale")].into();
     app.kms_state.keys.selected = 3;
     app.kms_state.inventory_error = Some("old".into());
 
@@ -116,7 +116,7 @@ async fn successfully_empty_inventory_is_ready_and_seeded_rows_render() {
     assert!(read_status(&app).is_ready());
 
     app.kms_state.inventory.reset();
-    app.kms_state.keys.items = vec![ui_key("seeded", "alias/seeded")];
+    app.kms_state.keys.items = vec![ui_key("seeded", "alias/seeded")].into();
     assert!(app.kms_state.load_status().is_ready());
     app.kms_state.keys.items.clear();
     assert_eq!(app.kms_state.load_status(), ReadStatus::Idle);
@@ -125,7 +125,7 @@ async fn successfully_empty_inventory_is_ready_and_seeded_rows_render() {
 #[tokio::test]
 async fn error_clears_stale_rows_records_inline_message_and_never_opens_modal() {
     let mut app = app();
-    app.kms_state.keys.items = vec![ui_key("stale", "alias/stale")];
+    app.kms_state.keys.items = vec![ui_key("stale", "alias/stale")].into();
     assert!(finish(&mut app, Err("AccessDenied: kms:ListKeys\u{1b}".into())).await);
     assert!(app.kms_state.keys.items.is_empty());
     assert!(!app.kms_state.keys.loading);

@@ -301,18 +301,17 @@ impl State {
 }
 
 pub fn filtered_dynamodb_tables(app: &App) -> Vec<&DdbTable> {
-    let mut rows = filter_by_fields(
-        &app.dynamodb_state.tables.items,
-        &app.dynamodb_state.tables.filter,
-        |t| [&t.name, &t.status, &t.partition_key],
-    );
-    app.dynamodb_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.dynamodb_visible_column_ids,
-        |row, id| crate::sort::cell(crate::dynamodb::table::Column::from_id(id), row),
-    );
-    rows
+    let tables = &app.dynamodb_state.tables;
+    let order = (app.dynamodb_state.sort).order(default_sort(), &app.dynamodb_visible_column_ids);
+    tables.ordered(crate::table::order_key((&tables.filter, order)), |items| {
+        let mut rows = filter_by_fields(items, &tables.filter, |t| {
+            [&t.name, &t.status, &t.partition_key]
+        });
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::dynamodb::table::Column::from_id(id), row)
+        });
+        rows
+    })
 }
 
 /// The table currently open in the detail view.
@@ -1615,7 +1614,8 @@ mod tests {
         app.dynamodb_state.tables.items = vec![
             make_table("orders", "order_id (S)"),
             make_table("users", "user_id (S)"),
-        ];
+        ]
+        .into();
 
         app.dynamodb_state.tables.filter = "ord".to_string();
         assert_eq!(filtered_dynamodb_tables(&app).len(), 1);
@@ -1738,7 +1738,7 @@ mod tests {
     #[test]
     fn test_current_table_lookup() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.dynamodb_state.tables.items = vec![make_table("orders", "pk (S)")];
+        app.dynamodb_state.tables.items = vec![make_table("orders", "pk (S)")].into();
         assert!(current_table(&app).is_none());
         app.dynamodb_state.current_table = Some("orders".to_string());
         assert_eq!(current_table(&app).map(|t| t.name.as_str()), Some("orders"));
@@ -1776,7 +1776,7 @@ mod tests {
             projection: "KEYS_ONLY".to_string(),
             ..Default::default()
         }];
-        app.dynamodb_state.tables.items = vec![t];
+        app.dynamodb_state.tables.items = vec![t].into();
         app
     }
 
@@ -1906,7 +1906,8 @@ mod tests {
         app.dynamodb_state.tags_table.items = vec![
             ("Name".to_string(), "rusticity-test".to_string()),
             ("Owner".to_string(), "azzhipa".to_string()),
-        ];
+        ]
+        .into();
         let content = render_to_string(&app, 200, 40);
         assert!(content.contains("Tags (2)"));
         assert!(content.contains("rusticity-test"));
@@ -2214,7 +2215,7 @@ mod tests {
             .insert("created_at".to_string(), "1".to_string());
         item.attributes
             .insert("status".to_string(), "SHIPPED".to_string());
-        app.dynamodb_state.items.items = vec![item];
+        app.dynamodb_state.items.items = vec![item].into();
 
         let content = render_to_string(&app, 200, 40);
         // The pane title is the table name on its own.
@@ -2241,7 +2242,8 @@ mod tests {
         app.dynamodb_state.items.items = vec![
             item_with(&[("status", "SHIPPED"), ("order_id", "o1")]),
             item_with(&[("amount", "12"), ("created_at", "1"), ("order_id", "o2")]),
-        ];
+        ]
+        .into();
 
         let t = current_table(&app).unwrap();
         // Partition key, then sort key, then the rest alphabetically — and the
@@ -2261,7 +2263,8 @@ mod tests {
             ("order_id", "o1"),
             ("created_at", "1"),
             ("status", "SHIPPED"),
-        ])];
+        ])]
+        .into();
 
         // Four attributes: the two keys plus status (created_at is the sort key).
         assert_eq!(crate::dynamodb::actions::column_count(&app), 3);
@@ -2287,7 +2290,8 @@ mod tests {
             ("order_id", "o1"),
             ("created_at", "1"),
             ("status", "SHIPPED"),
-        ])];
+        ])]
+        .into();
         let names = |app: &App| item_visible_column_names(current_table(app).unwrap(), app);
         assert_eq!(names(&app), vec!["order_id", "created_at", "status"]);
 
@@ -2320,7 +2324,7 @@ mod tests {
         let mut app = app_with_table();
         app.dynamodb_state.current_table = Some("orders".to_string());
         app.dynamodb_state.detail_tab = DetailTab::Items;
-        app.dynamodb_state.items.items = vec![item_with(&[("order_id", "o1")])];
+        app.dynamodb_state.items.items = vec![item_with(&[("order_id", "o1")])].into();
 
         // 2 columns (partition + sort key) -> page size radios at 5..=8.
         assert_eq!(crate::dynamodb::actions::column_count(&app), 2);
@@ -2426,7 +2430,8 @@ mod tests {
         app.dynamodb_state.tables.items = vec![
             make_table("zeta", "pk_z (S)"),
             make_table("alpha", "pk_a (S)"),
-        ];
+        ]
+        .into();
         app.dynamodb_state.tables.items[1].status = "CREATING".to_string();
 
         // Partition-key match.
@@ -2453,7 +2458,7 @@ mod tests {
     #[test]
     fn tables_filter_is_unicode_case_insensitive_and_does_not_trim() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.dynamodb_state.tables.items = vec![make_table("café-orders", "id (S)")];
+        app.dynamodb_state.tables.items = vec![make_table("café-orders", "id (S)")].into();
         app.dynamodb_state.tables.filter = "CAFÉ".to_string();
         assert_eq!(filtered_dynamodb_tables(&app).len(), 1);
         // Whitespace is significant.
@@ -2469,7 +2474,8 @@ mod tests {
         app.dynamodb_state.items.items = vec![
             item_with(&[("order_id", "A-1"), ("status", "SHIPPED")]),
             item_with(&[("order_id", "B-2"), ("region", "us-east-1")]),
-        ];
+        ]
+        .into();
 
         // Value match (case-insensitive).
         app.dynamodb_state.item_filter = "shipped".into();
@@ -2491,7 +2497,8 @@ mod tests {
         app.dynamodb_state.items.items = vec![
             item_with(&[("order_id", "A-1")]),
             item_with(&[("order_id", "B-2")]),
-        ];
+        ]
+        .into();
 
         // Scan + empty filter → every row.
         app.dynamodb_state.item_operation = ItemOperation::Scan;

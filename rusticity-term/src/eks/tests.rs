@@ -51,7 +51,8 @@ fn app() -> App {
             }),
             ..cluster("batch", "UPDATING", "1.29")
         },
-    ];
+    ]
+    .into();
     mark_loaded(&mut app);
     app
 }
@@ -289,7 +290,7 @@ fn a_refresh_keeps_the_title_headers_read_time_and_version_in_place() {
         breadcrumb: "EKS › Clusters".into(),
     });
     crate::tab_runtime::sync_active(&mut app);
-    app.eks_state.list.rows.items = vec![cluster("web", "ACTIVE", "1.31")];
+    app.eks_state.list.rows.items = vec![cluster("web", "ACTIVE", "1.31")].into();
     mark_loaded(&mut app);
     let line = |text: &str, needle: &str| {
         text.lines()

@@ -169,10 +169,10 @@ impl page::Page for Tables {
     }
 
     fn fill(&mut self, d: &NetworkAclDetail) {
-        self.inbound.rows.items = d.inbound.clone();
-        self.outbound.rows.items = d.outbound.clone();
-        self.subnets.rows.items = d.subnets.clone().unwrap_or_default();
-        self.tags.rows.items = crate::elb::tag_rows(&d.tags);
+        self.inbound.rows.items = d.inbound.clone().into();
+        self.outbound.rows.items = d.outbound.clone().into();
+        self.subnets.rows.items = d.subnets.clone().unwrap_or_default().into();
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     fn table(&self) -> &dyn AnyTable {

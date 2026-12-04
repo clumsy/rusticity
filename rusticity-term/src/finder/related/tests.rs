@@ -49,7 +49,8 @@ fn lambda_application_without_stack_id_returns_none() {
         description: String::new(),
         status: String::new(),
         last_modified: String::new(),
-    }];
+    }]
+    .into();
     app.lambda_application_state.table.selected = 0;
     assert_eq!(selected(&app), None);
 }
@@ -61,7 +62,7 @@ fn service_not_selected_returns_none() {
     let mut app = App::new_without_client("test".into(), Some("us-east-2".into()));
     app.current_service = Service::SqsQueues;
     app.service_selected = false;
-    app.sqs_state.queues.items = vec![sqs_queue("test")];
+    app.sqs_state.queues.items = vec![sqs_queue("test")].into();
     assert_eq!(selected(&app), None);
 }
 
@@ -74,7 +75,8 @@ fn sqs_filtered_selection_not_raw_index() {
         sqs_queue("alpha-queue"),
         sqs_queue("beta-queue"),
         sqs_queue("gamma-queue"),
-    ];
+    ]
+    .into();
     // SQS filter uses starts_with, so "beta" narrows to [beta-queue]
     app.sqs_state.queues.filter = "beta".into();
     app.sqs_state.queues.selected = 0;
@@ -89,7 +91,7 @@ fn sqs_filtered_selection_not_raw_index() {
 #[test]
 fn sqs_detail_parent_takes_precedence() {
     let mut app = app_for(Service::SqsQueues);
-    app.sqs_state.queues.items = vec![sqs_queue("alpha-queue"), sqs_queue("beta-queue")];
+    app.sqs_state.queues.items = vec![sqs_queue("alpha-queue"), sqs_queue("beta-queue")].into();
     app.sqs_state.current_queue = Some("alpha-queue".into());
     app.sqs_state.queues.selected = 1;
 
@@ -106,7 +108,7 @@ fn sqs_empty_inventory_returns_none() {
 #[test]
 fn sqs_stale_selected_returns_none() {
     let mut app = app_for(Service::SqsQueues);
-    app.sqs_state.queues.items = vec![sqs_queue("only-queue")];
+    app.sqs_state.queues.items = vec![sqs_queue("only-queue")].into();
     app.sqs_state.queues.selected = 5;
     assert_eq!(selected(&app), None);
 }
@@ -120,7 +122,8 @@ fn lambda_filtered_selection_not_raw_index() {
         lambda_function("alpha-fn", "arn:aws:lambda:us-east-2:123:function:alpha-fn"),
         lambda_function("beta-fn", "arn:aws:lambda:us-east-2:123:function:beta-fn"),
         lambda_function("gamma-fn", "arn:aws:lambda:us-east-2:123:function:gamma-fn"),
-    ];
+    ]
+    .into();
     app.lambda_state.table.filter = "beta".into();
     app.lambda_state.table.selected = 0;
 
@@ -155,7 +158,8 @@ fn lambda_detail_parent_takes_precedence() {
     app.lambda_state.table.items = vec![
         lambda_function("alpha-fn", "arn:aws:lambda:us-east-2:123:function:alpha-fn"),
         lambda_function("beta-fn", "arn:aws:lambda:us-east-2:123:function:beta-fn"),
-    ];
+    ]
+    .into();
     app.lambda_state.current_function = Some("alpha-fn".into());
     app.lambda_state.table.selected = 1;
 
@@ -236,7 +240,8 @@ fn ec2_filtered_selection_not_raw_index() {
         ec2_instance("i-aaa", "web-server"),
         ec2_instance("i-bbb", "db-server"),
         ec2_instance("i-ccc", "cache-server"),
-    ];
+    ]
+    .into();
     app.ec2_state.table.filter = "db".into();
     app.ec2_state.table.selected = 0;
 
@@ -253,7 +258,8 @@ fn ec2_detail_parent_takes_precedence() {
     app.ec2_state.table.items = vec![
         ec2_instance("i-aaa", "web-server"),
         ec2_instance("i-bbb", "db-server"),
-    ];
+    ]
+    .into();
     app.ec2_state.current_instance = Some("i-aaa".into());
     app.ec2_state.table.selected = 1;
 
@@ -270,7 +276,7 @@ fn ec2_empty_inventory_returns_none() {
 #[test]
 fn ec2_stale_selected_returns_none() {
     let mut app = app_for(Service::Ec2Instances);
-    app.ec2_state.table.items = vec![ec2_instance("i-aaa", "web-server")];
+    app.ec2_state.table.items = vec![ec2_instance("i-aaa", "web-server")].into();
     app.ec2_state.table.selected = 10;
     assert_eq!(selected(&app), None);
 }
@@ -285,7 +291,8 @@ fn dynamodb_arn_from_stored_data() {
         name: "orders".into(),
         table_arn: "arn:aws:dynamodb:us-east-2:123:table/orders".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.dynamodb_state.tables.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -309,7 +316,8 @@ fn dynamodb_detail_parent_takes_precedence() {
             table_arn: "arn:aws:dynamodb:us-east-2:123:table/products".into(),
             ..Default::default()
         },
-    ];
+    ]
+    .into();
     app.dynamodb_state.current_table = Some("orders".into());
     app.dynamodb_state.tables.selected = 1;
 
@@ -324,7 +332,8 @@ fn dynamodb_stale_selected_returns_none() {
     app.dynamodb_state.tables.items = vec![DdbTable {
         name: "orders".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.dynamodb_state.tables.selected = 5;
     assert_eq!(selected(&app), None);
 }
@@ -339,7 +348,8 @@ fn s3_bucket_name_and_region() {
         name: "my-bucket".into(),
         region: "us-west-2".into(),
         creation_date: String::new(),
-    }];
+    }]
+    .into();
     app.s3_state.selected_row = 0;
 
     let r = selected(&app).unwrap();
@@ -368,7 +378,8 @@ fn s3_filtered_selection_not_raw_index() {
             region: "us-east-1".into(),
             creation_date: String::new(),
         },
-    ];
+    ]
+    .into();
     // Filter narrows to [beta-bucket]; selected_row=0 should pick beta
     app.s3_state.buckets.filter = "beta".into();
     app.s3_state.selected_row = 0;
@@ -392,7 +403,8 @@ fn s3_detail_parent_takes_precedence() {
             region: "us-east-1".into(),
             creation_date: String::new(),
         },
-    ];
+    ]
+    .into();
     app.s3_state.current_bucket = Some("bucket-a".into());
     app.s3_state.selected_row = 1;
 
@@ -414,7 +426,8 @@ fn s3_stale_selected_row_returns_none() {
         name: "only".into(),
         region: "us-east-1".into(),
         creation_date: String::new(),
-    }];
+    }]
+    .into();
     app.s3_state.selected_row = 10;
     assert_eq!(selected(&app), None);
 }
@@ -429,7 +442,8 @@ fn cfn_stack_id_as_arn() {
         name: "my-stack".into(),
         stack_id: "arn:aws:cloudformation:us-east-2:123:stack/my-stack/abc123".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.cfn_state.table.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -456,7 +470,8 @@ fn apig_api_id_and_name() {
         protocol_type: String::new(),
         disable_execute_api_endpoint: false,
         status: String::new(),
-    }];
+    }]
+    .into();
     app.apig_state.list.rows.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -487,7 +502,8 @@ fn kms_arn_from_stored_data() {
         origin: String::new(),
         enabled: true,
         multi_region: false,
-    }];
+    }]
+    .into();
     app.kms_state.keys.selected = 0;
     app.kms_state.tab = crate::ui::kms::Tab::CustomerManaged;
 
@@ -505,7 +521,8 @@ fn efs_arn_from_stored_data() {
         "fs-12345",
         "my-efs",
         "arn:aws:elasticfilesystem:us-east-2:123:file-system/fs-12345",
-    )];
+    )]
+    .into();
     app.efs_state.file_systems.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -530,7 +547,8 @@ fn efs_detail_parent_takes_precedence() {
             "beta",
             "arn:aws:elasticfilesystem:us-east-2:123:file-system/fs-bbb",
         ),
-    ];
+    ]
+    .into();
     app.efs_state.current_file_system = Some("fs-aaa".into());
     app.efs_state.file_systems.selected = 1;
 
@@ -548,7 +566,8 @@ fn rds_arn_from_stored_data() {
         identifier: "db-prod-1".into(),
         arn: "arn:aws:rds:us-east-2:123:db:db-prod-1".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.rds_state.instances.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -563,7 +582,8 @@ fn rds_stale_selected_returns_none() {
     app.rds_state.instances.items = vec![RdsInstance {
         identifier: "db-prod-1".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.rds_state.instances.selected = 10;
     assert_eq!(selected(&app), None);
 }
@@ -579,7 +599,8 @@ fn vpc_arn_from_stored_data() {
         vpc_id: "vpc-12345".into(),
         arn: "arn:aws:ec2:us-east-2:123:vpc/vpc-12345".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.vpc_state.vpcs.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -592,7 +613,7 @@ fn vpc_arn_from_stored_data() {
 #[test]
 fn iam_users_global_region() {
     let mut app = app_for(Service::IamUsers);
-    app.iam_state.users.items = vec![iam_user("test-user")];
+    app.iam_state.users.items = vec![iam_user("test-user")].into();
     app.iam_state.users.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -604,7 +625,7 @@ fn iam_users_global_region() {
 #[test]
 fn iam_users_detail_parent_takes_precedence() {
     let mut app = app_for(Service::IamUsers);
-    app.iam_state.users.items = vec![iam_user("alice"), iam_user("bob")];
+    app.iam_state.users.items = vec![iam_user("alice"), iam_user("bob")].into();
     app.iam_state.current_user = Some("alice".into());
     app.iam_state.users.selected = 1;
 
@@ -619,7 +640,8 @@ fn iam_users_arn_from_stored_data() {
         let mut u = iam_user("test-user");
         u.arn = "arn:aws:iam::123:user/test-user".into();
         u
-    }];
+    }]
+    .into();
     app.iam_state.users.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -631,7 +653,7 @@ fn iam_users_arn_from_stored_data() {
 #[test]
 fn iam_roles_arn_from_stored_data() {
     let mut app = app_for(Service::IamRoles);
-    app.iam_state.roles.items = vec![iam_role("TestRole", "arn:aws:iam::123:role/TestRole")];
+    app.iam_state.roles.items = vec![iam_role("TestRole", "arn:aws:iam::123:role/TestRole")].into();
     app.iam_state.roles.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -646,7 +668,8 @@ fn iam_roles_detail_parent_takes_precedence() {
     app.iam_state.roles.items = vec![
         iam_role("RoleA", "arn:aws:iam::123:role/RoleA"),
         iam_role("RoleB", "arn:aws:iam::123:role/RoleB"),
-    ];
+    ]
+    .into();
     app.iam_state.current_role = Some("RoleA".into());
     app.iam_state.roles.selected = 1;
 
@@ -663,7 +686,8 @@ fn iam_groups_filtered_selection_not_raw_index() {
         iam_group("alpha-group"),
         iam_group("beta-group"),
         iam_group("gamma-group"),
-    ];
+    ]
+    .into();
     app.iam_state.groups.filter = "beta".into();
     app.iam_state.groups.selected = 0;
 
@@ -676,7 +700,7 @@ fn iam_groups_filtered_selection_not_raw_index() {
 #[test]
 fn iam_groups_detail_parent_takes_precedence() {
     let mut app = app_for(Service::IamUserGroups);
-    app.iam_state.groups.items = vec![iam_group("alpha-group"), iam_group("beta-group")];
+    app.iam_state.groups.items = vec![iam_group("alpha-group"), iam_group("beta-group")].into();
     app.iam_state.current_group = Some("alpha-group".into());
     app.iam_state.groups.selected = 1;
 
@@ -687,7 +711,7 @@ fn iam_groups_detail_parent_takes_precedence() {
 #[test]
 fn iam_groups_stale_selected_returns_none() {
     let mut app = app_for(Service::IamUserGroups);
-    app.iam_state.groups.items = vec![iam_group("only-group")];
+    app.iam_state.groups.items = vec![iam_group("only-group")].into();
     app.iam_state.groups.selected = 5;
     assert_eq!(selected(&app), None);
 }
@@ -702,7 +726,8 @@ fn alarm_name_selected() {
         name: "HighCPU".into(),
         state: "OK".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.alarms_state.table.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -725,7 +750,8 @@ fn alarm_detail_parent_takes_precedence() {
             state: "OK".into(),
             ..Default::default()
         },
-    ];
+    ]
+    .into();
     app.alarms_state.current_alarm = Some("AlarmA".into());
     app.alarms_state.table.selected = 1;
 
@@ -748,7 +774,8 @@ fn alarm_in_alarm_tab_filters_to_alarmed() {
             state: "ALARM".into(),
             ..Default::default()
         },
-    ];
+    ]
+    .into();
     // InAlarm tab: only "FiringAlarm" passes. selected=0 in filtered list.
     app.alarms_state.alarm_tab = crate::app::AlarmTab::InAlarm;
     app.alarms_state.table.selected = 0;
@@ -772,7 +799,8 @@ fn alarm_name_filter_narrows_selection() {
             state: "OK".into(),
             ..Default::default()
         },
-    ];
+    ]
+    .into();
     // Filter to "memory" narrows to [HighMemory]; selected=0 picks that.
     app.alarms_state.table.filter = "memory".into();
     app.alarms_state.table.selected = 0;
@@ -789,7 +817,8 @@ fn alarm_stale_selected_returns_none() {
         name: "Only".into(),
         state: "OK".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.alarms_state.table.selected = 5;
     assert_eq!(selected(&app), None);
 }
@@ -803,7 +832,8 @@ fn alarm_arn_from_stored_data() {
         state: "OK".into(),
         alarm_arn: "arn:aws:cloudwatch:us-east-2:123:alarm:HighCPU".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.alarms_state.table.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -818,7 +848,8 @@ fn log_group_arn_from_stored_data() {
     app.log_groups_state.log_groups.items = vec![log_group_with_arn(
         "/aws/lambda/my-fn",
         "arn:aws:logs:us-east-2:123:log-group:/aws/lambda/my-fn:*",
-    )];
+    )]
+    .into();
     app.log_groups_state.log_groups.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -837,7 +868,8 @@ fn log_group_detail_mode_uses_unfiltered_index() {
     app.log_groups_state.log_groups.items = vec![
         log_group_with_arn("alpha", "arn:aws:logs:us-east-2:123:log-group:alpha:*"),
         log_group_with_arn("beta", "arn:aws:logs:us-east-2:123:log-group:beta:*"),
-    ];
+    ]
+    .into();
     // Simulate entering detail on "beta" (index 1 in raw items).
     app.view_mode = ViewMode::Detail;
     app.log_groups_state.log_groups.filter = "alpha".into(); // would narrow to [alpha]
@@ -853,7 +885,8 @@ fn log_group_events_mode_uses_unfiltered_index() {
     app.log_groups_state.log_groups.items = vec![log_group_with_arn(
         "only-group",
         "arn:aws:logs:us-east-2:123:log-group:only-group:*",
-    )];
+    )]
+    .into();
     app.view_mode = ViewMode::Events;
     app.log_groups_state.log_groups.selected = 0;
 
@@ -864,7 +897,7 @@ fn log_group_events_mode_uses_unfiltered_index() {
 #[test]
 fn log_group_list_mode_uses_filtered_index() {
     let mut app = app_for(Service::CloudWatchLogGroups);
-    app.log_groups_state.log_groups.items = vec![log_group("alpha"), log_group("beta")];
+    app.log_groups_state.log_groups.items = vec![log_group("alpha"), log_group("beta")].into();
     app.view_mode = ViewMode::List;
     app.log_groups_state.log_groups.filter = "beta".into();
     app.log_groups_state.log_groups.selected = 0;
@@ -876,7 +909,7 @@ fn log_group_list_mode_uses_filtered_index() {
 #[test]
 fn log_group_stale_selected_returns_none() {
     let mut app = app_for(Service::CloudWatchLogGroups);
-    app.log_groups_state.log_groups.items = vec![log_group("only")];
+    app.log_groups_state.log_groups.items = vec![log_group("only")].into();
     app.log_groups_state.log_groups.selected = 10;
     assert_eq!(selected(&app), None);
 }
@@ -893,7 +926,8 @@ fn lambda_application_with_stack_id() {
         description: String::new(),
         status: String::new(),
         last_modified: String::new(),
-    }];
+    }]
+    .into();
     app.lambda_application_state.table.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -912,7 +946,7 @@ fn region_is_scoped_from_config() {
     let mut app = App::new_without_client("test".into(), Some("eu-west-1".into()));
     app.current_service = Service::SqsQueues;
     app.service_selected = true;
-    app.sqs_state.queues.items = vec![sqs_queue("my-queue")];
+    app.sqs_state.queues.items = vec![sqs_queue("my-queue")].into();
     app.sqs_state.queues.selected = 0;
 
     let r = selected(&app).unwrap();
@@ -930,7 +964,7 @@ fn eight_known_sources_return_resources() {
     // 1. SQS
     {
         let mut app = app_for(Service::SqsQueues);
-        app.sqs_state.queues.items = vec![sqs_queue("q1")];
+        app.sqs_state.queues.items = vec![sqs_queue("q1")].into();
         app.sqs_state.queues.selected = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::Queue);
     }
@@ -948,7 +982,7 @@ fn eight_known_sources_return_resources() {
     // 3. EC2
     {
         let mut app = app_for(Service::Ec2Instances);
-        app.ec2_state.table.items = vec![ec2_instance("i-1", "name1")];
+        app.ec2_state.table.items = vec![ec2_instance("i-1", "name1")].into();
         app.ec2_state.table.selected = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::Instance);
     }
@@ -959,7 +993,8 @@ fn eight_known_sources_return_resources() {
         app.dynamodb_state.tables.items = vec![DdbTable {
             name: "t1".into(),
             ..Default::default()
-        }];
+        }]
+        .into();
         app.dynamodb_state.tables.selected = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::Table);
     }
@@ -971,14 +1006,15 @@ fn eight_known_sources_return_resources() {
             name: "b1".into(),
             region: "us-east-1".into(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
         app.s3_state.selected_row = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::Bucket);
     }
     // 6. IAM Users
     {
         let mut app = app_for(Service::IamUsers);
-        app.iam_state.users.items = vec![iam_user("u1")];
+        app.iam_state.users.items = vec![iam_user("u1")].into();
         app.iam_state.users.selected = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::User);
     }
@@ -990,14 +1026,15 @@ fn eight_known_sources_return_resources() {
             name: "a1".into(),
             state: "OK".into(),
             ..Default::default()
-        }];
+        }]
+        .into();
         app.alarms_state.table.selected = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::Alarm);
     }
     // 8. CloudWatch Log Groups
     {
         let mut app = app_for(Service::CloudWatchLogGroups);
-        app.log_groups_state.log_groups.items = vec![log_group("lg1")];
+        app.log_groups_state.log_groups.items = vec![log_group("lg1")].into();
         app.log_groups_state.log_groups.selected = 0;
         assert_eq!(selected(&app).unwrap().kind, ResourceKind::LogGroup);
     }
@@ -1228,7 +1265,8 @@ fn s3_render_and_selected_agree_mixed_case_filter() {
         s3_bucket("alpha-One", "us-east-1"),
         s3_bucket("Beta-Two", "us-east-1"),
         s3_bucket("alpha-Three", "us-east-1"),
-    ];
+    ]
+    .into();
     app.s3_state.buckets.filter = "ALPHA".into();
 
     let filtered =
@@ -1255,7 +1293,8 @@ fn s3_expanded_child_row_resolves_to_owning_bucket() {
     app.s3_state.buckets.items = vec![
         s3_bucket("first", "us-east-1"),
         s3_bucket("second", "us-east-1"),
-    ];
+    ]
+    .into();
     // Expand "first" with two visual child rows.
     app.s3_state.expanded_prefixes.insert("first".into());
     app.s3_state.bucket_preview.insert(
@@ -1281,7 +1320,7 @@ fn s3_expanded_child_row_resolves_to_owning_bucket() {
 #[test]
 fn s3_directory_tab_returns_none() {
     let mut app = app_for(Service::S3Buckets);
-    app.s3_state.buckets.items = vec![s3_bucket("only", "us-east-1")];
+    app.s3_state.buckets.items = vec![s3_bucket("only", "us-east-1")].into();
     app.s3_state.selected_row = 0;
     app.s3_state.bucket_type = crate::ui::s3::BucketType::Directory;
     assert_eq!(selected(&app), None);
@@ -1292,7 +1331,8 @@ fn s3_directory_tab_returns_none() {
 #[test]
 fn iam_filtered_groups_mixed_case_and_unicode() {
     let mut app = app_for(Service::IamUserGroups);
-    app.iam_state.groups.items = vec![iam_group("Admins"), iam_group("réaders"), iam_group("devs")];
+    app.iam_state.groups.items =
+        vec![iam_group("Admins"), iam_group("réaders"), iam_group("devs")].into();
 
     app.iam_state.groups.filter = "ADMIN".into();
     assert_eq!(crate::ui::iam::filtered_iam_groups(&app).len(), 1);
@@ -1315,7 +1355,8 @@ fn iam_groups_selected_matches_rendered_filtered_index() {
         iam_group("alpha-grp"),
         iam_group("beta-grp"),
         iam_group("alpha-two"),
-    ];
+    ]
+    .into();
     app.iam_state.groups.filter = "alpha".into();
 
     app.iam_state.groups.selected = 1;
@@ -1368,7 +1409,8 @@ fn alarms_action_and_selected_agree_under_tab_and_filter() {
         alarm_named("web-ok", "OK"),
         alarm_named("web-firing", "ALARM"),
         alarm_named("db-firing", "ALARM"),
-    ];
+    ]
+    .into();
     app.alarms_state.alarm_tab = crate::app::AlarmTab::InAlarm;
     app.alarms_state.table.filter = "db".into();
     // Filtered list is [db-firing]; selected index 0.
@@ -1392,7 +1434,8 @@ fn alarms_action_uses_filtered_not_raw_index() {
     app.alarms_state.table.items = vec![
         alarm_named("ok-first", "OK"), // raw index 0 — filtered OUT by InAlarm
         alarm_named("firing-second", "ALARM"), // filtered index 0
-    ];
+    ]
+    .into();
     app.alarms_state.alarm_tab = crate::app::AlarmTab::InAlarm;
     app.alarms_state.table.selected = 0;
 
@@ -1428,7 +1471,8 @@ fn filtered_s3_frame_and_related_selection_agree_with_expanded_child_rows() {
         s3_bucket("hidden-bucket", "us-east-2"),
         s3_bucket("match-first", "us-east-2"),
         s3_bucket("match-second", "us-east-2"),
-    ];
+    ]
+    .into();
     app.s3_state.buckets.filter = "MATCH".into();
     app.s3_state.expanded_prefixes.insert("match-first".into());
     app.s3_state
@@ -1453,7 +1497,8 @@ fn filtered_iam_frame_related_selection_and_enter_agree() {
         iam_group("hidden-group"),
         iam_group("match-one"),
         iam_group("match-two"),
-    ];
+    ]
+    .into();
     app.iam_state.groups.filter = "MATCH".into();
     app.iam_state.groups.selected = 1;
     let text = rendered_list(&app);
@@ -1472,7 +1517,8 @@ fn filtered_alarm_frame_related_selection_and_enter_agree() {
         alarm_named("hidden-ok", "OK"),
         alarm_named("other-firing", "ALARM"),
         alarm_named("match-firing", "ALARM"),
-    ];
+    ]
+    .into();
     app.alarms_state.alarm_tab = crate::app::AlarmTab::InAlarm;
     app.alarms_state.table.filter = "MATCH".into();
     let text = rendered_list(&app);

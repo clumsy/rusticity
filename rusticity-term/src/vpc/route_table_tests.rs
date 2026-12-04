@@ -72,7 +72,7 @@ fn app() -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     app.route_tables_state.list.rows.items =
-        vec![table("rtb-b", &[]), table("rtb-a", &["subnet-1"])];
+        vec![table("rtb-b", &[]), table("rtb-a", &["subnet-1"])].into();
     route_tables::mark_loaded(&mut app);
     app
 }

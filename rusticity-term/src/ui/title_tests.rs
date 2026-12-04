@@ -122,7 +122,8 @@ fn an_entered_api_and_the_help_popup_frame_their_titles() {
             api_key_required: false,
             display_name: "/orders".into(),
             arn: String::new(),
-        }];
+        }]
+        .into();
         app.apig_state.resources.items = vec![crate::apig::resource::Resource {
             id: "root".into(),
             path: "/".into(),
@@ -130,7 +131,8 @@ fn an_entered_api_and_the_help_popup_frame_their_titles() {
             methods: vec!["GET".into()],
             display_name: "/".into(),
             arn: String::new(),
-        }];
+        }]
+        .into();
         for bare in bare_titles(&app) {
             failures.push(format!("{protocol} API: {bare}"));
         }

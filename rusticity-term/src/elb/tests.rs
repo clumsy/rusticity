@@ -50,11 +50,11 @@ fn app(service: Service) -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     app.load_balancers_state.list.rows.items =
-        vec![lb("web", LB, "application"), lb("edge", NLB, "network")];
+        vec![lb("web", LB, "application"), lb("edge", NLB, "network")].into();
     let scope = ReadScope::from_app(&app, "elb:load-balancers");
     app.load_balancers_state.inventory.mark_loaded(scope);
     app.target_groups_state.list.rows.items =
-        vec![tg("web-tg", TG, "instance"), tg("ip-tg", IP_TG, "ip")];
+        vec![tg("web-tg", TG, "instance"), tg("ip-tg", IP_TG, "ip")].into();
     let scope = ReadScope::from_app(&app, "elb:target-groups");
     app.target_groups_state.inventory.mark_loaded(scope);
     // Both lists sort by Name, so `web` and `web-tg` are second; select them.

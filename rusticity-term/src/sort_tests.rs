@@ -406,7 +406,8 @@ mod choice_tables {
             name: "default".into(),
             arn: "arn:aws:events:us-east-2:123456789012:event-bus/default".into(),
             ..Default::default()
-        }];
+        }]
+        .into();
         app.handle_action(Action::Select);
         app.eventbridge_state.bus.as_mut().unwrap().rules.rows.items = ["zeta", "alpha", "mid"]
             .into_iter()

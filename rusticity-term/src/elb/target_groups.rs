@@ -172,8 +172,8 @@ impl View {
         let Some(d) = self.read.detail() else {
             return;
         };
-        self.targets.rows.items = d.targets.clone().unwrap_or_default();
-        self.tags.rows.items = super::tag_rows(d.tags.as_deref().unwrap_or_default());
+        self.targets.rows.items = d.targets.clone().unwrap_or_default().into();
+        self.tags.rows.items = super::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
     }
 
     pub(crate) fn table(&self) -> Option<&dyn AnyTable> {

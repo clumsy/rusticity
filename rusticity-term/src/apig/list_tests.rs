@@ -27,7 +27,8 @@ fn app() -> App {
         api("b2", "orders", "HTTP"),
         api("a1", "billing", "REST"),
         api("c3", "chat", "WEBSOCKET"),
-    ];
+    ]
+    .into();
     super::inventory::mark_loaded(&mut app);
     app
 }

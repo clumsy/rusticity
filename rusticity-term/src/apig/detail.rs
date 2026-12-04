@@ -205,11 +205,11 @@ fn fill(state: &mut ApigState) {
     };
     match tree {
         Tree::Routes(roots, children) => {
-            state.routes.items = roots.clone();
+            state.routes.items = roots.clone().into();
             state.route_children = children.clone();
         }
         Tree::Resources(roots, children) => {
-            state.resources.items = roots.clone();
+            state.resources.items = roots.clone().into();
             state.resource_children = children.clone();
         }
     }

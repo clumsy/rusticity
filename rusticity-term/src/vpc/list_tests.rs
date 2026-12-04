@@ -50,10 +50,11 @@ fn app(service: Service) -> App {
     app.subnets_state.list.rows.items = vec![
         subnet("subnet-b", "private-b"),
         subnet("subnet-a", "public-a"),
-    ];
+    ]
+    .into();
     subnets::mark_loaded(&mut app);
     app.security_groups_state.list.rows.items =
-        vec![group("sg-b", "web", 3), group("sg-a", "default", 1)];
+        vec![group("sg-b", "web", 3), group("sg-a", "default", 1)].into();
     security_groups::mark_loaded(&mut app);
     app
 }

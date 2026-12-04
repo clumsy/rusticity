@@ -24,7 +24,8 @@ fn entered() -> App {
         file_system_id: "fs-1".into(),
         name: "scratch".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     crate::fsx::inventory::mark_loaded(&mut app);
     app.handle_action(Action::Select);
     assert_eq!(app.fsx_state.current_file_system.as_deref(), Some("fs-1"));
@@ -133,7 +134,7 @@ async fn esc_cancels_then_goes_back_and_refresh_reads_again() {
     );
     assert!(screen(&app).contains("Cancelled"));
 
-    app.fsx_state.backups.items = vec![backup("stale")];
+    app.fsx_state.backups.items = vec![backup("stale")].into();
     app.handle_action(Action::Refresh);
     assert!(app.fsx_state.backups.items.is_empty());
     assert!(app.fsx_state.file_systems.items.is_empty());

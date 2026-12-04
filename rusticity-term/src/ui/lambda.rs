@@ -1344,39 +1344,42 @@ fn render_monitor(frame: &mut Frame, app: &App, area: Rect) {
 
 // Lambda-specific helper functions
 pub fn filtered_lambda_functions(app: &App) -> Vec<&LambdaFunction> {
-    let mut rows = filter_by_fields(
-        &app.lambda_state.table.items,
-        &app.lambda_state.table.filter,
-        |f| [&f.name, &f.description, &f.runtime],
-    );
     let state = &app.lambda_state;
-    state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &state.function_visible_column_ids,
-        |row, id| crate::sort::cell(LambdaColumn::from_id(id), row),
-    );
-    rows
+    let order = state
+        .sort
+        .order(default_sort(), &state.function_visible_column_ids);
+    let table = &state.table;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_fields(items, &table.filter, |f| {
+            [&f.name, &f.description, &f.runtime]
+        });
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(LambdaColumn::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub fn filtered_lambda_applications(app: &App) -> Vec<&LambdaApplication> {
-    let mut rows = filter_by_fields(
-        &app.lambda_application_state.table.items,
-        &app.lambda_application_state.table.filter,
-        |a| [&a.name, &a.description, &a.status],
-    );
-    app.lambda_application_state.sort.apply(
-        &mut rows,
+    let order = app.lambda_application_state.sort.order(
         applications_default_sort(),
         &app.lambda_application_visible_column_ids,
-        |row, id| crate::sort::cell(crate::lambda::ApplicationColumn::from_id(id), row),
     );
-    rows
+    let table = &app.lambda_application_state.table;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_fields(items, &table.filter, |a| {
+            [&a.name, &a.description, &a.status]
+        });
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::lambda::ApplicationColumn::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub async fn load_lambda_functions(app: &mut App) -> anyhow::Result<()> {
     let functions = app.aws.lambda_client.list_functions().await?;
-    app.lambda_state.table.items = function_rows(functions);
+    app.lambda_state.table.items = function_rows(functions).into();
     Ok(())
 }
 

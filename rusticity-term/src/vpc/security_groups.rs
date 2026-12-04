@@ -183,9 +183,9 @@ impl page::Page for Tables {
     }
 
     fn fill(&mut self, d: &SecurityGroupDetail) {
-        self.inbound.rows.items = d.inbound.clone().unwrap_or_default();
-        self.outbound.rows.items = d.outbound.clone().unwrap_or_default();
-        self.tags.rows.items = crate::elb::tag_rows(&d.tags);
+        self.inbound.rows.items = d.inbound.clone().unwrap_or_default().into();
+        self.outbound.rows.items = d.outbound.clone().unwrap_or_default().into();
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     fn table(&self) -> &dyn AnyTable {

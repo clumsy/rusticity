@@ -239,34 +239,41 @@ impl Default for State {
 }
 
 pub fn filtered_vpcs(app: &App) -> Vec<&Vpc> {
-    let mut vpcs = filter_by_fields(
-        &app.vpc_state.vpcs.items,
-        &app.vpc_state.vpcs.filter,
-        |vpc| {
-            [
-                &vpc.name,
-                &vpc.vpc_id,
-                &vpc.state,
-                &vpc.ipv4_cidrs,
-                &vpc.ipv6_cidrs,
-                &vpc.owner_id,
-                &vpc.region,
-                &vpc.arn,
-                &vpc.dhcp_options_id,
-                &vpc.tenancy,
-                &vpc.encryption_control_id,
-                &vpc.encryption_control_mode,
-                &vpc.block_public_access,
-                &vpc.main_route_table,
-                &vpc.main_network_acl,
-            ]
-        },
-    );
-    vpcs.sort_by(|a, b| a.vpc_id.cmp(&b.vpc_id));
-    let order = app
-        .vpc_state
+    let state = &app.vpc_state;
+    let order = state
         .sort
-        .effective(default_sort(), &app.vpc_state.visible_column_ids);
+        .effective(default_sort(), &state.visible_column_ids);
+    let key = crate::table::order_key((&state.vpcs.filter, order));
+    state
+        .vpcs
+        .ordered(key, |items| ordered_vpcs(state, items, order))
+}
+
+fn ordered_vpcs<'a>(
+    state: &State,
+    items: &'a [Vpc],
+    order: crate::sort::SortOrder,
+) -> Vec<&'a Vpc> {
+    let mut vpcs = filter_by_fields(items, &state.vpcs.filter, |vpc| {
+        [
+            &vpc.name,
+            &vpc.vpc_id,
+            &vpc.state,
+            &vpc.ipv4_cidrs,
+            &vpc.ipv6_cidrs,
+            &vpc.owner_id,
+            &vpc.region,
+            &vpc.arn,
+            &vpc.dhcp_options_id,
+            &vpc.tenancy,
+            &vpc.encryption_control_id,
+            &vpc.encryption_control_mode,
+            &vpc.block_public_access,
+            &vpc.main_route_table,
+            &vpc.main_network_acl,
+        ]
+    });
+    vpcs.sort_by(|a, b| a.vpc_id.cmp(&b.vpc_id));
     crate::sort::apply(&mut vpcs, order, |row, id| {
         Column::from_id(id)
             .map(|c| c.render(row).0)
@@ -355,7 +362,8 @@ mod filter_tests {
         app.vpc_state.vpcs.items = vec![
             vpc("prod", "vpc-zzz", "available"),
             vpc("dev", "vpc-aaa", "available"),
-        ];
+        ]
+        .into();
 
         // Name match (case-insensitive).
         app.vpc_state.vpcs.filter = "PROD".to_string();
@@ -375,7 +383,7 @@ mod filter_tests {
     #[test]
     fn empty_filter_returns_all_and_whitespace_is_significant() {
         let mut app = App::new_without_client("default".to_string(), None);
-        app.vpc_state.vpcs.items = vec![vpc("prod", "vpc-1", "available")];
+        app.vpc_state.vpcs.items = vec![vpc("prod", "vpc-1", "available")].into();
 
         app.vpc_state.vpcs.filter = String::new();
         assert_eq!(filtered_vpcs(&app).len(), 1);

@@ -1299,33 +1299,33 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
 
 // IAM-specific helper functions
 pub fn filtered_iam_users(app: &App) -> Vec<&IamUser> {
-    let mut rows = filter_by_field(
-        &app.iam_state.users.items,
-        &app.iam_state.users.filter,
-        |u| &u.user_name,
-    );
-    app.iam_state.users_sort.apply(
-        &mut rows,
-        users_default_sort(),
-        &app.iam_user_visible_column_ids,
-        |row, id| crate::sort::cell(crate::iam::UserColumn::from_id(id), &row),
-    );
-    rows
+    let order = app
+        .iam_state
+        .users_sort
+        .order(users_default_sort(), &app.iam_user_visible_column_ids);
+    let table = &app.iam_state.users;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_field(items, &table.filter, |r| &r.user_name);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::iam::UserColumn::from_id(id), &row)
+        });
+        rows
+    })
 }
 
 pub fn filtered_iam_roles(app: &App) -> Vec<&IamRole> {
-    let mut rows = filter_by_field(
-        &app.iam_state.roles.items,
-        &app.iam_state.roles.filter,
-        |r| &r.role_name,
-    );
-    app.iam_state.roles_sort.apply(
-        &mut rows,
-        roles_default_sort(),
-        &app.iam_role_visible_column_ids,
-        |row, id| crate::sort::cell(crate::iam::RoleColumn::from_id(id), row),
-    );
-    rows
+    let order = app
+        .iam_state
+        .roles_sort
+        .order(roles_default_sort(), &app.iam_role_visible_column_ids);
+    let table = &app.iam_state.roles;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_field(items, &table.filter, |r| &r.role_name);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::iam::RoleColumn::from_id(id), row)
+        });
+        rows
+    })
 }
 
 /// Canonical group-list filter: case-insensitive `contains` on `group_name`,
@@ -1456,7 +1456,7 @@ pub async fn load_iam_users(app: &mut App) -> anyhow::Result<()> {
         });
     }
 
-    app.iam_state.users.items = iam_users;
+    app.iam_state.users.items = iam_users.into();
 
     Ok(())
 }
@@ -1562,7 +1562,7 @@ pub async fn load_iam_roles(app: &mut App) -> anyhow::Result<()> {
         })
         .collect();
 
-    app.iam_state.roles.items = roles;
+    app.iam_state.roles.items = roles.into();
 
     Ok(())
 }
@@ -1596,7 +1596,7 @@ pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
         });
     }
 
-    app.iam_state.groups.items = iam_groups;
+    app.iam_state.groups.items = iam_groups.into();
 
     Ok(())
 }

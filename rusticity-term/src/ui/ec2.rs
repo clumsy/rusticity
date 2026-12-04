@@ -293,10 +293,24 @@ pub fn default_sort() -> crate::sort::SortOrder {
 /// Text and state filters, then the chosen order. The table, selection,
 /// copy and paging all read this one list.
 pub(crate) fn filtered_rows<'a>(state: &'a State, visible: &[&str]) -> Vec<&'a Instance> {
-    let filter = &state.table.filter;
-    let mut rows: Vec<&Instance> = state
+    let order = state.sort.effective(default_sort(), visible);
+    let key = crate::table::order_key((
+        &state.table.filter,
+        std::mem::discriminant(&state.state_filter),
+        order,
+    ));
+    state
         .table
-        .items
+        .ordered(key, |items| ordered_rows(state, items, order))
+}
+
+fn ordered_rows<'a>(
+    state: &State,
+    items: &'a [Instance],
+    order: crate::sort::SortOrder,
+) -> Vec<&'a Instance> {
+    let filter = &state.table.filter;
+    let mut rows: Vec<&Instance> = items
         .iter()
         .filter(|i| state.state_filter.matches(&i.state))
         .filter(|i| {
@@ -316,7 +330,6 @@ pub(crate) fn filtered_rows<'a>(state: &'a State, visible: &[&str]) -> Vec<&'a I
                 .any(|field| field.contains(filter.as_str()))
         })
         .collect();
-    let order = state.sort.effective(default_sort(), visible);
     crate::sort::apply(&mut rows, order, |row, id| {
         Column::from_id(id)
             .map(|c| c.to_column().render(row).0)
@@ -838,7 +851,8 @@ mod tests {
                 key: "Team".to_string(),
                 value: "backend".to_string(),
             },
-        ];
+        ]
+        .into();
         app.ec2_state.tags.filter = "prod".to_string();
         let filtered = filtered_tags(&app);
         assert_eq!(filtered.len(), 1);
@@ -862,7 +876,8 @@ mod tests {
                 key: "Team".to_string(),
                 value: "beta".to_string(),
             },
-        ];
+        ]
+        .into();
         let filtered = filtered_tags(&app);
         assert_eq!(filtered.len(), 3);
         assert_eq!(filtered[0].value, "alpha");

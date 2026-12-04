@@ -68,36 +68,43 @@ impl Default for State {
     }
 }
 pub fn filtered_secrets(app: &App) -> Vec<&SecretMetadata> {
-    let mut rows = filter_by_fields(
-        &app.secretsmanager_state.secrets.items,
-        &app.secretsmanager_state.secrets.filter,
-        |s| {
-            [
-                s.name.as_str(),
-                s.arn.as_str(),
-                s.description.as_str(),
-                s.created_date.as_str(),
-                s.last_changed_date.as_str(),
-                s.last_accessed_date.as_str(),
-                s.last_rotated_date.as_str(),
-                s.deleted_date.as_str(),
-                s.next_rotation_date.as_str(),
-                s.owning_service.as_str(),
-                s.secret_type.as_str(),
-                crate::secretsmanager::columns::replication_type(s),
-                match s.rotation_enabled {
-                    Some(true) => "Enabled",
-                    // Absent means never configured; the console shows Disabled.
-                    Some(false) | None => "Disabled",
-                },
-            ]
-        },
-    );
-    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
-    let order = app
-        .secretsmanager_state
+    let state = &app.secretsmanager_state;
+    let order = state
         .sort
-        .effective(default_sort(), &app.secretsmanager_state.visible_column_ids);
+        .effective(default_sort(), &state.visible_column_ids);
+    let key = crate::table::order_key((&state.secrets.filter, order));
+    state
+        .secrets
+        .ordered(key, |items| ordered_secrets(state, items, order))
+}
+
+fn ordered_secrets<'a>(
+    state: &State,
+    items: &'a [SecretMetadata],
+    order: crate::sort::SortOrder,
+) -> Vec<&'a SecretMetadata> {
+    let mut rows = filter_by_fields(items, &state.secrets.filter, |s| {
+        [
+            s.name.as_str(),
+            s.arn.as_str(),
+            s.description.as_str(),
+            s.created_date.as_str(),
+            s.last_changed_date.as_str(),
+            s.last_accessed_date.as_str(),
+            s.last_rotated_date.as_str(),
+            s.deleted_date.as_str(),
+            s.next_rotation_date.as_str(),
+            s.owning_service.as_str(),
+            s.secret_type.as_str(),
+            crate::secretsmanager::columns::replication_type(s),
+            match s.rotation_enabled {
+                Some(true) => "Enabled",
+                // Absent means never configured; the console shows Disabled.
+                Some(false) | None => "Disabled",
+            },
+        ]
+    });
+    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     crate::sort::apply(&mut rows, order, |row, id| {
         Column::from_id(id)
             .map(|c| c.render(row).0)

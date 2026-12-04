@@ -385,7 +385,7 @@ pub async fn poll(app: &mut App) -> bool {
     if arrived {
         state.list.clear();
         if let Some(found) = state.read.as_ref().and_then(|r| r.detail()) {
-            state.list.rows.items = found.resources.clone();
+            state.list.rows.items = found.resources.clone().into();
             state.list.partial = !found.complete;
             fill_views(&mut state.list, found);
         }

@@ -167,18 +167,20 @@ impl State {
 }
 
 pub fn filtered_efs_file_systems(app: &App) -> Vec<&EfsFileSystem> {
-    let mut rows = filter_by_fields(
-        &app.efs_state.file_systems.items,
-        &app.efs_state.file_systems.filter,
-        |fs| [&fs.name, &fs.file_system_id, &fs.availability_zone],
-    );
-    app.efs_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.efs_visible_column_ids,
-        |row, id| crate::sort::cell(crate::efs::fs::Column::from_id(id), row),
-    );
-    rows
+    let order = app
+        .efs_state
+        .sort
+        .order(default_sort(), &app.efs_visible_column_ids);
+    let table = &app.efs_state.file_systems;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_fields(items, &table.filter, |fs| {
+            [&fs.name, &fs.file_system_id, &fs.availability_zone]
+        });
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::efs::fs::Column::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub fn render_file_systems(frame: &mut Frame, app: &App, area: Rect) {
@@ -818,7 +820,8 @@ mod tests {
         app.efs_state.file_systems.items = vec![
             make_fs("fs-001", "prod-efs", "us-east-1a"),
             make_fs("fs-002", "dev-efs", "us-east-1b"),
-        ];
+        ]
+        .into();
 
         app.efs_state.file_systems.filter = "prod".to_string();
         let filtered = filtered_efs_file_systems(&app);
@@ -833,7 +836,8 @@ mod tests {
         app.efs_state.file_systems.items = vec![
             make_fs("fs-aabbcc", "alpha", "us-east-1a"),
             make_fs("fs-ddeeff", "beta", "us-east-1b"),
-        ];
+        ]
+        .into();
 
         app.efs_state.file_systems.filter = "aabb".to_string();
         let filtered = filtered_efs_file_systems(&app);
@@ -848,7 +852,8 @@ mod tests {
         app.efs_state.file_systems.items = vec![
             make_fs("fs-001", "a", "us-east-1a"),
             make_fs("fs-002", "b", "us-east-1b"),
-        ];
+        ]
+        .into();
         let filtered = filtered_efs_file_systems(&app);
         assert_eq!(filtered.len(), 2);
     }
@@ -857,7 +862,7 @@ mod tests {
     fn test_filtered_efs_unicode_case_insensitive_and_no_trim() {
         use crate::app::App;
         let mut app = App::new_without_client("default".to_string(), None);
-        app.efs_state.file_systems.items = vec![make_fs("fs-001", "café-efs", "us-east-1a")];
+        app.efs_state.file_systems.items = vec![make_fs("fs-001", "café-efs", "us-east-1a")].into();
 
         app.efs_state.file_systems.filter = "CAFÉ".to_string();
         assert_eq!(filtered_efs_file_systems(&app).len(), 1);
@@ -902,7 +907,7 @@ mod tests {
         use crate::app::App;
         use crate::efs::actions::yank;
         let mut app = App::new_without_client("default".to_string(), None);
-        app.efs_state.file_systems.items = vec![make_fs("fs-001", "my-efs", "us-east-1a")];
+        app.efs_state.file_systems.items = vec![make_fs("fs-001", "my-efs", "us-east-1a")].into();
         app.efs_state.file_systems.selected = 0;
         app.efs_state.current_file_system = None;
         // List view: yank should select file_system_id (no clipboard in tests,
@@ -919,7 +924,7 @@ mod tests {
         let mut fs = make_fs("fs-001", "my-efs", "us-east-1a");
         fs.file_system_arn =
             "arn:aws:elasticfilesystem:us-east-1:123456789012:file-system/fs-001".to_string();
-        app.efs_state.file_systems.items = vec![fs];
+        app.efs_state.file_systems.items = vec![fs].into();
         app.efs_state.current_file_system = Some("fs-001".to_string());
         // Detail view: yank uses ARN. Verify it doesn't panic.
         yank(&app);
@@ -1086,7 +1091,8 @@ mod tests {
         app.efs_state.access_points.items = vec![
             mk("fsap-001", "prod-ap", "/prod"),
             mk("fsap-002", "dev-ap", "/dev"),
-        ];
+        ]
+        .into();
 
         app.efs_state.access_points.filter = "prod".to_string();
         assert_eq!(filtered_access_points(&app).len(), 1);

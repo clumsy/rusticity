@@ -29,7 +29,7 @@ fn shares_the_page_keys<P: Page>(service: Service, row: fn(&str) -> P::Row) {
     app.current_service = service;
     app.service_selected = true;
     app.mode = Mode::Normal;
-    P::state_mut(&mut app).list.rows.items = vec![row("b"), row("a")];
+    P::state_mut(&mut app).list.rows.items = vec![row("b"), row("a")].into();
     page::mark_loaded::<P>(&mut app);
     let name = P::TITLE;
 

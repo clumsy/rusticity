@@ -65,7 +65,8 @@ fn app() -> App {
     app.current_service = Service::VpcSecurityGroups;
     app.service_selected = true;
     app.mode = Mode::Normal;
-    app.security_groups_state.list.rows.items = vec![group("sg-b", "db"), group("sg-a", "web")];
+    app.security_groups_state.list.rows.items =
+        vec![group("sg-b", "db"), group("sg-a", "web")].into();
     security_groups::mark_loaded(&mut app);
     app
 }

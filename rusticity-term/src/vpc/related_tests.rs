@@ -63,12 +63,13 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("vpc/vpc-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(ResourceKind::Vpc, "vpc-1", "main", &arn("vpc/vpc-1")),
     );
     add(
         Service::VpcSubnets,
-        &|a| a.subnets_state.list.rows.items = vec![subnet("subnet-1")],
+        &|a| a.subnets_state.list.rows.items = vec![subnet("subnet-1")].into(),
         expected(
             ResourceKind::Subnet,
             "subnet-1",
@@ -85,6 +86,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("security-group/sg-1"),
                 ..Default::default()
             }]
+            .into()
         },
         // No Name tag: the group name.
         expected(
@@ -102,6 +104,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("route-table/rtb-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(
             ResourceKind::RouteTable,
@@ -119,6 +122,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("natgateway/nat-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(
             ResourceKind::NatGateway,
@@ -135,6 +139,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("network-acl/acl-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(
             ResourceKind::NetworkAcl,
@@ -151,6 +156,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("internet-gateway/igw-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(
             ResourceKind::InternetGateway,
@@ -167,6 +173,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("vpc-endpoint/vpce-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(
             ResourceKind::VpcEndpoint,
@@ -184,6 +191,7 @@ fn cases() -> Vec<(App, Resource)> {
                 arn: arn("elastic-ip/eipalloc-1"),
                 ..Default::default()
             }]
+            .into()
         },
         expected(
             ResourceKind::ElasticIp,
@@ -222,7 +230,7 @@ fn every_vpc_list_names_its_selected_row_for_ctrl_l() {
 #[test]
 fn an_entered_page_is_the_selection_not_the_list_highlight() {
     let mut app = app(Service::VpcSubnets);
-    app.subnets_state.list.rows.items = vec![subnet("subnet-1"), subnet("subnet-2")];
+    app.subnets_state.list.rows.items = vec![subnet("subnet-1"), subnet("subnet-2")].into();
     page::mark_loaded::<subnets::Tables>(&mut app);
     app.handle_action(Action::NextItem);
     app.handle_action(Action::Select);

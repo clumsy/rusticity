@@ -174,11 +174,11 @@ impl View {
         fn rows<T: Clone>(section: &Result<Vec<T>, String>) -> Vec<T> {
             section.clone().unwrap_or_default()
         }
-        self.listeners.rows.items = rows(&d.listeners);
-        self.mappings.rows.items = d.load_balancer.zones.clone();
-        self.routes.rows.items = rows(&d.resource_map);
-        self.groups.rows.items = rows(&d.security_groups);
-        self.tags.rows.items = super::tag_rows(&rows(&d.tags));
+        self.listeners.rows.items = rows(&d.listeners).into();
+        self.mappings.rows.items = d.load_balancer.zones.clone().into();
+        self.routes.rows.items = rows(&d.resource_map).into();
+        self.groups.rows.items = rows(&d.security_groups).into();
+        self.tags.rows.items = super::tag_rows(&rows(&d.tags)).into();
     }
 
     /// The table that takes input on the current tab.

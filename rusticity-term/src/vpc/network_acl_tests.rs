@@ -33,7 +33,8 @@ fn app() -> App {
         acl("acl-c", "spare", &[], false),
         acl("acl-a", "main-acl", &["subnet-1", "subnet-2"], true),
         acl("acl-b", "web-acl", &["subnet-3"], false),
-    ];
+    ]
+    .into();
     network_acls::mark_loaded(&mut app);
     app
 }

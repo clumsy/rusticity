@@ -824,7 +824,7 @@ mod tests {
         let mut app = App::new_without_client("default".to_string(), None);
         app.current_service = Service::CloudWatchAlarms;
         app.service_selected = true;
-        app.alarms_state.table.items = vec![test_alarm()];
+        app.alarms_state.table.items = vec![test_alarm()].into();
         app.alarms_state.current_alarm = Some("TestAlarm".to_string());
         let mut terminal = Terminal::new(TestBackend::new(120, 50)).unwrap();
         terminal.draw(|f| render(f, &app, f.area())).unwrap();

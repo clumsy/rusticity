@@ -34,7 +34,7 @@ async fn finish(app: &mut App, result: Result<Vec<StateMachineMetadata>, String>
 #[test]
 fn request_clears_rows_resets_selection_drops_error_and_only_queues() {
     let mut app = app();
-    app.stepfunctions_state.machines.items = vec![machine("stale")];
+    app.stepfunctions_state.machines.items = vec![machine("stale")].into();
     app.stepfunctions_state.machines.selected = 4;
     app.stepfunctions_state.inventory_error = Some("old".into());
 
@@ -67,7 +67,7 @@ async fn successfully_empty_inventory_is_ready_and_seeded_rows_render() {
     assert!(read_status(&app).is_ready());
 
     app.stepfunctions_state.inventory.reset();
-    app.stepfunctions_state.machines.items = vec![machine("seeded")];
+    app.stepfunctions_state.machines.items = vec![machine("seeded")].into();
     assert!(app.stepfunctions_state.load_status().is_ready());
     app.stepfunctions_state.machines.items.clear();
     assert_eq!(app.stepfunctions_state.load_status(), ReadStatus::Idle);
@@ -76,7 +76,7 @@ async fn successfully_empty_inventory_is_ready_and_seeded_rows_render() {
 #[tokio::test]
 async fn error_clears_stale_rows_records_inline_message_and_never_opens_modal() {
     let mut app = app();
-    app.stepfunctions_state.machines.items = vec![machine("stale")];
+    app.stepfunctions_state.machines.items = vec![machine("stale")].into();
     assert!(
         finish(
             &mut app,

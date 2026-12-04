@@ -1606,7 +1606,8 @@ mod tests {
                 region: "us-west-2".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(state.calculate_total_bucket_rows(), 2);
     }
@@ -1618,7 +1619,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket1
         state.expanded_prefixes.insert("bucket1".to_string());
@@ -1653,7 +1655,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket1
         state.expanded_prefixes.insert("bucket1".to_string());
@@ -1701,7 +1704,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket1 with folder1
         state.expanded_prefixes.insert("bucket1".to_string());
@@ -1998,7 +2002,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket with many items
         state.expanded_prefixes.insert("bucket1".to_string());
@@ -2105,7 +2110,7 @@ mod tests {
     #[test]
     fn test_scroll_keeps_selection_visible_when_navigating_down() {
         let mut state = State::new();
-        state.buckets.items = vec![];
+        state.buckets.items = vec![].into();
         for i in 0..50 {
             state.buckets.items.push(S3Bucket {
                 name: format!("bucket{}", i),
@@ -2142,7 +2147,7 @@ mod tests {
     #[test]
     fn test_ctrl_d_adjusts_scroll_offset() {
         let mut state = State::new();
-        state.buckets.items = vec![];
+        state.buckets.items = vec![].into();
         for i in 0..50 {
             state.buckets.items.push(S3Bucket {
                 name: format!("bucket{}", i),
@@ -2177,7 +2182,7 @@ mod tests {
     #[test]
     fn test_ctrl_u_adjusts_scroll_offset() {
         let mut state = State::new();
-        state.buckets.items = vec![];
+        state.buckets.items = vec![].into();
         for i in 0..50 {
             state.buckets.items.push(S3Bucket {
                 name: format!("bucket{}", i),
@@ -2209,7 +2214,7 @@ mod tests {
     #[test]
     fn test_ctrl_d_clamps_to_max_rows() {
         let mut state = State::new();
-        state.buckets.items = vec![];
+        state.buckets.items = vec![].into();
         for i in 0..20 {
             state.buckets.items.push(S3Bucket {
                 name: format!("bucket{}", i),
@@ -2278,7 +2283,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket with a folder
         state.expanded_prefixes.insert("bucket1".to_string());
@@ -2324,7 +2330,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Create 3-level hierarchy
         state.expanded_prefixes.insert("bucket1".to_string());

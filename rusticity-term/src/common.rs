@@ -324,7 +324,7 @@ pub struct FilterAreaConfig<'a> {
     pub area: Rect,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub enum SortDirection {
     #[default]
     Asc,

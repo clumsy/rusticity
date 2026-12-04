@@ -514,7 +514,7 @@ impl View {
             cells.into_iter().map(|cells| Row { cells }).collect()
         };
         for slot in SLOTS {
-            self.tables[slot as usize].rows.items = rows(slot);
+            self.tables[slot as usize].rows.items = rows(slot).into();
         }
         self.detail = Some(detail);
     }

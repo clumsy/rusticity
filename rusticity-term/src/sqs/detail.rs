@@ -338,10 +338,10 @@ fn fill(state: &mut State) {
             state.metric_data_messages_sent = m.sent;
             state.metric_data_sent_message_size = m.sent_size;
         }
-        TabData::Subscriptions(rows) => state.subscriptions.items = rows.clone(),
-        TabData::Triggers(rows) => state.triggers.items = rows.clone(),
-        TabData::Pipes(rows) => state.pipes.items = rows.clone(),
-        TabData::Tags(rows) => state.tags.items = rows.clone(),
+        TabData::Subscriptions(rows) => state.subscriptions.items = rows.clone().into(),
+        TabData::Triggers(rows) => state.triggers.items = rows.clone().into(),
+        TabData::Pipes(rows) => state.pipes.items = rows.clone().into(),
+        TabData::Tags(rows) => state.tags.items = rows.clone().into(),
         TabData::RedriveTasks(rows) => state.redrive_tasks = rows.clone(),
     }
 }

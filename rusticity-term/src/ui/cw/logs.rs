@@ -172,14 +172,18 @@ pub fn selected_log_group(app: &App) -> Option<&LogGroup> {
 }
 
 pub fn filtered_log_groups(app: &App) -> Vec<&LogGroup> {
-    let mut rows = filtered_log_groups_unsorted(app);
-    app.log_groups_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.cw_log_group_visible_column_ids,
-        |row, id| crate::sort::cell(LogGroupColumn::from_id(id), row),
-    );
-    rows
+    let state = &app.log_groups_state;
+    let order = state
+        .sort
+        .order(default_sort(), &app.cw_log_group_visible_column_ids);
+    let key = crate::table::order_key((&state.log_groups.filter, state.exact_match, order));
+    state.log_groups.ordered(key, |_| {
+        let mut rows = filtered_log_groups_unsorted(app);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(LogGroupColumn::from_id(id), row)
+        });
+        rows
+    })
 }
 
 fn filtered_log_groups_unsorted(app: &App) -> Vec<&LogGroup> {
@@ -1270,7 +1274,8 @@ mod tests {
                 kms_key_id: None,
                 metric_filter_count: None,
             },
-        ];
+        ]
+        .into();
 
         // Test partial match (default)
         app.log_groups_state.log_groups.filter = "test".to_string();
@@ -1503,7 +1508,8 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
-        }];
+        }]
+        .into();
 
         // Add streams: one recent, one expired
         app.log_groups_state.log_streams = vec![
@@ -1556,7 +1562,8 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
-        }];
+        }]
+        .into();
 
         app.log_groups_state.log_streams = vec![
             LogStream {

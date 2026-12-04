@@ -265,7 +265,7 @@ mod cfn {
         for (tab, path, extra) in cases {
             let mut app = stacks_app();
             app.cfn_state.current_stack = Some("demo".into());
-            app.cfn_state.table.items = vec![stack("demo", id)];
+            app.cfn_state.table.items = vec![stack("demo", id)].into();
             app.cfn_state.detail_tab = tab;
             assert_eq!(
                 url(&app),
@@ -283,7 +283,7 @@ mod cfn {
         // out): the lookup misses and the route falls back to the list.
         let mut app = stacks_app();
         app.cfn_state.current_stack = Some("ghost".into());
-        app.cfn_state.table.items = vec![stack("demo", "id-1")];
+        app.cfn_state.table.items = vec![stack("demo", "id-1")].into();
         assert_eq!(
             url(&app),
             "https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks"
@@ -522,7 +522,7 @@ mod cw_logs {
     fn list_in_list_mode() {
         let mut app = logs_app();
         app.view_mode = ViewMode::List;
-        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")];
+        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")].into();
         assert_eq!(
             url(&app),
             "https://eu-west-1.console.aws.amazon.com/cloudwatch/home?region=eu-west-1#logsV2:log-groups"
@@ -533,7 +533,7 @@ mod cw_logs {
     fn detail_mode_links_selected_group() {
         let mut app = logs_app();
         app.view_mode = ViewMode::Detail;
-        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")];
+        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")].into();
         assert_eq!(
             url(&app),
             "https://eu-west-1.console.aws.amazon.com/cloudwatch/home?region=eu-west-1#logsV2:log-groups/log-group/%2Faws%2Flambda%2Fa"
@@ -556,7 +556,7 @@ mod cw_logs {
     fn events_mode_links_group_and_stream() {
         let mut app = logs_app();
         app.view_mode = ViewMode::Events;
-        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")];
+        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")].into();
         app.log_groups_state.log_streams = vec![log_stream("2026/10/16/[$LATEST]abc")];
         app.log_groups_state.selected_stream = 0;
         assert_eq!(
@@ -571,7 +571,7 @@ mod cw_logs {
         // list route rather than emitting a stream route with a missing stream.
         let mut app = logs_app();
         app.view_mode = ViewMode::Events;
-        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")];
+        app.log_groups_state.log_groups.items = vec![log_group("/aws/lambda/a")].into();
         assert_eq!(
             url(&app),
             "https://eu-west-1.console.aws.amazon.com/cloudwatch/home?region=eu-west-1#logsV2:log-groups"
@@ -688,7 +688,7 @@ mod sns {
         let mut app = sns_app();
         app.sns_state.subscriptions.topic = Some(topic());
         let sub_arn = format!("{TOPIC_ARN}:1234abcd-5678");
-        app.sns_state.subscriptions.table.items = vec![subscription(&sub_arn, "Confirmed")];
+        app.sns_state.subscriptions.table.items = vec![subscription(&sub_arn, "Confirmed")].into();
         app.sns_state.subscriptions.table.selected = 0;
         assert_eq!(
             url(&app),
@@ -706,7 +706,7 @@ mod sns {
         let mut app = sns_app();
         app.sns_state.subscriptions.topic = Some(topic());
         app.sns_state.subscriptions.table.items =
-            vec![subscription("PendingConfirmation", "PendingConfirmation")];
+            vec![subscription("PendingConfirmation", "PendingConfirmation")].into();
         app.sns_state.subscriptions.table.selected = 0;
         assert_eq!(
             url(&app),
@@ -733,7 +733,7 @@ mod sns {
         let mut app = sns_app();
         app.sns_state.subscriptions.topic = Some(topic());
         let sub_arn = format!("{TOPIC_ARN}:confirmed-1");
-        app.sns_state.subscriptions.table.items = vec![subscription(&sub_arn, "Confirmed")];
+        app.sns_state.subscriptions.table.items = vec![subscription(&sub_arn, "Confirmed")].into();
         app.sns_state.subscriptions.table.selected = 7;
         assert_eq!(
             url(&app),

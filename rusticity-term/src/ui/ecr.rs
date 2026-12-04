@@ -73,18 +73,18 @@ impl Tab {
 }
 
 pub fn filtered_ecr_repositories(app: &App) -> Vec<&EcrRepository> {
-    let mut rows = filter_by_field(
-        &app.ecr_state.repositories.items,
-        &app.ecr_state.repositories.filter,
-        |r| &r.name,
-    );
-    app.ecr_state.sort.apply(
-        &mut rows,
-        default_sort(),
-        &app.ecr_repo_visible_column_ids,
-        |row, id| crate::sort::cell(crate::ecr::repo::Column::from_id(id), row),
-    );
-    rows
+    let order = app
+        .ecr_state
+        .sort
+        .order(default_sort(), &app.ecr_repo_visible_column_ids);
+    let table = &app.ecr_state.repositories;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_field(items, &table.filter, |r| &r.name);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::ecr::repo::Column::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub fn filtered_ecr_images(app: &App) -> Vec<&EcrImage> {
@@ -305,7 +305,7 @@ mod image_filter_tests {
 
     fn app_with(images: Vec<EcrImage>, filter: &str) -> App {
         let mut app = App::new_without_client("test".into(), None);
-        app.ecr_state.images.items = images;
+        app.ecr_state.images.items = images.into();
         app.ecr_state.images.filter = filter.to_string();
         app
     }

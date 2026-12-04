@@ -34,7 +34,7 @@ fn opened(apis: Vec<RestApi>) -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     tab_runtime::sync_active(&mut app);
-    app.apig_state.list.rows.items = apis;
+    app.apig_state.list.rows.items = apis.into();
     crate::apig::inventory::mark_loaded(&mut app);
     app
 }

@@ -684,7 +684,8 @@ mod detail_tests {
         app.handle_action(Action::Select);
         app.vpc_state.detail_loading = false;
         app.vpc_state.detail_tab = crate::ui::vpc::DetailTab::Tags;
-        app.vpc_state.tags.items = vec![("a".into(), "zeta".into()), ("b".into(), "alpha".into())];
+        app.vpc_state.tags.items =
+            vec![("a".into(), "zeta".into()), ("b".into(), "alpha".into())].into();
         // No choice yet: Key ascending, as the console lists tags.
         assert!(screen(&app).contains("Key ↑"), "{}", screen(&app));
 
@@ -837,7 +838,7 @@ mod detail_tests {
         let mut app = app_with_vpc();
         app.handle_action(Action::Select);
         app.vpc_state.detail_loading = false;
-        app.vpc_state.tags.items = vec![("Team".into(), "platform".into())];
+        app.vpc_state.tags.items = vec![("Team".into(), "platform".into())].into();
         app.vpc_state.detail_tab = crate::ui::vpc::DetailTab::Tags;
         let text = screen(&app);
         assert!(text.contains("Tags"));

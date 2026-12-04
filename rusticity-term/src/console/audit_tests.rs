@@ -39,7 +39,7 @@ fn resource(id: &str, label: &str, expandable: bool) -> Resource {
 #[test]
 fn rest_resources_link_expanded_children_and_filtered_visible_rows() {
     let mut app = app("REST");
-    app.apig_state.resources.items = vec![resource("root", "/", true)];
+    app.apig_state.resources.items = vec![resource("root", "/", true)].into();
     app.apig_state.resource_children.insert(
         "root".into(),
         vec![
@@ -90,7 +90,7 @@ fn http_and_websocket_routes_use_filtered_children_not_raw_positions() {
     }
     for protocol in ["HTTP", "WEBSOCKET"] {
         let mut app = app(protocol);
-        app.apig_state.routes.items = vec![route("", "/", "")];
+        app.apig_state.routes.items = vec![route("", "/", "")].into();
         app.apig_state.route_children.insert(
             "/".into(),
             vec![
@@ -116,7 +116,7 @@ fn http_and_websocket_routes_use_filtered_children_not_raw_positions() {
 fn apig_closed_detail_restores_api_list_despite_highlighted_row() {
     let mut app = app("REST");
     app.apig_state.current_api = None;
-    app.apig_state.list.rows.items = vec![api("REST")];
+    app.apig_state.list.rows.items = vec![api("REST")].into();
     assert_eq!(
         app.get_console_url(),
         "https://eu-west-1.console.aws.amazon.com/apigateway/main/apis?region=eu-west-1"

@@ -128,23 +128,22 @@ impl Tab {
 }
 
 pub fn filtered_kms_keys(app: &App) -> Vec<&KmsKey> {
-    let text_filter = TextFilter::new(&app.kms_state.keys.filter);
-    let mut rows: Vec<&KmsKey> = app
-        .kms_state
-        .keys
-        .items
-        .iter()
-        .filter(|k| app.kms_state.tab.includes_key(k))
-        .filter(|k| text_filter.matches_any([&k.alias, &k.key_id, &k.description]))
-        .collect();
     let state = &app.kms_state;
-    state.sort.apply(
-        &mut rows,
-        default_sort(),
-        state.visible_column_ids(),
-        |row, id| crate::sort::cell(crate::kms::key::Column::from_id(id), row),
-    );
-    rows
+    let order = state.sort.order(default_sort(), state.visible_column_ids());
+    let tab = std::mem::discriminant(&state.tab);
+    let key = crate::table::order_key((&state.keys.filter, tab, order));
+    state.keys.ordered(key, |items| {
+        let text_filter = TextFilter::new(&state.keys.filter);
+        let mut rows: Vec<&KmsKey> = items
+            .iter()
+            .filter(|k| state.tab.includes_key(k))
+            .filter(|k| text_filter.matches_any([&k.alias, &k.key_id, &k.description]))
+            .collect();
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(crate::kms::key::Column::from_id(id), row)
+        });
+        rows
+    })
 }
 
 pub fn render_keys(frame: &mut Frame, app: &App, area: Rect) {
@@ -311,7 +310,8 @@ mod tests {
                 multi_region: false,
                 enabled: true,
             },
-        ];
+        ]
+        .into();
 
         let filtered = filtered_kms_keys(&app);
         assert_eq!(filtered.len(), 1);
@@ -358,7 +358,8 @@ mod tests {
                 multi_region: false,
                 enabled: true,
             },
-        ];
+        ]
+        .into();
 
         let filtered = filtered_kms_keys(&app);
         assert_eq!(filtered.len(), 1);
@@ -406,7 +407,8 @@ mod tests {
                 multi_region: false,
                 enabled: true,
             },
-        ];
+        ]
+        .into();
 
         let filtered = filtered_kms_keys(&app);
         assert_eq!(filtered.len(), 1);
@@ -443,7 +445,8 @@ mod tests {
             key("k1", "prod-aws", "Aws"),       // text matches but wrong tab
             key("k2", "prod-cust", "Customer"), // text + tab both match
             key("k3", "dev-cust", "Customer"),  // tab matches, text does not
-        ];
+        ]
+        .into();
         let filtered = filtered_kms_keys(&app);
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].key_id, "k2");
@@ -454,7 +457,7 @@ mod tests {
         use crate::app::App;
         let mut app = App::new_without_client("default".to_string(), None);
         app.kms_state.tab = Tab::CustomerManaged;
-        app.kms_state.keys.items = vec![key("k1", "café-key", "Customer")];
+        app.kms_state.keys.items = vec![key("k1", "café-key", "Customer")].into();
 
         app.kms_state.keys.filter = "CAFÉ".to_string();
         assert_eq!(filtered_kms_keys(&app).len(), 1);

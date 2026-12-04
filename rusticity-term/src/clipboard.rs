@@ -216,7 +216,8 @@ mod app_tests {
             name: "orders".into(),
             table_arn: "arn:aws:dynamodb:us-east-2:123456789012:table/orders".into(),
             ..Default::default()
-        }];
+        }]
+        .into();
         let buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         app.handle_action(Action::Yank);
         app.clipboard.complete_with(&buffer, |text| {
@@ -290,7 +291,8 @@ mod app_tests {
             vpc_id: "vpc-test".into(),
             arn: "arn:vpc:test".into(),
             ..Default::default()
-        }];
+        }]
+        .into();
         let buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         app.handle_action(Action::Yank);
         assert!(!app.clipboard.snapshot_requested());

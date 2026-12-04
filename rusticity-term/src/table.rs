@@ -26,10 +26,169 @@ pub struct PreparedTableView<'a, T> {
     pub expanded_index: Option<usize>,
 }
 
+/// The rows of a table. Reads see a `Vec`; every write, through any `Vec`
+/// method or a new list, gives the rows a new revision, so an order computed
+/// for them is known to be out of date without comparing any row.
+pub struct Rows<T> {
+    rows: Vec<T>,
+    revision: u64,
+}
+
+fn next_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+impl<T> Rows<T> {
+    pub fn into_inner(self) -> Vec<T> {
+        self.rows
+    }
+
+    /// Changes with every write; never repeats.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+impl<T> Default for Rows<T> {
+    fn default() -> Self {
+        Vec::new().into()
+    }
+}
+
+impl<T> From<Vec<T>> for Rows<T> {
+    fn from(rows: Vec<T>) -> Self {
+        Self {
+            rows,
+            revision: next_revision(),
+        }
+    }
+}
+
+impl<T, const N: usize> From<[T; N]> for Rows<T> {
+    fn from(rows: [T; N]) -> Self {
+        Vec::from(rows).into()
+    }
+}
+
+impl<T> FromIterator<T> for Rows<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(rows: I) -> Self {
+        rows.into_iter().collect::<Vec<_>>().into()
+    }
+}
+
+impl<T: Clone> Clone for Rows<T> {
+    fn clone(&self) -> Self {
+        // The same rows: an order computed for them still holds.
+        Self {
+            rows: self.rows.clone(),
+            revision: self.revision,
+        }
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Rows<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.rows.fmt(f)
+    }
+}
+
+impl<T> std::ops::Deref for Rows<T> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> {
+        &self.rows
+    }
+}
+
+impl<T> std::ops::DerefMut for Rows<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        self.revision = next_revision();
+        &mut self.rows
+    }
+}
+
+impl<T> IntoIterator for Rows<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.rows.into_iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Rows<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.rows.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a mut Rows<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        std::ops::DerefMut::deref_mut(self).iter_mut()
+    }
+}
+
+impl<T: PartialEq<U>, U> PartialEq<Rows<U>> for Rows<T> {
+    fn eq(&self, other: &Rows<U>) -> bool {
+        self.rows == other.rows
+    }
+}
+
+impl<T: PartialEq<U>, U> PartialEq<Vec<U>> for Rows<T> {
+    fn eq(&self, other: &Vec<U>) -> bool {
+        self.rows == *other
+    }
+}
+
+impl<T: PartialEq<U>, U> PartialEq<[U]> for Rows<T> {
+    fn eq(&self, other: &[U]) -> bool {
+        self.rows == other
+    }
+}
+
+impl<T: PartialEq<U>, U> PartialEq<&[U]> for Rows<T> {
+    fn eq(&self, other: &&[U]) -> bool {
+        self.rows == *other
+    }
+}
+
+impl<T: PartialEq<U>, U, const N: usize> PartialEq<[U; N]> for Rows<T> {
+    fn eq(&self, other: &[U; N]) -> bool {
+        self.rows == *other
+    }
+}
+
+/// The last order a view computed for the rows, by position, with what it
+/// was computed for. A copy of a table starts with none.
+#[derive(Default)]
+pub(crate) struct Memo(std::cell::RefCell<Option<(u64, u64, Vec<usize>)>>);
+
+impl Clone for Memo {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Memo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Memo")
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Orders computed, for tests that check navigation computes none.
+    pub(crate) static ORDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Generic table state for list-based services
 #[derive(Debug, Clone)]
 pub struct TableState<T> {
-    pub items: Vec<T>,
+    pub items: Rows<T>,
+    pub(crate) memo: Memo,
     pub selected: usize,
     pub loading: bool,
     pub filter: String,
@@ -37,6 +196,33 @@ pub struct TableState<T> {
     pub expanded_item: Option<usize>,
     pub scroll_offset: usize,
     pub next_token: Option<String>,
+}
+
+/// Where each of `picked` sits in `rows`, or None when one is not a row of
+/// `rows` (nothing to remember then) or rows take no space.
+fn positions<T>(rows: &[T], picked: &[&T]) -> Option<Vec<usize>> {
+    let size = std::mem::size_of::<T>();
+    if size == 0 {
+        return None;
+    }
+    let base = rows.as_ptr() as usize;
+    picked
+        .iter()
+        .map(|row| {
+            let offset = (*row as *const T as usize).checked_sub(base)?;
+            let at = offset / size;
+            (offset % size == 0 && at < rows.len()).then_some(at)
+        })
+        .collect()
+}
+
+/// The `key` of [`TableState::ordered`]: a hash of everything besides the
+/// rows that the order reads.
+pub fn order_key(parts: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl<T> Default for TableState<T> {
@@ -48,7 +234,8 @@ impl<T> Default for TableState<T> {
 impl<T> TableState<T> {
     pub fn new() -> Self {
         Self {
-            items: Vec::new(),
+            items: Rows::default(),
+            memo: Memo::default(),
             selected: 0,
             loading: false,
             filter: String::new(),
@@ -56,6 +243,42 @@ impl<T> TableState<T> {
             expanded_item: None,
             scroll_offset: 0,
             next_token: None,
+        }
+    }
+
+    /// The rows `order` keeps, in its order. It runs again only when the
+    /// rows change or `key` does: `key` names everything else the order reads
+    /// (the filter, the sort, a status filter), see [`order_key`]. Moving
+    /// through a list, paging or drawing it again never orders it again.
+    pub fn ordered<'a>(
+        &'a self,
+        key: u64,
+        order: impl FnOnce(&'a [T]) -> Vec<&'a T>,
+    ) -> Vec<&'a T> {
+        let revision = self.items.revision();
+        if let Some((rows, memo_key, positions)) = &*self.memo.0.borrow() {
+            if *rows == revision && *memo_key == key {
+                return positions.iter().map(|&at| &self.items[at]).collect();
+            }
+        }
+        #[cfg(test)]
+        ORDERS.with(|orders| orders.set(orders.get() + 1));
+        let rows = order(&self.items);
+        if let Some(positions) = positions(&self.items, &rows) {
+            *self.memo.0.borrow_mut() = Some((revision, key, positions));
+        }
+        rows
+    }
+
+    /// How many rows the order kept, while it still holds for `key`.
+    pub fn ordered_len(&self, key: u64) -> Option<usize> {
+        match &*self.memo.0.borrow() {
+            Some((rows, memo_key, positions))
+                if *rows == self.items.revision() && *memo_key == key =>
+            {
+                Some(positions.len())
+            }
+            _ => None,
         }
     }
 
@@ -316,7 +539,8 @@ mod tests {
             "apple".to_string(),
             "banana".to_string(),
             "apricot".to_string(),
-        ];
+        ]
+        .into();
 
         let filtered = state.filtered(|item| item.starts_with('a'));
         assert_eq!(filtered.len(), 2);
@@ -407,6 +631,103 @@ mod tests {
 }
 
 #[cfg(test)]
+mod ordered_tests {
+    //! The order is computed once per rows and key: moving through the
+    //! table reuses it, and any write to the rows or a new key computes it
+    //! again, so an order is never shown for rows it was not computed for.
+    use super::*;
+    use std::cell::Cell;
+
+    fn table() -> TableState<u32> {
+        let mut table = TableState::new();
+        table.items = vec![3, 1, 2].into();
+        table
+    }
+
+    /// Descending, counting the times it runs.
+    fn order<'a>(runs: &Cell<usize>, items: &'a [u32]) -> Vec<&'a u32> {
+        runs.set(runs.get() + 1);
+        let mut rows: Vec<&u32> = items.iter().collect();
+        rows.sort_by(|a, b| b.cmp(a));
+        rows
+    }
+
+    fn shown(table: &TableState<u32>, key: u64, runs: &Cell<usize>) -> Vec<u32> {
+        table
+            .ordered(key, |items| order(runs, items))
+            .into_iter()
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn the_same_rows_and_key_reuse_the_order() {
+        let (table, runs) = (table(), Cell::new(0));
+        assert_eq!(shown(&table, 1, &runs), [3, 2, 1]);
+        let mut moved = table;
+        for _ in 0..10 {
+            moved.next_item(3);
+            moved.page_down(3);
+            moved.prev_item();
+            moved.toggle_expand();
+            assert_eq!(shown(&moved, 1, &runs), [3, 2, 1]);
+        }
+        assert_eq!(runs.get(), 1, "navigation never orders again");
+    }
+
+    #[test]
+    fn every_write_to_the_rows_orders_again() {
+        let writes: [fn(&mut TableState<u32>); 6] = [
+            |t| t.items = vec![5, 9].into(),
+            |t| t.items.push(7),
+            |t| t.items[0] = 0,
+            |t| t.items.iter_mut().for_each(|row| *row += 10),
+            |t| t.items.retain(|row| *row != 1),
+            |t| t.items.clear(),
+        ];
+        for write in writes {
+            let (mut table, runs) = (table(), Cell::new(0));
+            shown(&table, 1, &runs);
+            write(&mut table);
+            let mut fresh: Vec<u32> = table.items.to_vec();
+            fresh.sort_by(|a, b| b.cmp(a));
+            assert_eq!(shown(&table, 1, &runs), fresh);
+            assert_eq!(runs.get(), 2);
+        }
+    }
+
+    #[test]
+    fn another_key_orders_again_and_a_copy_starts_fresh() {
+        let (table, runs) = (table(), Cell::new(0));
+        shown(&table, 1, &runs);
+        shown(&table, 2, &runs);
+        assert_eq!(runs.get(), 2, "a new filter or sort");
+        shown(&table, 2, &runs);
+        assert_eq!(runs.get(), 2);
+        let copy = table.clone();
+        shown(&copy, 2, &runs);
+        assert_eq!(runs.get(), 3);
+        assert_eq!(table.ordered_len(2), Some(3));
+        assert_eq!(table.ordered_len(1), None);
+    }
+
+    #[test]
+    fn rows_that_take_no_space_are_ordered_every_time() {
+        let mut table = TableState::<()>::new();
+        table.items = vec![(), ()].into();
+        let runs = Cell::new(0);
+        for _ in 0..2 {
+            let rows = table.ordered(1, |items| {
+                runs.set(runs.get() + 1);
+                items.iter().collect()
+            });
+            assert_eq!(rows.len(), 2);
+        }
+        assert_eq!(runs.get(), 2);
+    }
+}
+
+#[cfg(test)]
 mod prepared_view_tests {
     use super::*;
 
@@ -444,7 +765,7 @@ mod prepared_view_tests {
     #[test]
     fn window_modes_preserve_page_vs_sliding_scroll_behavior() {
         let state = TableState {
-            items: (0..25).collect::<Vec<_>>(),
+            items: (0..25).collect::<Vec<_>>().into(),
             selected: 14,
             scroll_offset: 7,
             expanded_item: Some(9),
@@ -482,7 +803,7 @@ mod prepared_view_tests {
     #[test]
     fn expansion_is_relative_and_only_present_inside_the_window() {
         let mut state = TableState {
-            items: (0..25).collect::<Vec<_>>(),
+            items: (0..25).collect::<Vec<_>>().into(),
             selected: 12,
             page_size: PageSize::Ten,
             ..TableState::new()
@@ -506,7 +827,7 @@ mod prepared_view_tests {
         for window in [TableWindow::SelectedPage, TableWindow::ScrollOffset] {
             for len in [0, 3, 10] {
                 let state = TableState {
-                    items: (0..len).collect::<Vec<_>>(),
+                    items: (0..len).collect::<Vec<_>>().into(),
                     selected: usize::MAX,
                     scroll_offset: usize::MAX,
                     expanded_item: Some(usize::MAX),
@@ -543,7 +864,7 @@ mod prepared_view_tests {
             let size = page_size.value();
             for len in [0, 1, size - 1, size, size + 1, 2 * size + 3] {
                 let mut state = TableState {
-                    items: (0..len).collect::<Vec<_>>(),
+                    items: (0..len).collect::<Vec<_>>().into(),
                     page_size,
                     ..TableState::new()
                 };
@@ -574,7 +895,7 @@ mod prepared_view_tests {
     #[test]
     fn scrolling_selection_before_window_keeps_saturating_convention() {
         let state = TableState {
-            items: (0..20).collect::<Vec<_>>(),
+            items: (0..20).collect::<Vec<_>>().into(),
             selected: 3,
             scroll_offset: 7,
             page_size: PageSize::Ten,

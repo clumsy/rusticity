@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 
 pub(crate) mod tables;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
 pub struct SortOrder {
     pub column: ColumnId,
     pub direction: SortDirection,
@@ -52,7 +52,7 @@ fn flip(direction: SortDirection) -> SortDirection {
 /// The column chosen in Preferences for a table, if any. Every table also
 /// has a fixed default order, which applies until a column is chosen and
 /// whenever the chosen column is hidden; rows are always ordered.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Hash)]
 pub struct Choice {
     pub column: Option<ColumnId>,
     pub direction: SortDirection,

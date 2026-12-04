@@ -4386,7 +4386,7 @@ impl App {
                         tags.sort_by(|a, b| a.0.cmp(&b.0));
 
                         self.cfn_state.current_stack = Some(stack_name);
-                        self.cfn_state.tags.items = tags;
+                        self.cfn_state.tags.items = tags.into();
                         self.cfn_state.tags.reset();
                         self.cfn_state.detail_loading = true;
                         self.update_current_tab_breadcrumb();
@@ -4440,7 +4440,7 @@ impl App {
 
     pub async fn load_log_groups(&mut self) -> anyhow::Result<()> {
         self.log_groups_state.log_groups.items =
-            self.aws.cloudwatch_client.list_log_groups().await?;
+            self.aws.cloudwatch_client.list_log_groups().await?.into();
         Ok(())
     }
 
@@ -4448,7 +4448,7 @@ impl App {
     /// `crate::cw::alarm_inventory`.
     pub async fn load_alarms(&mut self) -> anyhow::Result<()> {
         let alarm_data = self.aws.alarms_client.list_alarms().await?;
-        self.alarms_state.table.items = crate::cw::alarm_inventory::alarm_rows(alarm_data);
+        self.alarms_state.table.items = crate::cw::alarm_inventory::alarm_rows(alarm_data).into();
         Ok(())
     }
 
@@ -4544,7 +4544,7 @@ impl App {
     pub async fn load_ecr_repositories(&mut self) -> anyhow::Result<()> {
         let config = self.aws.config.clone();
         let tab = self.ecr_state.tab;
-        self.ecr_state.repositories.items = crate::ecr::inventory::fetch(config, tab).await?;
+        self.ecr_state.repositories.items = crate::ecr::inventory::fetch(config, tab).await?.into();
         crate::ecr::inventory::mark_loaded(self);
         Ok(())
     }
@@ -4578,20 +4578,20 @@ impl App {
     /// read stays authoritative for the visible table.
     pub async fn load_efs_file_systems(&mut self) -> anyhow::Result<()> {
         let config = self.aws.config.clone();
-        self.efs_state.file_systems.items = crate::efs::inventory::fetch(config).await?;
+        self.efs_state.file_systems.items = crate::efs::inventory::fetch(config).await?.into();
         crate::efs::inventory::mark_loaded(self);
         Ok(())
     }
 
     pub async fn load_dynamodb_tables(&mut self) -> anyhow::Result<()> {
         let tables = self.aws.dynamodb_client.list_tables().await?;
-        self.dynamodb_state.tables.items = tables;
+        self.dynamodb_state.tables.items = tables.into();
         Ok(())
     }
 
     pub async fn load_dynamodb_backups(&mut self, table_name: &str) -> anyhow::Result<()> {
         let backups = self.aws.dynamodb_client.list_backups(table_name).await?;
-        self.dynamodb_state.backups.items = backups;
+        self.dynamodb_state.backups.items = backups.into();
         self.dynamodb_state.backups.selected = 0;
         self.dynamodb_state.backups.expanded_item = None;
         Ok(())
@@ -4660,7 +4660,7 @@ impl App {
 
     pub async fn load_dynamodb_tags(&mut self, table_arn: &str) -> anyhow::Result<()> {
         let tags = self.aws.dynamodb_client.list_tags(table_arn).await?;
-        self.dynamodb_state.tags_table.items = tags;
+        self.dynamodb_state.tags_table.items = tags.into();
         self.dynamodb_state.tags_table.selected = 0;
         self.dynamodb_state.tags_table.expanded_item = None;
         Ok(())
@@ -4712,7 +4712,7 @@ impl App {
         let result = self.aws.sns_client.list_topics().await;
         self.sns_state.topics.loading = false;
         // A failed read must not discard the previously loaded inventory.
-        self.sns_state.topics.items = result?;
+        self.sns_state.topics.items = result?.into();
         self.sns_state.topics.reset();
         Ok(())
     }
@@ -4721,7 +4721,7 @@ impl App {
         self.stepfunctions_state.machines.loading = true;
         let result = self.aws.stepfunctions_client.list_state_machines().await;
         self.stepfunctions_state.machines.loading = false;
-        self.stepfunctions_state.machines.items = result?;
+        self.stepfunctions_state.machines.items = result?.into();
         self.stepfunctions_state.machines.reset();
         Ok(())
     }
@@ -4730,7 +4730,7 @@ impl App {
     /// read stays authoritative for the visible table.
     pub async fn load_fsx_file_systems(&mut self) -> anyhow::Result<()> {
         let config = self.aws.config.clone();
-        self.fsx_state.file_systems.items = crate::fsx::inventory::fetch(config).await?;
+        self.fsx_state.file_systems.items = crate::fsx::inventory::fetch(config).await?.into();
         crate::fsx::inventory::mark_loaded(self);
         Ok(())
     }
@@ -4738,8 +4738,9 @@ impl App {
     /// In-line APIs read for a finder open; the tab read is
     /// `crate::apig::inventory`.
     pub async fn load_apis(&mut self) -> anyhow::Result<()> {
-        self.apig_state.list.rows.items =
-            crate::apig::inventory::fetch(self.aws.config.clone()).await?;
+        self.apig_state.list.rows.items = crate::apig::inventory::fetch(self.aws.config.clone())
+            .await?
+            .into();
         Ok(())
     }
 
@@ -4816,7 +4817,7 @@ impl App {
         let vpc = client.describe_vpc(&vpc_id).await?;
         let tags = client.list_vpc_tags(&vpc_id).await?;
         self.vpc_state.detail = Some(vpc);
-        self.vpc_state.tags.items = tags;
+        self.vpc_state.tags.items = tags.into();
         self.vpc_state.tags.reset();
         Ok(())
     }
@@ -4853,7 +4854,7 @@ impl App {
     pub async fn load_cloudformation_stacks(&mut self) -> anyhow::Result<()> {
         let config = self.aws.config.clone();
         let nested = self.cfn_state.view_nested;
-        self.cfn_state.table.items = crate::cfn::inventory::fetch(config, nested).await?;
+        self.cfn_state.table.items = crate::cfn::inventory::fetch(config, nested).await?.into();
         crate::cfn::inventory::mark_loaded(self);
         Ok(())
     }
@@ -4876,7 +4877,7 @@ impl App {
             .get_stack_parameters(stack_name)
             .await?;
         parameters.sort_by(|a, b| a.key.cmp(&b.key));
-        self.cfn_state.parameters.items = parameters;
+        self.cfn_state.parameters.items = parameters.into();
         self.cfn_state.parameters.reset();
         Ok(())
     }
@@ -4887,7 +4888,7 @@ impl App {
             .cloudformation_client
             .get_stack_outputs(stack_name)
             .await?;
-        self.cfn_state.outputs.items = outputs;
+        self.cfn_state.outputs.items = outputs.into();
         self.cfn_state.outputs.reset();
         Ok(())
     }
@@ -4898,7 +4899,7 @@ impl App {
             .cloudformation_client
             .get_stack_resources(stack_name)
             .await?;
-        self.cfn_state.resources.items = resources;
+        self.cfn_state.resources.items = resources.into();
         self.cfn_state.resources.reset();
         Ok(())
     }
@@ -4909,7 +4910,7 @@ impl App {
             .cloudformation_client
             .list_stack_events(stack_name)
             .await?;
-        self.cfn_state.events.items = events;
+        self.cfn_state.events.items = events.into();
         self.cfn_state.events.reset();
         Ok(())
     }
@@ -4920,7 +4921,7 @@ impl App {
             .cloudformation_client
             .list_change_sets(stack_name)
             .await?;
-        self.cfn_state.change_sets.items = change_sets;
+        self.cfn_state.change_sets.items = change_sets.into();
         self.cfn_state.change_sets.reset();
         Ok(())
     }
@@ -4978,7 +4979,7 @@ impl App {
             });
         }
 
-        self.iam_state.policies.items = policies;
+        self.iam_state.policies.items = policies.into();
 
         Ok(())
     }
@@ -5025,7 +5026,7 @@ impl App {
             });
         }
 
-        self.iam_state.policies.items = policies;
+        self.iam_state.policies.items = policies.into();
 
         Ok(())
     }
@@ -5058,7 +5059,7 @@ impl App {
             })
             .collect();
 
-        self.iam_state.group_users.items = group_users;
+        self.iam_state.group_users.items = group_users.into();
 
         Ok(())
     }
@@ -5113,7 +5114,7 @@ impl App {
 
     pub async fn load_last_accessed_services(&mut self, _role_name: &str) -> anyhow::Result<()> {
         // TODO: Implement real AWS API call to get service last accessed details
-        self.iam_state.last_accessed_services.items = vec![];
+        self.iam_state.last_accessed_services.items = vec![].into();
         self.iam_state.last_accessed_services.selected = 0;
 
         Ok(())
@@ -5196,7 +5197,7 @@ impl App {
                 .cloudwatch_client
                 .list_tags_for_log_group(&arn)
                 .await?;
-            self.log_groups_state.tags.items = tags;
+            self.log_groups_state.tags.items = tags.into();
             self.log_groups_state.tags.selected = 0;
             self.log_groups_state.tags.scroll_offset = 0;
         }
@@ -5838,7 +5839,8 @@ mod tests {
                 region: "us-east-1".to_string(),
                 creation_date: "2024-01-03T00:00:00Z".to_string(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.selected_row = 0;
 
         // Navigate down
@@ -5883,7 +5885,8 @@ mod tests {
                 region: "us-east-1".to_string(),
                 creation_date: "2024-01-02T00:00:00Z".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Expand bucket1 with 2 objects
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -5937,7 +5940,8 @@ mod tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: "2024-01-01T00:00:00Z".to_string(),
-        }];
+        }]
+        .into();
 
         // Expand bucket1 with a folder
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -6010,7 +6014,8 @@ mod tests {
                 region: "us-east-1".to_string(),
                 creation_date: "2024-01-02T00:00:00Z".to_string(),
             },
-        ];
+        ]
+        .into();
         assert_eq!(app.calculate_total_bucket_rows(), 2);
 
         // Expand bucket1 with 3 objects
@@ -6326,7 +6331,8 @@ mod tests {
             name: "test-bucket".to_string(),
             region: "us-east-1".to_string(),
             creation_date: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         // Expand bucket to show first-level prefix
         app.s3_state
@@ -7269,7 +7275,8 @@ mod tests {
                 region: "us-east-1".to_string(),
                 creation_date: "2023-01-03".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Navigate to second bucket
         app.s3_state.selected_row = 1;
@@ -7309,7 +7316,8 @@ mod tests {
                 region: "us-east-1".to_string(),
                 creation_date: "2023-01-03".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Filter to only "prod" buckets (2 results)
         app.s3_state.buckets.filter = "prod".to_string();
@@ -7488,7 +7496,8 @@ mod tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.table.reset();
 
         app.handle_action(Action::NextItem);
@@ -7550,7 +7559,8 @@ mod tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.table.selected = 1;
 
         app.handle_action(Action::PrevItem);
@@ -7709,7 +7719,8 @@ mod tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.table.filter = "prod".to_string();
 
         let filtered = filtered_cloudformation_stacks(&app);
@@ -7745,7 +7756,8 @@ mod tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
         app.cfn_state.table.reset();
 
         assert_eq!(app.cfn_state.table.expanded_item, None);
@@ -7782,7 +7794,8 @@ mod tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
         app.cfn_state.table.reset();
         app.cfn_state.table.expanded_item = Some(0);
 
@@ -7826,7 +7839,8 @@ mod tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
         app.cfn_state.table.reset();
 
         // Verify filtering works
@@ -7893,7 +7907,8 @@ mod tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
 
         assert!(!app.clipboard.snapshot_requested());
         app.handle_action(Action::CopyToClipboard);
@@ -7929,7 +7944,8 @@ mod tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
 
         // Set visible columns
         app.cfn_visible_column_ids = [
@@ -7954,7 +7970,7 @@ mod tests {
     fn test_cloudformation_empty_list_shows_page_1() {
         let mut app = test_app();
         app.current_service = Service::CloudFormationStacks;
-        app.cfn_state.table.items = vec![];
+        app.cfn_state.table.items = vec![].into();
 
         let filtered = filtered_cloudformation_stacks(&app);
         assert_eq!(filtered.len(), 0);
@@ -8247,7 +8263,8 @@ mod iam_policy_view_tests {
             creation_time: "2023-01-01".to_string(),
             edited_time: "2023-01-01".to_string(),
             policy_arn: None,
-        }];
+        }]
+        .into();
         app.iam_state.policies.reset();
 
         app.handle_action(Action::Select);
@@ -8429,7 +8446,8 @@ mod iam_policy_view_tests {
             creation_time: "2023-01-01".to_string(),
             edited_time: "2023-01-01".to_string(),
             policy_arn: None,
-        }];
+        }]
+        .into();
         app.iam_state.policies.reset();
 
         app.handle_action(Action::NextPane);
@@ -9276,7 +9294,7 @@ mod region_latency_tests {
         app.service_selected = true;
         app.mode = Mode::Normal;
         crate::tab_runtime::sync_active(&mut app);
-        app.rds_state.instances.items = vec![Default::default()];
+        app.rds_state.instances.items = vec![Default::default()].into();
         app.log_groups_state.log_groups.filter = "old".into();
         let tab = app.tabs[0].id;
 
@@ -9340,7 +9358,7 @@ mod region_latency_tests {
         let mut app = two_tabs();
         let vpc = app.tabs[0].id;
         app.handle_action(Action::PrevTab);
-        app.vpc_state.vpcs.items = vec![Default::default()];
+        app.vpc_state.vpcs.items = vec![Default::default()].into();
         app.handle_action(Action::NextTab);
         pick_region(&mut app, "eu-west-1");
         assert_eq!(app.mode, Mode::Normal);
@@ -9679,7 +9697,8 @@ mod region_latency_tests {
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.handle_action(Action::NextItem);
         assert_eq!(app.ecr_state.repositories.selected, 1);
@@ -9708,7 +9727,8 @@ mod region_latency_tests {
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.ecr_state.repositories.filter = "app".to_string();
         let filtered = filtered_ecr_repositories(&app);
@@ -9761,7 +9781,8 @@ mod region_latency_tests {
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Move selection to second item
         app.ecr_state.repositories.selected = 2;
@@ -9807,7 +9828,8 @@ mod region_latency_tests {
                 uri: "uri2".to_string(),
                 last_pull_time: "".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Move selection to second item
         app.ecr_state.images.selected = 1;
@@ -10017,7 +10039,8 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
-        }];
+        }]
+        .into();
 
         app.handle_action(Action::NextDetailTab);
         assert_eq!(app.ecr_state.tab, EcrTab::Public);
@@ -10071,7 +10094,8 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
-        }];
+        }]
+        .into();
 
         app.handle_action(Action::Select);
         assert_eq!(
@@ -10092,7 +10116,8 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
-        }];
+        }]
+        .into();
         app.ecr_state.repositories.selected = 0;
 
         assert_eq!(app.ecr_state.repositories.expanded_item, None);
@@ -10185,7 +10210,8 @@ mod region_latency_tests {
             uri: "uri".to_string(),
             digest: "sha256:abc".to_string(),
             last_pull_time: String::new(),
-        }];
+        }]
+        .into();
 
         app.handle_action(Action::GoBack);
         assert_eq!(app.ecr_state.current_repository, None);
@@ -10719,7 +10745,8 @@ mod region_latency_tests {
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // When input is focused, typing should add to filter
         assert_eq!(app.ecr_state.repositories.filter, "");
@@ -10749,7 +10776,8 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
-        }];
+        }]
+        .into();
 
         // When pagination is focused, digits should go to page_input, not filter
         assert_eq!(app.ecr_state.repositories.filter, "");
@@ -11050,7 +11078,8 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // User presses 'i' to enter filter mode
         app.handle_action(Action::StartFilter);
@@ -11088,7 +11117,8 @@ mod region_latency_tests {
             protocol_type: "REST".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
-        }];
+        }]
+        .into();
         app.apig_state.list.rows.selected = 0;
         app.mode = Mode::Normal;
         let key =
@@ -11311,7 +11341,8 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
             },
-        ];
+        ]
+        .into();
         app.apig_state.list.rows.selected = 0;
 
         // Down arrow should move to next item
@@ -11338,7 +11369,8 @@ mod region_latency_tests {
             protocol_type: "REST".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
-        }];
+        }]
+        .into();
         app.apig_state.list.rows.selected = 0;
         app.apig_state.list.rows.expanded_item = Some(0);
 
@@ -11377,7 +11409,8 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Select second item and expand it
         app.apig_state.list.rows.selected = 1;
@@ -11774,7 +11807,8 @@ mod region_latency_tests {
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Verify versions are loaded
         assert_eq!(app.lambda_state.version_table.items.len(), 3);
@@ -11824,7 +11858,8 @@ mod region_latency_tests {
                 last_modified: "2024-01-01".to_string(),
                 architecture: "Arm64".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.lambda_state.version_table.selected = 0;
 
@@ -11962,7 +11997,8 @@ mod region_latency_tests {
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Type filter text
         app.handle_action(Action::FilterInput('p'));
@@ -11998,7 +12034,8 @@ mod region_latency_tests {
                 versions: "2".to_string(),
                 description: "Staging alias".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.lambda_state.alias_table.selected = 0;
 
@@ -12043,7 +12080,8 @@ mod region_latency_tests {
             description: "Production".to_string(),
             last_modified: "2024-01-01".to_string(),
             architecture: "X86_64".to_string(),
-        }];
+        }]
+        .into();
 
         app.lambda_state.version_table.selected = 0;
 
@@ -12079,7 +12117,8 @@ mod region_latency_tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         app.lambda_state.version_table.items = vec![LambdaVersion {
             version: "1".to_string(),
@@ -12087,7 +12126,8 @@ mod region_latency_tests {
             description: "Production".to_string(),
             last_modified: "2024-01-01".to_string(),
             architecture: "X86_64".to_string(),
-        }];
+        }]
+        .into();
 
         app.lambda_state.version_table.selected = 0;
 
@@ -12129,7 +12169,8 @@ mod region_latency_tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         // Tab should cycle between Code, Monitor, and Configuration
         app.handle_action(Action::NextDetailTab);
@@ -12164,7 +12205,8 @@ mod region_latency_tests {
             name: "prod".to_string(),
             versions: "1".to_string(),
             description: "Production alias".to_string(),
-        }];
+        }]
+        .into();
 
         app.lambda_state.alias_table.selected = 0;
 
@@ -12198,7 +12240,8 @@ mod region_latency_tests {
             memory_mb: 128,
             timeout_seconds: 30,
             last_modified: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         app.lambda_state.table.selected = 0;
 
@@ -12404,7 +12447,8 @@ mod region_latency_tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
 
         app.cfn_state.table.filter = "my".to_string();
         let filtered = filtered_cloudformation_stacks(&app);
@@ -12437,7 +12481,8 @@ mod region_latency_tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
 
         app.cfn_state.table.filter = "production".to_string();
         let filtered = filtered_cloudformation_stacks(&app);
@@ -12492,7 +12537,8 @@ mod region_latency_tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
 
         app.cfn_state.status_filter = CfnStatusFilter::Complete;
         let filtered = filtered_cloudformation_stacks(&app);
@@ -12806,7 +12852,8 @@ mod region_latency_tests {
                 description: "Test role 2".to_string(),
                 max_session_duration: Some(7200),
             },
-        ];
+        ]
+        .into();
 
         // Select first role
         app.iam_state.roles.selected = 0;
@@ -12932,7 +12979,8 @@ mod region_latency_tests {
             creation_time: "2025-01-01".to_string(),
             description: String::new(),
             max_session_duration: Some(3600),
-        }];
+        }]
+        .into();
 
         // Manually populate tags to test table rendering
         app.iam_state.tags.items = vec![
@@ -12944,7 +12992,8 @@ mod region_latency_tests {
                 key: "Team".to_string(),
                 value: "Platform".to_string(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.iam_state.tags.items.len(), 2);
         assert_eq!(app.iam_state.tags.items[0].key, "Environment");
@@ -12969,7 +13018,8 @@ mod region_latency_tests {
                 key: "Tag2".to_string(),
                 value: "Value2".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.handle_action(Action::NextItem);
         assert_eq!(app.iam_state.tags.selected, 1);
@@ -12997,7 +13047,8 @@ mod region_latency_tests {
                 policies_granting: "Policy2".to_string(),
                 last_accessed: "2025-01-02".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.handle_action(Action::NextItem);
         assert_eq!(app.iam_state.last_accessed_services.selected, 1);
@@ -13429,7 +13480,8 @@ mod region_latency_tests {
             description: "Test application".to_string(),
             status: "CREATE_COMPLETE".to_string(),
             last_modified: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         // Select application
         app.handle_action(Action::Select);
@@ -13481,7 +13533,8 @@ mod region_latency_tests {
             description: "Test application".to_string(),
             status: "CREATE_COMPLETE".to_string(),
             last_modified: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         // Select application (Overview tab by default)
         app.handle_action(Action::Select);
@@ -13517,7 +13570,8 @@ mod region_latency_tests {
             name: "test-bucket".to_string(),
             region: "us-east-1".to_string(),
             creation_date: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         // Level 1: bucket preview
         app.s3_state.bucket_preview.insert(
@@ -13577,7 +13631,8 @@ mod region_latency_tests {
             name: "test-bucket".to_string(),
             region: "us-east-1".to_string(),
             creation_date: "2024-01-01".to_string(),
-        }];
+        }]
+        .into();
 
         app.s3_state.bucket_preview.insert(
             "test-bucket".to_string(),
@@ -13789,7 +13844,8 @@ mod sqs_tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
-        }];
+        }]
+        .into();
         app.sqs_state.queues.selected = 0;
 
         assert_eq!(app.sqs_state.queues.expanded_item, None);
@@ -13890,7 +13946,8 @@ mod sqs_tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
-        }];
+        }]
+        .into();
         app.sqs_state.queues.selected = 0;
 
         assert_eq!(app.sqs_state.current_queue, None);
@@ -13920,7 +13977,8 @@ mod sqs_tests {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
             status: "Enabled".to_string(),
             last_modified: "2024-01-01T00:00:00Z".to_string(),
-        }];
+        }]
+        .into();
         app.sqs_state.triggers.selected = 0;
 
         assert_eq!(app.sqs_state.triggers.expanded_item, None);
@@ -13947,7 +14005,8 @@ mod sqs_tests {
             arn: "arn:aws:lambda:us-east-1:123456789012:function:test".to_string(),
             status: "Enabled".to_string(),
             last_modified: "2024-01-01T00:00:00Z".to_string(),
-        }];
+        }]
+        .into();
         app.sqs_state.triggers.selected = 0;
 
         // Expand
@@ -13992,7 +14051,8 @@ mod sqs_tests {
                 status: "Enabled".to_string(),
                 last_modified: "2024-02-01T00:00:00Z".to_string(),
             },
-        ];
+        ]
+        .into();
 
         let sorted = filtered_lambda_triggers(&app);
 
@@ -14066,7 +14126,8 @@ mod sqs_tests {
                 status: "Enabled".to_string(),
                 last_modified: "2024-03-01T00:00:00Z".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // No filter - all items
         let filtered = filtered_lambda_triggers(&app);
@@ -14122,7 +14183,8 @@ mod sqs_tests {
                 status: "Enabled".to_string(),
                 last_modified: "2024-01-02".to_string(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.sqs_state.triggers.selected, 0);
         app.next_item();
@@ -14152,7 +14214,8 @@ mod sqs_tests {
                 target: "target2".to_string(),
                 last_modified: "2024-01-02".to_string(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.sqs_state.pipes.selected, 0);
         app.next_item();
@@ -14178,7 +14241,8 @@ mod sqs_tests {
                 key: "Team".to_string(),
                 value: "backend".to_string(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.sqs_state.tags.selected, 0);
         app.next_item();
@@ -14242,7 +14306,8 @@ mod sqs_tests {
                 redrive_policy: "".to_string(),
                 policy: String::new(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.sqs_state.queues.selected, 0);
         app.next_item();
@@ -14268,7 +14333,8 @@ mod sqs_tests {
                 subscription_arn: "arn:aws:sns:us-east-1:123:sub2".to_string(),
                 topic_arn: "arn:aws:sns:us-east-1:123:topic2".to_string(),
             },
-        ];
+        ]
+        .into();
 
         assert_eq!(app.sqs_state.subscriptions.selected, 0);
         app.next_item();
@@ -14528,7 +14594,8 @@ mod sqs_tests {
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.table.selected = 1;
 
         app.handle_action(Action::NextItem);
@@ -14567,7 +14634,8 @@ mod sqs_tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
         app.cfn_state.table.selected = 5;
 
         app.handle_action(Action::ToggleFilterCheckbox);
@@ -14614,7 +14682,8 @@ mod sqs_tests {
             rollback_monitoring_time: String::new(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
-        }];
+        }]
+        .into();
 
         app.handle_action(Action::ToggleFilterCheckbox);
 
@@ -14667,7 +14736,8 @@ mod sqs_tests {
                 created_time: "2024-01-01".to_string(),
                 ..Default::default()
             },
-        ];
+        ]
+        .into();
 
         // With view_nested=true: both root and child visible (expand all by default)
         let filtered = filtered_cloudformation_stacks(&app);
@@ -14839,7 +14909,8 @@ mod sqs_tests {
             description: String::new(),
             root_change_set_id: String::new(),
             parent_change_set_id: String::new(),
-        }];
+        }]
+        .into();
         app.cfn_state.change_sets.selected = 0;
 
         assert_eq!(app.cfn_state.change_sets.expanded_item, None);
@@ -15033,7 +15104,8 @@ mod lambda_version_tab_tests {
             key: "Param1".to_string(),
             value: "Value1".to_string(),
             resolved_value: "Resolved1".to_string(),
-        }];
+        }]
+        .into();
         app.cfn_state.parameters.reset();
 
         assert_eq!(app.cfn_state.parameters.expanded_item, None);
@@ -15070,7 +15142,8 @@ mod lambda_version_tab_tests {
                 value: "production".to_string(),
                 resolved_value: "production".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.parameters.selected = 2; // Select third item
         app.mode = Mode::FilterInput;
         app.cfn_state.parameters_input_focus = InputFocus::Filter;
@@ -15344,7 +15417,8 @@ mod lambda_version_tab_tests {
             value: "Value1".to_string(),
             description: "Description1".to_string(),
             export_name: "Export1".to_string(),
-        }];
+        }]
+        .into();
         app.cfn_state.outputs.reset();
 
         assert_eq!(app.cfn_state.outputs.expanded_item, None);
@@ -15378,7 +15452,8 @@ mod lambda_version_tab_tests {
                 description: "S3 bucket".to_string(),
                 export_name: "MyBucket".to_string(),
             },
-        ];
+        ]
+        .into();
         app.cfn_state.outputs.reset();
         app.cfn_state.outputs.selected = 1;
 
@@ -15822,7 +15897,8 @@ mod lambda_version_tab_tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: "2024-01-01T00:00:00Z".to_string(),
-        }];
+        }]
+        .into();
 
         // Expand bucket
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -15876,7 +15952,8 @@ mod lambda_version_tab_tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: "2024-01-01T00:00:00Z".to_string(),
-        }];
+        }]
+        .into();
 
         // Level 1: bucket -> level1/
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -16003,7 +16080,8 @@ mod lambda_version_tab_tests {
             instance_id: "i-05f181d4aaabadf5a".to_string(),
             state: "running".to_string(),
             ..Default::default()
-        }];
+        }]
+        .into();
 
         let filtered = filtered_ec2_instances(&app);
         assert_eq!(
@@ -16114,7 +16192,8 @@ mod lambda_version_tab_tests {
             name: "test-bucket".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket with folder1/
         app.s3_state
@@ -16172,7 +16251,8 @@ mod lambda_version_tab_tests {
             name: "test-bucket".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket with folder1/
         app.s3_state
@@ -16345,7 +16425,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // Expand bucket1 with error (long error message that will wrap)
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -16376,7 +16457,8 @@ mod lambda_version_tab_tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket with error
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -16411,7 +16493,8 @@ mod lambda_version_tab_tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Expand bucket with error
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -16507,7 +16590,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // Expand bucket2 (second to last) with preview
         app.s3_state.expanded_prefixes.insert("bucket2".to_string());
@@ -16580,7 +16664,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         let error = "service error: unhandled error (PermanentRedirect)".to_string();
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -16627,7 +16712,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         let error = "service error: unhandled error (PermanentRedirect)".to_string();
 
@@ -16679,7 +16765,8 @@ mod lambda_version_tab_tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Level 1: bucket -> level1/
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -16753,7 +16840,8 @@ mod lambda_version_tab_tests {
             name: "bucket1".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // Level 1: bucket -> level1/
         app.s3_state.expanded_prefixes.insert("bucket1".to_string());
@@ -17060,7 +17148,8 @@ mod lambda_version_tab_tests {
             name: "my-bucket".to_string(),
             region: "us-east-1".to_string(), // correct bucket region stored
             creation_date: String::new(),
-        }];
+        }]
+        .into();
 
         // The stored region must take precedence over config.region
         let bucket = app
@@ -17173,7 +17262,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.selected_row = 0; // on bucket0
                                        // No preview loaded yet for bucket0
 
@@ -17210,7 +17300,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.selected_row = 0;
         app.s3_state.bucket_preview.insert(
             "bucket0".to_string(),
@@ -17253,7 +17344,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.selected_row = 0;
 
         // Step 1: right arrow — no preview yet, expands + loading
@@ -17308,7 +17400,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         // No preview for bucket0
         app.s3_state.selected_row = 0;
 
@@ -17344,7 +17437,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.selected_row = 0;
 
         // Step 1: right arrow — no preview, expand + loading, selection stays
@@ -17395,7 +17489,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.expanded_prefixes.insert("b0".to_string());
         app.s3_state.bucket_preview.insert(
             "b0".to_string(),
@@ -17434,7 +17529,8 @@ mod lambda_version_tab_tests {
             name: "bucket0".to_string(),
             region: "us-east-1".to_string(),
             creation_date: String::new(),
-        }];
+        }]
+        .into();
         app.s3_state.expanded_prefixes.insert("bucket0".to_string());
         app.s3_state.bucket_preview.insert(
             "bucket0".to_string(),
@@ -17487,7 +17583,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // bucket0 is expanded with an error (1 error row)
         app.s3_state.expanded_prefixes.insert("bucket0".to_string());
@@ -17561,7 +17658,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // bucket0 expanded + loaded with 3 children
         app.s3_state.expanded_prefixes.insert("bucket0".to_string());
@@ -17660,7 +17758,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // bucket0 is expanded AND has 2 children loaded
         app.s3_state.expanded_prefixes.insert("bucket0".to_string());
@@ -17744,7 +17843,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         // bucket1 has empty preview (bucket exists but no root-level objects)
         app.s3_state
             .bucket_preview
@@ -17910,7 +18010,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // bucket0 is expanded+loading (in expanded_prefixes but NO preview)
         app.s3_state.expanded_prefixes.insert("bucket0".to_string());
@@ -17975,7 +18076,8 @@ mod lambda_version_tab_tests {
                 region: "us-east-1".to_string(),
                 creation_date: String::new(),
             },
-        ];
+        ]
+        .into();
         app.s3_state.bucket_visible_rows = std::cell::Cell::new(2);
         // Select the last visible bucket (row 1), scroll_offset = 0 → rows 0 and 1 visible
         app.s3_state.selected_row = 1;
@@ -18086,7 +18188,7 @@ mod lambda_version_tab_tests {
             arn: String::new(),
         };
 
-        app.apig_state.routes.items = vec![virtual_parent];
+        app.apig_state.routes.items = vec![virtual_parent].into();
         app.apig_state
             .route_children
             .insert("/api".to_string(), vec![child_route]);
@@ -18147,7 +18249,8 @@ mod lambda_version_tab_tests {
                 display_name: String::new(),
                 arn: String::new(),
             },
-        ];
+        ]
+        .into();
 
         // Start at first route
         assert_eq!(app.apig_state.routes.selected, 0);
@@ -18200,7 +18303,8 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
-        }];
+        }]
+        .into();
 
         let mut children = HashMap::new();
         children.insert(
@@ -18437,7 +18541,8 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "/api".to_string(),
             arn: String::new(),
-        }];
+        }]
+        .into();
 
         let mut children = HashMap::new();
         children.insert(
@@ -18502,7 +18607,8 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "GET /test".to_string(),
             arn: String::new(),
-        }];
+        }]
+        .into();
         app.apig_state.routes.selected = 0;
 
         let url = app.get_console_url();
@@ -18540,7 +18646,8 @@ mod lambda_version_tab_tests {
             methods: vec![],
             display_name: "/test".to_string(),
             arn: String::new(),
-        }];
+        }]
+        .into();
         app.apig_state.resources.selected = 0;
 
         let url = app.get_console_url();
@@ -18581,7 +18688,8 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "/v1/get/jobs".to_string(),
             arn: String::new(),
-        }];
+        }]
+        .into();
 
         // Child leaf node (actual route with target)
         let mut children = HashMap::new();
@@ -18718,7 +18826,8 @@ mod lambda_version_tab_tests {
                 display_name: "POST /users".to_string(),
                 arn: "arn:aws:apigateway:us-east-1::/apis/test123/routes/route2".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // Select first route
         app.apig_state.routes.selected = 0;
@@ -18758,7 +18867,8 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "/users".to_string(),
             arn: String::new(), // Empty ARN
-        }];
+        }]
+        .into();
 
         app.apig_state.routes.selected = 0;
 
@@ -18904,7 +19014,8 @@ mod lambda_version_tab_tests {
             request_id: "req-123".to_string(),
             event_type: "AwsApiCall".to_string(),
             cloud_trail_event_json: "{}".to_string(),
-        }];
+        }]
+        .into();
 
         assert_eq!(app.cloudtrail_state.table.expanded_item, None);
 
@@ -20103,7 +20214,7 @@ mod lambda_version_tab_tests {
                 cloud_trail_event_json: "{}".to_string(),
             },
         ];
-        app.cloudtrail_state.table.items = items;
+        app.cloudtrail_state.table.items = items.into();
 
         // No filter — both events visible
         let q = app.cloudtrail_state.table.filter.to_lowercase();
@@ -20199,7 +20310,8 @@ mod lambda_version_tab_tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: String::new(),
-        }];
+        }]
+        .into();
         app.lambda_state.table.selected = 0;
 
         // Right arrow should expand
@@ -20228,7 +20340,8 @@ mod lambda_version_tab_tests {
             description: String::new(),
             status: "ACTIVE".to_string(),
             last_modified: String::new(),
-        }];
+        }]
+        .into();
         app.lambda_application_state.table.selected = 0;
 
         // Right arrow should expand
@@ -20321,7 +20434,8 @@ mod lambda_version_tab_tests {
             alarm_type: "MetricAlarm".to_string(),
             cross_account: "".to_string(),
             ..Default::default()
-        }];
+        }]
+        .into();
 
         assert!(app.alarms_state.current_alarm.is_none());
         assert_eq!(app.view_mode, ViewMode::List);
@@ -20376,7 +20490,8 @@ mod lambda_version_tab_tests {
         app.alarms_state.table.items = vec![Alarm {
             name: "test-alarm".to_string(),
             ..Default::default()
-        }];
+        }]
+        .into();
         app.alarms_state.current_alarm = Some("test-alarm".to_string());
         crate::cw::alarm_inventory::enter(&mut app);
 
@@ -20424,7 +20539,8 @@ mod lambda_version_tab_tests {
             alarm_type: "MetricAlarm".to_string(),
             cross_account: "".to_string(),
             ..Default::default()
-        }];
+        }]
+        .into();
 
         assert!(!app.alarms_state.table.is_expanded());
 
@@ -20605,7 +20721,8 @@ mod lambda_version_tab_tests {
                 name: "alarm-1".to_string(),
                 ..Default::default()
             },
-        ];
+        ]
+        .into();
         app.alarms_state.table.selected = 1; // second alarm selected
 
         let url = app.get_console_url();
@@ -20721,7 +20838,8 @@ mod insights_log_group_dropdown_tests {
                 kms_key_id: None,
                 metric_filter_count: None,
             },
-        ];
+        ]
+        .into();
     }
 
     #[test]

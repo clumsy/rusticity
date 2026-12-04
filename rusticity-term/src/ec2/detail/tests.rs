@@ -29,7 +29,7 @@ fn app() -> App {
     app.current_service = Service::Ec2Instances;
     app.service_selected = true;
     app.mode = Mode::Normal;
-    app.ec2_state.table.items = vec![row(ID), row(TWIN)];
+    app.ec2_state.table.items = vec![row(ID), row(TWIN)].into();
     let scope = ReadScope::from_app(&app, "inventory:ec2");
     app.ec2_state.inventory.mark_loaded(scope);
     app
@@ -193,7 +193,8 @@ fn enter_opens_the_exact_filtered_row_on_details_and_queues_the_read() {
     app.ec2_state.tags.items = vec![InstanceTag {
         key: "stale".into(),
         value: "tag".into(),
-    }];
+    }]
+    .into();
     app.ec2_state.table.filter = TWIN.into();
     press(&mut app, KeyCode::Enter);
     assert!(active(&app));

@@ -570,7 +570,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.buses.clear();
         match result {
             Ok(rows) => {
-                state.buses.rows.items = rows;
+                state.buses.rows.items = rows.into();
                 state.error = None;
             }
             Err(error) => {
@@ -595,7 +595,7 @@ pub async fn poll(app: &mut App) -> bool {
             bus.rules.clear();
             match result {
                 Ok(rows) => {
-                    bus.rules.rows.items = rows;
+                    bus.rules.rows.items = rows.into();
                     bus.error = None;
                 }
                 Err(error) => {
@@ -629,7 +629,7 @@ pub async fn poll(app: &mut App) -> bool {
             rule.clear();
             match result {
                 Ok(detail) => {
-                    rule.targets.rows.items = detail.targets.clone().unwrap_or_default();
+                    rule.targets.rows.items = detail.targets.clone().unwrap_or_default().into();
                     rule.tags.rows.items = detail
                         .tags
                         .clone()

@@ -22,7 +22,8 @@ fn app() -> App {
     app.sns_state.topics.items = vec![
         SnsTopic::from_arn("arn:aws:sns:us-east-1:123456789012:other").unwrap(),
         SnsTopic::from_arn(TOPIC).unwrap(),
-    ];
+    ]
+    .into();
     app.sns_state.topics.filter = "CHOSEN".into();
     app
 }
@@ -65,7 +66,7 @@ fn loaded() -> App {
     let state = &mut app.sns_state.subscriptions;
     state.read = AsyncRead::resolved(scope, true);
     state.table.loading = false;
-    state.table.items = rows;
+    state.table.items = rows.into();
     state.table.reset();
     state.error = None;
     app
@@ -219,7 +220,8 @@ fn selected_subscription_copy_and_console_follow_filtered_row_and_pending_never_
         subscription_arn: "PendingConfirmation".into(),
         status: "Pending confirmation".into(),
         ..row(24)
-    }];
+    }]
+    .into();
     press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
     assert!(app.clipboard.notice().unwrap().failed);
     assert!(!app
@@ -236,7 +238,8 @@ fn cli_copy_and_output_use_topic_scoped_subscription_read_even_for_pending_rows(
         subscription_arn: "PendingConfirmation".into(),
         status: "Pending confirmation".into(),
         ..row(0)
-    }];
+    }]
+    .into();
     let invocation = crate::cli_command::invocation(&app).unwrap();
     assert_eq!(
         &invocation.args[..2],
@@ -343,7 +346,7 @@ fn columns_and_status_bar_are_complete_without_live_aws_data() {
     let mut pending = row(1);
     pending.status = "Pending confirmation".into();
     pending.subscription_arn = "PendingConfirmation".into();
-    app.sns_state.subscriptions.table.items = vec![row(0), pending];
+    app.sns_state.subscriptions.table.items = vec![row(0), pending].into();
     let text = screen(&app, 300, 40);
     for label in [
         "Protocol",

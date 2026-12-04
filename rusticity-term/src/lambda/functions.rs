@@ -657,7 +657,8 @@ mod filter_input_regressions {
         app.lambda_state.table.items = vec![
             function("BETA-GrafanaWorkspace-Provisioner"),
             function("BETA-SagemakerHyperpodEks-FsxDraKmsGrantGrantFnDEE-test"),
-        ];
+        ]
+        .into();
         app.lambda_state.table.selected = 1;
         app.lambda_state.table.scroll_offset = 50;
         app.lambda_state.table.expanded_item = Some(1);

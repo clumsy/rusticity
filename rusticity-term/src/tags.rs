@@ -543,7 +543,8 @@ mod tests {
             file_system_id: "fs".into(),
             tags: rows(),
             ..Default::default()
-        }];
+        }]
+        .into();
         app.fsx_state.tags_table.page_size = PageSize::Ten;
         app.handle_action(Action::PageDown);
         assert_eq!(app.fsx_state.tags_table.selected, 10);

@@ -68,7 +68,8 @@ fn app() -> App {
             output_modalities: vec!["EMBEDDING".into()],
             ..model("a.embed-v1", "Embed", "Ay")
         },
-    ];
+    ]
+    .into();
     mark_loaded(&mut app);
     app
 }

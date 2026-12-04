@@ -3635,7 +3635,8 @@ mod tests {
             created_at: "2024-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
-        }];
+        }]
+        .into();
 
         // When in FilterInput mode, table should not be active
         assert_eq!(app.mode, Mode::FilterInput);
@@ -3656,7 +3657,8 @@ mod tests {
             uri: "123456789012.dkr.ecr.us-east-1.amazonaws.com/test-repo:v1.0.0".to_string(),
             digest: "sha256:abc123".to_string(),
             last_pull_time: "2024-01-02".to_string(),
-        }];
+        }]
+        .into();
 
         // When in FilterInput mode, table should not be active
         assert_eq!(app.mode, Mode::FilterInput);
@@ -3767,7 +3769,8 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01T00:00:00.000+0000".to_string(),
-        }];
+        }]
+        .into();
 
         assert_eq!(app.mode, Mode::FilterInput);
     }
@@ -3838,7 +3841,8 @@ mod tests {
                 timeout_seconds: 30,
                 last_modified: "2024-01-02T00:00:00.000+0000".to_string(),
             },
-        ];
+        ]
+        .into();
         app.lambda_state.table.filter = "api".to_string();
 
         let filtered: Vec<_> = app
@@ -3894,7 +3898,8 @@ mod tests {
                 timeout_seconds: 30,
                 last_modified: "2024-01-02T00:00:00.000+0000".to_string(),
             },
-        ];
+        ]
+        .into();
         app.lambda_state.table.filter = "python".to_string();
 
         let filtered: Vec<_> = app
@@ -4034,7 +4039,8 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-        }];
+        }]
+        .into();
         app.lambda_state.table.selected = 0;
 
         // Drill down into function
@@ -4158,7 +4164,8 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-        }];
+        }]
+        .into();
         app.lambda_state.table.selected = 0;
 
         app.handle_action(crate::keymap::Action::NextPane);
@@ -4325,7 +4332,8 @@ mod tests {
             memory_mb: 128,
             timeout_seconds: 3,
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
-        }];
+        }]
+        .into();
 
         // Verify we're in Code tab
         assert_eq!(app.lambda_state.detail_tab, LambdaDetailTab::Code);
@@ -4541,7 +4549,8 @@ mod tests {
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
             },
-        ];
+        ]
+        .into();
 
         app.ecr_state.repositories.selected = 1;
 
@@ -4725,7 +4734,8 @@ mod tests {
                 kms_key_id: None,
                 metric_filter_count: None,
             },
-        ];
+        ]
+        .into();
 
         // Test filtering
         app.log_groups_state.log_groups.filter = "lambda".to_string();
@@ -4796,7 +4806,8 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
-        }];
+        }]
+        .into();
         app.log_groups_state.log_groups.selected = 0;
 
         assert_eq!(app.log_groups_state.log_groups.expanded_item, None);
@@ -5341,7 +5352,8 @@ mod tests {
                 console_access: "Enabled".to_string(),
                 signing_certs: "1".to_string(),
             },
-        ];
+        ]
+        .into();
 
         // No filter - should return all users
         let filtered = crate::ui::iam::filtered_iam_users(&app);
@@ -5418,7 +5430,8 @@ mod tests {
             creation_time: "2023-01-01 00:00:00".to_string(),
             console_access: "Enabled".to_string(),
             signing_certs: "2".to_string(),
-        }];
+        }]
+        .into();
 
         // Expand first item
         app.handle_action(Action::NextPane);
@@ -5788,7 +5801,8 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
-        }];
+        }]
+        .into();
 
         // Breadcrumb should not be shown in UI (show_breadcrumbs should be false)
         let show_breadcrumbs = !app.tabs.is_empty()
@@ -6124,7 +6138,7 @@ mod read_time_tests {
             breadcrumb: "SNS › Topics".into(),
         }];
         app.current_tab = 0;
-        app.sns_state.topics.items = vec![Default::default()];
+        app.sns_state.topics.items = vec![Default::default()].into();
         let scope = ReadScope::from_app(&app, "");
         app.sns_state.inventory = read(scope);
         app

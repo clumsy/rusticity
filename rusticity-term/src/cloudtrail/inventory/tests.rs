@@ -182,7 +182,7 @@ async fn esc_cancels_and_refresh_clears() {
     assert_eq!(status(&app), ReadStatus::Failed);
     assert!(screen(&app).contains("Cancelled"));
 
-    app.cloudtrail_state.table.items = vec![event("Stale")];
+    app.cloudtrail_state.table.items = vec![event("Stale")].into();
     app.handle_action(Action::Refresh);
     assert!(names(&app).is_empty());
     assert!(matches!(status(&app), ReadStatus::Loading { .. }));

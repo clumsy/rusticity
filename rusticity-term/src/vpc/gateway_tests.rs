@@ -68,17 +68,20 @@ fn app(service: Service) -> App {
         route_table("rtb-b", "private-routes", &["subnet-1", "subnet-2"], false),
         route_table("rtb-a", "main-routes", &[], true),
         route_table("rtb-c", "public-routes", &["subnet-3"], false),
-    ];
+    ]
+    .into();
     route_tables::mark_loaded(&mut app);
     app.internet_gateways_state.list.rows.items = vec![
         internet_gateway("igw-b", "spare", "detached", ""),
         internet_gateway("igw-a", "main-igw", "available", "vpc-a"),
-    ];
+    ]
+    .into();
     internet_gateways::mark_loaded(&mut app);
     app.nat_gateways_state.list.rows.items = vec![
         nat_gateway("nat-b", "regional-nat", "pending", "regional"),
         nat_gateway("nat-a", "zonal-nat", "available", "zonal"),
-    ];
+    ]
+    .into();
     nat_gateways::mark_loaded(&mut app);
     app
 }

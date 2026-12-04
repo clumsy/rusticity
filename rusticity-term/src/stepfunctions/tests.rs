@@ -250,7 +250,8 @@ fn entered_view_console_deep_links_to_selected_state_machine_not_execution() {
         .get_console_url()
         .contains("#/statemachines/view/arn%3Aaws%3Astates"));
     // A highlighted execution does not change the link.
-    app.stepfunctions_state.executions.table.items = vec![exec("x", "SUCCEEDED", Some(1000))];
+    app.stepfunctions_state.executions.table.items =
+        vec![exec("x", "SUCCEEDED", Some(1000))].into();
     app.stepfunctions_state.executions.table.selected = 0;
     assert!(app
         .get_console_url()
@@ -570,7 +571,7 @@ fn execution_display_sorts_fractional_times_numerically() {
     whole.start_date = "2026-10-16T12:00:00Z".into();
     let mut fraction = exec("fraction", "RUNNING", None);
     fraction.start_date = "2026-10-16T12:00:00.5Z".into();
-    app.stepfunctions_state.executions.table.items = vec![whole, fraction];
+    app.stepfunctions_state.executions.table.items = vec![whole, fraction].into();
     assert_eq!(super::executions::filtered(&app)[0].name, "fraction");
 }
 
@@ -761,7 +762,8 @@ fn refresh_cannot_rebind_old_executions_to_a_changed_context() {
     let mut app = self::app();
     app.stepfunctions_state.machines.filter = "wf-024".into();
     app.handle_action(Action::Select);
-    app.stepfunctions_state.executions.table.items = vec![exec("old", "SUCCEEDED", Some(1000))];
+    app.stepfunctions_state.executions.table.items =
+        vec![exec("old", "SUCCEEDED", Some(1000))].into();
     app.aws.config.role_arn = "arn:aws:iam::123456789012:role/other".into();
     app.handle_action(Action::Refresh);
     assert!(app.stepfunctions_state.executions.machine.is_none());

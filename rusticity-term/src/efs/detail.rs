@@ -231,8 +231,8 @@ fn fill(state: &mut State) {
             state.metric_storage_archive = m.storage_archive;
         }
         TabData::Policy(policy) => state.policy_document = policy.clone().unwrap_or_default(),
-        TabData::AccessPoints(rows) => state.access_points.items = rows.clone(),
-        TabData::MountTargets(rows) => state.mount_targets.items = rows.clone(),
+        TabData::AccessPoints(rows) => state.access_points.items = rows.clone().into(),
+        TabData::MountTargets(rows) => state.mount_targets.items = rows.clone().into(),
         TabData::Replication(doc) => state.replication_document = doc.clone().unwrap_or_default(),
     }
 }

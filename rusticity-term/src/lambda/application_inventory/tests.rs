@@ -98,7 +98,7 @@ async fn esc_cancels_refresh_clears_and_a_failure_shows_no_rows() {
     assert_eq!(status(&app), ReadStatus::Failed);
     assert!(screen(&app).contains("Cancelled"));
 
-    app.lambda_application_state.table.items = vec![application("stale-app", "")];
+    app.lambda_application_state.table.items = vec![application("stale-app", "")].into();
     app.handle_action(Action::Refresh);
     assert!(matches!(status(&app), ReadStatus::Loading { .. }));
     assert!(app.lambda_application_state.table.items.is_empty());

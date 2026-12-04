@@ -113,7 +113,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.keys.loading = false;
         match result {
             Ok(rows) => {
-                state.keys.items = rows;
+                state.keys.items = rows.into();
                 state.keys.reset();
                 state.inventory_error = None;
                 apply_pending_focus(app);

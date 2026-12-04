@@ -50,7 +50,8 @@ fn app() -> App {
             ..address("198.51.100.10", "eipalloc-b", "web-ip", "i-1")
         },
         address("198.51.100.9", "eipalloc-a", "batch-ip", ""),
-    ];
+    ]
+    .into();
     elastic_ips::mark_loaded(&mut app);
     app
 }

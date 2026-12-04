@@ -33,7 +33,7 @@ async fn finish(app: &mut App, result: Result<Vec<SnsTopic>, String>) -> bool {
 #[test]
 fn request_clears_rows_resets_selection_drops_error_and_only_queues() {
     let mut app = app();
-    app.sns_state.topics.items = vec![topic("stale")];
+    app.sns_state.topics.items = vec![topic("stale")].into();
     app.sns_state.topics.selected = 7;
     app.sns_state.inventory_error = Some("old failure".into());
 
@@ -69,7 +69,7 @@ async fn successfully_empty_inventory_is_ready_not_loading() {
     assert!(read_status(&app).is_ready());
     // A populated legacy/seeded inventory with an Idle AsyncRead renders too.
     app.sns_state.inventory.reset();
-    app.sns_state.topics.items = vec![topic("seeded")];
+    app.sns_state.topics.items = vec![topic("seeded")].into();
     assert!(app.sns_state.load_status().is_ready());
     app.sns_state.topics.items.clear();
     assert_eq!(app.sns_state.load_status(), ReadStatus::Idle);
@@ -78,7 +78,7 @@ async fn successfully_empty_inventory_is_ready_not_loading() {
 #[tokio::test]
 async fn error_clears_stale_rows_records_inline_message_and_never_opens_modal() {
     let mut app = app();
-    app.sns_state.topics.items = vec![topic("stale")];
+    app.sns_state.topics.items = vec![topic("stale")].into();
     assert!(finish(&mut app, Err("AccessDenied: sns:ListTopics\u{1b}".into())).await);
     assert!(app.sns_state.topics.items.is_empty());
     assert!(!app.sns_state.topics.loading);

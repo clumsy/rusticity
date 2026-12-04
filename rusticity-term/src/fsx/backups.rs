@@ -143,7 +143,7 @@ pub async fn poll(app: &mut App) -> bool {
             .and_then(DetailRead::detail)
             .cloned()
             .unwrap_or_default();
-        app.fsx_state.backups.items = rows;
+        app.fsx_state.backups.items = rows.into();
     }
     changed | moved
 }

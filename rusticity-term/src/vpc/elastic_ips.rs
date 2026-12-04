@@ -116,7 +116,7 @@ impl page::Page for Tables {
     }
 
     fn fill(&mut self, d: &ElasticIpDetail) {
-        self.tags.rows.items = crate::elb::tag_rows(&d.tags);
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     fn table(&self) -> &dyn AnyTable {

@@ -77,10 +77,11 @@ fn app_for(source: Source) -> App {
                 name: "orders".into(),
                 partition_key: "pk (S)".into(),
                 ..Default::default()
-            }];
+            }]
+            .into();
             let mut item = DdbItem::default();
             item.attributes.insert("status".into(), "ready".into());
-            app.dynamodb_state.items.items = vec![item];
+            app.dynamodb_state.items.items = vec![item].into();
             app.dynamodb_state.detail_tab = match source {
                 Source::DdbItems => dynamodb::DetailTab::Items,
                 Source::DdbIndexes => dynamodb::DetailTab::Indexes,
@@ -313,7 +314,8 @@ fn kms_detail_routes_to_detail_source_and_summary_tabs_are_read_only() {
         origin: "AwsKms".into(),
         enabled: true,
         multi_region: false,
-    }];
+    }]
+    .into();
 
     // Inventory (no detail open) routes to the flat KmsKeys source.
     assert!(matches!(

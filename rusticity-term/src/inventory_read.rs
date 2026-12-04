@@ -115,7 +115,7 @@ impl<T: Send + 'static> OwnedInventory<T> {
             clear(table);
             match result {
                 Ok(rows) => {
-                    table.items = rows;
+                    table.items = rows.into();
                     self.error = None;
                 }
                 Err(error) => {
@@ -406,7 +406,7 @@ mod tests {
         let app = App::new_without_client("t".into(), Some("us-east-1".into()));
         let scope = scope(&app);
         let mut table = TableState::new();
-        table.items = vec![1, 2];
+        table.items = vec![1, 2].into();
         let mut inv = OwnedInventory::default();
         inv.request(&mut table, scope.clone());
         assert!(table.items.is_empty());
@@ -476,7 +476,7 @@ mod tests {
         let mut table = TableState::new();
         let mut inv = OwnedInventory::default();
         inv.request(&mut table, scope.clone());
-        table.items = vec![42];
+        table.items = vec![42].into();
         inv.mark_loaded(scope.clone());
         assert!(inv.status(&table).is_ready());
         let changed = inv
@@ -497,7 +497,7 @@ mod tests {
         let mut table = TableState::new();
         let inv = OwnedInventory::<u32>::default();
         assert_eq!(inv.status(&table), ReadStatus::Idle);
-        table.items = vec![1];
+        table.items = vec![1].into();
         assert!(inv.status(&table).is_ready());
     }
 }

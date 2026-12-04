@@ -139,7 +139,7 @@ impl TabData {
         match rows {
             Ok(rows) => {
                 self.error = None;
-                self.table.items = rows;
+                self.table.items = rows.into();
             }
             Err(error) => self.error = Some(error),
         }

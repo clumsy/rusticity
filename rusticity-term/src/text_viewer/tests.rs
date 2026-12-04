@@ -65,7 +65,8 @@ fn kms_app() -> App {
         origin: String::new(),
         enabled: true,
         multi_region: false,
-    }];
+    }]
+    .into();
     app.kms_state.inventory = Default::default();
     press(&mut app, KeyCode::Enter);
     app.kms_state
@@ -301,7 +302,8 @@ fn search_state_resets_for_another_viewer() {
         url: "https://sqs.example/q".into(),
         policy: long_policy(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.sqs_state.current_queue = Some("https://sqs.example/q".into());
     app.sqs_state.detail_tab = crate::ui::sqs::QueueDetailTab::QueuePolicies;
     press(&mut app, KeyCode::Char('n'));
@@ -324,7 +326,8 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
                     url: "https://sqs.example/q".into(),
                     policy: text,
                     ..Default::default()
-                }];
+                }]
+                .into();
                 app.sqs_state.current_queue = Some("https://sqs.example/q".into());
                 app.sqs_state.detail_tab = crate::ui::sqs::QueueDetailTab::QueuePolicies;
             },
@@ -360,7 +363,8 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
                     size_in_archive_bytes: 0,
                     dns_name: String::new(),
                     tags: Vec::new(),
-                }];
+                }]
+                .into();
                 app.efs_state.current_file_system = Some("fs-1".into());
                 app.efs_state.detail_tab = crate::ui::efs::DetailTab::FileSystemPolicy;
                 crate::efs::detail::seed(app, crate::efs::detail::TabData::Policy(Some(text)));
@@ -411,7 +415,8 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
                     rollback_monitoring_time: String::new(),
                     rollback_alarms: Vec::new(),
                     notification_arns: Vec::new(),
-                }];
+                }]
+                .into();
                 app.cfn_state.current_stack = Some("stack".into());
                 app.cfn_state.detail_tab = crate::ui::cfn::DetailTab::Template;
                 app.cfn_state.template_body = text;

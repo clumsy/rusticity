@@ -24,7 +24,8 @@ fn entered() -> App {
         file_system_id: "fs-1".into(),
         name: "shared".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     crate::efs::inventory::mark_loaded(&mut app);
     app.handle_action(Action::Select);
     assert_eq!(app.efs_state.current_file_system.as_deref(), Some("fs-1"));

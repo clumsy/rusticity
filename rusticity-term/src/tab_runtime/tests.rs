@@ -339,7 +339,7 @@ async fn background_failure_marks_only_its_tab_and_never_shows_old_rows() {
     let a = push_tab(&mut app, Service::SnsTopics);
     app.tabs[0].title = "Failed SNS".into();
     sync_active(&mut app);
-    app.sns_state.topics.items = vec![topic("OLD-ROW-MUST-DISAPPEAR")];
+    app.sns_state.topics.items = vec![topic("OLD-ROW-MUST-DISAPPEAR")].into();
     let tx = start_local_topics(&mut app);
     assert!(app.sns_state.topics.items.is_empty());
     let b = push_tab(&mut app, Service::VpcVpcs);
@@ -496,7 +496,8 @@ fn legacy_duplicate_tabs_load_once_and_return_without_automatic_reload() {
     app.vpc_state.vpcs.items = vec![rusticity_core::vpc::Vpc {
         vpc_id: "vpc-a".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     let before = app.tabs.clone();
     let b = push_tab(&mut app, Service::VpcVpcs);
     sync_active(&mut app);
@@ -509,7 +510,8 @@ fn legacy_duplicate_tabs_load_once_and_return_without_automatic_reload() {
     app.vpc_state.vpcs.items = vec![rusticity_core::vpc::Vpc {
         vpc_id: "vpc-b".into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     let before = app.tabs.clone();
     app.handle_action(crate::keymap::Action::PrevTab);
     assert_eq!(app.tabs[app.current_tab].id, a);

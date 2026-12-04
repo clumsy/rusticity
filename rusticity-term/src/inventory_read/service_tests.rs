@@ -242,7 +242,7 @@ macro_rules! inventory_contract {
             async fn inline_finder_load_is_not_replaced_by_the_queued_read() {
                 let (mut app, id) = app_with_tab($service);
                 // A finder open loads one row in-line, then marks it loaded.
-                app.$state.$table.items = vec![$row("only")];
+                app.$state.$table.items = vec![$row("only")].into();
                 crate::$module::inventory::mark_loaded(&mut app);
                 assert!(
                     !tab_runtime::poll(&mut app).await,

@@ -34,7 +34,7 @@ fn seed<T>(
     filter: &str,
     expanded: Option<usize>,
 ) {
-    table.items = rows;
+    table.items = rows.into();
     table.selected = selected;
     table.filter = filter.to_string();
     table.expanded_item = expanded;

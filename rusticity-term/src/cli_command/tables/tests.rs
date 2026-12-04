@@ -69,7 +69,7 @@ fn machine(name: &str, machine_type: &str) -> rusticity_core::StateMachineMetada
 fn sfn_top_inventory_lists_state_machines_regardless_of_selection_or_filter() {
     let mut app = app(Service::StepFunctionsStateMachines);
     app.stepfunctions_state.machines.items =
-        vec![machine("alpha", "STANDARD"), machine("beta", "EXPRESS")];
+        vec![machine("alpha", "STANDARD"), machine("beta", "EXPRESS")].into();
     let baseline = target(&app);
     let (op, input) = view_of(&baseline);
     assert_eq!(op, "stepfunctions list-state-machines");
@@ -96,7 +96,7 @@ fn sfn_top_inventory_lists_state_machines_regardless_of_selection_or_filter() {
 #[test]
 fn sfn_entered_standard_machine_lists_executions_scoped_to_parent_arn() {
     let mut app = app(Service::StepFunctionsStateMachines);
-    app.stepfunctions_state.machines.items = vec![machine("orders", "STANDARD")];
+    app.stepfunctions_state.machines.items = vec![machine("orders", "STANDARD")].into();
     app.handle_action(Action::Select);
     let result = target(&app);
     let (op, input) = view_of(&result);
@@ -118,7 +118,7 @@ fn sfn_entered_standard_machine_lists_executions_scoped_to_parent_arn() {
 #[test]
 fn sfn_entered_express_machine_is_an_explicit_error_not_a_row_fallthrough() {
     let mut app = app(Service::StepFunctionsStateMachines);
-    app.stepfunctions_state.machines.items = vec![machine("stream", "EXPRESS")];
+    app.stepfunctions_state.machines.items = vec![machine("stream", "EXPRESS")].into();
     app.handle_action(Action::Select);
     let err = target(&app).unwrap_err();
     assert!(err.contains("EXPRESS"), "message: {err}");
@@ -134,7 +134,7 @@ fn topic(name: &str) -> rusticity_core::SnsTopic {
 #[test]
 fn sns_top_inventory_lists_topics() {
     let mut app = app(Service::SnsTopics);
-    app.sns_state.topics.items = vec![topic("a"), topic("b")];
+    app.sns_state.topics.items = vec![topic("a"), topic("b")].into();
     app.sns_state.topics.filter = "zzz".into();
     app.sns_state.topics.selected = 1;
     let (op, input) = view_of(&target(&app));
@@ -145,7 +145,7 @@ fn sns_top_inventory_lists_topics() {
 #[test]
 fn sns_entered_topic_lists_subscriptions_by_topic_arn() {
     let mut app = app(Service::SnsTopics);
-    app.sns_state.topics.items = vec![topic("events")];
+    app.sns_state.topics.items = vec![topic("events")].into();
     app.handle_action(Action::Select);
     let result = target(&app);
     let (op, input) = view_of(&result);
@@ -176,7 +176,8 @@ fn secrets_entered_detail_tables_scope_by_full_arn_and_summaries_are_none() {
         name: "prod/db".into(),
         arn: arn.into(),
         ..Default::default()
-    }];
+    }]
+    .into();
     app.handle_action(Action::Select);
     let tab = |app: &App| {
         app.secretsmanager_state
@@ -311,7 +312,7 @@ fn kms_key() -> crate::kms::key::Key {
 fn kms_top_inventory_lists_keys() {
     let mut app = app(Service::KmsKeys);
     app.kms_state.tab = crate::ui::kms::Tab::CustomerManaged;
-    app.kms_state.keys.items = vec![kms_key()];
+    app.kms_state.keys.items = vec![kms_key()].into();
     let (op, input) = view_of(&target(&app));
     assert_eq!(op, "kms list-keys");
     assert_eq!(input, serde_json::json!({}));
@@ -321,7 +322,7 @@ fn kms_top_inventory_lists_keys() {
 fn kms_entered_detail_aliases_and_tags_tabs_scope_by_key_arn_others_are_none() {
     let mut app = app(Service::KmsKeys);
     app.kms_state.tab = crate::ui::kms::Tab::CustomerManaged;
-    app.kms_state.keys.items = vec![kms_key()];
+    app.kms_state.keys.items = vec![kms_key()].into();
     app.handle_action(Action::Select); // open detail, tab = General
     let arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab";
 
@@ -399,7 +400,7 @@ fn efs_top_inventory_describes_file_systems() {
 fn efs_entered_access_points_network_and_tags_map_to_exact_ops_others_none() {
     use crate::ui::efs::DetailTab;
     let mut app = app(Service::EfsFileSystems);
-    app.efs_state.file_systems.items = vec![efs_fs("fs-001")];
+    app.efs_state.file_systems.items = vec![efs_fs("fs-001")].into();
     app.efs_state.current_file_system = Some("fs-001".into());
 
     app.efs_state.detail_tab = DetailTab::AccessPoints;
@@ -453,7 +454,7 @@ fn fsx_nested_tables_scope_backups_tags_and_updates_to_parent() {
         ..Default::default()
     };
     fs.name = "data".into();
-    app.fsx_state.file_systems.items = vec![fs];
+    app.fsx_state.file_systems.items = vec![fs].into();
     app.fsx_state.current_file_system = Some("fs-fsx1".into());
 
     app.fsx_state.detail_tab = DetailTab::Backups;
@@ -504,7 +505,8 @@ fn s3_entered_objects_tab_lists_objects_v2_with_bucket_region_and_navigated_pref
         name: "bucket".into(),
         region: "eu-west-1".into(),
         creation_date: String::new(),
-    }];
+    }]
+    .into();
     app.s3_state.current_bucket = Some("bucket".into());
     app.s3_state.object_tab = ObjectTab::Objects;
     app.s3_state.objects = vec![crate::s3::Object {
@@ -596,7 +598,8 @@ fn ecr_entered_private_images_table_describes_images_without_image_ids() {
     let mut app = app(Service::EcrRepositories);
     app.ecr_state.tab = Tab::Private;
     app.ecr_state.current_repository = Some("team/repo".into());
-    app.ecr_state.images.items = vec![ecr_image("v1", "sha256:aaa"), ecr_image("v2", "sha256:bbb")];
+    app.ecr_state.images.items =
+        vec![ecr_image("v1", "sha256:aaa"), ecr_image("v2", "sha256:bbb")].into();
     // Selecting a different image must not change the images-table command.
     app.ecr_state.images.selected = 1;
     let (op, input) = view_of(&target(&app));
@@ -621,7 +624,7 @@ fn ecr_image_scan_detail_tabs_map_to_digest_scoped_apis_general_is_none() {
     let mut app = app(Service::EcrRepositories);
     app.ecr_state.tab = Tab::Private;
     app.ecr_state.current_repository = Some("team/repo".into());
-    app.ecr_state.images.items = vec![ecr_image("v1", "sha256:deadbeef")];
+    app.ecr_state.images.items = vec![ecr_image("v1", "sha256:deadbeef")].into();
     app.handle_action(Action::Select); // open scan view, tab = General
 
     // General information is an image summary pane.

@@ -613,7 +613,7 @@ pub fn select_item(app: &mut App) {
             let mut tags = stack.tags.clone();
             tags.sort_by(|a, b| a.0.cmp(&b.0));
             app.cfn_state.current_stack = Some(stack_name);
-            app.cfn_state.tags.items = tags;
+            app.cfn_state.tags.items = tags.into();
             app.cfn_state.tags.reset();
             app.cfn_state.detail_loading = true;
             app.update_current_tab_breadcrumb();

@@ -62,7 +62,7 @@ fn app() -> App {
     app.current_service = Service::VpcNatGateways;
     app.service_selected = true;
     app.mode = Mode::Normal;
-    app.nat_gateways_state.list.rows.items = vec![gateway("nat-b"), gateway("nat-a")];
+    app.nat_gateways_state.list.rows.items = vec![gateway("nat-b"), gateway("nat-a")].into();
     nat_gateways::mark_loaded(&mut app);
     app
 }

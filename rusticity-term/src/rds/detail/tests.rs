@@ -23,7 +23,7 @@ fn app() -> App {
     app.current_service = Service::RdsInstances;
     app.service_selected = true;
     app.mode = Mode::Normal;
-    app.rds_state.instances.items = vec![row("orders", ARN), row("orders-replica", TWIN)];
+    app.rds_state.instances.items = vec![row("orders", ARN), row("orders-replica", TWIN)].into();
     crate::rds::inventory::mark_loaded(&mut app);
     app
 }
@@ -135,7 +135,7 @@ fn enter_on_an_empty_list_or_a_row_without_arn_does_nothing() {
     app.rds_state.instances.items.clear();
     press(&mut app, KeyCode::Enter);
     assert!(!active(&app));
-    app.rds_state.instances.items = vec![row("no-arn", "")];
+    app.rds_state.instances.items = vec![row("no-arn", "")].into();
     press(&mut app, KeyCode::Enter);
     assert!(!active(&app));
 }
@@ -398,7 +398,7 @@ async fn background_tab_keeps_loading_and_never_steals_focus() {
     app.current_tab = 0;
     tab_runtime::sync_active(&mut app);
     // The fresh tab queued its list read; complete it with the fixture rows.
-    app.rds_state.instances.items = vec![row("orders", ARN), row("orders-replica", TWIN)];
+    app.rds_state.instances.items = vec![row("orders", ARN), row("orders-replica", TWIN)].into();
     crate::rds::inventory::mark_loaded(&mut app);
     press(&mut app, KeyCode::Enter);
     let (tx, rx) = tokio::sync::oneshot::channel();

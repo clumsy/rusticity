@@ -186,6 +186,11 @@ async fn guard_source(
     true
 }
 
+/// Related resources can be read for `kind`.
+pub fn supported(kind: ResourceKind) -> bool {
+    has_resolver(kind)
+}
+
 fn has_resolver(kind: ResourceKind) -> bool {
     matches!(
         kind,

@@ -40,7 +40,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
 - 📦 **ECR**: Elastic Container Registry (public and private repositories)
 - 📂 **EFS**: Elastic File System — file systems with detail view and tags
-- ☸ **EKS**: Clusters of the Region (ARN, API server endpoint, status, Kubernetes version, support period of that version, upgrade policy, created, certificate authority, provider, EKS Auto Mode, VPC, authentication mode, control plane scaling tier and location)
+- ☸ **EKS**: Clusters of the Region (ARN, API server endpoint, status, Kubernetes version, support period of that version, upgrade policy, created, certificate authority, provider, EKS Auto Mode, VPC, authentication mode, control plane scaling tier and location); Enter opens a cluster page with its cluster info (status, version and support period, endpoint and its access, OpenID Connect provider, IAM role, platform version, networking) and the Compute (node groups and Fargate profiles; `f`/`F` switches), Add-ons, Access, Update history and Tags tabs, each read on its own; clusters can be bookmarked
 - ⚡ **EventBridge**: Read-only event buses, rules per bus, and rule details (event pattern or schedule, targets, monitoring, tags)
 - 🗄️ **FSx**: File systems (Windows, Lustre, ONTAP, OpenZFS) — list with customizable columns
 - 👤 **IAM**: Users, roles, groups, policies, and permissions
@@ -124,7 +124,8 @@ Use the status bar for shortcuts available in the current view, and press `?`
 for keyboard help. When a table is wider than the screen, `Shift+Left` and
 `Shift+Right` scroll its columns; the first column stays, and `«`/`»` mark
 hidden columns. Press `Space`, then `f` to find resources across services,
-or `Ctrl+L` on a resource to explore related resources where supported.
+or `Ctrl+L` on a resource to explore related resources where supported
+(the status bar shows `^l related` only there).
 Press `Ctrl+Y` in a service view or on a focused finder result to copy a read-only AWS CLI
 command for your active profile and Region; it is never executed automatically.
 Commands are quoted for POSIX shells (sh/bash/zsh). They contain no credentials;
@@ -174,7 +175,7 @@ filter, the log events filter or the Insights query either; AltGr characters
 ## Loading and freshness
 
 Tab-owned asynchronous loading currently covers ACM, API Gateway (APIs and
-their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters, CloudTrail event history,
+their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters and their pages, CloudTrail event history,
 CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, EFS and FSx file systems and their
 detail tabs, EventBridge, the IAM users, roles and user groups lists, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step

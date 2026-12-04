@@ -48,7 +48,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
         | Service::BedrockFoundationModels
-        | Service::EksClusters
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(
@@ -105,6 +104,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::ElasticIp,
             page::selected::<vpc::elastic_ips::Tables>(app),
             |a| (&a.allocation_id, &a.name, &a.arn),
+            region,
+        ),
+        // The entered cluster, else the selected row.
+        Service::EksClusters => vpc_row(
+            ResourceKind::EksCluster,
+            page::selected::<crate::eks::Tables>(app),
+            |c| (&c.name, &c.name, &c.arn),
             region,
         ),
         // ── Services with explicit detail parent tracking ──

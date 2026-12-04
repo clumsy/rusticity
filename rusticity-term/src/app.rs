@@ -2975,7 +2975,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
-            Service::EksClusters => parts.extend(crate::eks::breadcrumb()),
+            Service::EksClusters => parts.extend(crate::eks::breadcrumb(self)),
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
             Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb(self)),
             Service::ResourceExplorerResources => {

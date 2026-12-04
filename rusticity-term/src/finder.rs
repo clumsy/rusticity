@@ -141,8 +141,10 @@ impl State {
             }
         };
     }
+    /// Ctrl+L reads something: a resource is selected and its kind has a
+    /// related-resource read.
     pub fn related_available(app: &App) -> bool {
-        related::selected(app).is_some()
+        related::selected(app).is_some_and(|r| rusticity_core::related::supported(r.kind))
     }
 
     fn filter_related(&mut self) {

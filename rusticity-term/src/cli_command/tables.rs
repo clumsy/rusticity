@@ -96,7 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
-        Service::EksClusters => Ok(Some(view("eks list-clusters", json!({}), None, None))),
+        Service::EksClusters => Ok(Some(eks_clusters(app))),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
@@ -449,6 +449,29 @@ fn nat_gateways(app: &App) -> Target {
         None => json!({}),
     };
     view("ec2 describe-nat-gateways", input, None, None)
+}
+
+// Clusters table → list-clusters. Entered cluster: each tab table → the
+// list of its own collection; Tags → the cluster itself.
+fn eks_clusters(app: &App) -> Target {
+    use crate::eks::{Compute, Tab};
+    let Some(cluster) = app.eks_state.view.as_ref() else {
+        return view("eks list-clusters", json!({}), None, None);
+    };
+    let name = &cluster.source.name;
+    let (operation, input) = match (cluster.tab, cluster.compute) {
+        (Tab::Compute, Compute::NodeGroups) => {
+            ("eks list-nodegroups", json!({ "clusterName": name }))
+        }
+        (Tab::Compute, Compute::FargateProfiles) => {
+            ("eks list-fargate-profiles", json!({ "clusterName": name }))
+        }
+        (Tab::AddOns, _) => ("eks list-addons", json!({ "clusterName": name })),
+        (Tab::Access, _) => ("eks list-access-entries", json!({ "clusterName": name })),
+        (Tab::UpdateHistory, _) => ("eks list-updates", json!({ "name": name })),
+        (Tab::Tags, _) => ("eks describe-cluster", json!({ "name": name })),
+    };
+    view(operation, input, None, None)
 }
 
 // Network ACLs table → describe-network-acls. Entered ACL: Subnet

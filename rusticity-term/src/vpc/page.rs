@@ -1,8 +1,9 @@
-//! A VPC list that opens a detail page: Route tables, NAT gateways, Subnets
-//! and Security groups. Each describes its own columns, tabs and reads as a
-//! [`Page`]; listing, opening, refresh, Esc, Tab and `f`/`F`, `y`, polling
-//! and the page frame (Details pane, tab ribbon, second ribbon) live here
-//! once.
+//! A list that opens a detail page: the VPC lists with pages, and EKS
+//! clusters. Each describes its own columns, tabs and reads as a [`Page`];
+//! listing, opening, refresh, Esc, Tab and `f`/`F`, `y`, polling and the
+//! page frame (Details pane, tab ribbon, second ribbon) live here once. The
+//! breadcrumb root, read keys and console links are the VPC ones unless a
+//! page names its own.
 //!
 //! Each level owns one cancelable read scoped to the tab, the AWS context
 //! and the resource. Entering, refreshing or leaving a level clears it at
@@ -37,9 +38,12 @@ pub(crate) trait Page: Sized + 'static {
     type Detail: Send + 'static;
 
     const SERVICE: Service;
+    /// The service in the breadcrumb, before [`Self::TITLE`].
+    const ROOT: &'static str = "VPC";
     /// The read key of the list, such as `inventory:vpc-route-tables`.
     const LIST_KEY: &'static str;
-    /// A page reads under `vpc:{KIND}:{id}`.
+    /// A page reads under `{READ_PREFIX}:{KIND}:{id}`.
+    const READ_PREFIX: &'static str = "vpc";
     const KIND: &'static str;
     /// The list in the breadcrumb, such as `Route tables`.
     const TITLE: &'static str;
@@ -49,11 +53,27 @@ pub(crate) trait Page: Sized + 'static {
     /// The reads as their errors name them.
     const LIST_READ: &'static str;
     const PAGE_READ: &'static str;
-    /// The console list fragment, such as `RouteTables:`.
-    const CONSOLE_LIST: &'static str;
-    /// The console page fragment before the ID, such as
+    /// The VPC console list fragment, such as `RouteTables:`.
+    const CONSOLE_LIST: &'static str = "";
+    /// The VPC console page fragment before the ID, such as
     /// `RouteTableDetails:RouteTableId=`.
-    const CONSOLE_PAGE: &'static str;
+    const CONSOLE_PAGE: &'static str = "";
+
+    /// The console page of the list, or of `entered`: the VPC console from
+    /// [`Self::CONSOLE_LIST`] and [`Self::CONSOLE_PAGE`] unless overridden.
+    fn console(region: &str, entered: Option<&Self::Row>) -> String {
+        match entered {
+            Some(row) => ConsoleUrl::regional(region, "/vpcconsole/home")
+                .query("region", region)
+                .fragment(format!(
+                    "{}{}",
+                    Self::CONSOLE_PAGE,
+                    component(Self::id(row))
+                ))
+                .finish(),
+            None => super::console_url_list(region, Self::CONSOLE_LIST),
+        }
+    }
 
     fn state(app: &App) -> &State<Self>;
     fn state_mut(app: &mut App) -> &mut State<Self>;
@@ -198,7 +218,7 @@ pub(crate) fn scope<P: Page>(app: &App) -> ReadScope {
 }
 
 fn page_key<P: Page>(row: &P::Row) -> String {
-    format!("vpc:{}:{}", P::KIND, P::id(row))
+    format!("{}:{}:{}", P::READ_PREFIX, P::KIND, P::id(row))
 }
 
 fn view_scope<P: Page>(app: &App) -> Option<ReadScope> {
@@ -426,7 +446,7 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
 }
 
 pub(crate) fn breadcrumb<P: Page>(app: &App) -> Vec<String> {
-    let mut parts = vec!["VPC".to_string(), P::TITLE.to_string()];
+    let mut parts = vec![P::ROOT.to_string(), P::TITLE.to_string()];
     if let Some(view) = &P::state(app).view {
         parts.push(P::id(&view.source).to_string());
     }
@@ -435,18 +455,8 @@ pub(crate) fn breadcrumb<P: Page>(app: &App) -> Vec<String> {
 
 /// The console page of the level on screen.
 pub(crate) fn console_url<P: Page>(app: &App) -> String {
-    let region = &app.aws.config.region;
-    match &P::state(app).view {
-        Some(view) => ConsoleUrl::regional(region, "/vpcconsole/home")
-            .query("region", region)
-            .fragment(format!(
-                "{}{}",
-                P::CONSOLE_PAGE,
-                component(P::id(&view.source))
-            ))
-            .finish(),
-        None => super::console_url_list(region, P::CONSOLE_LIST),
-    }
+    let entered = P::state(app).view.as_ref().map(|view| &view.source);
+    P::console(&app.aws.config.region, entered)
 }
 
 /// The table on screen, for preferences and sort.

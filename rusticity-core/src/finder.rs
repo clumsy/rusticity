@@ -40,8 +40,8 @@ pub enum ResourceKind {
     Topic,
     Secret,
     StateMachine,
-    // The VPC resources with a Rusticity list: related-resource sources and
-    // targets, not inventory-search kinds (see `LINKED`).
+    // Resources with a Rusticity list that are not inventory-search kinds:
+    // related-resource and Resource Explorer targets (see `LINKED`).
     Subnet,
     SecurityGroup,
     RouteTable,
@@ -50,6 +50,7 @@ pub enum ResourceKind {
     ElasticIp,
     NatGateway,
     NetworkAcl,
+    EksCluster,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -84,7 +85,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 8] = [
+    pub const LINKED: [Self; 9] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -93,6 +94,7 @@ impl ResourceKind {
         Self::ElasticIp,
         Self::NatGateway,
         Self::NetworkAcl,
+        Self::EksCluster,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -128,6 +130,7 @@ impl ResourceKind {
             Self::Topic => "sns",
             Self::Secret => "secretsmanager",
             Self::StateMachine => "states",
+            Self::EksCluster => "eks",
             Self::Reference => "",
         }
     }
@@ -161,6 +164,7 @@ impl ResourceKind {
             Self::ElasticIp => "Elastic IP",
             Self::NatGateway => "NAT gateway",
             Self::NetworkAcl => "Network ACL",
+            Self::EksCluster => "Cluster",
             Self::Reference => "Reference",
         }
     }
@@ -196,6 +200,7 @@ impl ResourceKind {
             Self::ElasticIp => "ec2:elastic-ip",
             Self::NatGateway => "ec2:natgateway",
             Self::NetworkAcl => "ec2:network-acl",
+            Self::EksCluster => "eks:cluster",
             Self::Reference => "",
         }
     }

@@ -324,6 +324,8 @@ fn view_targets() -> Vec<Target> {
             "apigateway get-resources" => json!({"restApiId":"abc123"}),
             "apigatewayv2 get-routes" => json!({"ApiId":"abc123"}),
             "bedrock get-foundation-model" => json!({"modelIdentifier":"amazon.titan-text-express-v1"}),
+            "eks list-nodegroups" | "eks list-fargate-profiles" | "eks list-addons" | "eks list-access-entries" => json!({"clusterName":"web"}),
+            "eks list-updates" | "eks describe-cluster" => json!({"name":"web"}),
             _ => json!({}),
         };
         Target::View { operation, input, region:None, scope:None }

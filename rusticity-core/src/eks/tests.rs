@@ -149,3 +149,217 @@ async fn a_denied_cluster_read_fails_the_list() {
     });
     assert!(eks.list_clusters().await.is_err());
 }
+
+/// The web cluster with the fields its page reads.
+const WEB_DETAIL: &str = r#"{"cluster":{"name":"web","arn":"arn:aws:eks:us-east-1:123456789012:cluster/web",
+ "status":"ACTIVE","version":"1.31","roleArn":"arn:aws:iam::123456789012:role/eks",
+ "platformVersion":"eks.12","identity":{"oidc":{"issuer":"https://oidc.eks.us-east-1.amazonaws.com/id/ABC"}},
+ "resourcesVpcConfig":{"vpcId":"vpc-1","subnetIds":["subnet-1","subnet-2"],"securityGroupIds":["sg-2"],
+  "clusterSecurityGroupId":"sg-1","endpointPublicAccess":true,"endpointPrivateAccess":false},
+ "kubernetesNetworkConfig":{"serviceIpv4Cidr":"10.100.0.0/16","ipFamily":"ipv4"},
+ "tags":{"team":"web","env":"prod"}}}"#;
+
+/// The 1.31 support, as DescribeClusterVersions answers for one version.
+const VERSION: &str = r#"{"clusterVersions":[{"clusterVersion":"1.31","versionStatus":"STANDARD_SUPPORT",
+ "endOfStandardSupportDate":1795392000,"endOfExtendedSupportDate":1826928000}]}"#;
+
+/// Each tab read of the web cluster, most specific path first.
+fn detail(uri: &str) -> (u16, &'static str) {
+    let path = uri.split('?').next().unwrap_or(uri);
+    if uri.contains("/cluster-versions") {
+        (200, VERSION)
+    } else if path.ends_with("/node-groups") {
+        (200, r#"{"nodegroups":["ng-1"]}"#)
+    } else if path.contains("/node-groups/") {
+        (
+            200,
+            r#"{"nodegroup":{"nodegroupName":"ng-1","status":"ACTIVE","releaseVersion":"1.31.0-20241115",
+             "scalingConfig":{"desiredSize":2},"launchTemplate":{"name":"lt","version":"3","id":"lt-1"}}}"#,
+        )
+    } else if path.ends_with("/fargate-profiles") {
+        (200, r#"{"fargateProfileNames":["fp-1"]}"#)
+    } else if path.contains("/fargate-profiles/") {
+        (
+            200,
+            r#"{"fargateProfile":{"fargateProfileName":"fp-1","status":"ACTIVE",
+             "selectors":[{"namespace":"default"},{"namespace":"kube-system"}]}}"#,
+        )
+    } else if path.ends_with("/addons") {
+        (200, r#"{"addons":["vpc-cni"]}"#)
+    } else if path.contains("/addons/") {
+        (
+            200,
+            r#"{"addon":{"addonName":"vpc-cni","addonVersion":"v1.18.0-eksbuild.1","status":"ACTIVE",
+             "serviceAccountRoleArn":"arn:aws:iam::123456789012:role/cni"}}"#,
+        )
+    } else if path.ends_with("/access-policies") {
+        (
+            200,
+            r#"{"associatedAccessPolicies":[{"policyArn":"arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy",
+             "accessScope":{"type":"cluster"}}]}"#,
+        )
+    } else if path.ends_with("/access-entries") {
+        (
+            200,
+            r#"{"accessEntries":["arn:aws:iam::123456789012:role/admin"]}"#,
+        )
+    } else if path.contains("/access-entries/") {
+        (
+            200,
+            r#"{"accessEntry":{"principalArn":"arn:aws:iam::123456789012:role/admin","type":"STANDARD",
+             "username":"admin","kubernetesGroups":["ops"]}}"#,
+        )
+    } else if path.ends_with("/updates") {
+        (200, r#"{"updateIds":["u-1"]}"#)
+    } else if path.contains("/updates/") {
+        (
+            200,
+            r#"{"update":{"id":"u-1","status":"Successful","type":"VersionUpdate","createdAt":1767225600}}"#,
+        )
+    } else if path.ends_with("/clusters/web") {
+        (200, WEB_DETAIL)
+    } else {
+        (404, r#"{"message":"unexpected"}"#)
+    }
+}
+
+#[tokio::test]
+async fn a_cluster_page_reads_the_cluster_and_each_tab() {
+    let (eks, seen) = client(detail);
+    let page = eks.cluster_details("web").await.unwrap();
+    assert_eq!(page.cluster.name, "web");
+    assert_eq!(page.role_arn, "arn:aws:iam::123456789012:role/eks");
+    assert_eq!(page.platform_version, "eks.12");
+    assert_eq!(
+        page.oidc_issuer,
+        "https://oidc.eks.us-east-1.amazonaws.com/id/ABC"
+    );
+    assert_eq!(page.subnet_ids, ["subnet-1", "subnet-2"]);
+    assert_eq!(page.security_group_ids, ["sg-2"]);
+    assert_eq!(page.cluster_security_group_id, "sg-1");
+    assert!(page.endpoint_public_access && !page.endpoint_private_access);
+    assert_eq!(
+        (page.service_ipv4_cidr.as_str(), page.ip_family.as_str()),
+        ("10.100.0.0/16", "ipv4")
+    );
+    assert_eq!(
+        page.tags,
+        [
+            ("env".to_string(), "prod".to_string()),
+            ("team".to_string(), "web".to_string())
+        ],
+        "by key"
+    );
+    let support = page.cluster.support.as_ref().unwrap();
+    assert_eq!(support.status, "STANDARD_SUPPORT");
+
+    assert_eq!(
+        page.node_groups.unwrap(),
+        [crate::eks::NodeGroup {
+            name: "ng-1".into(),
+            desired_size: Some(2),
+            release_version: "1.31.0-20241115".into(),
+            launch_template: "lt (3)".into(),
+            status: "ACTIVE".into(),
+        }]
+    );
+    assert_eq!(
+        page.fargate_profiles.unwrap(),
+        [crate::eks::FargateProfile {
+            name: "fp-1".into(),
+            namespaces: vec!["default".into(), "kube-system".into()],
+            status: "ACTIVE".into(),
+        }]
+    );
+    assert_eq!(
+        page.addons.unwrap(),
+        [crate::eks::Addon {
+            name: "vpc-cni".into(),
+            version: "v1.18.0-eksbuild.1".into(),
+            status: "ACTIVE".into(),
+            role_arn: "arn:aws:iam::123456789012:role/cni".into(),
+        }]
+    );
+    assert_eq!(
+        page.access_entries.unwrap(),
+        [crate::eks::AccessEntry {
+            principal_arn: "arn:aws:iam::123456789012:role/admin".into(),
+            kind: "STANDARD".into(),
+            username: "admin".into(),
+            groups: vec!["ops".into()],
+            policies: vec![
+                "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy".into()
+            ],
+        }]
+    );
+    assert_eq!(
+        page.updates.unwrap(),
+        [crate::eks::ClusterUpdate {
+            id: "u-1".into(),
+            status: "Successful".into(),
+            kind: "VersionUpdate".into(),
+            created: "2026-01-01T00:00:00Z".into(),
+        }]
+    );
+
+    // Only reads: the cluster, its version, and a list and a describe per
+    // tab (two reads per access entry).
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.iter().all(|r| r.starts_with("GET ")), "{seen:?}");
+    assert!(
+        seen.iter()
+            .any(|r| r.contains("/cluster-versions") && r.contains("1.31")),
+        "{seen:?}"
+    );
+    assert_eq!(seen.len(), 13, "{seen:?}");
+}
+
+#[tokio::test]
+async fn a_denied_tab_read_fails_only_that_table() {
+    let (eks, _) = client(|uri| {
+        let path = uri.split('?').next().unwrap_or(uri);
+        if path.ends_with("/node-groups") || path.ends_with("/access-policies") {
+            (403, DENIED)
+        } else {
+            detail(uri)
+        }
+    });
+    let page = eks.cluster_details("web").await.unwrap();
+    assert!(page.node_groups.unwrap_err().contains("not authorized"));
+    assert!(page.access_entries.is_err(), "its policies are unread");
+    assert_eq!(page.fargate_profiles.unwrap().len(), 1);
+    assert_eq!(page.addons.unwrap().len(), 1);
+    assert_eq!(page.updates.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_denied_versions_read_leaves_the_page_support_unread() {
+    let (eks, _) = client(|uri| {
+        if uri.contains("/cluster-versions") {
+            (403, DENIED)
+        } else {
+            detail(uri)
+        }
+    });
+    let page = eks.cluster_details("web").await.unwrap();
+    assert!(page.cluster.support.is_none());
+    assert_eq!(page.cluster.version, "1.31");
+}
+
+#[tokio::test]
+async fn a_denied_cluster_read_fails_the_page() {
+    let (eks, seen) = client(|uri| {
+        if uri
+            .split('?')
+            .next()
+            .unwrap_or(uri)
+            .ends_with("/clusters/web")
+        {
+            (403, DENIED)
+        } else {
+            detail(uri)
+        }
+    });
+    assert!(eks.cluster_details("web").await.is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1, "no tab read without it");
+}

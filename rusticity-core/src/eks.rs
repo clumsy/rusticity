@@ -214,6 +214,434 @@ impl EksClient {
         clusters.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(clusters)
     }
+
+    /// One cluster for its page: DescribeCluster and the support of its
+    /// version, then each tab table in parallel. A failed tab read fails
+    /// only that table; a failed DescribeCluster fails the page.
+    pub async fn cluster_details(&self, name: &str) -> Result<EksClusterDetail> {
+        let client = self.config.eks_client();
+        let described = bounded(client.describe_cluster().name(name).send())
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        let cluster = described
+            .cluster()
+            .ok_or_else(|| anyhow!("EKS cluster {name} was not returned"))?;
+        let mut detail = EksClusterDetail::from_sdk(cluster);
+        let version = detail.cluster.version.clone();
+        let (support, node_groups, fargate_profiles, addons, access_entries, updates) = tokio::join!(
+            version_support(&client, &version),
+            node_groups(&client, name),
+            fargate_profiles(&client, name),
+            addons(&client, name),
+            access_entries(&client, name),
+            updates(&client, name),
+        );
+        detail.cluster.support = support;
+        detail.node_groups = node_groups;
+        detail.fargate_profiles = fargate_profiles;
+        detail.addons = addons;
+        detail.access_entries = access_entries;
+        detail.updates = updates;
+        Ok(detail)
+    }
+}
+
+/// An entered cluster as its page shows it. The tab tables are each their
+/// own read: an error names why that table is unavailable.
+#[derive(Debug, Clone)]
+pub struct EksClusterDetail {
+    /// The fresh DescribeCluster, with the support of its version.
+    pub cluster: EksCluster,
+    pub role_arn: String,
+    pub platform_version: String,
+    /// The OpenID Connect provider URL.
+    pub oidc_issuer: String,
+    pub subnet_ids: Vec<String>,
+    /// Additional security groups.
+    pub security_group_ids: Vec<String>,
+    pub cluster_security_group_id: String,
+    pub endpoint_public_access: bool,
+    pub endpoint_private_access: bool,
+    pub service_ipv4_cidr: String,
+    /// `ipv4` or `ipv6`.
+    pub ip_family: String,
+    pub tags: Vec<(String, String)>,
+    pub node_groups: Result<Vec<NodeGroup>, String>,
+    pub fargate_profiles: Result<Vec<FargateProfile>, String>,
+    pub addons: Result<Vec<Addon>, String>,
+    pub access_entries: Result<Vec<AccessEntry>, String>,
+    pub updates: Result<Vec<ClusterUpdate>, String>,
+}
+
+/// A managed node group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NodeGroup {
+    pub name: String,
+    pub desired_size: Option<i32>,
+    /// The AMI release version, such as `1.31.0-20241115`.
+    pub release_version: String,
+    /// `name (version)`; empty without a launch template.
+    pub launch_template: String,
+    /// `ACTIVE`, `CREATING`, `UPDATING`, `DELETING`, `DEGRADED` and so on.
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FargateProfile {
+    pub name: String,
+    /// The namespace of each selector.
+    pub namespaces: Vec<String>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Addon {
+    pub name: String,
+    pub version: String,
+    pub status: String,
+    /// The IAM role for its service account (IRSA).
+    pub role_arn: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccessEntry {
+    pub principal_arn: String,
+    /// `STANDARD`, `EC2_LINUX` and so on.
+    pub kind: String,
+    pub username: String,
+    pub groups: Vec<String>,
+    /// The ARNs of the access policies associated with it.
+    pub policies: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClusterUpdate {
+    pub id: String,
+    pub status: String,
+    /// `VersionUpdate`, `EndpointAccessUpdate` and so on.
+    pub kind: String,
+    /// RFC 3339, in UTC.
+    pub created: String,
+}
+
+/// Every tab read empty: a starting point for fixtures.
+impl Default for EksClusterDetail {
+    fn default() -> Self {
+        Self::from_sdk(&Cluster::builder().build())
+    }
+}
+
+impl EksClusterDetail {
+    fn from_sdk(cluster: &Cluster) -> Self {
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        let vpc = cluster.resources_vpc_config();
+        let network = cluster.kubernetes_network_config();
+        let mut tags: Vec<(String, String)> = cluster
+            .tags()
+            .map(|t| t.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        tags.sort();
+        Self {
+            cluster: EksCluster::from_sdk(cluster),
+            role_arn: text(cluster.role_arn()),
+            platform_version: text(cluster.platform_version()),
+            oidc_issuer: text(
+                cluster
+                    .identity()
+                    .and_then(|i| i.oidc())
+                    .and_then(|o| o.issuer()),
+            ),
+            subnet_ids: vpc.map(|v| v.subnet_ids().to_vec()).unwrap_or_default(),
+            security_group_ids: vpc
+                .map(|v| v.security_group_ids().to_vec())
+                .unwrap_or_default(),
+            cluster_security_group_id: text(vpc.and_then(|v| v.cluster_security_group_id())),
+            endpoint_public_access: vpc.is_some_and(|v| v.endpoint_public_access()),
+            endpoint_private_access: vpc.is_some_and(|v| v.endpoint_private_access()),
+            service_ipv4_cidr: text(network.and_then(|n| n.service_ipv4_cidr())),
+            ip_family: network
+                .and_then(|n| n.ip_family())
+                .map(|f| f.as_str().to_string())
+                .unwrap_or_default(),
+            tags,
+            node_groups: Ok(Vec::new()),
+            fargate_profiles: Ok(Vec::new()),
+            addons: Ok(Vec::new()),
+            access_entries: Ok(Vec::new()),
+            updates: Ok(Vec::new()),
+        }
+    }
+}
+
+/// A read bounded by [`TIMEOUT`], with the SDK error spelled out.
+async fn bounded<T, E>(
+    read: impl std::future::Future<Output = std::result::Result<T, E>>,
+) -> std::result::Result<T, String>
+where
+    E: std::error::Error + 'static,
+{
+    match tokio::time::timeout(TIMEOUT, read).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(aws_sdk_eks::error::DisplayErrorContext(error).to_string()),
+        Err(_) => Err(format!("read timed out after {}s", TIMEOUT.as_secs())),
+    }
+}
+
+/// Describe each of `names`, at most [`CONCURRENCY`] at a time.
+async fn each<T, F, Fut>(names: Vec<String>, describe: F) -> std::result::Result<Vec<T>, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = std::result::Result<T, String>>,
+{
+    stream::iter(names)
+        .map(describe)
+        .buffer_unordered(CONCURRENCY)
+        .try_collect()
+        .await
+}
+
+fn rfc3339(value: Option<&aws_smithy_types::DateTime>) -> String {
+    value
+        .and_then(|d| d.fmt(aws_smithy_types::date_time::Format::DateTime).ok())
+        .unwrap_or_default()
+}
+
+async fn version_support(client: &aws_sdk_eks::Client, version: &str) -> Option<VersionSupport> {
+    let found = bounded(
+        client
+            .describe_cluster_versions()
+            .cluster_versions(version)
+            .send(),
+    )
+    .await
+    .ok()?;
+    let v = found
+        .cluster_versions()
+        .iter()
+        .find(|v| v.cluster_version() == Some(version))?;
+    Some(VersionSupport {
+        status: v
+            .version_status()
+            .map(|s| s.as_str().to_string())
+            .unwrap_or_default(),
+        end_of_standard: date(v.end_of_standard_support_date()),
+        end_of_extended: date(v.end_of_extended_support_date()),
+    })
+}
+
+async fn node_groups(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<NodeGroup>, String> {
+    let names = bounded(
+        client
+            .list_nodegroups()
+            .cluster_name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    each(names, |name| async move {
+        let read = bounded(
+            client
+                .describe_nodegroup()
+                .cluster_name(cluster)
+                .nodegroup_name(&name)
+                .send(),
+        )
+        .await?;
+        let group = read.nodegroup();
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        Ok(NodeGroup {
+            desired_size: group
+                .and_then(|g| g.scaling_config())
+                .and_then(|s| s.desired_size()),
+            release_version: text(group.and_then(|g| g.release_version())),
+            launch_template: group
+                .and_then(|g| g.launch_template())
+                .map(|t| match (t.name(), t.version()) {
+                    (Some(name), Some(version)) => format!("{name} ({version})"),
+                    (Some(name), None) => name.to_string(),
+                    _ => text(t.id()),
+                })
+                .unwrap_or_default(),
+            status: group
+                .and_then(|g| g.status())
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            name,
+        })
+    })
+    .await
+}
+
+async fn fargate_profiles(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<FargateProfile>, String> {
+    let names = bounded(
+        client
+            .list_fargate_profiles()
+            .cluster_name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    each(names, |name| async move {
+        let read = bounded(
+            client
+                .describe_fargate_profile()
+                .cluster_name(cluster)
+                .fargate_profile_name(&name)
+                .send(),
+        )
+        .await?;
+        let profile = read.fargate_profile();
+        Ok(FargateProfile {
+            namespaces: profile
+                .map(|p| {
+                    p.selectors()
+                        .iter()
+                        .filter_map(|s| s.namespace().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            status: profile
+                .and_then(|p| p.status())
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            name,
+        })
+    })
+    .await
+}
+
+async fn addons(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<Addon>, String> {
+    let names = bounded(
+        client
+            .list_addons()
+            .cluster_name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    each(names, |name| async move {
+        let read = bounded(
+            client
+                .describe_addon()
+                .cluster_name(cluster)
+                .addon_name(&name)
+                .send(),
+        )
+        .await?;
+        let addon = read.addon();
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        Ok(Addon {
+            version: text(addon.and_then(|a| a.addon_version())),
+            status: addon
+                .and_then(|a| a.status())
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            role_arn: text(addon.and_then(|a| a.service_account_role_arn())),
+            name,
+        })
+    })
+    .await
+}
+
+async fn access_entries(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<AccessEntry>, String> {
+    let principals = bounded(
+        client
+            .list_access_entries()
+            .cluster_name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    each(principals, |principal| async move {
+        let (entry, policies) = tokio::join!(
+            bounded(
+                client
+                    .describe_access_entry()
+                    .cluster_name(cluster)
+                    .principal_arn(&principal)
+                    .send(),
+            ),
+            bounded(
+                client
+                    .list_associated_access_policies()
+                    .cluster_name(cluster)
+                    .principal_arn(&principal)
+                    .into_paginator()
+                    .send()
+                    .try_collect(),
+            ),
+        );
+        let entry = entry?;
+        let entry = entry.access_entry();
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        Ok(AccessEntry {
+            kind: text(entry.and_then(|e| e.r#type())),
+            username: text(entry.and_then(|e| e.username())),
+            groups: entry
+                .map(|e| e.kubernetes_groups().to_vec())
+                .unwrap_or_default(),
+            policies: policies?
+                .iter()
+                .flat_map(|page| page.associated_access_policies())
+                .filter_map(|p| p.policy_arn().map(str::to_string))
+                .collect(),
+            principal_arn: principal,
+        })
+    })
+    .await
+}
+
+async fn updates(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<ClusterUpdate>, String> {
+    let ids = bounded(
+        client
+            .list_updates()
+            .name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    each(ids, |id| async move {
+        let read = bounded(client.describe_update().name(cluster).update_id(&id).send()).await?;
+        let update = read.update();
+        Ok(ClusterUpdate {
+            status: update
+                .and_then(|u| u.status())
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            kind: update
+                .and_then(|u| u.r#type())
+                .map(|t| t.as_str().to_string())
+                .unwrap_or_default(),
+            created: rfc3339(update.and_then(|u| u.created_at())),
+            id,
+        })
+    })
+    .await
 }
 
 #[cfg(test)]

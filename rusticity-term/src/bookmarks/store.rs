@@ -217,6 +217,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Topic => "sns",
         ResourceKind::Secret => "secretsmanager",
         ResourceKind::StateMachine => "states",
+        ResourceKind::EksCluster => "eks",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -255,6 +256,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::NatGateway => "nat_gateway",
         ResourceKind::NetworkAcl => "network_acl",
         ResourceKind::ElasticIp => "elastic_ip",
+        ResourceKind::EksCluster => "eks_cluster",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -293,6 +295,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "nat_gateway" => ResourceKind::NatGateway,
         "network_acl" => ResourceKind::NetworkAcl,
         "elastic_ip" => ResourceKind::ElasticIp,
+        "eks_cluster" => ResourceKind::EksCluster,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -825,6 +828,12 @@ mod tests {
                 "arn:aws:ec2:us-east-2:123456789012:elastic-ip/eipalloc-0abc",
                 "us-east-2",
             ),
+            ResourceKind::EksCluster => (
+                "web",
+                "web",
+                "arn:aws:eks:us-east-2:123456789012:cluster/web",
+                "us-east-2",
+            ),
             ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
                 unreachable!("{kind:?} is not bookmarkable")
             }
@@ -858,8 +867,8 @@ mod tests {
             .filter(|kind| crate::finder::navigation::has_detail(*kind))
             .map(sample)
             .collect();
-        // 22 inventories and the 6 VPC lists with a page.
-        assert_eq!(all.len(), 28);
+        // 22 inventories, the 6 VPC lists with a page, and EKS clusters.
+        assert_eq!(all.len(), 29);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

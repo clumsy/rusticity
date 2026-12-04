@@ -470,6 +470,7 @@ fn apig_api_id_and_name() {
         protocol_type: String::new(),
         disable_execute_api_endpoint: false,
         status: String::new(),
+        security_policy: String::new(),
     }]
     .into();
     app.apig_state.list.rows.selected = 0;

@@ -39,6 +39,7 @@ pub(crate) async fn fetch(config: AwsConfig) -> anyhow::Result<Vec<RestApi>> {
             protocol_type: a.protocol_type,
             disable_execute_api_endpoint: a.disable_execute_api_endpoint,
             status: a.status,
+            security_policy: a.security_policy,
         })
         .collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name));

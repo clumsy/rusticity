@@ -23,6 +23,8 @@ pub struct RestApi {
     pub protocol_type: String,
     pub disable_execute_api_endpoint: bool,
     pub status: String,
+    /// As read: REST APIs only.
+    pub security_policy: String,
 }
 
 pub(crate) const COLUMNS: Spec<RestApi> = &[
@@ -32,7 +34,7 @@ pub(crate) const COLUMNS: Spec<RestApi> = &[
     ("Protocol", protocol),
     ("API endpoint type", endpoint_type),
     ("Created", |a| format_iso_timestamp(&a.created_date)),
-    ("Security policy", security_policy),
+    ("Security policy", |a| a.security_policy.clone()),
     ("API status", api_status),
 ];
 
@@ -63,15 +65,6 @@ fn endpoint_type(api: &RestApi) -> String {
         "EDGE" => "Edge-optimized".into(),
         "PRIVATE" => "Private".into(),
         _ => api.endpoint_configuration.clone(),
-    }
-}
-
-/// A REST API shows its policy on its custom domain, not here.
-fn security_policy(api: &RestApi) -> String {
-    if api.protocol_type.eq_ignore_ascii_case("REST") {
-        "-".into()
-    } else {
-        "TLS 1.2".into()
     }
 }
 
@@ -143,8 +136,16 @@ mod tests {
     }
 
     #[test]
-    fn security_policy_by_protocol() {
-        assert_eq!(cell("Security policy", &api("REST")), "-");
-        assert_eq!(cell("Security policy", &api("HTTP")), "TLS 1.2");
+    fn security_policy_is_the_one_read() {
+        let mut rest = api("REST");
+        rest.security_policy = "SecurityPolicy_TLS13_1_3_2025_09".into();
+        assert_eq!(
+            cell("Security policy", &rest),
+            "SecurityPolicy_TLS13_1_3_2025_09"
+        );
+        // GetApis returns no policy for HTTP and WebSocket APIs.
+        for protocol in ["HTTP", "WEBSOCKET"] {
+            assert_eq!(cell("Security policy", &api(protocol)), "-", "{protocol}");
+        }
     }
 }

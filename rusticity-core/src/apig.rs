@@ -12,6 +12,9 @@ pub struct RestApi {
     pub protocol_type: String,
     pub disable_execute_api_endpoint: bool,
     pub status: String,
+    /// The TLS policy of a REST API, as GetRestApis returns it; HTTP and
+    /// WebSocket APIs carry none.
+    pub security_policy: String,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +102,10 @@ impl ApiGatewayClient {
                         protocol_type: "REST".to_string(),
                         disable_execute_api_endpoint: api.disable_execute_api_endpoint,
                         status: "AVAILABLE".to_string(),
+                        security_policy: api
+                            .security_policy
+                            .map(|policy| policy.as_str().to_string())
+                            .unwrap_or_default(),
                     });
                 }
             }
@@ -153,6 +160,7 @@ impl ApiGatewayClient {
                             .disable_execute_api_endpoint
                             .unwrap_or(false),
                         status: "AVAILABLE".to_string(),
+                        security_policy: String::new(),
                     });
                 }
             }

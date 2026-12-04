@@ -11066,6 +11066,7 @@ mod region_latency_tests {
                 protocol_type: "REST".to_string(),
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
+                security_policy: String::new(),
             },
             crate::apig::api::RestApi {
                 id: "api2".to_string(),
@@ -11077,6 +11078,7 @@ mod region_latency_tests {
                 protocol_type: "REST".to_string(),
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
+                security_policy: String::new(),
             },
         ]
         .into();
@@ -11117,6 +11119,7 @@ mod region_latency_tests {
             protocol_type: "REST".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         }]
         .into();
         app.apig_state.list.rows.selected = 0;
@@ -11329,6 +11332,7 @@ mod region_latency_tests {
                 protocol_type: "REST".to_string(),
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
+                security_policy: String::new(),
             },
             crate::apig::api::RestApi {
                 id: "api2".to_string(),
@@ -11340,6 +11344,7 @@ mod region_latency_tests {
                 protocol_type: "HTTP".to_string(),
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
+                security_policy: String::new(),
             },
         ]
         .into();
@@ -11369,6 +11374,7 @@ mod region_latency_tests {
             protocol_type: "REST".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         }]
         .into();
         app.apig_state.list.rows.selected = 0;
@@ -11397,6 +11403,7 @@ mod region_latency_tests {
                 protocol_type: "REST".to_string(),
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
+                security_policy: String::new(),
             },
             crate::apig::api::RestApi {
                 id: "api2".to_string(),
@@ -11408,6 +11415,7 @@ mod region_latency_tests {
                 protocol_type: "HTTP".to_string(),
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
+                security_policy: String::new(),
             },
         ]
         .into();
@@ -18129,6 +18137,7 @@ mod lambda_version_tab_tests {
             protocol_type: "REST".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Should start on Routes tab
@@ -18166,6 +18175,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Create hierarchy with virtual parent
@@ -18229,6 +18239,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
         app.apig_state.routes.items = vec![
             Route {
@@ -18292,6 +18303,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Set up hierarchy: /api with child /api/users
@@ -18351,6 +18363,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
         app.mode = Mode::FilterInput;
 
@@ -18530,6 +18543,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Setup routes with parent and child
@@ -18598,6 +18612,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
         app.apig_state.routes.items = vec![Route {
             route_id: "eizmisr".to_string(),
@@ -18638,6 +18653,7 @@ mod lambda_version_tab_tests {
             protocol_type: "REST".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
         app.apig_state.resources.items = vec![Resource {
             id: "abc123".to_string(),
@@ -18677,6 +18693,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Parent node (virtual path, no target)
@@ -18754,6 +18771,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         assert!(
@@ -18804,6 +18822,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Add routes with ARNs
@@ -18856,6 +18875,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Add virtual parent node with empty ARN
@@ -18898,6 +18918,7 @@ mod lambda_version_tab_tests {
             protocol_type: "HTTP".to_string(),
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Initially all columns visible
@@ -18948,6 +18969,7 @@ mod lambda_version_tab_tests {
             protocol_type: "REST".to_string(), // REST API shows resources
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
+            security_policy: String::new(),
         });
 
         // Initially all columns visible

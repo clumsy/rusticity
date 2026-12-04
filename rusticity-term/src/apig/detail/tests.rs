@@ -17,6 +17,7 @@ fn api(id: &str, protocol: &str) -> RestApi {
         protocol_type: protocol.into(),
         disable_execute_api_endpoint: false,
         status: "AVAILABLE".into(),
+        security_policy: String::new(),
     }
 }
 

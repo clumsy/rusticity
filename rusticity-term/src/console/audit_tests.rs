@@ -13,6 +13,7 @@ fn api(protocol: &str) -> RestApi {
         protocol_type: protocol.into(),
         disable_execute_api_endpoint: false,
         status: String::new(),
+        security_policy: String::new(),
     }
 }
 fn app(protocol: &str) -> App {

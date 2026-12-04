@@ -590,34 +590,18 @@ pub fn render_cloudformation_stack_list(frame: &mut Frame, app: &App, area: Rect
         is_active: app.mode != Mode::FilterInput,
     };
 
-    render_table(frame, config);
-
-    // The list read owns the rows; overlays mirror the shared loading table.
-    {
-        let status = app.cfn_state.load_status();
-        let body = Rect {
-            x: chunks[1].x + 1,
-            y: chunks[1].y + 2,
-            width: chunks[1].width.saturating_sub(2),
-            height: chunks[1].height.saturating_sub(3),
-        };
-        if body.width > 0 && body.height > 0 {
-            if status.is_ready() && app.cfn_state.table.items.is_empty() {
-                frame.render_widget(
-                    ratatui::widgets::Paragraph::new("No stacks in this Region."),
-                    body,
-                );
-            } else if !status.is_ready() {
-                crate::ui::loading::render(
-                    frame,
-                    body,
-                    status,
-                    "Stacks",
-                    app.cfn_state.inventory.error(),
-                );
-            }
-        }
-    }
+    // The list read owns the rows, as in every other list.
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        app.cfn_state.load_status(),
+        "Stacks",
+        app.cfn_state.inventory.error(),
+        crate::ui::loading::EmptyState {
+            no_items: "No stacks in this Region.",
+            has_unfiltered_items: !app.cfn_state.table.items.is_empty(),
+        },
+    );
 
     // Render dropdown for StatusFilter when focused (after table so it appears on top)
     if app.mode == Mode::FilterInput && app.cfn_state.input_focus == STATUS_FILTER {

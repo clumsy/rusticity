@@ -128,35 +128,33 @@ fn blank(text: &str) -> bool {
 /// Case-insensitive compare that orders digit runs by value, so `db-2`
 /// sorts before `db-10` and `20 GiB` before `100 GiB`.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    // Slices, not copies: a sort compares each row many times.
+    let (mut a, mut b) = (a, b);
+    let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     loop {
-        match (a.peek().copied(), b.peek().copied()) {
+        match (a.chars().next(), b.chars().next()) {
             (None, None) => return Ordering::Equal,
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut digits = String::new();
-                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
-                        digits.push(c);
-                        it.next();
-                    }
-                    digits
-                };
-                let (x, y) = (take(&mut a), take(&mut b));
+                let ((x, rest_a), (y, rest_b)) = (a.split_at(digits(a)), b.split_at(digits(b)));
                 let (xt, yt) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
                 let order = xt.len().cmp(&yt.len()).then_with(|| xt.cmp(yt));
                 if order != Ordering::Equal {
                     return order;
                 }
+                (a, b) = (rest_a, rest_b);
             }
             (Some(x), Some(y)) => {
-                let order = x.to_lowercase().cmp(y.to_lowercase());
+                let order = if x.is_ascii() && y.is_ascii() {
+                    x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase())
+                } else {
+                    x.to_lowercase().cmp(y.to_lowercase())
+                };
                 if order != Ordering::Equal {
                     return order;
                 }
-                a.next();
-                b.next();
+                (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
             }
         }
     }
@@ -197,6 +195,25 @@ mod tests {
             ["20 GiB", "100 GiB", "alpha", "db-1", "DB-2", "db-10"]
         );
         assert_eq!(natural_cmp("a007", "a7"), Ordering::Equal);
+    }
+
+    #[test]
+    fn natural_order_holds_for_digit_runs_case_and_wide_characters() {
+        for (a, b, order) in [
+            ("i-000123", "i-00099", Ordering::Greater),
+            ("v2.10", "v2.9", Ordering::Greater),
+            ("10a", "10b", Ordering::Less),
+            ("10", "10a", Ordering::Less),
+            ("Ä-1", "ä-2", Ordering::Less),
+            ("über", "Zeta", Ordering::Greater),
+            ("", "", Ordering::Equal),
+            ("", "0", Ordering::Less),
+            ("x", "", Ordering::Greater),
+            ("ABC", "abc", Ordering::Equal),
+        ] {
+            assert_eq!(natural_cmp(a, b), order, "{a} vs {b}");
+            assert_eq!(natural_cmp(b, a), order.reverse(), "{b} vs {a}");
+        }
     }
 
     #[test]

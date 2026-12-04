@@ -225,23 +225,38 @@ impl<T: 'static> Table<T> {
         )
     }
 
+    /// `row` holds the lowercase `filter` in a column or its search text.
+    fn matches(&self, row: &T, filter: &str) -> bool {
+        self.query
+            || filter.is_empty()
+            || self
+                .spec
+                .iter()
+                .any(|(_, cell)| cell(row).to_lowercase().contains(filter))
+            || self
+                .search
+                .is_some_and(|text| text(row).to_lowercase().contains(filter))
+    }
+
+    /// How many rows the filter keeps. Unlike `filtered` it never sorts, and
+    /// with no filter it reads no cell: a key that moves through a long list
+    /// costs the same as in a short one.
+    pub(crate) fn filtered_len(&self) -> usize {
+        let filter = self.rows.filter.to_lowercase();
+        if self.query || filter.is_empty() {
+            return self.rows.items.len();
+        }
+        let rows = &self.rows.items;
+        rows.iter().filter(|row| self.matches(row, &filter)).count()
+    }
+
     pub(crate) fn filtered(&self) -> Vec<&T> {
         let filter = self.rows.filter.to_lowercase();
         let mut rows: Vec<&T> = self
             .rows
             .items
             .iter()
-            .filter(|row| {
-                self.query
-                    || filter.is_empty()
-                    || self
-                        .spec
-                        .iter()
-                        .any(|(_, cell)| cell(row).to_lowercase().contains(&filter))
-                    || self
-                        .search
-                        .is_some_and(|text| text(row).to_lowercase().contains(&filter))
-            })
+            .filter(|row| self.matches(row, &filter))
             .collect();
         let (spec, keys) = (self.spec, &self.sort_keys);
         crate::sort::apply(&mut rows, self.order(), |row, id| {
@@ -324,6 +339,12 @@ pub(crate) struct Keys<'a> {
     pub(crate) selected_arn: Option<String>,
 }
 
+/// What `y` copies, worked out only for `y`: finding the highlighted row
+/// orders every row.
+pub(crate) fn on_yank(action: &Action, arn: impl FnOnce() -> Option<String>) -> Option<String> {
+    (*action == Action::Yank).then(arn).flatten()
+}
+
 /// Filter focus, filter text, paging and row keys, as in every other table.
 pub(crate) fn input<T: 'static>(table: &mut Table<T>, keys: Keys<'_>, action: &Action) -> bool {
     let Keys {
@@ -380,7 +401,7 @@ pub(crate) fn input<T: 'static>(table: &mut Table<T>, keys: Keys<'_>, action: &A
         *mode = Mode::FilterInput;
         return true;
     }
-    let filtered_count = table.filtered().len();
+    let filtered_count = table.filtered_len();
     inventory::handle_action(
         InventoryInput {
             table: &mut table.rows,
@@ -551,4 +572,93 @@ pub(crate) fn render<T: 'static>(
         parts[0],
         after,
     );
+}
+
+#[cfg(test)]
+mod cost_tests {
+    //! Moving through a long list must cost the same as through a short one:
+    //! no key but `y` may order the rows or read a cell while no filter is
+    //! typed. Cells here count their reads.
+    use super::*;
+    use std::cell::Cell as Count;
+
+    thread_local! {
+        static READS: Count<usize> = const { Count::new(0) };
+    }
+
+    struct Row(String);
+
+    fn name(row: &Row) -> String {
+        READS.with(|reads| reads.set(reads.get() + 1));
+        row.0.clone()
+    }
+
+    const SPEC: Spec<Row> = &[("Name", name)];
+
+    fn table(rows: usize) -> Table<Row> {
+        let mut table = Table::new(SPEC);
+        table.rows.items = (0..rows).map(|i| Row(format!("row-{i:05}"))).collect();
+        table
+    }
+
+    /// Cell reads `action` costs on `table` in Normal mode.
+    fn reads(table: &mut Table<Row>, action: &Action) -> usize {
+        let (mut mode, mut page, mut error, mut scroll) = (Mode::Normal, String::new(), None, 0);
+        let clipboard = crate::clipboard::ClipboardState::default();
+        READS.with(|reads| reads.set(0));
+        let selected = on_yank(action, || {
+            let rows = table.filtered();
+            table.rows.get_selected(&rows).map(|row| row.0.clone())
+        });
+        let keys = Keys {
+            mode: &mut mode,
+            page_input: &mut page,
+            error_message: &mut error,
+            error_scroll: &mut scroll,
+            clipboard: &clipboard,
+            selected_arn: selected,
+        };
+        input(table, keys, action);
+        READS.with(Count::get)
+    }
+
+    #[test]
+    fn moving_through_rows_reads_none_of_them() {
+        let mut table = table(10_000);
+        for action in [
+            Action::NextItem,
+            Action::PrevItem,
+            Action::PageDown,
+            Action::PageUp,
+            Action::ExpandRow,
+            Action::CollapseRow,
+        ] {
+            assert_eq!(reads(&mut table, &action), 0, "{action:?}");
+        }
+        assert_eq!(table.rows.selected, 0, "back where it started");
+    }
+
+    #[test]
+    fn only_y_orders_the_rows() {
+        let mut table = table(100);
+        assert!(reads(&mut table, &Action::Yank) >= 100);
+        assert_eq!(reads(&mut table, &Action::NextItem), 0);
+    }
+
+    #[test]
+    fn a_typed_filter_counts_its_rows_without_ordering_them() {
+        let mut table = table(100);
+        table.rows.filter = "row-0009".into();
+        assert_eq!(table.filtered_len(), 10);
+        assert_eq!(table.filtered().len(), 10);
+        // One read per row to match, none for an order.
+        assert_eq!(reads(&mut table, &Action::NextItem), 100);
+    }
+
+    #[test]
+    fn a_query_table_counts_every_row() {
+        let mut table = table(7).querying();
+        table.rows.filter = "anything".into();
+        assert_eq!(table.filtered_len(), 7);
+    }
 }

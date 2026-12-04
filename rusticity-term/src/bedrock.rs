@@ -263,7 +263,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     if *action == Action::OpenColumnSelector {
         return false;
     }
-    let selected = selected_arn(app);
+    let selected = crate::spec_table::on_yank(action, || selected_arn(app));
     let (state, keys) = keys!(app, bedrock_state, selected);
     crate::spec_table::input(&mut state.list, keys, action)
 }

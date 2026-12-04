@@ -321,13 +321,13 @@ fn back(app: &mut App) -> bool {
 }
 
 fn list_input(app: &mut App, action: &Action) -> bool {
-    let selected = selected_arn(app);
+    let selected = crate::spec_table::on_yank(action, || selected_arn(app));
     let (state, keys) = keys!(app, target_groups_state, selected);
     crate::spec_table::input(&mut state.list, keys, action)
 }
 
 fn view_input(app: &mut App, action: &Action) -> bool {
-    let selected = selected_arn(app);
+    let selected = crate::spec_table::on_yank(action, || selected_arn(app));
     let (state, keys) = keys!(app, target_groups_state, selected);
     let view = state.view.as_mut().unwrap();
     match view.tab {

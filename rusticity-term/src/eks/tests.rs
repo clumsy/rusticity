@@ -280,6 +280,53 @@ async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
 }
 
 #[test]
+fn a_refresh_keeps_the_title_headers_read_time_and_version_in_place() {
+    let mut app = app();
+    app.tabs.push(crate::app::Tab {
+        id: crate::tab_runtime::TabId::new(),
+        service: Service::EksClusters,
+        title: "EKS › Clusters".into(),
+        breadcrumb: "EKS › Clusters".into(),
+    });
+    crate::tab_runtime::sync_active(&mut app);
+    app.eks_state.list.rows.items = vec![cluster("web", "ACTIVE", "1.31")];
+    mark_loaded(&mut app);
+    let line = |text: &str, needle: &str| {
+        text.lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no {needle}: {text}"))
+            .to_string()
+    };
+    let before = screen(&app);
+    assert!(line(&before, "─ Clusters (").contains("─ Clusters (1) ─"));
+    app.handle_action(Action::Refresh);
+    let after = screen(&app);
+    assert!(
+        line(&after, "─ Clusters (").contains("─ Clusters (_) ─"),
+        "{after}"
+    );
+    assert_eq!(
+        line(&after, "Cluster name"),
+        line(&before, "Cluster name"),
+        "the headers hold still"
+    );
+    let header = line(&after, "Profile:");
+    assert!(header.ends_with("Last read: ____-__-__ __:__:__ (UTC)"));
+    assert_eq!(
+        header.chars().count(),
+        line(&before, "Profile:").chars().count()
+    );
+    let bar = line(&after, "NORMAL");
+    assert!(bar.contains("Loading clusters") && bar.contains("RUSTICITY v"));
+    let column = |l: &str| l[..l.find("RUSTICITY").unwrap()].chars().count();
+    assert_eq!(
+        column(&bar),
+        column(&line(&before, "NORMAL")),
+        "the version stays where it was"
+    );
+}
+
+#[test]
 fn esc_cancels_a_running_read() {
     let mut app = app();
     app.handle_action(Action::Refresh);

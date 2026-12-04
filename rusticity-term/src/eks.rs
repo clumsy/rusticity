@@ -171,7 +171,7 @@ fn state(app: &mut App) -> &mut State {
 }
 
 fn input(app: &mut App, action: &Action) -> bool {
-    let selected = selected_arn(app);
+    let selected = crate::spec_table::on_yank(action, || selected_arn(app));
     let (state, keys) = keys!(app, eks_state, selected);
     crate::spec_table::input(&mut state.list, keys, action)
 }

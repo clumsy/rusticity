@@ -448,7 +448,14 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
         BucketType::GeneralPurpose => "General purpose buckets",
         BucketType::Directory => "Directory buckets",
     };
+    // Between reads the count holds its place and the columns their widths.
+    let between_reads = !app.s3_state.list_status().is_ready();
     let title = format!("{} ({})", bucket_type_name, count);
+    let title = if between_reads {
+        crate::ui::loading::unread_title(&title)
+    } else {
+        title
+    };
 
     let header_cells: Vec<Cell> = app
         .s3_bucket_visible_column_ids
@@ -513,6 +520,13 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
     max_name_width = max_name_width.max(message_width(&app.s3_state));
     // Cap at reasonable maximums
     max_name_width = max_name_width.min(150);
+    let kept = app.column_scroll.kept_widths(
+        steady_key("s3 buckets", &app.s3_bucket_visible_column_ids),
+        between_reads,
+        3,
+        || vec![max_name_width, max_region_width, max_date_width],
+    );
+    let (max_name_width, max_region_width, max_date_width) = (kept[0], kept[1], kept[2]);
 
     // Calculate the row index of the first bucket on this page
     let mut first_bucket_row_idx = 0;
@@ -1049,11 +1063,11 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
     let status = crate::s3::tree::objects_status(&app.s3_state)
         .unwrap_or(crate::async_read::ReadStatus::UNTIMED);
     let ready = status.is_ready();
-    // No count before a fresh listing lands.
+    // No count before a fresh listing lands: `(_)` holds its place.
     let title = if ready {
         format_title(&format!("Objects ({})", count))
     } else {
-        format_title("Objects")
+        format_title("Objects (_)")
     };
 
     // Calculate max name width
@@ -1073,7 +1087,13 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
         .unwrap_or(30)
         .max(30)
         .max(message_width(&app.s3_state))
-        .min(150) as u16;
+        .min(150);
+    // Between listings the name column keeps the width its rows had last.
+    let max_name_width =
+        app.column_scroll
+            .kept_widths(steady_key("s3 objects", &[]), !ready, 1, || {
+                vec![max_name_width]
+            })[0] as u16;
 
     let visible_objects = crate::s3::object::visible_objects(&app.s3_state);
     let rows: Vec<Row> = filtered_objects
@@ -1558,6 +1578,15 @@ fn render_bucket_properties(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 // S3-specific helper functions
+
+/// Names a table that draws its own rows for its kept column widths.
+fn steady_key(table: &str, columns: &[crate::common::ColumnId]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    table.hash(&mut hasher);
+    columns.hash(&mut hasher);
+    hasher.finish()
+}
 
 #[cfg(test)]
 mod tests {

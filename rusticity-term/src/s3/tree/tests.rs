@@ -267,6 +267,25 @@ async fn the_objects_table_has_its_own_read_time_and_the_bucket_list_keeps_its_o
     assert_eq!(app.s3_state.load_status().read_at(), Some(list_at));
 }
 
+#[test]
+fn refreshing_the_bucket_list_keeps_its_columns_and_title_in_place() {
+    let mut app = app();
+    app.s3_state.buckets.items = vec![bucket("a-bucket-with-a-rather-long-name", "eu-west-1")];
+    crate::s3::inventory::mark_loaded(&mut app);
+    let headers = |app: &App| {
+        let rows = screen(app);
+        let at = rows.iter().rposition(|row| row.contains("╭─")).unwrap();
+        (rows[at].clone(), rows[at + 1].clone())
+    };
+    let (title, before) = headers(&app);
+    assert!(title.contains("General purpose buckets (1)"), "{title}");
+    app.handle_action(Action::Refresh);
+    assert!(loading(&app));
+    let (title, during) = headers(&app);
+    assert!(title.contains("General purpose buckets (_)"), "{title}");
+    assert_eq!(during, before, "the columns keep their widths");
+}
+
 #[tokio::test]
 async fn esc_cancels_a_running_listing_and_ctrl_r_reads_it_again() {
     let mut app = app();

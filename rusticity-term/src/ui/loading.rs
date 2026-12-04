@@ -1,6 +1,8 @@
 //! A request state replaces data in the affected pane. It never overlays stale
 //! rows or claims an empty result before a successful read.
 mod messages;
+#[cfg(test)]
+mod steady_tests;
 pub(crate) use messages::{failure_text, EmptyState};
 
 use crate::async_read::ReadStatus;
@@ -46,6 +48,24 @@ pub(crate) fn render(
     true
 }
 
+/// The title of a table with no fresh rows: its count, such as `(14)` or
+/// `(50+)`, becomes `(_)` and the rest stays as it is, so the title keeps its
+/// shape while the table reads again. A title with no count is kept.
+pub(crate) fn unread_title(title: &str) -> String {
+    let Some(open) = title.rfind('(') else {
+        return title.to_string();
+    };
+    let Some(len) = title[open..].find(')') else {
+        return title.to_string();
+    };
+    let count = &title[open + 1..open + len];
+    let digits = count.trim_end_matches('+');
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return title.to_string();
+    }
+    format!("{}(_){}", &title[..open], &title[open + len + 1..])
+}
+
 /// Keep the normal table border and column headers while replacing only its
 /// rows. Returns true unless fresh rows (or a successful empty result) may show.
 pub(crate) fn render_table<T>(
@@ -58,12 +78,20 @@ pub(crate) fn render_table<T>(
 ) -> bool {
     let area = config.area;
     let is_empty = config.items.is_empty();
+    let scroll = config.column_scroll;
     if !status.is_ready() {
         config.items.clear();
         config.expanded_index = None;
-        config.title = super::format_title(label);
+        config.title = super::format_title(&unread_title(&config.title));
+    }
+    // Between reads the columns keep the widths of the rows shown last.
+    if let Some(scroll) = scroll {
+        scroll.between_reads(!status.is_ready());
     }
     super::table::render_table(frame, config);
+    if let Some(scroll) = scroll {
+        scroll.between_reads(false);
+    }
     if area.width > 2 && area.height > 3 {
         let body = Rect {
             x: area.x + 1,
@@ -88,6 +116,31 @@ mod tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn an_unread_title_holds_the_place_of_its_count() {
+        for (title, unread) in [
+            ("─ Clusters (0) ─", "─ Clusters (_) ─"),
+            ("Resources (2+)", "Resources (_)"),
+            // Titles that differ from the loading label keep their words.
+            (
+                "─ Private repositories (14) ─",
+                "─ Private repositories (_) ─",
+            ),
+            ("─ File Systems (0) ─", "─ File Systems (_) ─"),
+            (" Resources (7) ", " Resources (_) "),
+            // No count, no place: kept as it is.
+            ("─ CloudTrail Events ─", "─ CloudTrail Events ─"),
+            (
+                "General purpose buckets (All AWS Regions)",
+                "General purpose buckets (All AWS Regions)",
+            ),
+            ("Empty ()", "Empty ()"),
+            ("Open (", "Open ("),
+        ] {
+            assert_eq!(unread_title(title), unread, "{title}");
+        }
+    }
 
     #[test]
     fn indicators_distinguish_idle_loading_success_and_failure() {

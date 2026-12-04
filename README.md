@@ -185,8 +185,10 @@ DynamoDB tables list, and CLI output. The indicator to the right of each tab is 
 after a successful read (including an empty result), or `!` after a failure.
 Indicators use the same text color as their tab label, including on the selected
 background. Filters and table headers remain visible while loading; the table body
-shows `Loading…` instead of old rows. Elapsed time and cancellation hints appear in
-the status bar's message area. Switching or opening another tab does not cancel the
+shows `Loading…` instead of old rows. Nothing moves while a view reads again: the
+columns keep their widths, a title holds `(_)` in place of its count, and the
+version stays on the right of the status bar. Elapsed time and cancellation hints
+appear in the status bar's message area. Switching or opening another tab does not cancel the
 originating tab's read. Closing its tab,
 explicit cancellation, a superseding refresh, or a change of that tab's Region
 or the profile does.
@@ -195,9 +197,9 @@ data. Successful empty collections and filters hiding all rows have distinct
 messages. Recognized permission and expired-credential errors include recovery
 guidance; retries remain manual with `Ctrl+R`. The checkmark means the latest
 request completed, not that AWS is continuously live. The header shows when the
-view on screen was read (`Last read: 2026-12-03 18:20:53 (UTC)`) instead of a clock;
-nothing shows while a read runs, after it fails, or in a view not yet on this
-lifecycle. Other service readers have
+view on screen was read (`Last read: 2026-12-03 18:20:53 (UTC)`) instead of a clock,
+and `____-__-__ __:__:__` while a read runs, after it fails, or in a view not yet
+on this lifecycle. Other service readers have
 not yet been migrated to this loading lifecycle.
 
 ## Resource bookmarks

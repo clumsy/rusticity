@@ -916,33 +916,27 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
     let loading_prefix_len: u16 = if is_loading { 11 } else { 0 };
     let right_width = version_text.len() as u16 + loading_prefix_len;
 
-    if let Some(line) = status_line_temp {
-        let status_widget = Paragraph::new(line)
-            .alignment(Alignment::Left)
-            .style(Style::default().bg(Color::DarkGray).fg(Color::White));
-        frame.render_widget(mode_widget, chunks[0]);
-        frame.render_widget(spinner_widget, chunks[1]);
-        frame.render_widget(status_widget, chunks[2]);
-    } else {
-        let status_chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Min(0), Constraint::Length(right_width)])
-            .split(chunks[2]);
+    // The version stays in place whatever the left side says.
+    let status_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(0), Constraint::Length(right_width)])
+        .split(chunks[2]);
+    let left = match status_line_temp {
+        Some(line) => Paragraph::new(line),
+        None => Paragraph::new(Line::from(help)).block(Block::default()),
+    };
+    let left_widget = left
+        .alignment(Alignment::Left)
+        .style(Style::default().bg(Color::DarkGray).fg(Color::White));
 
-        let help_widget = Paragraph::new(Line::from(help))
-            .block(Block::default())
-            .alignment(Alignment::Left)
-            .style(Style::default().bg(Color::DarkGray).fg(Color::White));
+    let version_widget = Paragraph::new(right_line)
+        .alignment(Alignment::Right)
+        .style(Style::default().bg(Color::DarkGray).fg(Color::White));
 
-        let version_widget = Paragraph::new(right_line)
-            .alignment(Alignment::Right)
-            .style(Style::default().bg(Color::DarkGray).fg(Color::White));
-
-        frame.render_widget(mode_widget, chunks[0]);
-        frame.render_widget(spinner_widget, chunks[1]);
-        frame.render_widget(help_widget, status_chunks[0]);
-        frame.render_widget(version_widget, status_chunks[1]);
-    }
+    frame.render_widget(mode_widget, chunks[0]);
+    frame.render_widget(spinner_widget, chunks[1]);
+    frame.render_widget(left_widget, status_chunks[0]);
+    frame.render_widget(version_widget, status_chunks[1]);
 }
 
 #[cfg(test)]

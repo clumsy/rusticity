@@ -597,6 +597,9 @@ pub fn render(frame: &mut Frame, app: &App) {
     }
 }
 
+/// The read time while the view on screen has none: as wide as a time.
+const UNREAD: &str = "____-__-__ __:__:__";
+
 /// When the view on screen was read, only while that read is fresh: nothing
 /// while it loads, after it failed, or for data no read produced.
 fn read_at(app: &App) -> Option<chrono::DateTime<chrono::Utc>> {
@@ -670,19 +673,22 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(Color::White),
         ),
     ];
-    if let Some(at) = read_at(app) {
-        info_spans.push(Span::styled(" ⋮ ", Style::default().fg(Color::White)));
-        info_spans.push(Span::styled(
-            "Last read:",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ));
-        info_spans.push(Span::styled(
-            format!(" {} (UTC)", at.format("%Y-%m-%d %H:%M:%S")),
-            Style::default().fg(Color::White),
-        ));
-    }
+    // Always in place, so the line holds still while a view reads again.
+    let read = read_at(app).map_or_else(
+        || UNREAD.to_string(),
+        |at| at.format("%Y-%m-%d %H:%M:%S").to_string(),
+    );
+    info_spans.push(Span::styled(" ⋮ ", Style::default().fg(Color::White)));
+    info_spans.push(Span::styled(
+        "Last read:",
+        Style::default()
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD),
+    ));
+    info_spans.push(Span::styled(
+        format!(" {read} (UTC)"),
+        Style::default().fg(Color::White),
+    ));
 
     let info_widget = Paragraph::new(Line::from(info_spans))
         .alignment(Alignment::Right)
@@ -6146,26 +6152,32 @@ mod read_time_tests {
     }
 
     #[test]
-    fn no_time_while_loading_after_a_failure_or_for_unread_rows() {
+    fn a_placeholder_while_loading_after_a_failure_or_for_unread_rows() {
         let cases: [fn(ReadScope) -> Read; 3] = [
             AsyncRead::requested,
             |scope| AsyncRead::resolved(scope, false),
             |_| AsyncRead::default(),
         ];
+        let fresh = header(&sns_app(|scope| AsyncRead::resolved(scope, true)));
         for read in cases {
             let text = header(&sns_app(read));
-            assert!(!text.contains("Last read"), "{text}");
             assert!(
-                text.trim_end().ends_with("N/A"),
-                "no dangling separator: {text}"
+                text.trim_end()
+                    .ends_with("⋮ Last read: ____-__-__ __:__:__ (UTC)"),
+                "{text}"
+            );
+            assert_eq!(
+                text.trim_end().chars().count(),
+                fresh.trim_end().chars().count(),
+                "the line holds still"
             );
         }
     }
 
     #[test]
-    fn no_time_without_a_tab() {
+    fn a_placeholder_without_a_tab() {
         let mut app = sns_app(|scope| AsyncRead::resolved(scope, true));
         app.tabs.clear();
-        assert!(!header(&app).contains("Last read"));
+        assert!(header(&app).contains("Last read: ____-__-__ __:__:__ (UTC)"));
     }
 }

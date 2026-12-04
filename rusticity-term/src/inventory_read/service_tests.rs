@@ -29,6 +29,25 @@ fn app_with_tab(service: Service) -> (App, TabId) {
 /// The header read time, in place of a clock.
 const READ_TIME: &str = "Last read: ";
 
+/// The column header row of the table on screen: the line under its title.
+fn column_headers(app: &App) -> String {
+    let text = screen(app);
+    let lines: Vec<String> = text
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(200)
+        .map(|line| line.iter().collect())
+        .collect();
+    // The filter box comes first; the table is the last box on screen.
+    let title = lines
+        .iter()
+        .rposition(|l| l.contains("╭─"))
+        .expect("a table");
+    let headers = lines[title + 1].clone();
+    assert!(headers.contains(" ⋮ "), "a header row: {headers}");
+    headers
+}
+
 fn screen(app: &App) -> String {
     use ratatui::{backend::TestBackend, Terminal};
     let mut t = Terminal::new(TestBackend::new(200, 30)).unwrap();
@@ -116,7 +135,12 @@ macro_rules! inventory_contract {
             async fn refresh_clears_rows_at_once_and_failure_never_restores_them() {
                 let (mut app, id) = app_with_tab($service);
                 finish(&mut app, Ok(rows())).await;
+                let headers = column_headers(&app);
                 app.handle_action(Action::Refresh);
+                assert_eq!(column_headers(&app), headers, "headers hold still");
+                let text = screen(&app);
+                assert!(text.contains("RUSTICITY v"), "the version stays");
+                assert!(text.contains("Last read: ____-__-__ __:__:__ (UTC)"));
                 assert!(app.$state.$table.items.is_empty());
                 assert!(matches!(status_for(&app, id), ReadStatus::Loading { .. }));
                 assert!(!screen(&app).contains("alpha"));
@@ -124,9 +148,13 @@ macro_rules! inventory_contract {
 
                 finish(&mut app, Err("AccessDeniedException: denied".into())).await;
                 assert_eq!(status_for(&app, id), ReadStatus::Failed);
+                assert_eq!(column_headers(&app), headers, "and after a failure");
                 let text = screen(&app);
                 assert!(text.contains("AccessDeniedException") && !text.contains("alpha"));
-                assert!(!text.contains(READ_TIME), "no time for a failed read");
+                assert!(
+                    text.contains("Last read: ____-__-__ __:__:__ (UTC)"),
+                    "no time for a failed read"
+                );
                 assert_eq!(app.mode, Mode::Normal, "inline error, no modal focus steal");
             }
 

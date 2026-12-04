@@ -345,7 +345,7 @@ pub(crate) fn handle_action<P: Page>(app: &mut App, action: &Action) -> bool {
         }
     }
     let normal = app.mode == Mode::Normal;
-    let selected = selected_arn::<P>(app);
+    let selected = crate::spec_table::on_yank(action, || selected_arn::<P>(app));
     if P::state(app).view.is_none() {
         if normal && *action == Action::Select {
             open::<P>(app);

@@ -172,6 +172,11 @@ pub struct ColumnScroll {
     /// The columns the offset belongs to: a table with other columns starts
     /// at its first columns.
     owner: std::cell::Cell<u64>,
+    /// The table being drawn is between reads: it has no rows to measure.
+    between_reads: std::cell::Cell<bool>,
+    /// The widest row of each column, as a table with these columns last
+    /// showed rows: kept while it reads again so its headers hold still.
+    kept: std::cell::RefCell<std::collections::HashMap<u64, Vec<usize>>>,
 }
 
 impl ColumnScroll {
@@ -205,6 +210,50 @@ impl ColumnScroll {
     /// another table holds the scroll. The focused table takes it over, so
     /// a new table starts at its first columns; an unfocused one (its filter
     /// being typed) keeps its place.
+    /// The next table drawn is between reads (or not): it keeps the column
+    /// widths of the rows it showed last.
+    pub(crate) fn between_reads(&self, between: bool) {
+        self.between_reads.set(between);
+    }
+
+    /// The widest row of each column of the `owner` columns: `measure`d,
+    /// and kept, while rows show; the kept ones between reads.
+    fn widths(
+        &self,
+        owner: u64,
+        columns: usize,
+        measure: impl FnOnce() -> Vec<usize>,
+    ) -> Vec<usize> {
+        self.kept_widths(owner, self.between_reads.get(), columns, measure)
+    }
+
+    /// The `columns` widths of the table `owner` names: `measure`d, and
+    /// kept, while it shows rows; between reads the ones its rows had last,
+    /// so its headers hold still until new rows arrive. For tables that draw
+    /// their own rows; `render_table` does this for every other table.
+    pub(crate) fn kept_widths(
+        &self,
+        owner: u64,
+        between_reads: bool,
+        columns: usize,
+        measure: impl FnOnce() -> Vec<usize>,
+    ) -> Vec<usize> {
+        if between_reads {
+            if let Some(kept) = self
+                .kept
+                .borrow()
+                .get(&owner)
+                .filter(|k| k.len() == columns)
+            {
+                return kept.clone();
+            }
+            return measure();
+        }
+        let widths = measure();
+        self.kept.borrow_mut().insert(owner, widths.clone());
+        widths
+    }
+
     fn claim(&self, owner: u64, active: bool) -> Option<usize> {
         if active && self.owner.get() != owner {
             self.owner.set(owner);
@@ -223,15 +272,18 @@ struct Shown<'c, T> {
     /// The cells left for a scrolled column wider than the rest of the
     /// screen: its name is shortened so both marks stay in view.
     cap: Option<u16>,
+    /// Its widest row, with the two-cell prefix.
+    data: usize,
 }
 
 impl<'c, T> Shown<'c, T> {
-    fn unmarked(column: &'c dyn Column<T>) -> Self {
+    fn unmarked(column: &'c dyn Column<T>, data: usize) -> Self {
         Self {
             column,
             left: false,
             right: false,
             cap: None,
+            data,
         }
     }
 
@@ -267,25 +319,10 @@ impl<'c, T> Shown<'c, T> {
     }
 
     /// The width a fit-content column takes: its header, or its widest row
-    /// on screen (with the two-cell prefix) up to its cap, whichever is wider.
-    fn fitted_width(
-        &self,
-        index: usize,
-        items: &[&T],
-        sort_column: &str,
-        direction: SortDirection,
-    ) -> u16 {
+    /// (with the two-cell prefix) up to its cap, whichever is wider.
+    fn fitted_width(&self, index: usize, sort_column: &str, direction: SortDirection) -> u16 {
         let header_width = Line::raw(self.header(index, sort_column, direction)).width();
-        let data_width = items
-            .iter()
-            .map(|item| {
-                Line::raw(self.column.render(item).0)
-                    .width()
-                    .saturating_add(2)
-            })
-            .max()
-            .unwrap_or(0);
-        let width = header_width.max(data_width.min(self.column.width() as usize));
+        let width = header_width.max(self.data.min(self.column.width() as usize));
         width.min(u16::MAX as usize) as u16
     }
 
@@ -297,19 +334,45 @@ impl<'c, T> Shown<'c, T> {
     }
 
     /// The cells the column takes before any column stretches.
-    fn natural_width(
-        &self,
-        index: usize,
-        items: &[&T],
-        sort_column: &str,
-        direction: SortDirection,
-    ) -> usize {
+    fn natural_width(&self, index: usize, sort_column: &str, direction: SortDirection) -> usize {
         if self.column.fit_content() {
-            self.fitted_width(index, items, sort_column, direction) as usize
+            self.fitted_width(index, sort_column, direction) as usize
         } else {
             self.fixed_width(index) as usize
         }
     }
+}
+
+/// The widest of `items` under `column`, with the two-cell prefix.
+fn measure<T>(column: &dyn Column<T>, items: &[&T]) -> usize {
+    items
+        .iter()
+        .map(|item| Line::raw(column.render(item).0).width().saturating_add(2))
+        .max()
+        .unwrap_or(0)
+}
+
+/// The widest row of each column that fits its rows. Between reads a table
+/// has no rows: it keeps the widths of the rows it showed last.
+fn data_widths<T>(config: &TableConfig<'_, T>) -> Vec<usize> {
+    let measured = || {
+        config
+            .columns
+            .iter()
+            .map(|c| {
+                if c.fit_content() {
+                    measure(c.as_ref(), &config.items)
+                } else {
+                    0
+                }
+            })
+            .collect()
+    };
+    let Some(scroll) = config.column_scroll else {
+        return measured();
+    };
+    let columns: Vec<&dyn Column<T>> = config.columns.iter().map(|c| c.as_ref()).collect();
+    scroll.widths(fingerprint(&columns), columns.len(), measured)
 }
 
 /// Tells one column set from another, so the scroll restarts on a new table.
@@ -325,9 +388,15 @@ fn fingerprint<T>(columns: &[&dyn Column<T>]) -> u64 {
 /// The columns that fit the table: every column when they all fit, else the
 /// first one, then whole columns from the scroll offset on, leaving room for
 /// the marks. A table without a scroll shows every column, as before.
-fn visible_columns<'a, T>(config: &TableConfig<'a, T>) -> Vec<Shown<'a, T>> {
+fn visible_columns<'a, T>(config: &TableConfig<'a, T>, data: &[usize]) -> Vec<Shown<'a, T>> {
     let columns: Vec<&'a dyn Column<T>> = config.columns.iter().map(|c| c.as_ref()).collect();
-    let all = |columns: &[&'a dyn Column<T>]| columns.iter().map(|&c| Shown::unmarked(c)).collect();
+    let all = |columns: &[&'a dyn Column<T>]| {
+        columns
+            .iter()
+            .zip(data)
+            .map(|(&c, &data)| Shown::unmarked(c, data))
+            .collect()
+    };
     let Some(scroll) = config.column_scroll else {
         return all(&columns);
     };
@@ -335,9 +404,10 @@ fn visible_columns<'a, T>(config: &TableConfig<'a, T>) -> Vec<Shown<'a, T>> {
     let (sort_column, direction) = (config.sort_column, config.sort_direction);
     let widths: Vec<usize> = columns
         .iter()
+        .zip(data)
         .enumerate()
-        .map(|(index, &column)| {
-            Shown::unmarked(column).natural_width(index, &config.items, sort_column, direction)
+        .map(|(index, (&column, &data))| {
+            Shown::unmarked(column, data).natural_width(index, sort_column, direction)
         })
         .collect();
     let count = columns.len();
@@ -397,6 +467,7 @@ fn visible_columns<'a, T>(config: &TableConfig<'a, T>) -> Vec<Shown<'a, T>> {
                 0 => first,
                 _ => Some(scrolled),
             }),
+            data: data[index],
         })
         .collect()
 }
@@ -410,14 +481,13 @@ fn column_constraints<T>(
 ) -> Vec<Constraint> {
     let shown: Vec<_> = columns
         .iter()
-        .map(|c| Shown::unmarked(c.as_ref()))
+        .map(|c| Shown::unmarked(c.as_ref(), measure(c.as_ref(), items)))
         .collect();
-    shown_constraints(&shown, items, sort_column, direction)
+    shown_constraints(&shown, sort_column, direction)
 }
 
 fn shown_constraints<T>(
     columns: &[Shown<'_, T>],
-    items: &[&T],
     sort_column: &str,
     direction: SortDirection,
 ) -> Vec<Constraint> {
@@ -434,7 +504,7 @@ fn shown_constraints<T>(
             if let Some(cap) = shown.cap {
                 Constraint::Length(cap)
             } else if shown.column.fit_content() {
-                let width = shown.fitted_width(index, items, sort_column, direction);
+                let width = shown.fitted_width(index, sort_column, direction);
                 // With no auto-fill column, the last one takes the rest of the
                 // row: its text is left aligned, so the extra space trails it.
                 if stretch_width.is_none() && index == last {
@@ -465,7 +535,8 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         Style::default()
     };
 
-    let shown = visible_columns(&config);
+    let data = data_widths(&config);
+    let shown = visible_columns(&config, &data);
 
     // Headers with sort indicators
     let header_cells = shown.iter().enumerate().map(|(index, column)| {
@@ -592,12 +663,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         }
     }
 
-    let widths = shown_constraints(
-        &shown,
-        &config.items,
-        config.sort_column,
-        config.sort_direction,
-    );
+    let widths = shown_constraints(&shown, config.sort_column, config.sort_direction);
 
     let table = Table::new(all_rows, widths)
         .header(header)
@@ -783,6 +849,23 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn widths_are_kept_between_reads_and_measured_otherwise() {
+        let scroll = ColumnScroll::default();
+        assert_eq!(scroll.widths(1, 2, || vec![9, 4]), [9, 4]);
+        scroll.between_reads(true);
+        assert_eq!(scroll.widths(1, 2, || vec![0, 0]), [9, 4], "kept");
+        assert_eq!(scroll.widths(2, 2, || vec![0, 0]), [0, 0], "other columns");
+        assert_eq!(
+            scroll.widths(1, 3, || vec![0, 0, 0]),
+            [0, 0, 0],
+            "a new set"
+        );
+        scroll.between_reads(false);
+        assert_eq!(scroll.widths(1, 2, || vec![3, 3]), [3, 3], "fresh rows win");
+        assert_eq!(scroll.kept_widths(1, true, 2, || vec![0, 0]), [3, 3]);
     }
 
     #[test]

@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "rusticity"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3710,7 +3710,7 @@ dependencies = [
 
 [[package]]
 name = "rusticity-core"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "anyhow",
  "aws-config",
@@ -3759,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "rusticity-term"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "anyhow",
  "arboard",

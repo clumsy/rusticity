@@ -66,6 +66,8 @@ macro_rules! inventory_contract {
         service: $service:expr,
         state: $state:ident,
         table: $table:ident,
+        inventory: $inventory:ident,
+        mark_loaded: $mark_loaded:expr,
         row_type: $ty:ty,
         row: $row:expr,
         enter: $enter:expr,
@@ -93,7 +95,7 @@ macro_rules! inventory_contract {
             async fn finish(app: &mut App, result: Result<Vec<$ty>, String>) {
                 assert!(app
                     .$state
-                    .inventory
+                    .$inventory
                     .start_rows_for_test(async move { result }));
                 tokio::task::yield_now().await;
                 assert!(tab_runtime::poll(app).await);
@@ -161,7 +163,7 @@ macro_rules! inventory_contract {
             #[tokio::test]
             async fn esc_cancels_a_busy_read_with_a_retry_hint() {
                 let (mut app, id) = app_with_tab($service);
-                assert!(app.$state.inventory.start_rows_for_test(async {
+                assert!(app.$state.$inventory.start_rows_for_test(async {
                     std::future::pending::<Result<Vec<$ty>, String>>().await
                 }));
                 app.handle_action(Action::GoBack);
@@ -176,7 +178,7 @@ macro_rules! inventory_contract {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 assert!(app
                     .$state
-                    .inventory
+                    .$inventory
                     .start_rows_for_test(async move { rx.await.unwrap() }));
                 let second = TabId::new();
                 app.tabs.push(Tab {
@@ -243,7 +245,7 @@ macro_rules! inventory_contract {
                 let (mut app, id) = app_with_tab($service);
                 // A finder open loads one row in-line, then marks it loaded.
                 app.$state.$table.items = vec![$row("only")].into();
-                crate::$module::inventory::mark_loaded(&mut app);
+                ($mark_loaded)(&mut app);
                 assert!(
                     !tab_runtime::poll(&mut app).await,
                     "queued read was dropped"
@@ -288,11 +290,36 @@ fn table(name: &str) -> rusticity_core::dynamodb::DdbTable {
     }
 }
 
+fn iam_user(name: &str) -> crate::iam::IamUser {
+    crate::iam::IamUser {
+        user_name: name.into(),
+        arn: format!("arn:aws:iam::123456789012:user/{name}"),
+        ..Default::default()
+    }
+}
+
+fn iam_role(name: &str) -> crate::iam::IamRole {
+    crate::iam::IamRole {
+        role_name: name.into(),
+        arn: format!("arn:aws:iam::123456789012:role/{name}"),
+        ..Default::default()
+    }
+}
+
+fn iam_group(name: &str) -> crate::iam::IamGroup {
+    crate::iam::IamGroup {
+        group_name: name.into(),
+        ..Default::default()
+    }
+}
+
 inventory_contract!(
     sqs,
     service: Service::SqsQueues,
     state: sqs_state,
     table: queues,
+    inventory: inventory,
+    mark_loaded: crate::sqs::inventory::mark_loaded,
     row_type: crate::sqs::Queue,
     row: queue,
     enter: |app: &mut App| app.sqs_state.current_queue = Some(app.sqs_state.queues.items[0].url.clone()),
@@ -307,6 +334,8 @@ inventory_contract!(
     service: Service::LambdaFunctions,
     state: lambda_state,
     table: table,
+    inventory: inventory,
+    mark_loaded: crate::lambda::inventory::mark_loaded,
     row_type: crate::lambda::Function,
     row: function,
     enter: |app: &mut App| app.lambda_state.current_function = Some("alpha".into()),
@@ -321,11 +350,61 @@ inventory_contract!(
     service: Service::DynamoDbTables,
     state: dynamodb_state,
     table: tables,
+    inventory: inventory,
+    mark_loaded: crate::dynamodb::inventory::mark_loaded,
     row_type: rusticity_core::dynamodb::DdbTable,
     row: table,
     enter: |app: &mut App| app.dynamodb_state.current_table = Some("alpha".into()),
     entered: |app: &App| app.dynamodb_state.current_table.is_some(),
     loading_label: "Loading DynamoDB tables",
     empty: "No tables in this Region.",
+    detail_refresh: false,
+);
+
+inventory_contract!(
+    iam_users,
+    service: Service::IamUsers,
+    state: iam_state,
+    table: users,
+    inventory: users_inventory,
+    mark_loaded: |app: &mut App| crate::iam::inventory::mark_loaded(app, Service::IamUsers),
+    row_type: crate::iam::IamUser,
+    row: iam_user,
+    enter: |app: &mut App| app.iam_state.current_user = Some("alpha".into()),
+    entered: |app: &App| app.iam_state.current_user.is_some(),
+    loading_label: "Loading IAM users",
+    empty: "No users in this account.",
+    detail_refresh: false,
+);
+
+inventory_contract!(
+    iam_roles,
+    service: Service::IamRoles,
+    state: iam_state,
+    table: roles,
+    inventory: roles_inventory,
+    mark_loaded: |app: &mut App| crate::iam::inventory::mark_loaded(app, Service::IamRoles),
+    row_type: crate::iam::IamRole,
+    row: iam_role,
+    enter: |app: &mut App| app.iam_state.current_role = Some("alpha".into()),
+    entered: |app: &App| app.iam_state.current_role.is_some(),
+    loading_label: "Loading IAM roles",
+    empty: "No roles in this account.",
+    detail_refresh: false,
+);
+
+inventory_contract!(
+    iam_groups,
+    service: Service::IamUserGroups,
+    state: iam_state,
+    table: groups,
+    inventory: groups_inventory,
+    mark_loaded: |app: &mut App| crate::iam::inventory::mark_loaded(app, Service::IamUserGroups),
+    row_type: crate::iam::IamGroup,
+    row: iam_group,
+    enter: |app: &mut App| app.iam_state.current_group = Some("alpha".into()),
+    entered: |app: &App| app.iam_state.current_group.is_some(),
+    loading_label: "Loading IAM user groups",
+    empty: "No user groups in this account.",
     detail_refresh: false,
 );

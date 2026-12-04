@@ -210,7 +210,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // not by the generic CloudWatch refresh/reconnect path.
                         let items_view = app.current_service == Service::DynamoDbTables
                             && is_items_tab(&app);
-                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcEndpoints | Service::VpcElasticIps | Service::BedrockFoundationModels | Service::EksClusters | Service::VpcNatGateways | Service::VpcNetworkAcls | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis);
+                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcEndpoints | Service::VpcElasticIps | Service::BedrockFoundationModels | Service::EksClusters | Service::VpcNatGateways | Service::VpcNetworkAcls | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis | Service::IamUsers | Service::IamRoles | Service::IamUserGroups);
                         // This loader only refreshes CloudWatch Logs views. Every other
                         // service refreshes through its own handler; running this for
                         // them reloaded log groups (KMS Ctrl+R did that).
@@ -534,47 +534,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             app.cfn_state.detail_loading = false;
                         }
 
-                        // Load IAM users when service is switched to and empty
-                        if app.service_selected && app.current_service == Service::IamUsers
-                            && (!prev_service_selected || opened_new_tab || prev_service != Service::IamUsers)
-                            && app.iam_state.users.items.is_empty() {
-                            app.iam_state.users.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = rusticity_term::ui::iam::load_iam_users(&mut app).await {
-                                app.error_message = Some(format!("Failed to load IAM users: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.users.loading = false;
-                        }
-
-                        // Load IAM roles when service is switched to and empty
-                        if app.service_selected && app.current_service == Service::IamRoles
-                            && (!prev_service_selected || opened_new_tab || prev_service != Service::IamRoles)
-                            && app.iam_state.roles.items.is_empty() {
-                            app.iam_state.roles.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = rusticity_term::ui::iam::load_iam_roles(&mut app).await {
-                                app.error_message = Some(format!("Failed to load IAM roles: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.roles.loading = false;
-                        }
-
-                        // Load IAM user groups when service is switched to and empty
-                        if app.service_selected && app.current_service == Service::IamUserGroups
-                            && (!prev_service_selected || opened_new_tab || prev_service != Service::IamUserGroups)
-                            && app.iam_state.groups.items.is_empty() {
-                            app.iam_state.groups.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = rusticity_term::ui::iam::load_iam_user_groups(&mut app).await {
-                                app.error_message = Some(format!("Failed to load IAM user groups: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.groups.loading = false;
-                        }
+                        // IAM users, roles and groups read in the background (tab runtime).
 
                         // Load role policies when entering role detail view
                         if app.current_service == Service::IamRoles

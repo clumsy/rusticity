@@ -197,6 +197,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         }
         Service::FsxFileSystems => "file systems",
         Service::CloudTrailEvents => "CloudTrail events",
+        Service::IamUsers => "IAM users",
+        Service::IamRoles => "IAM roles",
+        Service::IamUserGroups => "IAM user groups",
         Service::CliOutput(_) => "CLI JSON",
         _ => return None,
     };

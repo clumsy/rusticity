@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod inventory;
 
 use crate::common::t;
 use crate::common::{format_duration_seconds, ColumnId, UTC_TIMESTAMP_WIDTH};

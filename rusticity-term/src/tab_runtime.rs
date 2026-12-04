@@ -729,6 +729,9 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::request(app),
         Service::CloudTrailEvents => crate::cloudtrail::inventory::request(app),
         Service::ApiGatewayApis => crate::apig::inventory::request(app),
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups => {
+            crate::iam::inventory::request(app, service)
+        }
         _ => {}
     }
 }
@@ -849,6 +852,9 @@ fn is_managed(service: Service) -> bool {
             | Service::CloudWatchAlarms
             | Service::CloudTrailEvents
             | Service::ApiGatewayApis
+            | Service::IamUsers
+            | Service::IamRoles
+            | Service::IamUserGroups
     )
 }
 
@@ -919,6 +925,9 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
             let state = &app.cloudtrail_state;
             state.inventory.status(&state.table)
         }
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups => {
+            app.iam_state.load_status(service)
+        }
         _ => ReadStatus::Idle,
     }
 }
@@ -961,6 +970,9 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::CloudWatchAlarms(s, _) => s.load_status(),
         Snapshot::ApiGatewayApis(s, _) => s.load_status(),
         Snapshot::CloudTrailEvents(s, _) => s.inventory.status(&s.table),
+        Snapshot::IamUsers(s, _) => s.load_status(Service::IamUsers),
+        Snapshot::IamRoles(s, _) => s.load_status(Service::IamRoles),
+        Snapshot::IamUserGroups(s, _) => s.load_status(Service::IamUserGroups),
         _ => ReadStatus::Idle,
     }
 }
@@ -1026,6 +1038,9 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
         Service::ApiGatewayApis => {
             crate::apig::detail::handle_action(app, action)
                 || crate::apig::inventory::handle_action(app, action)
+        }
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups => {
+            crate::iam::inventory::handle_action(app, action)
         }
         _ => false,
     }
@@ -1220,6 +1235,9 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::poll(app).await,
         Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,
         Service::ApiGatewayApis => crate::apig::inventory::poll(app).await,
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups => {
+            crate::iam::inventory::poll(app).await
+        }
         _ => false,
     }
 }

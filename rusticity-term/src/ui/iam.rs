@@ -179,6 +179,11 @@ pub struct State {
     pub last_accessed_history_filter: AccessHistoryFilter,
     pub last_accessed_input_focus: InputFocus,
     pub revoke_sessions_scroll: usize,
+    /// The tab-owned list reads; an entered user, role or group keeps its
+    /// existing loaders.
+    pub(crate) users_inventory: crate::inventory_read::OwnedInventory<IamUser>,
+    pub(crate) roles_inventory: crate::inventory_read::OwnedInventory<IamRole>,
+    pub(crate) groups_inventory: crate::inventory_read::OwnedInventory<IamGroup>,
 }
 
 impl Default for State {
@@ -221,6 +226,23 @@ impl State {
             last_accessed_history_filter: AccessHistoryFilter::NoFilter,
             last_accessed_input_focus: InputFocus::Filter,
             revoke_sessions_scroll: 0,
+            users_inventory: Default::default(),
+            roles_inventory: Default::default(),
+            groups_inventory: Default::default(),
+        }
+    }
+
+    /// The status of the list of `service`, one of the three IAM lists.
+    pub(crate) fn load_status(
+        &self,
+        service: crate::app::Service,
+    ) -> crate::async_read::ReadStatus {
+        use crate::app::Service;
+        match service {
+            Service::IamUsers => self.users_inventory.status(&self.users),
+            Service::IamRoles => self.roles_inventory.status(&self.roles),
+            Service::IamUserGroups => self.groups_inventory.status(&self.groups),
+            _ => crate::async_read::ReadStatus::Idle,
         }
     }
 }
@@ -298,7 +320,18 @@ pub fn render_user_list(frame: &mut Frame, app: &App, area: Rect) {
         is_active: app.mode != Mode::FilterInput,
     };
 
-    render_table(frame, config);
+    // The list read owns the rows, as in every other list.
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        app.iam_state.load_status(crate::app::Service::IamUsers),
+        "Users",
+        crate::iam::inventory::error(app, crate::app::Service::IamUsers),
+        crate::ui::loading::EmptyState {
+            no_items: "No users in this account.",
+            has_unfiltered_items: !app.iam_state.users.items.is_empty(),
+        },
+    );
 }
 
 pub fn render_roles(frame: &mut Frame, app: &App, area: Rect) {
@@ -571,7 +604,19 @@ pub fn render_group_list(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    // The list read owns the rows, as in every other list.
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        app.iam_state
+            .load_status(crate::app::Service::IamUserGroups),
+        "User groups",
+        crate::iam::inventory::error(app, crate::app::Service::IamUserGroups),
+        crate::ui::loading::EmptyState {
+            no_items: "No user groups in this account.",
+            has_unfiltered_items: !app.iam_state.groups.items.is_empty(),
+        },
+    );
 }
 
 pub fn render_role_list(frame: &mut Frame, app: &App, area: Rect) {
@@ -650,7 +695,18 @@ pub fn render_role_list(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    // The list read owns the rows, as in every other list.
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        app.iam_state.load_status(crate::app::Service::IamRoles),
+        "Roles",
+        crate::iam::inventory::error(app, crate::app::Service::IamRoles),
+        crate::ui::loading::EmptyState {
+            no_items: "No roles in this account.",
+            has_unfiltered_items: !app.iam_state.roles.items.is_empty(),
+        },
+    );
 }
 
 pub fn render_role_detail(frame: &mut Frame, app: &App, area: Rect) {
@@ -1403,30 +1459,24 @@ pub fn filtered_last_accessed(app: &App) -> Vec<&LastAccessedService> {
         .collect()
 }
 
+/// Read the users in-line (finder or bookmark open); the rows count as read.
 pub async fn load_iam_users(app: &mut App) -> anyhow::Result<()> {
-    let users = app
-        .aws
-        .iam_client
-        .list_users()
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+    app.iam_state.users.items = fetch_users(app.aws.config.clone()).await?.into();
+    crate::iam::inventory::mark_loaded(app, crate::app::Service::IamUsers);
+    Ok(())
+}
+
+/// ListUsers, then each user's login profile and access keys.
+pub(crate) async fn fetch_users(config: rusticity_core::AwsConfig) -> anyhow::Result<Vec<IamUser>> {
+    let client = rusticity_core::IamClient::new(config);
+    let users = client.list_users().await.map_err(|e| anyhow::anyhow!(e))?;
 
     let mut iam_users = Vec::new();
     for u in users {
         let user_name = u.user_name().to_string();
 
-        let has_console = app
-            .aws
-            .iam_client
-            .get_login_profile(&user_name)
-            .await
-            .unwrap_or(false);
-        let access_key_count = app
-            .aws
-            .iam_client
-            .list_access_keys(&user_name)
-            .await
-            .unwrap_or(0);
+        let has_console = client.get_login_profile(&user_name).await.unwrap_or(false);
+        let access_key_count = client.list_access_keys(&user_name).await.unwrap_or(0);
         let creation_time = {
             let dt = u.create_date();
             let timestamp = dt.secs();
@@ -1456,15 +1506,19 @@ pub async fn load_iam_users(app: &mut App) -> anyhow::Result<()> {
         });
     }
 
-    app.iam_state.users.items = iam_users.into();
+    Ok(iam_users)
+}
 
+/// Read the roles in-line (finder or bookmark open); the rows count as read.
+pub async fn load_iam_roles(app: &mut App) -> anyhow::Result<()> {
+    app.iam_state.roles.items = fetch_roles(app.aws.config.clone()).await?.into();
+    crate::iam::inventory::mark_loaded(app, crate::app::Service::IamRoles);
     Ok(())
 }
 
-pub async fn load_iam_roles(app: &mut App) -> anyhow::Result<()> {
-    let roles = app
-        .aws
-        .iam_client
+/// ListRoles, with each trust policy and last use.
+pub(crate) async fn fetch_roles(config: rusticity_core::AwsConfig) -> anyhow::Result<Vec<IamRole>> {
+    let roles = rusticity_core::IamClient::new(config)
         .list_roles()
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -1562,18 +1616,23 @@ pub async fn load_iam_roles(app: &mut App) -> anyhow::Result<()> {
         })
         .collect();
 
-    app.iam_state.roles.items = roles.into();
+    Ok(roles)
+}
 
+/// Read the user groups in-line (finder or bookmark open); the rows count as
+/// read.
+pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
+    app.iam_state.groups.items = fetch_groups(app.aws.config.clone()).await?.into();
+    crate::iam::inventory::mark_loaded(app, crate::app::Service::IamUserGroups);
     Ok(())
 }
 
-pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
-    let groups = app
-        .aws
-        .iam_client
-        .list_groups()
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+/// ListGroups, then each group's member count.
+pub(crate) async fn fetch_groups(
+    config: rusticity_core::AwsConfig,
+) -> anyhow::Result<Vec<IamGroup>> {
+    let client = rusticity_core::IamClient::new(config);
+    let groups = client.list_groups().await.map_err(|e| anyhow::anyhow!(e))?;
 
     let mut iam_groups = Vec::new();
     for g in groups {
@@ -1585,7 +1644,7 @@ pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
         };
 
         let group_name = g.group_name().to_string();
-        let user_count = app.aws.iam_client.get_group(&group_name).await.unwrap_or(0);
+        let user_count = client.get_group(&group_name).await.unwrap_or(0);
 
         iam_groups.push(IamGroup {
             group_name,
@@ -1596,9 +1655,7 @@ pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
         });
     }
 
-    app.iam_state.groups.items = iam_groups.into();
-
-    Ok(())
+    Ok(iam_groups)
 }
 
 /// Header of the order in effect: the chosen column, else the table default.

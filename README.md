@@ -177,7 +177,7 @@ Tab-owned asynchronous loading currently covers ACM, API Gateway (APIs and
 their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters, CloudTrail event history,
 CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, EFS and FSx file systems and their
-detail tabs, EventBridge, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step
+detail tabs, EventBridge, the IAM users, roles and user groups lists, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step
 Functions, VPC (VPCs, subnets, route tables, internet gateways, Elastic IPs,
 NAT gateways, network ACLs, security groups, endpoints), Resource Explorer, Lambda (functions with their versions,
 aliases and metrics, and applications), SQS queues and their detail tabs, the

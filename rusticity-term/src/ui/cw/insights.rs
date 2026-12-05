@@ -554,6 +554,7 @@ fn render_results_pane(frame: &mut Frame, app: &App, area: Rect) {
 
         let header = Row::new(headers).style(Style::default().bg(Color::White).fg(Color::Black));
 
+        let row_count = all_rows.len();
         let table = Table::new(all_rows, widths)
             .header(header)
             .column_spacing(1)
@@ -571,7 +572,14 @@ fn render_results_pane(frame: &mut Frame, app: &App, area: Rect) {
             .unwrap_or(0);
         state.select(Some(table_idx));
 
+        // The rows on screen stay while the selection moves among them
+        // (the header takes a line).
+        let rows_key = crate::ui::table::RowScroll::key("Logs Insights results", results_inner);
+        let visible_rows = usize::from(results_inner.height.saturating_sub(1));
+        *state.offset_mut() = app.row_scroll.start(rows_key, row_count, visible_rows);
         frame.render_stateful_widget(table, results_inner, &mut state);
+        app.row_scroll.keep(rows_key, state.offset(), row_count);
+        let first_row = state.offset();
 
         // Render expanded content as overlay
         if let Some(expanded_idx) = app.insights_state.insights.expanded_result {
@@ -594,7 +602,12 @@ fn render_results_pane(frame: &mut Frame, app: &App, area: Rect) {
                     };
                     let detail_text = format!("  {}: {}", field, formatted_value);
 
-                    let y = results_inner.y + 1 + row_y as u16 + 1 + line_offset as u16; // +1 for header, +1 for main row
+                    // The line as the table shows it, under the main row:
+                    // skipped while the rows above scrolled it off the top.
+                    let Some(line) = (row_y + 1 + line_offset).checked_sub(first_row) else {
+                        continue;
+                    };
+                    let y = results_inner.y + 1 + line as u16; // +1 for header
                     if y >= results_inner.y + results_inner.height {
                         break;
                     }

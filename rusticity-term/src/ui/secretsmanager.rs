@@ -159,6 +159,7 @@ pub fn render_secrets(frame: &mut Frame, app: &App, area: Rect) {
             area: chunks[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },
         state.inventory.status(),

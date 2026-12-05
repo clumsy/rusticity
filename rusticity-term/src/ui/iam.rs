@@ -317,6 +317,7 @@ pub fn render_user_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, user)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -508,6 +509,7 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|user: &GroupUser| {
             plain_expanded_content(format!(
@@ -598,6 +600,7 @@ pub fn render_group_list(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|group: &IamGroup| {
             expanded_from_columns(&columns, group)
@@ -689,6 +692,7 @@ pub fn render_role_list(frame: &mut Frame, app: &App, area: Rect) {
         title: format_title(&format!("Roles ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|role: &IamRole| {
             expanded_from_columns(&columns, role)
@@ -1038,6 +1042,7 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         title: format_title(&format!("Permissions policies ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|policy: &Policy| {
             expanded_from_columns(&columns, policy)
@@ -1081,6 +1086,7 @@ pub fn render_tags_table(frame: &mut Frame, app: &App, area: Rect) {
             window: crate::table::TableWindow::ScrollOffset,
             focus: app.iam_state.role_input_focus,
             mode: app.mode,
+            row_scroll: &app.row_scroll,
             loading: false,
         },
     );
@@ -1173,6 +1179,7 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: true,
         get_expanded_content: Some(Box::new(|group: &UserGroup| {
             plain_expanded_content(format!(
@@ -1205,6 +1212,7 @@ pub fn render_user_tags_table(frame: &mut Frame, app: &App, area: Rect) {
             window: crate::table::TableWindow::ScrollOffset,
             focus: app.iam_state.user_input_focus,
             mode: app.mode,
+            row_scroll: &app.row_scroll,
             loading: false,
         },
     );
@@ -1323,6 +1331,7 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: true,
         get_expanded_content: Some(Box::new(|service: &LastAccessedService| {
             plain_expanded_content(format!(

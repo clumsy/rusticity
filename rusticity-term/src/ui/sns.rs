@@ -143,6 +143,7 @@ pub fn render_topics(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&expanded_columns, topic)
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },
         state.load_status(),

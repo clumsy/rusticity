@@ -787,6 +787,7 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
                         .collect::<Vec<_>>(),
                     app.mode,
                     &app.column_scroll,
+                    &app.row_scroll,
                 );
             }
         }
@@ -1287,6 +1288,7 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
                         .collect::<Vec<_>>(),
                     app.mode,
                     &app.column_scroll,
+                    &app.row_scroll,
                 );
             }
         }

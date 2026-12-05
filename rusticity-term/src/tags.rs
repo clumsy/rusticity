@@ -129,6 +129,8 @@ pub struct TagsConfig<'a, T> {
     pub window: TableWindow,
     pub focus: InputFocus,
     pub mode: Mode,
+    /// Keeps the tags on screen while the selection moves among them.
+    pub row_scroll: &'a crate::ui::table::RowScroll,
     pub loading: bool,
 }
 
@@ -183,6 +185,7 @@ pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) 
             area: chunks[1],
             get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
             column_scroll: None,
+            row_scroll: config.row_scroll,
             is_active: config.mode == Mode::Normal,
         },
     );
@@ -465,6 +468,7 @@ mod tests {
                             window: TableWindow::SelectedPage,
                             focus: InputFocus::Filter,
                             mode: Mode::Normal,
+                            row_scroll: &Default::default(),
                             loading: false,
                         },
                     )
@@ -510,6 +514,7 @@ mod tests {
                         window: TableWindow::SelectedPage,
                         focus: InputFocus::Filter,
                         mode: Mode::Normal,
+                        row_scroll: &Default::default(),
                         loading: false,
                     },
                 )

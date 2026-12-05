@@ -318,6 +318,7 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, group)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -566,6 +567,7 @@ fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_sty
             expanded_from_columns(&columns, stream)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: border_style.fg == Some(Color::Green)
             && (app.mode != Mode::FilterInput
                 || app.log_groups_state.input_focus != InputFocus::Filter),
@@ -825,6 +827,7 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
 
+    let row_count = all_rows.len();
     let table = Table::new(all_rows, widths)
         .header(header)
         .block(
@@ -844,7 +847,14 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
     let mut state = TableState::default();
     state.select(Some(table_state_index));
 
+    // The rows on screen stay while the selection moves among them
+    // (borders and header take three lines).
+    let rows_key = crate::ui::table::RowScroll::key("Log events", table_area);
+    let visible_rows = usize::from(table_area.height.saturating_sub(3));
+    *state.offset_mut() = app.row_scroll.start(rows_key, row_count, visible_rows);
     frame.render_stateful_widget(table, table_area, &mut state);
+    app.row_scroll.keep(rows_key, state.offset(), row_count);
+    let first_row = state.offset();
 
     // Render expanded content as overlay
     if let Some(expanded_idx) = app.log_groups_state.expanded_event {
@@ -910,13 +920,17 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
 
             // Render each line as overlay
             // Clear entire expanded area once
-            let start_y = table_area.y + 2 + banner_offset as u16 + row_y as u16 + 1;
+            // Under the event row as the table shows it: lines that scrolled
+            // off the top with the rows above them stay hidden.
+            let detail_row = banner_offset + row_y + 1;
+            let hidden = first_row.saturating_sub(detail_row);
+            let start_y = table_area.y + 2 + (detail_row + hidden - first_row) as u16;
             let max_y = table_area.y + table_area.height - 1;
 
             // Only render if start_y is within bounds
-            if start_y < max_y {
+            if hidden < lines.len() && start_y < max_y {
                 let available_height = (max_y - start_y) as usize;
-                let visible_lines = lines.len().min(available_height);
+                let visible_lines = (lines.len() - hidden).min(available_height);
 
                 if visible_lines > 0 {
                     let clear_area = Rect {
@@ -928,8 +942,8 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                     frame.render_widget(Clear, clear_area);
                 }
 
-                for (line_idx, (line, is_first)) in lines.iter().enumerate() {
-                    let y = start_y + line_idx as u16;
+                for (line_idx, (line, is_first)) in lines.iter().enumerate().skip(hidden) {
+                    let y = start_y + (line_idx - hidden) as u16;
                     if y >= max_y {
                         break;
                     }
@@ -1077,6 +1091,7 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
         area: chunks[1],
         get_expanded_content: None,
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode == Mode::Normal,
     };
 

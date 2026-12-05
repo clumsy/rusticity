@@ -249,6 +249,8 @@ pub struct App {
     pub page_input: String,
     /// Sideways scroll of the table in focus when it is wider than the screen.
     pub column_scroll: crate::ui::table::ColumnScroll,
+    /// The rows each table on screen shows, kept while its selection moves.
+    pub row_scroll: crate::ui::table::RowScroll,
     pub calendar_date: Option<time::Date>,
     pub calendar_selecting: CalendarField,
     pub cursor_pos: usize,
@@ -879,6 +881,7 @@ impl App {
             error_scroll: 0,
             page_input: String::new(),
             column_scroll: Default::default(),
+            row_scroll: Default::default(),
             calendar_date: None,
             calendar_selecting: CalendarField::StartDate,
             cursor_pos: 0,

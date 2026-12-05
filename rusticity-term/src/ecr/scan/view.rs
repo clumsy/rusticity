@@ -446,6 +446,7 @@ fn render_results(frame: &mut Frame, app: &App, view: &View, mut area: Rect) {
                     .collect()
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },
     );

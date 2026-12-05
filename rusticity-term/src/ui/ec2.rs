@@ -185,6 +185,7 @@ pub fn render_instances(
     visible_columns: &[&str],
     mode: Mode,
     column_scroll: &crate::ui::table::ColumnScroll,
+    row_scroll: &crate::ui::table::RowScroll,
 ) {
     use crate::common::render_dropdown;
     use crate::ui::filter::{render_filter_bar, FilterConfig, FilterControl};
@@ -252,6 +253,7 @@ pub fn render_instances(
                 expanded_from_columns(&columns, instance)
             })),
             column_scroll: Some(column_scroll),
+            row_scroll,
             is_active: mode == Mode::Normal,
         },
         state.inventory.status(),

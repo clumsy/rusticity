@@ -209,6 +209,7 @@ fn custom_labels_survive_repeated_table_and_expanded_row_rendering() {
                         })),
                         is_active: true,
                         column_scroll: None,
+                        row_scroll: &Default::default(),
                     },
                 )
             })

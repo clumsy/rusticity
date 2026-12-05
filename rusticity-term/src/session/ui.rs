@@ -86,6 +86,7 @@ pub fn render_session_picker(
         area: chunks[1],
         get_expanded_content: None,
         column_scroll: None,
+        row_scroll: &app.row_scroll,
         is_active: true,
     };
 

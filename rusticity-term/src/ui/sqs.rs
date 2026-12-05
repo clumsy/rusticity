@@ -737,6 +737,7 @@ fn render_lambda_triggers_tab(frame: &mut ratatui::Frame, app: &App, area: ratat
             items: paginated,
             selected_index: app.sqs_state.triggers.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("Lambda triggers ({})", filtered.len())),
             sort_column: "last_modified",
@@ -826,6 +827,7 @@ fn render_eventbridge_pipes_tab(
             items: paginated,
             selected_index: app.sqs_state.pipes.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("EventBridge Pipes ({})", filtered.len())),
             sort_column: "last_modified",
@@ -900,6 +902,7 @@ fn render_tags_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude
             items: paginated,
             selected_index: app.sqs_state.tags.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("Tagging ({})", filtered.len())),
             sort_column: "value",
@@ -964,6 +967,7 @@ fn render_subscriptions_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui
             items: paginated,
             selected_index: app.sqs_state.subscriptions.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("SNS subscriptions ({})", filtered.len())),
             sort_column: "subscription_arn",
@@ -1253,6 +1257,7 @@ fn render_queue_list(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelu
             expanded_from_columns(&columns, queue)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
 

@@ -405,6 +405,7 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, func)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -551,6 +552,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, ver)
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         };
 
@@ -640,6 +642,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, alias)
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         };
 
@@ -952,6 +955,7 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                     expanded_from_columns(&columns, alias)
                 })),
                 column_scroll: Some(&app.column_scroll),
+                row_scroll: &app.row_scroll,
                 is_active: app.mode != Mode::FilterInput,
             };
 
@@ -1216,6 +1220,7 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
             ])
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.lambda_state.detail_tab == DetailTab::Code,
     };
     crate::ui::loading::render_table(
@@ -1295,6 +1300,7 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, app)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
 
@@ -1522,6 +1528,7 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
                 ))
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: true,
         };
 

@@ -1,5 +1,7 @@
 mod owned_column;
 #[cfg(test)]
+mod row_scroll_tests;
+#[cfg(test)]
 mod scroll_tests;
 pub use owned_column::OwnedColumn;
 use ratatui::{prelude::*, widgets::*};
@@ -95,6 +97,8 @@ pub struct TableConfig<'a, T> {
     /// Scrolls the columns of a table wider than the screen; None keeps
     /// every column on screen (popups).
     pub column_scroll: Option<&'a ColumnScroll>,
+    /// Keeps the rows on screen while the selection moves among them.
+    pub row_scroll: &'a RowScroll,
 }
 
 pub fn format_header_cell(name: &str, column_index: usize) -> String {
@@ -260,6 +264,41 @@ impl ColumnScroll {
             self.offset.set(0);
         }
         (self.owner.get() == owner).then_some(self.offset.get())
+    }
+}
+
+/// The first row each table showed last, so a table taller than the screen
+/// moves its rows only when the selection leaves the rows on screen. The app
+/// keeps one for every table: a table is its columns at its place on screen.
+#[derive(Debug, Default, Clone)]
+pub struct RowScroll {
+    first: std::cell::RefCell<std::collections::HashMap<u64, usize>>,
+}
+
+impl RowScroll {
+    /// The table `what` names (its column names, say) at `area`.
+    pub fn key(what: impl std::hash::Hash, area: Rect) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        what.hash(&mut hasher);
+        (area.x, area.y).hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// The first row for the table `key` with `rows` rows in `visible`
+    /// lines: the one it showed last, moved up only so the rows fill the
+    /// table. Ratatui then moves it only as far as the selection needs.
+    pub fn start(&self, key: u64, rows: usize, visible: usize) -> usize {
+        let last = self.first.borrow().get(&key).copied().unwrap_or(0);
+        last.min(rows.saturating_sub(visible))
+    }
+
+    /// After a frame: the table `key` showed its `rows` from `first` on.
+    /// Kept only while it has rows, so it holds its place between reads.
+    pub fn keep(&self, key: u64, first: usize, rows: usize) {
+        if rows > 0 {
+            self.first.borrow_mut().insert(key, first);
+        }
     }
 }
 
@@ -678,7 +717,16 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
     let mut state = TableState::default();
     state.select(Some(table_state_index));
 
-    // If the selected item is expanded, pre-set the offset so ratatui shows all detail rows.
+    // The rows on screen stay while the selection moves among them.
+    // visible_rows = area.height - 3 (borders + header).
+    let visible_rows = config.area.height.saturating_sub(3) as usize;
+    let names: Vec<_> = config.columns.iter().map(|c| c.name()).collect();
+    let rows_key = RowScroll::key(&names, config.area);
+    let mut first_row =
+        config
+            .row_scroll
+            .start(rows_key, table_row_to_item_idx.len(), visible_rows);
+    // If the selected item is expanded, its detail rows come into view with it.
     // Count placeholder rows after the selected item.
     let detail_row_count = if config.expanded_index == Some(config.selected_index) {
         table_row_to_item_idx
@@ -689,19 +737,12 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
     } else {
         0
     };
-    if detail_row_count > 0 {
-        // The item is at table_state_index and needs detail_row_count rows below.
-        // visible_rows = area.height - 3 (borders + header).
-        let visible_rows = config.area.height.saturating_sub(3) as usize;
-        if visible_rows > 0 {
-            let last_detail = table_state_index + detail_row_count;
-            if last_detail >= visible_rows {
-                // Scroll so that last detail row is the last visible row
-                let needed_offset = last_detail.saturating_sub(visible_rows - 1);
-                *state.offset_mut() = needed_offset;
-            }
-        }
+    if detail_row_count > 0 && visible_rows > 0 {
+        // Scroll so that the last detail row is at most the last visible row.
+        let last_detail = table_state_index + detail_row_count;
+        first_row = first_row.max((last_detail + 1).saturating_sub(visible_rows));
     }
+    *state.offset_mut() = first_row;
 
     // KNOWN ISSUE: ratatui 0.29 Table widget has built-in scrollbar that:
     // 1. Uses ║ and █ characters that cannot be customized
@@ -709,6 +750,9 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
     // 3. Cannot be disabled without upgrading ratatui or implementing custom table rendering
     // The scrollbar may appear even when all paginated rows fit in the viewport
     frame.render_stateful_widget(table, config.area, &mut state);
+    config
+        .row_scroll
+        .keep(rows_key, state.offset(), table_row_to_item_idx.len());
 
     // After rendering, state.offset() gives ratatui's internal scroll offset.
     // We use this to compute the correct visual position for the expanded content overlay.
@@ -730,19 +774,21 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                     }
                 }
                 // Visual row = absolute row - ratatui's scroll offset
-                // If the expanded item is scrolled off the top, don't render overlay.
-                if abs_row_y < ratatui_scroll_offset {
-                    // Expanded item is above the visible area; skip overlay
+                // Detail lines scrolled off the top with the rows above them
+                // stay hidden; the rest show from the first line on.
+                let hidden = ratatui_scroll_offset.saturating_sub(abs_row_y + 1);
+                if hidden >= styled_lines.len() {
+                    // Expanded item and its details are above the visible area; skip overlay
                 } else {
-                    let row_y = abs_row_y - ratatui_scroll_offset;
+                    let row_y = abs_row_y + 1 + hidden - ratatui_scroll_offset;
 
                     // Clear entire expanded area once
-                    let start_y = config.area.y + 2 + row_y as u16 + 1;
+                    let start_y = config.area.y + 2 + row_y as u16;
                     let bottom = config.area.y + config.area.height - 1;
                     let visible_lines = if start_y >= bottom {
                         0
                     } else {
-                        styled_lines.len().min((bottom - start_y) as usize)
+                        (styled_lines.len() - hidden).min((bottom - start_y) as usize)
                     };
                     if visible_lines > 0 {
                         let clear_area = Rect {
@@ -754,8 +800,10 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                         frame.render_widget(Clear, clear_area);
                     }
 
-                    for (line_idx, (line, line_style)) in styled_lines.iter().enumerate() {
-                        let y = start_y + line_idx as u16;
+                    for (line_idx, (line, line_style)) in
+                        styled_lines.iter().enumerate().skip(hidden)
+                    {
+                        let y = start_y + (line_idx - hidden) as u16;
                         if y >= config.area.y + config.area.height - 1 {
                             break; // Don't render past bottom border
                         }
@@ -1066,6 +1114,7 @@ mod tests {
                 ]
             })),
             column_scroll: None,
+            row_scroll: &RowScroll::default(),
             is_active: true,
         };
 

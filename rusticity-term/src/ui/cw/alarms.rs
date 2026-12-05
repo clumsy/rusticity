@@ -621,6 +621,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         title,
         area: chunks[2],
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: !matches!(
             app.mode,
             Mode::SpaceMenu

@@ -275,6 +275,7 @@ fn table_header(
                     get_expanded_content: None,
                     is_active: true,
                     column_scroll: Some(scroll),
+                    row_scroll: &Default::default(),
                 },
             )
         })

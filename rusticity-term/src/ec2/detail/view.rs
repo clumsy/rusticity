@@ -500,6 +500,7 @@ fn render_tags(frame: &mut Frame, app: &App, area: Rect) {
             window: TableWindow::SelectedPage,
             focus: ec2.input_focus,
             mode: app.mode,
+            row_scroll: &app.row_scroll,
             loading: false,
         },
     );
@@ -663,6 +664,7 @@ fn render_table_tab(frame: &mut Frame, app: &App, area: Rect) {
                     .collect()
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },
         status,

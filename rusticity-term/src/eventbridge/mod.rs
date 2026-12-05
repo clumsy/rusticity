@@ -170,6 +170,13 @@ pub struct State {
     pub bus: Option<BusView>,
 }
 
+/// Tests: the rows in the buses table count as a fresh list read.
+#[cfg(test)]
+pub(crate) fn mark_loaded(app: &mut crate::app::App) {
+    let scope = ReadScope::from_app(app, "eventbridge:buses");
+    app.eventbridge_state.read.mark_loaded(scope);
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {

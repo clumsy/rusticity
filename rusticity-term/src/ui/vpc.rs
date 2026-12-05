@@ -164,6 +164,7 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                     window: crate::table::TableWindow::SelectedPage,
                     focus: state.input_focus,
                     mode: app.mode,
+                    row_scroll: &app.row_scroll,
                     loading: state.detail_loading,
                 },
             );
@@ -331,6 +332,7 @@ pub fn render_vpcs(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&expanded_columns, vpc)
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },
         state.inventory.status(),

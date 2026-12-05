@@ -366,6 +366,7 @@ fn render_results(
                     .collect()
             })),
             column_scroll: Some(&app.column_scroll),
+            row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },
         data.section_status(loading),

@@ -488,6 +488,7 @@ fn render_updates_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Re
         area,
         get_expanded_content: Some(Box::new(|u: &FsxUpdate| expanded_from_columns(&columns, u))),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     render_table(frame, config);
@@ -592,6 +593,7 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
         area,
         get_expanded_content: Some(Box::new(|b: &FsxBackup| expanded_from_columns(&columns, b))),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
     let state = &app.fsx_state;
@@ -621,6 +623,7 @@ fn render_tags_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Rect)
             window: crate::table::TableWindow::SelectedPage,
             focus: app.fsx_state.input_focus,
             mode: app.mode,
+            row_scroll: &app.row_scroll,
             loading: false,
         },
     );
@@ -674,6 +677,7 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, fs)
         })),
         column_scroll: Some(&app.column_scroll),
+        row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
 

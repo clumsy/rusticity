@@ -104,18 +104,27 @@ pub(crate) fn list_border(filter_active: bool) -> Style {
     })
 }
 
-/// Draw a bordered picker list of `total` one-line rows with `selected`
-/// highlighted. When the rows do not fit, a scrollbar on the right border
-/// shows the selection, as in the table pickers (sessions, profiles).
+/// Draw the bordered list `name` of `total` one-line rows with `selected`
+/// highlighted. The rows on screen stay while the selection moves among
+/// them, as in tables. When the rows do not fit, a scrollbar on the right
+/// border shows the selection, as in the table pickers (sessions, profiles).
 pub(crate) fn render_list(
     frame: &mut Frame,
     area: Rect,
     list: List<'_>,
     total: usize,
     selected: usize,
+    scroll: &crate::ui::table::RowScroll,
+    name: &str,
 ) {
-    let mut state = ListState::default().with_selected(Some(selected));
+    // Borders take two lines.
+    let key = crate::ui::table::RowScroll::key(name, area);
+    let first = scroll.start(key, total, usize::from(area.height.saturating_sub(2)));
+    let mut state = ListState::default()
+        .with_selected(Some(selected))
+        .with_offset(first);
     frame.render_stateful_widget(list, area, &mut state);
+    scroll.keep(key, state.offset(), total);
     let track = area.inner(Margin {
         vertical: 1,
         horizontal: 0,

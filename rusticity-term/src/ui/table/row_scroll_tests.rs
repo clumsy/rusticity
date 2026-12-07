@@ -265,3 +265,95 @@ fn details_of_a_row_scrolled_off_the_top_show_their_lines_still_on_screen() {
     let back = expanded_table(&scroll, &[0, 7, 6, 5, 4]);
     assert_eq!(back[2], lines[2], "{back:#?}");
 }
+
+/// The screen line of the selected row of a popup list: the line between the
+/// header and tab bar and the status bar with the most cells on the
+/// highlight background.
+fn list_cursor(app: &App, height: u16) -> Option<usize> {
+    let buffer = draw(app, height);
+    let highlight = crate::ui::styles::highlight().bg;
+    (2..height - 1)
+        .map(|y| {
+            let lit = (0..WIDTH)
+                .filter(|&x| Some(buffer[(x, y)].bg) == highlight)
+                .count();
+            (lit, usize::from(y))
+        })
+        .filter(|&(lit, _)| lit > 0)
+        .max_by_key(|&(lit, y)| (lit, std::cmp::Reverse(y)))
+        .map(|(_, y)| y)
+}
+
+/// Down far past the bottom of the list, then Up: the cursor moves up a line
+/// per key, the rows stay, and only at the top line do the rows move.
+fn list_steps_up(mut app: App, height: u16) -> Result<(), String> {
+    draw(&app, height);
+    walk(&mut app, KeyCode::Down, 25);
+    let mut line = list_cursor(&app, height).ok_or("no cursor")?;
+    let bottom = line;
+    for _ in 0..height {
+        press(&mut app, KeyCode::Up);
+        let up = list_cursor(&app, height).ok_or("no cursor")?;
+        if up == line && line != bottom {
+            return Ok(());
+        }
+        if up + 1 != line {
+            return Err(format!(
+                "Up moved the cursor from line {line} to {up}, not one line up"
+            ));
+        }
+        line = up;
+    }
+    Err(format!(
+        "Up never moved the rows; the cursor is on line {line}"
+    ))
+}
+
+#[test]
+fn every_popup_list_moves_the_selection_up_among_the_rows_on_screen() {
+    let mut failures = Vec::new();
+    let mut check = |name: &str, app: App, height: u16| {
+        if let Err(why) = list_steps_up(app, height) {
+            failures.push(format!("{name}: {why}"));
+        }
+    };
+
+    let mut services = App::new_without_client("test".into(), Some("us-east-1".into()));
+    services.mode = Mode::ServicePicker;
+    services.service_picker.filter_active = false;
+    check("Service picker", services, HEIGHT);
+
+    let mut regions = App::new_without_client("test".into(), Some("us-east-1".into()));
+    regions.mode = Mode::RegionPicker;
+    regions.region_filter_active = false;
+    check("Region picker", regions, HEIGHT);
+
+    let mut tabs = App::new_without_client("test".into(), Some("us-east-1".into()));
+    for i in 0..40 {
+        tabs.tabs.push(crate::app::Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: Service::S3Buckets,
+            title: format!("tab {i}"),
+            breadcrumb: format!("S3 › Buckets {i}"),
+        });
+    }
+    tabs.mode = Mode::TabPicker;
+    tabs.tab_filter_active = false;
+    check("Tab picker", tabs, HEIGHT);
+
+    // EC2 instances have more columns than the popup has lines.
+    let mut preferences = app(Service::Ec2Instances);
+    preferences.mode = Mode::ColumnSelector;
+    check("Preferences", preferences, HEIGHT);
+
+    let mut insights = app(Service::CloudWatchInsights);
+    insights.mode = Mode::InsightsInput;
+    insights.insights_state.insights.insights_focus = crate::app::InsightsFocus::LogGroupSearch;
+    insights.insights_state.insights.show_dropdown = true;
+    insights.insights_state.insights.log_group_matches = (0..30)
+        .map(|i| format!("/aws/lambda/group-{i:02}"))
+        .collect();
+    check("Logs Insights log groups", insights, 40);
+
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}

@@ -849,9 +849,6 @@ fn render_column_selector(frame: &mut Frame, app: &App, area: Rect) {
     let actual_height = height.min(max_height);
     let popup_area = centered_rect_absolute(width, actual_height, area);
 
-    // Check if scrollbar is needed
-    let needs_scrollbar = height > max_height;
-
     // Preferences should always have green border (active state)
     let border_color = Color::Green;
 
@@ -871,24 +868,18 @@ fn render_column_selector(frame: &mut Frame, app: &App, area: Rect) {
         .as_ref()
         .map(|p| app.column_selector_index.min(p.max_index()))
         .unwrap_or(app.column_selector_index);
-    let mut state = ListState::default();
-    state.select(Some(selected_index));
 
     frame.render_widget(Clear, popup_area);
-    frame.render_stateful_widget(list, popup_area, &mut state);
-
-    // Render scrollbar only if content doesn't fit
-    if needs_scrollbar {
-        render_scrollbar(
-            frame,
-            popup_area.inner(Margin {
-                vertical: 1,
-                horizontal: 0,
-            }),
-            item_count,
-            selected_index,
-        );
-    }
+    // Each table has its own preferences, kept apart by its name.
+    crate::picker::render_list(
+        frame,
+        popup_area,
+        list,
+        item_count,
+        selected_index,
+        &app.row_scroll,
+        &format!("Preferences {}", app.current_service.name()),
+    );
 }
 
 fn render_error_modal(frame: &mut Frame, app: &App, area: Rect) {
@@ -1161,6 +1152,8 @@ fn render_service_picker(frame: &mut Frame, app: &App, area: Rect) {
         list,
         filtered.len(),
         app.service_picker.selected,
+        &app.row_scroll,
+        "AWS Services",
     );
 }
 
@@ -1239,6 +1232,8 @@ fn render_tab_picker(frame: &mut Frame, app: &App, area: Rect) {
         list,
         filtered_tabs.len(),
         app.tab_picker_selected,
+        &app.row_scroll,
+        "Tabs",
     );
 
     // Preview pane
@@ -1524,6 +1519,8 @@ fn render_region_selector(frame: &mut Frame, app: &App, area: Rect) {
         list,
         filtered.len(),
         app.region_picker_selected,
+        &app.row_scroll,
+        "Regions",
     );
 }
 

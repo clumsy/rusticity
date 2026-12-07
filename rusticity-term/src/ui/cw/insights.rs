@@ -367,11 +367,16 @@ fn render_input_pane(frame: &mut Frame, app: &App, area: Rect, query_height: u16
                     .add_modifier(Modifier::BOLD),
             );
 
-        let mut state = ListState::default();
-        state.select(Some(app.insights_state.insights.dropdown_selected));
-
         frame.render_widget(Clear, dropdown_area);
-        frame.render_stateful_widget(list, dropdown_area, &mut state);
+        crate::picker::render_list(
+            frame,
+            dropdown_area,
+            list,
+            app.insights_state.insights.log_group_matches.len(),
+            app.insights_state.insights.dropdown_selected,
+            &app.row_scroll,
+            "Log group matches",
+        );
     }
 }
 

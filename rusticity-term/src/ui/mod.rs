@@ -1377,6 +1377,10 @@ fn render_help_modal(frame: &mut Frame, area: Rect) {
             Span::raw("  Ctrl+l (related resources)"),
         ]),
         Line::from(vec![
+            Span::styled("^t ", red_text()),
+            Span::raw("  Ctrl+t (CloudTrail event history of the resource)"),
+        ]),
+        Line::from(vec![
             Span::styled("^e ", red_text()),
             Span::raw("  Ctrl+e (run read-only CLI and view JSON)"),
         ]),

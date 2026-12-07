@@ -750,10 +750,20 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         columns.extend(help);
         help = columns;
     }
-    if app.mode == Mode::Normal
-        && !(crate::ecr::scan::active(app) && app.ecr_state.scan.view.is_some())
-        && crate::finder::State::related_available(app)
-    {
+    let scan = crate::ecr::scan::active(app) && app.ecr_state.scan.view.is_some();
+    if !scan && crate::cloudtrail::history::available(app) {
+        // Do not displace the essential load-more/retry hint on narrow Items views.
+        if app.current_service == Service::DynamoDbTables && is_items_tab(app) && can_load_more(app)
+        {
+            help.extend(hint("^t", "event history"));
+        } else {
+            let mut history = first_hint("^t", "event history");
+            history.push(Span::raw(" "));
+            history.extend(help);
+            help = history;
+        }
+    }
+    if app.mode == Mode::Normal && !scan && crate::finder::State::related_available(app) {
         let mut related = first_hint("^l", "related");
         related.push(Span::raw(" "));
         related.extend(help);

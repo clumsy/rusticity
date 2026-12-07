@@ -62,6 +62,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Char('l') if key.modifiers == KeyModifiers::CONTROL => {
                 Some(Action::OpenRelatedResources)
             }
+            KeyCode::Char('t') if key.modifiers == KeyModifiers::CONTROL => {
+                Some(Action::OpenEventHistory)
+            }
             KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => Some(Action::Refresh),
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 Some(Action::PageUp)
@@ -386,6 +389,8 @@ pub enum Action {
     DeleteBookmark,
     OpenResourceFinder,
     OpenRelatedResources,
+    /// The CloudTrail Event history of the selected resource, in a new tab.
+    OpenEventHistory,
     OpenCloudWatch,
     OpenCloudWatchSplit,
     OpenCloudWatchAlarms,

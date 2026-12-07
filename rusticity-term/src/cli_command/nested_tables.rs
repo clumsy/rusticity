@@ -237,16 +237,30 @@ fn cloudtrail(app: &App) -> Result<Option<Target>, String> {
     if state.current_event.is_some() {
         return Ok(None);
     }
-    // The event-history table: lookup-events with the EventName filter the view
-    // currently has applied (set on Enter), and nothing else selected.
+    // The event-history table: lookup-events with the lookup the view
+    // currently has applied (an event name set on Enter, or the one name of a
+    // resource history), and nothing else selected.
+    use crate::cloudtrail::history::EventLookup;
+    let attribute = match &state.lookup {
+        Some(EventLookup::EventName(name)) => Some(("EventName", name)),
+        Some(EventLookup::Resource { names, .. }) => match names.as_slice() {
+            [name] => Some(("ResourceName", name)),
+            names => {
+                return Err(format!(
+                    "This history merges one lookup per name of the resource ({}); \
+                     one command looks up one",
+                    names.join(", ")
+                ))
+            }
+        },
+        None => None,
+    };
     let mut input = json!({});
-    if let Some(name) = &state.active_event_name_filter {
-        if !name.is_empty() {
-            input["LookupAttributes"] = json!([{
-                "AttributeKey": "EventName",
-                "AttributeValue": name,
-            }]);
-        }
+    if let Some((key, value)) = attribute.filter(|(_, value)| !value.is_empty()) {
+        input["LookupAttributes"] = json!([{
+            "AttributeKey": key,
+            "AttributeValue": value,
+        }]);
     }
     Ok(Some(view("cloudtrail lookup-events", input)))
 }

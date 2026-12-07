@@ -166,8 +166,10 @@ async fn applying_the_filter_reads_again_from_the_first_page() {
     app.cloudtrail_state.table.filter = "RunInstances".into();
     app.handle_action(Action::ApplyFilter);
     assert_eq!(
-        app.cloudtrail_state.active_event_name_filter.as_deref(),
-        Some("RunInstances")
+        app.cloudtrail_state.lookup,
+        Some(crate::cloudtrail::history::EventLookup::EventName(
+            "RunInstances".into()
+        ))
     );
     assert!(names(&app).is_empty());
     assert!(app.cloudtrail_state.table.next_token.is_none());

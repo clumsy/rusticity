@@ -34,7 +34,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 📊 **CloudWatch Logs**: Log groups, log streams, log events
 - 🔍 **CloudWatch Logs Insights**: Query and analyze logs
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
-- 🛤️ **CloudTrail**: Event history with resource details
+- 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM; a bucket only once its Region is read). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
 - ☁️ **CloudFormation**: Stacks, resources, outputs, parameters, templates
 - 🖥️ **EC2**: Instances with read-only details (status and alarms, monitoring, security rules, networking, storage, tags); read-only load balancers (listeners, network mapping, resource map, security, monitoring, attributes, tags) and target groups (targets, monitoring, health checks, attributes, tags)
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
@@ -128,7 +128,8 @@ hidden columns. The text typed in a filter shows black on yellow wherever it
 appears in the rows the filter kept, in any case, in every table and picker
 (a Resource Explorer query, which its rows need not contain, marks nothing). Press `Space`, then `f` to find resources across services,
 or `Ctrl+L` on a resource to explore related resources where supported
-(the status bar shows `^l related` only there).
+(the status bar shows `^l related` only there). `Ctrl+T` on a resource
+opens its CloudTrail Event history in a new tab.
 Press `Ctrl+Y` in a service view or on a focused finder result to copy a read-only AWS CLI
 command for your active profile and Region; it is never executed automatically.
 Commands are quoted for POSIX shells (sh/bash/zsh). They contain no credentials;
@@ -139,7 +140,8 @@ collection commands scoped to their entered parent, not the highlighted row.
 Detail views and finder results use resource-specific commands. Local text filters,
 column selection and page position are not reproduced; server-side query keys,
 indexes, parent scope and supported time ranges are preserved. Views requiring
-multiple APIs or an unavailable report ID show an explicit unsupported message.
+multiple APIs or an unavailable report ID show an explicit unsupported message;
+so does the Event history of a resource looked up by more than one name.
 The command is shown at the top. `[`/`]` switches tabs, arrows scroll, `Ctrl+U/Ctrl+D` page,
 `y` copies output,
 `Ctrl+Y` copies the command, `Ctrl+R` reruns it, and `Ctrl+W`/Esc closes/cancels.

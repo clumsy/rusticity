@@ -775,6 +775,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         | Action::CopyCliCommand
         | Action::OpenCliOutput
         | Action::OpenRelatedResources
+        | Action::OpenEventHistory
         | Action::OpenResourceFinder
         | Action::OpenInBrowser
         | Action::ToggleBookmark

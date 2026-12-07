@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod events;
+pub mod history;
 pub mod inventory;
 pub mod resources;
 

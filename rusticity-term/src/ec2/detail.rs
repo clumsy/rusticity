@@ -407,6 +407,7 @@ fn global(action: &Action) -> bool {
             | Action::CopyCliCommand
             | Action::OpenCliOutput
             | Action::OpenRelatedResources
+            | Action::OpenEventHistory
             | Action::OpenResourceFinder
             | Action::OpenInBrowser
             | Action::ToggleBookmark

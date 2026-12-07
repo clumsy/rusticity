@@ -205,11 +205,38 @@ fn cloudtrail_table_lookup_events_applies_active_filter_only() {
     assert_eq!(region, None);
     assert!(scope.is_none());
 
-    app.cloudtrail_state.active_event_name_filter = Some("RunInstances".into());
+    use crate::cloudtrail::history::EventLookup;
+    app.cloudtrail_state.lookup = Some(EventLookup::EventName("RunInstances".into()));
     let (_, input, _, _) = resolved(&app);
     assert_eq!(
         input["LookupAttributes"],
         json!([{"AttributeKey": "EventName", "AttributeValue": "RunInstances"}])
+    );
+
+    // The history of a resource with one name is one lookup of it.
+    app.cloudtrail_state.lookup = Some(EventLookup::Resource {
+        label: "Instance i-0abc".into(),
+        names: vec!["i-0abc".into()],
+    });
+    let (_, input, _, _) = resolved(&app);
+    assert_eq!(
+        input["LookupAttributes"],
+        json!([{"AttributeKey": "ResourceName", "AttributeValue": "i-0abc"}])
+    );
+    // With more names it merges lookups: no one command reproduces it.
+    app.cloudtrail_state.lookup = Some(EventLookup::Resource {
+        label: "Role Admin".into(),
+        names: vec![
+            "Admin".into(),
+            "arn:aws:iam::123456789012:role/Admin".into(),
+        ],
+    });
+    let Err(error) = target(&app) else {
+        panic!("one command for a merged history");
+    };
+    assert!(
+        error.contains("Admin, arn:aws:iam::123456789012:role/Admin"),
+        "{error}"
     );
 }
 

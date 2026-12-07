@@ -5,10 +5,11 @@
 use crate::{
     app::{App, Service},
     async_read::ReadScope,
-    cloudtrail::CloudTrailEvent,
+    cloudtrail::{history::EventLookup, CloudTrailEvent},
     inventory_read::Page,
     keymap::{Action, Mode},
 };
+use rusticity_core::cloudtrail::{Lookup, ResourceHistory, PAGE};
 use rusticity_core::CloudTrailClient;
 use std::time::Duration;
 
@@ -49,27 +50,8 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     }
 }
 
-/// One LookupEvents row as the core client returns it.
-type RawEvent = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-);
-
 /// Rows of a LookupEvents page.
-fn event_rows(events: Vec<RawEvent>) -> Vec<CloudTrailEvent> {
+fn event_rows(events: Vec<rusticity_core::cloudtrail::EventRow>) -> Vec<CloudTrailEvent> {
     events
         .into_iter()
         .map(
@@ -119,6 +101,9 @@ fn queue_more(app: &mut App) -> bool {
         && state.inventory.more(&state.table, scope)
 }
 
+/// The page after a resource history page: the merge keeps its own place.
+const MORE: &str = "more";
+
 /// Read the next page once the cursor moves past the events read, then
 /// drive the read.
 pub async fn poll(app: &mut App) -> bool {
@@ -126,15 +111,41 @@ pub async fn poll(app: &mut App) -> bool {
     let scope = scope(app);
     let config = app.aws.config.clone();
     let state = &mut app.cloudtrail_state;
-    let filter = state.active_event_name_filter.clone();
+    let lookup = state.lookup.clone();
+    let history = state.history.0.clone();
     let fetch = move |token: Option<String>| async move {
-        let (events, next) = CloudTrailClient::new(config)
-            .lookup_events(None, token, filter)
-            .await?;
-        Ok(Page {
-            rows: event_rows(events),
-            next,
-        })
+        let client = CloudTrailClient::new(config);
+        match lookup {
+            Some(EventLookup::Resource { names, .. }) => {
+                // The first page starts the merge over; the next ones go on.
+                let mut merge = history.lock().await;
+                if token.is_none() {
+                    *merge = Some(ResourceHistory::new(&names));
+                }
+                let Some(merge) = merge.as_mut() else {
+                    return Ok(Page {
+                        rows: Vec::new(),
+                        next: None,
+                    });
+                };
+                let (events, more) = merge.page(&client, PAGE).await?;
+                Ok(Page {
+                    rows: event_rows(events),
+                    next: more.then(|| MORE.to_string()),
+                })
+            }
+            lookup => {
+                let lookup = match lookup {
+                    Some(EventLookup::EventName(name)) => Some(Lookup::EventName(name)),
+                    _ => None,
+                };
+                let (events, next) = client.lookup_events(None, token, lookup).await?;
+                Ok(Page {
+                    rows: event_rows(events),
+                    next,
+                })
+            }
+        }
     };
     match state
         .inventory

@@ -197,24 +197,28 @@ fn isolate_resource<T>(
     Ok(())
 }
 
-/// Open `kind` in a new tab, in `target` when given (another Region), else in
-/// a copy of the current tab's context.
+/// Open `kind` in a new tab: see [`start_view`].
 fn start_resource_view(app: &mut App, kind: ResourceKind, target: Option<AwsContext>) {
+    start_view(app, service(kind), target);
+}
+
+/// `service` in a new tab, in `target` when given (another Region), else in
+/// a copy of the current tab's context.
+pub(crate) fn start_view(app: &mut App, service: Service, target: Option<AwsContext>) {
     crate::tab_runtime::sync_active(app);
     if let Some(aws) = target {
         crate::tab_runtime::open_next_tab_in(app, aws);
     }
-    let target = service(kind);
-    app.current_service = target;
+    app.current_service = service;
     app.service_selected = true;
     app.view_mode = ViewMode::List;
     app.mode = Mode::Normal;
     app.page_input.clear();
     app.tabs.push(Tab {
         id: crate::tab_runtime::TabId::new(),
-        service: target,
-        title: target.name().into(),
-        breadcrumb: target.name().into(),
+        service,
+        title: service.name().into(),
+        breadcrumb: service.name().into(),
     });
     app.current_tab = app.tabs.len() - 1;
     crate::tab_runtime::sync_active(app);

@@ -126,7 +126,15 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         Vec::new()
     };
 
-    let title = format_title("CloudTrail Events");
+    // The history of one resource names it.
+    let history = match &app.cloudtrail_state.lookup {
+        Some(crate::cloudtrail::history::EventLookup::Resource { label, .. }) => Some(label),
+        _ => None,
+    };
+    let title = format_title(&match history {
+        Some(label) => format!("CloudTrail Events of {label}"),
+        None => "CloudTrail Events".to_string(),
+    });
 
     let columns: Vec<Box<dyn Column<CloudTrailEvent>>> = app
         .cloudtrail_event_visible_column_ids
@@ -182,7 +190,11 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         "CloudTrail Events",
         state.inventory.error(),
         crate::ui::loading::EmptyState {
-            no_items: "No events in this Region.",
+            no_items: if history.is_some() {
+                "No events of this resource in this Region in the last 90 days."
+            } else {
+                "No events in this Region."
+            },
             has_unfiltered_items: !state.table.items.is_empty(),
         },
     );

@@ -326,6 +326,7 @@ fn view_targets() -> Vec<Target> {
             "bedrock get-foundation-model" => json!({"modelIdentifier":"amazon.titan-text-express-v1"}),
             "eks list-nodegroups" | "eks list-fargate-profiles" | "eks list-addons" | "eks list-access-entries" => json!({"clusterName":"web"}),
             "eks list-updates" | "eks describe-cluster" => json!({"name":"web"}),
+            "cloudtrail lookup-events" => json!({"LookupAttributes":[{"AttributeKey":"ResourceName","AttributeValue":"i-0123456789abcdef0"}]}),
             _ => json!({}),
         };
         Target::View { operation, input, region:None, scope:None }

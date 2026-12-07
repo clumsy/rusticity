@@ -309,8 +309,11 @@ pub struct CloudTrailState {
     pub event_json_scroll: usize,
     pub detail_focus: CloudTrailDetailFocus,
     pub resources_expanded_index: Option<usize>,
-    /// The EventName filter currently applied via API (set on Enter, cleared on empty filter).
-    pub active_event_name_filter: Option<String>,
+    /// What the event read looks up: an event name (set on Enter, cleared
+    /// on an empty filter) or the resource whose history it reads (Ctrl+T).
+    pub lookup: Option<crate::cloudtrail::history::EventLookup>,
+    /// The merge of a resource history read.
+    pub(crate) history: crate::cloudtrail::history::HistoryRead,
     /// The event read (see `crate::cloudtrail::inventory`).
     pub(crate) inventory: crate::inventory_read::PagedInventory<CloudTrailEvent>,
 }
@@ -326,7 +329,8 @@ impl CloudTrailState {
             event_json_scroll: 0,
             detail_focus: CloudTrailDetailFocus::Resources,
             resources_expanded_index: None,
-            active_event_name_filter: None,
+            lookup: None,
+            history: Default::default(),
             inventory: Default::default(),
         }
     }
@@ -1012,6 +1016,9 @@ impl App {
         if crate::finder::handle_action(self, &action) {
             return;
         }
+        if crate::cloudtrail::history::handle_action(self, &action) {
+            return;
+        }
         if vpc_actions::handle_action(self, &action)
             || crate::rds::detail::handle_action(self, &action)
             || rds_actions::handle_action(self, &action)
@@ -1057,6 +1064,7 @@ impl App {
             | Action::DeleteBookmark
             | Action::OpenResourceFinder
             | Action::OpenRelatedResources
+            | Action::OpenEventHistory
             | Action::CopyCliCommand
             | Action::OpenCliOutput
             // Viewer keys outside a focused JSON/text viewer do nothing.
@@ -2580,15 +2588,23 @@ impl App {
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::CloudTrailEvents
                 {
-                    // Apply filter: set API-level EventName filter and reload
-                    let filter_text = self.cloudtrail_state.table.filter.trim().to_string();
-                    self.cloudtrail_state.active_event_name_filter = if filter_text.is_empty() {
-                        None
-                    } else {
-                        Some(filter_text)
-                    };
-                    // Read again from the first page with the new filter.
-                    crate::cloudtrail::inventory::request(self);
+                    use crate::cloudtrail::history::EventLookup;
+                    // The history of a resource stays: the text filters its
+                    // events on screen only.
+                    if !matches!(
+                        self.cloudtrail_state.lookup,
+                        Some(EventLookup::Resource { .. })
+                    ) {
+                        // Apply filter: set API-level EventName filter and reload
+                        let filter_text = self.cloudtrail_state.table.filter.trim().to_string();
+                        self.cloudtrail_state.lookup = if filter_text.is_empty() {
+                            None
+                        } else {
+                            Some(EventLookup::EventName(filter_text))
+                        };
+                        // Read again from the first page with the new filter.
+                        crate::cloudtrail::inventory::request(self);
+                    }
                     self.mode = Mode::Normal;
                 } else if self.mode == Mode::FilterInput
                     && self.current_service == Service::SqsQueues

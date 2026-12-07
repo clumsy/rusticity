@@ -717,7 +717,8 @@ fn fsx(app: &App) -> Result<Option<Target>, String> {
 }
 
 // ── S3 ─────────────────────────────────────────────────────────────────────────
-// Top inventory → list-buckets (region None; a global list). Entered bucket on the
+// Top inventory → list-buckets (region None; a global list) with the page size
+// the list reads, which makes it return each bucket Region. Entered bucket on the
 // Objects tab → list-objects-v2 with the bucket's own region override and the same
 // Bucket/Prefix/Delimiter the UI backend uses, UNLESS a single object's preview is
 // open — that is a detail view, so we defer to the caller's head-object command.
@@ -725,7 +726,12 @@ fn fsx(app: &App) -> Result<Option<Target>, String> {
 fn s3(app: &App) -> Result<Option<Target>, String> {
     use crate::ui::s3::ObjectTab;
     let Some(bucket) = &app.s3_state.current_bucket else {
-        return Ok(Some(view("s3api list-buckets", json!({}), None, None)));
+        return Ok(Some(view(
+            "s3api list-buckets",
+            json!({ "MaxBuckets": rusticity_core::s3::MAX_BUCKETS }),
+            None,
+            None,
+        )));
     };
     if app.s3_state.object_tab != ObjectTab::Objects {
         // Properties / Metadata / Permissions / … are detail panes.

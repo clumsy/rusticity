@@ -569,6 +569,52 @@ mod pagination_tests {
     }
 
     #[tokio::test]
+    async fn s3_buckets_read_paginated_with_their_regions() {
+        use aws_smithy_http_client::test_util::infallible_client_fn;
+        use std::sync::{Arc, Mutex};
+        let queries = Arc::new(Mutex::new(Vec::new()));
+        let capture = queries.clone();
+        let http = infallible_client_fn(move |request| {
+            assert_eq!(request.method(), http::Method::GET);
+            let query = request.uri().query().unwrap_or_default().to_string();
+            let body = if query.contains("continuation-token=page-2") {
+                "<ListAllMyBucketsResult><Buckets>\
+                 <Bucket><Name>gamma</Name><CreationDate>2024-03-01T00:00:00.000Z</CreationDate></Bucket>\
+                 </Buckets></ListAllMyBucketsResult>"
+            } else {
+                "<ListAllMyBucketsResult><Buckets>\
+                 <Bucket><Name>alpha</Name><CreationDate>2024-01-01T00:00:00.000Z</CreationDate><BucketRegion>us-east-2</BucketRegion></Bucket>\
+                 <Bucket><Name>beta</Name><CreationDate>2024-02-01T00:00:00.000Z</CreationDate><BucketRegion>eu-west-1</BucketRegion></Bucket>\
+                 </Buckets><ContinuationToken>page-2</ContinuationToken></ListAllMyBucketsResult>"
+            };
+            capture.lock().unwrap().push(query);
+            http::Response::builder()
+                .status(200)
+                .body(body.as_bytes().to_vec())
+                .unwrap()
+        });
+        let mut config = config(&StaticReplayClient::new(vec![]));
+        config.sdk_config = config.sdk_config.to_builder().http_client(http).build();
+        let buckets = crate::S3Client::new(config).list_buckets().await.unwrap();
+        let rows: Vec<_> = buckets
+            .iter()
+            .map(|(name, region, _)| (name.as_str(), region.as_str()))
+            .collect();
+        // A bucket the API returns without a Region keeps none.
+        assert_eq!(
+            rows,
+            [("alpha", "us-east-2"), ("beta", "eu-west-1"), ("gamma", "")]
+        );
+        let queries = queries.lock().unwrap();
+        assert_eq!(queries.len(), 2, "the continuation is followed");
+        // Only a paginated ListBuckets returns BucketRegion.
+        for query in queries.iter() {
+            assert!(query.contains("max-buckets=10000"), "{query}");
+        }
+        assert!(!queries[0].contains("continuation-token"));
+    }
+
+    #[tokio::test]
     async fn s3_object_preview_uses_bounded_range_in_the_bucket_region_and_handles_empty_objects() {
         use aws_smithy_http_client::test_util::infallible_client_fn;
         use std::sync::{Arc, Mutex};

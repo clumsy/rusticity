@@ -467,3 +467,48 @@ async fn state_machine_finder_caps_at_inventory_limit_and_lists_only() {
     assert_eq!(rows[0].id, rows[0].arn); // id is the full ARN
     assert_eq!(rows[0].name, "sm-0-0"); // display name
 }
+
+#[tokio::test]
+async fn bucket_finder_reads_each_bucket_region_and_never_makes_one_up() {
+    use aws_smithy_http_client::test_util::infallible_client_fn;
+    let sdk = aws_config::SdkConfig::builder()
+        .behavior_version(aws_config::BehaviorVersion::latest())
+        .region(aws_config::Region::new("us-east-1"))
+        .credentials_provider(aws_sdk_s3::config::SharedCredentialsProvider::new(
+            aws_sdk_s3::config::Credentials::new("test", "test", None, None, "test"),
+        ))
+        .retry_config(aws_config::retry::RetryConfig::disabled())
+        .http_client(infallible_client_fn(|request| {
+            // Only a paginated ListBuckets returns BucketRegion.
+            let query = request.uri().query().unwrap_or_default();
+            assert!(query.contains("max-buckets=10000"), "{query}");
+            http::Response::builder()
+                .status(200)
+                .body(
+                    "<ListAllMyBucketsResult><Buckets>\
+                     <Bucket><Name>logs</Name><BucketRegion>eu-west-1</BucketRegion></Bucket>\
+                     <Bucket><Name>old</Name></Bucket>\
+                     </Buckets></ListAllMyBucketsResult>"
+                        .as_bytes()
+                        .to_vec(),
+                )
+                .unwrap()
+        }))
+        .build();
+    let config = AwsConfig::from_sdk_config(sdk, "us-east-1", "123456789012");
+    let (rows, limited) = inventory::fetch(&config, ResourceKind::Bucket)
+        .await
+        .unwrap();
+    assert!(!limited);
+    let regions: Vec<_> = rows
+        .iter()
+        .map(|row| (row.name.as_str(), row.region.as_str()))
+        .collect();
+    // No Region read stays empty: "global" would send its Event history to
+    // US East (N. Virginia), where a bucket elsewhere records nothing.
+    assert_eq!(regions, [("logs", "eu-west-1"), ("old", "")]);
+    assert_eq!(
+        crate::cloudtrail::history_region(&rows[1], "us-east-1"),
+        None
+    );
+}

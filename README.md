@@ -34,7 +34,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 📊 **CloudWatch Logs**: Log groups, log streams, log events
 - 🔍 **CloudWatch Logs Insights**: Query and analyze logs
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
-- 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM; a bucket only once its Region is read). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
+- 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
 - ☁️ **CloudFormation**: Stacks, resources, outputs, parameters, templates
 - 🖥️ **EC2**: Instances with read-only details (status and alarms, monitoring, security rules, networking, storage, tags); read-only load balancers (listeners, network mapping, resource map, security, monitoring, attributes, tags) and target groups (targets, monitoring, health checks, attributes, tags)
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags

@@ -42,14 +42,19 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
             table,
             Resource::new(kind, table.clone(), table, region)
         ),
+        // Paginated, so each bucket comes with its Region; empty when the
+        // API leaves it out, never a Region the bucket may not be in.
         ResourceKind::Bucket => collect!(
-            config.s3_client().list_buckets(),
+            config
+                .s3_client()
+                .list_buckets()
+                .max_buckets(crate::s3::MAX_BUCKETS),
             bucket,
             Resource::new(
                 kind,
                 bucket.name().unwrap_or_default(),
                 bucket.name().unwrap_or_default(),
-                bucket.bucket_region().unwrap_or("global")
+                bucket.bucket_region().unwrap_or_default()
             )
         ),
         ResourceKind::Queue => collect!(

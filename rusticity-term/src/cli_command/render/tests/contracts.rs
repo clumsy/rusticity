@@ -302,6 +302,7 @@ fn view_targets() -> Vec<Target> {
             "resource-explorer-2 search" => json!({"QueryString":"-tag:none service:ec2"}),
             "resource-explorer-2 list-resources" => json!({"Filters":{"FilterString":"service:ec2 -tag:none"},"ViewArn":"arn:aws:resource-explorer-2:us-east-1:123456789012:view/team/0a1b2c3d-4e5f-6789-abcd-ef0123456789"}),
             "ec2 describe-network-interfaces" | "ec2 describe-volumes" => json!({"Filters":[{"Name":"attachment.instance-id","Values":["i-0123456789abcdef0"]}]}),
+            "s3api list-buckets" => json!({"MaxBuckets":10000}),
             "s3api list-objects-v2" => json!({"Bucket":"test-bucket","Prefix":"folder/","Delimiter":"/"}),
             "ecr describe-images" | "ecr-public describe-images" => json!({"repositoryName":"team/repo"}),
             "ecr list-image-referrers" => json!({"repositoryName":"team/repo","subjectId":{"imageDigest":format!("sha256:{}", "a".repeat(64))}}),

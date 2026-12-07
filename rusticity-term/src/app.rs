@@ -17170,9 +17170,10 @@ mod lambda_version_tab_tests {
     #[test]
     fn test_s3_bucket_preview_uses_bucket_region_not_config_region() {
         // Regression: the bucket listing was falling back to self.aws.config.region when
-        // the bucket's stored region was empty (which it always is from list_buckets).
-        // This caused IllegalLocationConstraintException for cross-region buckets.
-        // The fix: resolve the actual region via get_bucket_location when region is empty.
+        // the bucket's stored region was empty (as it always was from an unpaginated
+        // ListBuckets). This caused IllegalLocationConstraintException for cross-region
+        // buckets. The fix: resolve the actual region via get_bucket_location when region
+        // is empty.
         //
         // This test verifies the region stored in the bucket is used when available,
         // not the app's configured region.

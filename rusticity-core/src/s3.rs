@@ -5,6 +5,12 @@ pub mod object;
 pub mod properties;
 pub use properties::{BucketEncryption, BucketProperties};
 
+/// ListBuckets page size, the largest the API takes. A request with a page
+/// size is paginated, and only a paginated ListBuckets returns each
+/// bucket Region; an account with no more buckets than this reads in one
+/// call, as an unpaginated request does.
+pub const MAX_BUCKETS: i32 = 10_000;
+
 pub struct S3Client {
     config: AwsConfig,
 }
@@ -14,22 +20,29 @@ impl S3Client {
         Self { config }
     }
 
+    /// Every bucket of the account as (name, Region, creation date).
     pub async fn list_buckets(&self) -> Result<Vec<(String, String, String)>> {
         let client = self.config.s3_client();
-        let resp = client.list_buckets().send().await?;
-
-        let buckets: Vec<(String, String, String)> = resp
-            .buckets()
-            .iter()
-            .filter_map(|b| {
-                let name = b.name()?.to_string();
-                let date = b.creation_date().map(|d| d.to_string()).unwrap_or_default();
-                // Empty when the API left the Region out.
-                let region = b.bucket_region().unwrap_or_default().to_string();
-                Some((name, region, date))
-            })
-            .collect();
-
+        let mut stream = client
+            .list_buckets()
+            .max_buckets(MAX_BUCKETS)
+            .into_paginator()
+            .items()
+            .send();
+        let mut buckets = Vec::new();
+        while let Some(bucket) = stream.next().await {
+            let bucket = bucket?;
+            let Some(name) = bucket.name() else {
+                continue;
+            };
+            let date = bucket
+                .creation_date()
+                .map(|d| d.to_string())
+                .unwrap_or_default();
+            // Empty when the API left the Region out.
+            let region = bucket.bucket_region().unwrap_or_default().to_string();
+            buckets.push((name.to_string(), region, date));
+        }
         Ok(buckets)
     }
 

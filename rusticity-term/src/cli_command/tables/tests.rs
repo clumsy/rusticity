@@ -493,7 +493,9 @@ fn s3_top_inventory_lists_buckets_region_none() {
     let result = target(&app);
     let (op, input) = view_of(&result);
     assert_eq!(op, "s3api list-buckets");
-    assert_eq!(input, serde_json::json!({}));
+    // The page size the list reads: only a paginated ListBuckets returns
+    // the bucket Regions the list shows.
+    assert_eq!(input, serde_json::json!({ "MaxBuckets": 10000 }));
     assert_eq!(region_of(&result), None);
 }
 

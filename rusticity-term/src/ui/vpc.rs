@@ -158,6 +158,7 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                     mode: app.mode,
                     row_scroll: &app.row_scroll,
                     loading: state.detail_loading,
+                    read: None,
                 },
             );
         }

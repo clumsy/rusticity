@@ -44,7 +44,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - ☸ **EKS**: Clusters of the Region (ARN, API server endpoint, status, Kubernetes version, support period of that version, upgrade policy, created, certificate authority, provider, EKS Auto Mode, VPC, authentication mode, control plane scaling tier and location); Enter opens a cluster page with its cluster info (status, version and support period, endpoint and its access, OpenID Connect provider, IAM role, platform version, networking) and the Compute (node groups and Fargate profiles; `f`/`F` switches), Add-ons, Access, Update history and Tags tabs, each read on its own; clusters can be bookmarked
 - ⚡ **EventBridge**: Read-only event buses, rules per bus, and rule details (event pattern or schedule, targets, monitoring, tags)
 - 🗄️ **FSx**: File systems (Windows, Lustre, ONTAP, OpenZFS) — list with customizable columns
-- 👤 **IAM**: Users with their groups, MFA, access keys, console access and last activity; roles, whose Last activity is read only while its column is shown (one read a role); user groups with their members and permissions; policies and permissions. A value that could not be read shows Unavailable
+- 👤 **IAM**: Users with their groups, MFA, access keys, console access and last activity; roles, whose Last activity is read only while its column is shown (one read a role); user groups with their members and permissions. Enter opens a user, role or group page: Permissions (a user's include those of its groups), Groups, Users, Trust relationships, Tags and Last accessed (the Access Advisor report), each read on its own; Enter on a policy opens its document. A value that could not be read shows Unavailable
 - 🔑 **KMS**: Managed keys with read-only metadata, aliases, rotation status, policy and tags
 - λ **Lambda**: Functions, versions, aliases, layers, applications, and monitoring
 - 🛢️ **RDS**: Databases — read-only DB instance inventory with customizable metadata, maintenance, recommendations and monitoring columns
@@ -156,7 +156,8 @@ Space on a column sorts by it, and Space again flips the direction. Every list
 starts in a fixed order (by name for most lists, newest first for stacks, file
 systems, Lambda functions and events), and `Sort by` marks the column in effect;
 CloudTrail events stay newest first and S3 buckets keep their tree. On IAM
-pages the Permissions policies, group Users and Tags tables sort the same way.
+pages the Permissions policies, Groups, group Users, Tags and Last accessed
+tables sort the same way; Last accessed starts with the latest use.
 
 ## Regions and tabs
 
@@ -185,7 +186,7 @@ Tab-owned asynchronous loading currently covers ACM, API Gateway (APIs and
 their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters and their pages, CloudTrail event history,
 CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, ECS clusters, EFS and FSx file systems and their
-detail tabs, EventBridge, the IAM users, roles and user groups lists, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step
+detail tabs, EventBridge, the IAM users, roles and user groups lists and their pages, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step
 Functions, VPC (VPCs, subnets, route tables, internet gateways, Elastic IPs,
 NAT gateways, network ACLs, security groups, endpoints), Resource Explorer, Lambda (functions with their versions,
 aliases and metrics, and applications), SQS queues and their detail tabs, the

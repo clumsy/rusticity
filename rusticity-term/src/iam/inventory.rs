@@ -1,7 +1,7 @@
 //! IAM users, roles and user groups as tab-owned background reads (see
 //! `crate::inventory_read`). The three lists share one `IamState`; each list
-//! has its own read. An entered user, role or group keeps its existing
-//! loaders.
+//! has its own read. An entered user, role or group reads its page (see
+//! `crate::iam::page`).
 use crate::{
     app::{App, Service},
     async_read::ReadScope,

@@ -1,8 +1,9 @@
 //! IAM list values from what was read. A failed or timed-out read shows
 //! "Unavailable", never a value; "-" is a value read and absent.
-use super::{IamUser, Policy};
+use super::{GroupUser, IamUser, LastAccessedService, Policy, UserGroup};
 use crate::common::format_optional_timestamp;
 use chrono::{DateTime, Utc};
+use rusticity_core::iam::page::{Member, Membership, PolicySource, ServiceAccess};
 use rusticity_core::iam::{AccessKey, GroupFacts, PolicyFacts, UserCredentials};
 
 pub(crate) const UNAVAILABLE: &str = "Unavailable";
@@ -191,6 +192,7 @@ pub(crate) fn managed_policy(name: &str, arn: &str, read: &Result<PolicyFacts, S
         creation_time,
         edited_time,
         policy_arn: Some(arn.into()),
+        source: Some(PolicySource::Managed(arn.into())),
     }
 }
 
@@ -205,6 +207,47 @@ pub(crate) fn inline_policy(name: String) -> Policy {
         creation_time: "-".into(),
         edited_time: "-".into(),
         policy_arn: None,
+        source: None,
+    }
+}
+
+/// The Last accessed of a service the entity has not used lately, as the
+/// console says it.
+pub(crate) const NOT_ACCESSED: &str = "Not accessed in the tracking period";
+
+/// A Groups tab row of a user.
+pub(crate) fn membership(read: &Membership) -> UserGroup {
+    UserGroup {
+        group_name: read.group.clone(),
+        attached_policies: match &read.attached {
+            Ok(names) if names.is_empty() => "-".into(),
+            Ok(names) => names.join(", "),
+            Err(_) => UNAVAILABLE.into(),
+        },
+    }
+}
+
+/// A Users tab row of a group.
+pub(crate) fn member(read: &Member) -> GroupUser {
+    GroupUser {
+        user_name: read.name.clone(),
+        creation_time: format_optional_timestamp(read.created),
+    }
+}
+
+/// A Last accessed (Access Advisor) row.
+pub(crate) fn service_access(read: &ServiceAccess) -> LastAccessedService {
+    LastAccessedService {
+        service: read.name.clone(),
+        policies_granting: if read.policies.is_empty() {
+            "-".into()
+        } else {
+            read.policies.join(", ")
+        },
+        last_accessed: read
+            .last_accessed
+            .map(|at| crate::common::format_timestamp(&at))
+            .unwrap_or_else(|| NOT_ACCESSED.into()),
     }
 }
 

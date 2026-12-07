@@ -1162,6 +1162,7 @@ fn iam_group(name: &str) -> crate::iam::IamGroup {
         users: String::new(),
         permissions: String::new(),
         creation_time: String::new(),
+        arn: String::new(),
     }
 }
 

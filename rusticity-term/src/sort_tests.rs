@@ -468,6 +468,7 @@ mod iam_and_alarms {
             creation_time: "-".into(),
             edited_time: "-".into(),
             policy_arn: None,
+            source: None,
         }
     }
 
@@ -524,6 +525,7 @@ mod iam_and_alarms {
                     app.iam_state.group_tab = GroupTab::Permissions;
                 }
             }
+            crate::iam::page::mark_loaded(&mut app);
             app.iam_state.policies.items = vec![
                 policy("ZetaAccess", "AWS managed"),
                 policy("inline-deploy", "Inline"),
@@ -557,6 +559,7 @@ mod iam_and_alarms {
         let mut app = app(Service::IamUserGroups);
         app.iam_state.current_group = Some("admins".into());
         app.iam_state.group_tab = GroupTab::Users;
+        crate::iam::page::mark_loaded(&mut app);
         app.iam_state.group_users.items = [("carol", "2024"), ("alice", "2026"), ("bob", "2025")]
             .into_iter()
             .map(|(name, created)| GroupUser {
@@ -595,6 +598,7 @@ mod iam_and_alarms {
         let mut role = app(Service::IamRoles);
         role.iam_state.current_role = Some("web".into());
         role.iam_state.role_tab = RoleTab::Tags;
+        crate::iam::page::mark_loaded(&mut role);
         role.iam_state.tags.items = vec![
             RoleTag {
                 key: "team".into(),
@@ -621,6 +625,7 @@ mod iam_and_alarms {
         let mut user = app(Service::IamUsers);
         user.iam_state.current_user = Some("alice".into());
         user.iam_state.user_tab = UserTab::Tags;
+        crate::iam::page::mark_loaded(&mut user);
         user.iam_state.user_tags.items = vec![
             UserTag {
                 key: "team".into(),

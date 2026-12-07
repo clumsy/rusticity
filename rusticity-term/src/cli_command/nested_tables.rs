@@ -540,8 +540,8 @@ fn iam_roles(app: &App) -> Result<Option<Target>, String> {
                 .into(),
         ),
         RoleTab::LastAccessed => Err("Last accessed requires an existing IAM report ID, which this view does not retain".into()),
-        // Trust relationships and revoke sessions are detail panes.
-        _ => Ok(None),
+        // Trust relationships is a document pane.
+        RoleTab::TrustRelationships => Ok(None),
     }
 }
 

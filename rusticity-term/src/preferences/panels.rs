@@ -426,8 +426,8 @@ impl Panel {
             ),
             Self::StackTags => fixed(&["Key", "Value"]),
             Self::GroupUsers => fixed(&["User name", "Creation time"]),
-            Self::Memberships => fixed(&["Group name", "Attached policies"]),
-            Self::LastAccessed => fixed(&["Service", "Policies granting", "Last accessed"]),
+            Self::Memberships => fixed(crate::ui::iam::MEMBERSHIP_COLUMNS),
+            Self::LastAccessed => fixed(crate::ui::iam::LAST_ACCESSED_COLUMNS),
             Self::Empty => Vec::new(),
         };
         let mut model =

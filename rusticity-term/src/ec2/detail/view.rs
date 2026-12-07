@@ -502,6 +502,7 @@ fn render_tags(frame: &mut Frame, app: &App, area: Rect) {
             mode: app.mode,
             row_scroll: &app.row_scroll,
             loading: false,
+            read: None,
         },
     );
 }

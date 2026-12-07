@@ -4,9 +4,9 @@ use aws_smithy_http_client::test_util::infallible_client_fn;
 use chrono::TimeZone;
 use std::sync::{Arc, Mutex};
 
-const DATE: &str = "2024-01-01T00:00:00Z";
+pub(super) const DATE: &str = "2024-01-01T00:00:00Z";
 
-fn param(body: &str, key: &str) -> Option<String> {
+pub(super) fn param(body: &str, key: &str) -> Option<String> {
     body.split('&').find_map(|pair| {
         let (k, v) = pair.split_once('=')?;
         (k == key).then(|| {
@@ -17,7 +17,7 @@ fn param(body: &str, key: &str) -> Option<String> {
     })
 }
 
-fn ok(action: &str, result: &str) -> http::Response<Vec<u8>> {
+pub(super) fn ok(action: &str, result: &str) -> http::Response<Vec<u8>> {
     let body = format!(
         "<{action}Response xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\">\
          <{action}Result>{result}</{action}Result>\
@@ -30,7 +30,7 @@ fn ok(action: &str, result: &str) -> http::Response<Vec<u8>> {
         .unwrap()
 }
 
-fn error(status: u16, code: &str) -> http::Response<Vec<u8>> {
+pub(super) fn error(status: u16, code: &str) -> http::Response<Vec<u8>> {
     let body = format!(
         "<ErrorResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\">\
          <Error><Type>Sender</Type><Code>{code}</Code><Message>{code}</Message></Error>\
@@ -49,7 +49,7 @@ fn group(name: &str) -> String {
     )
 }
 
-fn user(name: &str) -> String {
+pub(super) fn user(name: &str) -> String {
     format!(
         "<member><Path>/</Path><UserName>{name}</UserName><UserId>AIDA{name}</UserId>\
          <Arn>arn:aws:iam::123456789012:user/{name}</Arn><CreateDate>{DATE}</CreateDate></member>"
@@ -58,7 +58,7 @@ fn user(name: &str) -> String {
 
 /// An IAM client answering with `respond(action, form body)`; every
 /// request's action and first identifier are recorded.
-fn client(
+pub(super) fn client(
     respond: impl Fn(&str, &str) -> http::Response<Vec<u8>> + Send + Sync + 'static,
 ) -> (IamClient, Arc<Mutex<Vec<String>>>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
@@ -84,7 +84,7 @@ fn client(
     (IamClient::new(config), calls)
 }
 
-fn at(y: i32, m: u32, d: u32) -> Option<DateTime<Utc>> {
+pub(super) fn at(y: i32, m: u32, d: u32) -> Option<DateTime<Utc>> {
     Utc.with_ymd_and_hms(y, m, d, 0, 0, 0).single()
 }
 

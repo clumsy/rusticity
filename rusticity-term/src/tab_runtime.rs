@@ -1053,7 +1053,8 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
                 || crate::apig::inventory::handle_action(app, action)
         }
         Service::IamUsers | Service::IamRoles | Service::IamUserGroups => {
-            crate::iam::inventory::handle_action(app, action)
+            crate::iam::page::handle_action(app, action)
+                || crate::iam::inventory::handle_action(app, action)
         }
         _ => false,
     }
@@ -1250,7 +1251,8 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,
         Service::ApiGatewayApis => crate::apig::inventory::poll(app).await,
         Service::IamUsers | Service::IamRoles | Service::IamUserGroups => {
-            crate::iam::inventory::poll(app).await
+            let inventory = crate::iam::inventory::poll(app).await;
+            crate::iam::page::poll(app).await || inventory
         }
         _ => false,
     }

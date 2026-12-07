@@ -1,39 +1,148 @@
-use crate::app::App;
+use crate::app::{App, Service};
 use crate::common::{CyclicEnum, InputFocus};
+use crate::table::TableState;
 use crate::ui::iam::{
-    filtered_iam_groups, filtered_iam_policies, filtered_iam_roles, filtered_iam_users,
-    filtered_last_accessed, filtered_tags as filtered_iam_tags, filtered_user_tags, GroupTab,
-    RoleTab, UserTab, GROUP_FILTER_CONTROLS, HISTORY_FILTER, POLICY_FILTER_CONTROLS,
-    POLICY_TYPE_DROPDOWN, ROLE_FILTER_CONTROLS, USER_LAST_ACCESSED_FILTER_CONTROLS,
-    USER_SIMPLE_FILTER_CONTROLS,
+    filtered_group_users, filtered_iam_groups, filtered_iam_policies, filtered_iam_roles,
+    filtered_iam_users, filtered_last_accessed, filtered_memberships,
+    filtered_tags as filtered_iam_tags, filtered_user_tags, GroupTab, RoleTab, UserTab,
+    GROUP_FILTER_CONTROLS, HISTORY_FILTER, POLICY_FILTER_CONTROLS, POLICY_TYPE_DROPDOWN,
+    ROLE_FILTER_CONTROLS, USER_LAST_ACCESSED_FILTER_CONTROLS, USER_SIMPLE_FILTER_CONTROLS,
 };
+
+// ── The tables of an entered page ─────────────────────────────────────────────
+
+/// A table of the page of an entered user, role or group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageTable {
+    Policies,
+    Memberships,
+    GroupUsers,
+    RoleTags,
+    UserTags,
+    LastAccessed,
+}
+
+/// The table the tab on screen shows: None on the lists and on the Trust
+/// relationships document.
+pub(crate) fn page_table(app: &App) -> Option<PageTable> {
+    let state = &app.iam_state;
+    match app.current_service {
+        Service::IamUsers if state.current_user.is_some() => Some(match state.user_tab {
+            UserTab::Permissions => PageTable::Policies,
+            UserTab::Groups => PageTable::Memberships,
+            UserTab::Tags => PageTable::UserTags,
+            UserTab::LastAccessed => PageTable::LastAccessed,
+        }),
+        Service::IamRoles if state.current_role.is_some() => match state.role_tab {
+            RoleTab::Permissions => Some(PageTable::Policies),
+            RoleTab::TrustRelationships => None,
+            RoleTab::Tags => Some(PageTable::RoleTags),
+            RoleTab::LastAccessed => Some(PageTable::LastAccessed),
+        },
+        Service::IamUserGroups if state.current_group.is_some() => Some(match state.group_tab {
+            GroupTab::Users => PageTable::GroupUsers,
+            GroupTab::Permissions => PageTable::Policies,
+            GroupTab::AccessAdvisor => PageTable::LastAccessed,
+        }),
+        _ => None,
+    }
+}
+
+/// The filter text of the table on screen of the entered page.
+pub(crate) fn page_filter_mut(app: &mut App) -> Option<&mut String> {
+    let table = page_table(app)?;
+    let state = &mut app.iam_state;
+    Some(match table {
+        PageTable::Policies => &mut state.policies.filter,
+        PageTable::Memberships => &mut state.user_group_memberships.filter,
+        PageTable::GroupUsers => &mut state.group_users.filter,
+        PageTable::RoleTags => &mut state.tags.filter,
+        PageTable::UserTags => &mut state.user_tags.filter,
+        PageTable::LastAccessed => &mut state.last_accessed_filter,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    Next,
+    Prev,
+    PageDown,
+    PageUp,
+    Expand,
+    Collapse,
+    Reset,
+}
+
+fn step<T>(table: &mut TableState<T>, len: usize, how: Step) {
+    match how {
+        Step::Next => table.next_item(len),
+        Step::Prev => table.prev_item(),
+        Step::PageDown => table.page_down(len),
+        Step::PageUp => table.page_up(),
+        Step::Expand => table.expand(),
+        Step::Collapse => table.collapse(),
+        Step::Reset => table.reset(),
+    }
+}
+
+/// `how` on the table on screen of the entered page, over its rows in the
+/// order shown; false when no such table is on screen.
+fn step_page(app: &mut App, how: Step) -> bool {
+    let Some(table) = page_table(app) else {
+        return false;
+    };
+    match table {
+        PageTable::Policies => {
+            let len = filtered_iam_policies(app).len();
+            step(&mut app.iam_state.policies, len, how);
+        }
+        PageTable::Memberships => {
+            let len = filtered_memberships(app).len();
+            step(&mut app.iam_state.user_group_memberships, len, how);
+        }
+        PageTable::GroupUsers => {
+            let len = filtered_group_users(app).len();
+            step(&mut app.iam_state.group_users, len, how);
+        }
+        PageTable::RoleTags => {
+            let len = filtered_iam_tags(app).len();
+            step(&mut app.iam_state.tags, len, how);
+        }
+        PageTable::UserTags => {
+            let len = filtered_user_tags(app).len();
+            step(&mut app.iam_state.user_tags, len, how);
+        }
+        PageTable::LastAccessed => {
+            let len = filtered_last_accessed(app).len();
+            step(&mut app.iam_state.last_accessed_services, len, how);
+        }
+    }
+    true
+}
 
 // ── Filter reset ──────────────────────────────────────────────────────────────
 
 pub fn apply_filter_reset_users(app: &mut App) {
-    if app.iam_state.current_user.is_some() {
-        app.iam_state.user_tags.reset();
-        app.iam_state.policies.reset();
-    } else {
+    if app.iam_state.current_user.is_none() {
         app.iam_state.users.reset();
+    } else {
+        step_page(app, Step::Reset);
     }
 }
 
 pub fn apply_filter_reset_roles(app: &mut App) {
-    if app.iam_state.current_role.is_some() {
-        app.iam_state.tags.reset();
-        app.iam_state.policies.reset();
-    } else {
+    if app.iam_state.current_role.is_none() {
         app.iam_state.roles.reset();
+    } else {
+        step_page(app, Step::Reset);
     }
 }
 
 pub fn apply_filter_reset_groups(app: &mut App) {
-    if app.iam_state.current_group.is_some() {
-        app.iam_state.policies.reset();
-        app.iam_state.group_users.reset();
-    } else {
+    if app.iam_state.current_group.is_none() {
         app.iam_state.groups.reset();
+    } else {
+        step_page(app, Step::Reset);
     }
 }
 
@@ -142,19 +251,7 @@ pub fn is_pagination_focused_policy_view(app: &App) -> bool {
 // ── Navigation ────────────────────────────────────────────────────────────────
 
 pub fn next_item_users(app: &mut App) {
-    if app.iam_state.current_user.is_some() {
-        if app.iam_state.user_tab == UserTab::Tags {
-            let filtered = filtered_user_tags(app);
-            if !filtered.is_empty() {
-                app.iam_state.user_tags.next_item(filtered.len());
-            }
-        } else {
-            let filtered = filtered_iam_policies(app);
-            if !filtered.is_empty() {
-                app.iam_state.policies.next_item(filtered.len());
-            }
-        }
-    } else {
+    if !step_page(app, Step::Next) {
         let filtered = filtered_iam_users(app);
         if !filtered.is_empty() {
             app.iam_state.users.next_item(filtered.len());
@@ -163,39 +260,14 @@ pub fn next_item_users(app: &mut App) {
 }
 
 pub fn next_item_roles(app: &mut App) {
+    if step_page(app, Step::Next) {
+        return;
+    }
     if app.iam_state.current_role.is_some() {
-        match app.iam_state.role_tab {
-            RoleTab::TrustRelationships => {
-                let lines = app.iam_state.trust_policy_document.lines().count();
-                let max_scroll = lines.saturating_sub(1);
-                app.iam_state.trust_policy_scroll =
-                    (app.iam_state.trust_policy_scroll + 1).min(max_scroll);
-            }
-            RoleTab::RevokeSessions => {
-                app.iam_state.revoke_sessions_scroll =
-                    (app.iam_state.revoke_sessions_scroll + 1).min(19);
-            }
-            RoleTab::Tags => {
-                let filtered = filtered_iam_tags(app);
-                if !filtered.is_empty() {
-                    app.iam_state.tags.next_item(filtered.len());
-                }
-            }
-            RoleTab::LastAccessed => {
-                let filtered = filtered_last_accessed(app);
-                if !filtered.is_empty() {
-                    app.iam_state
-                        .last_accessed_services
-                        .next_item(filtered.len());
-                }
-            }
-            _ => {
-                let filtered = filtered_iam_policies(app);
-                if !filtered.is_empty() {
-                    app.iam_state.policies.next_item(filtered.len());
-                }
-            }
-        }
+        // Trust relationships: the document scrolls.
+        let lines = app.iam_state.trust_policy_document.lines().count();
+        let max_scroll = lines.saturating_sub(1);
+        app.iam_state.trust_policy_scroll = (app.iam_state.trust_policy_scroll + 1).min(max_scroll);
     } else {
         let filtered = filtered_iam_roles(app);
         if !filtered.is_empty() {
@@ -205,30 +277,7 @@ pub fn next_item_roles(app: &mut App) {
 }
 
 pub fn next_item_groups(app: &mut App) {
-    if app.iam_state.current_group.is_some() {
-        match app.iam_state.group_tab {
-            GroupTab::Users => {
-                let filtered = crate::ui::iam::filtered_group_users(app);
-                if !filtered.is_empty() {
-                    app.iam_state.group_users.next_item(filtered.len());
-                }
-            }
-            GroupTab::Permissions => {
-                let filtered = filtered_iam_policies(app);
-                if !filtered.is_empty() {
-                    app.iam_state.policies.next_item(filtered.len());
-                }
-            }
-            GroupTab::AccessAdvisor => {
-                let filtered = filtered_last_accessed(app);
-                if !filtered.is_empty() {
-                    app.iam_state
-                        .last_accessed_services
-                        .next_item(filtered.len());
-                }
-            }
-        }
-    } else {
+    if !step_page(app, Step::Next) {
         let filtered = filtered_iam_groups(app);
         if !filtered.is_empty() {
             app.iam_state.groups.next_item(filtered.len());
@@ -237,37 +286,24 @@ pub fn next_item_groups(app: &mut App) {
 }
 
 pub fn prev_item_users(app: &mut App) {
-    app.iam_state.users.prev_item();
+    if !step_page(app, Step::Prev) {
+        app.iam_state.users.prev_item();
+    }
 }
 
 pub fn prev_item_roles(app: &mut App) {
+    if step_page(app, Step::Prev) {
+        return;
+    }
     if app.iam_state.current_role.is_some() {
-        match app.iam_state.role_tab {
-            RoleTab::TrustRelationships => {
-                app.iam_state.trust_policy_scroll =
-                    app.iam_state.trust_policy_scroll.saturating_sub(1);
-            }
-            RoleTab::RevokeSessions => {
-                app.iam_state.revoke_sessions_scroll =
-                    app.iam_state.revoke_sessions_scroll.saturating_sub(1);
-            }
-            RoleTab::Tags => app.iam_state.tags.prev_item(),
-            RoleTab::LastAccessed => app.iam_state.last_accessed_services.prev_item(),
-            _ => app.iam_state.policies.prev_item(),
-        }
+        app.iam_state.trust_policy_scroll = app.iam_state.trust_policy_scroll.saturating_sub(1);
     } else {
         app.iam_state.roles.prev_item();
     }
 }
 
 pub fn prev_item_groups(app: &mut App) {
-    if app.iam_state.current_group.is_some() {
-        match app.iam_state.group_tab {
-            GroupTab::Users => app.iam_state.group_users.prev_item(),
-            GroupTab::Permissions => app.iam_state.policies.prev_item(),
-            GroupTab::AccessAdvisor => app.iam_state.last_accessed_services.prev_item(),
-        }
-    } else {
+    if !step_page(app, Step::Prev) {
         app.iam_state.groups.prev_item();
     }
 }
@@ -295,47 +331,21 @@ pub fn page_down_filter_input_policy_view(app: &mut App) {
 }
 
 pub fn page_down_normal_users(app: &mut App) {
-    let len = filtered_iam_users(app).len();
-    crate::app::nav_page_down(&mut app.iam_state.users.selected, len, 10);
+    if !step_page(app, Step::PageDown) {
+        let len = filtered_iam_users(app).len();
+        crate::app::nav_page_down(&mut app.iam_state.users.selected, len, 10);
+    }
 }
 
 pub fn page_down_normal_roles(app: &mut App) {
-    if app.iam_state.current_role.is_some() {
-        let filtered = filtered_iam_policies(app);
-        if !filtered.is_empty() {
-            app.iam_state.policies.page_down(filtered.len());
-        }
-    } else {
+    if !step_page(app, Step::PageDown) && app.iam_state.current_role.is_none() {
         let filtered = filtered_iam_roles(app);
         app.iam_state.roles.page_down(filtered.len());
     }
 }
 
 pub fn page_down_normal_groups(app: &mut App) {
-    if app.iam_state.current_group.is_some() {
-        match app.iam_state.group_tab {
-            GroupTab::Users => {
-                let filtered = crate::ui::iam::filtered_group_users(app);
-                if !filtered.is_empty() {
-                    app.iam_state.group_users.page_down(filtered.len());
-                }
-            }
-            GroupTab::Permissions => {
-                let filtered = filtered_iam_policies(app);
-                if !filtered.is_empty() {
-                    app.iam_state.policies.page_down(filtered.len());
-                }
-            }
-            GroupTab::AccessAdvisor => {
-                let filtered = filtered_last_accessed(app);
-                if !filtered.is_empty() {
-                    app.iam_state
-                        .last_accessed_services
-                        .page_down(filtered.len());
-                }
-            }
-        }
-    } else {
+    if !step_page(app, Step::PageDown) {
         let filtered = filtered_iam_groups(app);
         if !filtered.is_empty() {
             app.iam_state.groups.page_down(filtered.len());
@@ -362,14 +372,20 @@ pub fn page_up_filter_input_policy_view(app: &mut App) {
 }
 
 pub fn page_up_normal_users(app: &mut App) {
-    app.iam_state.users.page_up();
+    if !step_page(app, Step::PageUp) {
+        app.iam_state.users.page_up();
+    }
 }
 
 pub fn page_up_normal_roles(app: &mut App) {
-    if app.iam_state.current_role.is_some() {
-        app.iam_state.policies.page_up();
-    } else {
+    if !step_page(app, Step::PageUp) && app.iam_state.current_role.is_none() {
         app.iam_state.roles.page_up();
+    }
+}
+
+pub fn page_up_normal_groups(app: &mut App) {
+    if !step_page(app, Step::PageUp) {
+        app.iam_state.groups.page_up();
     }
 }
 
@@ -401,14 +417,6 @@ pub fn scroll_down_trust_policy(app: &mut App) {
     let lines = app.iam_state.trust_policy_document.lines().count();
     let max_scroll = lines.saturating_sub(1);
     app.iam_state.trust_policy_scroll = (app.iam_state.trust_policy_scroll + 10).min(max_scroll);
-}
-
-pub fn scroll_up_revoke_sessions(app: &mut App) {
-    app.iam_state.revoke_sessions_scroll = app.iam_state.revoke_sessions_scroll.saturating_sub(10);
-}
-
-pub fn scroll_down_revoke_sessions(app: &mut App) {
-    app.iam_state.revoke_sessions_scroll = (app.iam_state.revoke_sessions_scroll + 10).min(19);
 }
 
 pub fn scroll_down_policy_view_one(app: &mut App) {
@@ -495,168 +503,92 @@ fn cycle_policy_type_prev(app: &mut App) {
 // ── Expand / collapse ─────────────────────────────────────────────────────────
 
 pub fn expand_row_users(app: &mut App) {
-    if app.iam_state.current_user.is_some() {
-        if app.iam_state.user_tab == UserTab::Tags {
-            if app.iam_state.user_tags.expanded_item != Some(app.iam_state.user_tags.selected) {
-                app.iam_state.user_tags.expanded_item = Some(app.iam_state.user_tags.selected);
-            }
-        } else if app.iam_state.policies.expanded_item != Some(app.iam_state.policies.selected) {
-            app.iam_state.policies.toggle_expand();
-        }
-    } else if !app.iam_state.users.is_expanded() {
+    if !step_page(app, Step::Expand) && !app.iam_state.users.is_expanded() {
         app.iam_state.users.toggle_expand();
     }
 }
 
 pub fn expand_row_roles(app: &mut App) {
-    if app.iam_state.current_role.is_some() {
-        match app.iam_state.role_tab {
-            RoleTab::Tags => {
-                if !app.iam_state.tags.is_expanded() {
-                    app.iam_state.tags.expand();
-                }
-            }
-            RoleTab::LastAccessed => {
-                if !app.iam_state.last_accessed_services.is_expanded() {
-                    app.iam_state.last_accessed_services.expand();
-                }
-            }
-            _ => {
-                if !app.iam_state.policies.is_expanded() {
-                    app.iam_state.policies.expand();
-                }
-            }
-        }
-    } else if !app.iam_state.roles.is_expanded() {
+    if !step_page(app, Step::Expand)
+        && app.iam_state.current_role.is_none()
+        && !app.iam_state.roles.is_expanded()
+    {
         app.iam_state.roles.expand();
     }
 }
 
 pub fn expand_row_groups(app: &mut App) {
-    if app.iam_state.current_group.is_some() {
-        match app.iam_state.group_tab {
-            GroupTab::Users => {
-                if !app.iam_state.group_users.is_expanded() {
-                    app.iam_state.group_users.expand();
-                }
-            }
-            GroupTab::Permissions => {
-                if !app.iam_state.policies.is_expanded() {
-                    app.iam_state.policies.expand();
-                }
-            }
-            GroupTab::AccessAdvisor => {
-                if !app.iam_state.last_accessed_services.is_expanded() {
-                    app.iam_state.last_accessed_services.expand();
-                }
-            }
-        }
-    } else if !app.iam_state.groups.is_expanded() {
+    if !step_page(app, Step::Expand) && !app.iam_state.groups.is_expanded() {
         app.iam_state.groups.expand();
     }
 }
 
 pub fn prev_pane_users(app: &mut App) {
-    if app.iam_state.users.has_expanded_item() {
+    if !crate::iam::page::close_policy(app) && !step_page(app, Step::Collapse) {
         app.iam_state.users.collapse();
     }
 }
 
 pub fn prev_pane_roles(app: &mut App) {
-    if app.view_mode == crate::app::ViewMode::PolicyView {
-        app.view_mode = crate::app::ViewMode::Detail;
-        app.iam_state.current_policy = None;
-        app.iam_state.policy_document.clear();
-        app.iam_state.policy_scroll = 0;
-    } else if app.iam_state.current_role.is_some() {
-        if app.iam_state.role_tab == RoleTab::Tags && app.iam_state.tags.has_expanded_item() {
-            app.iam_state.tags.collapse();
-        } else if app.iam_state.role_tab == RoleTab::LastAccessed
-            && app.iam_state.last_accessed_services.expanded_item.is_some()
-        {
-            app.iam_state.last_accessed_services.collapse();
-        } else if app.iam_state.policies.has_expanded_item() {
-            app.iam_state.policies.collapse();
-        }
-    } else if app.iam_state.roles.has_expanded_item() {
+    if !crate::iam::page::close_policy(app)
+        && !step_page(app, Step::Collapse)
+        && app.iam_state.current_role.is_none()
+    {
         app.iam_state.roles.collapse();
     }
 }
 
 pub fn prev_pane_groups(app: &mut App) {
-    if app.iam_state.current_group.is_some() {
-        if app.iam_state.group_tab == GroupTab::Users
-            && app.iam_state.group_users.has_expanded_item()
-        {
-            app.iam_state.group_users.collapse();
-        } else if app.iam_state.group_tab == GroupTab::Permissions
-            && app.iam_state.policies.has_expanded_item()
-        {
-            app.iam_state.policies.collapse();
-        } else if app.iam_state.group_tab == GroupTab::AccessAdvisor
-            && app.iam_state.last_accessed_services.expanded_item.is_some()
-        {
-            app.iam_state.last_accessed_services.collapse();
-        }
-    } else if app.iam_state.groups.has_expanded_item() {
+    if !crate::iam::page::close_policy(app) && !step_page(app, Step::Collapse) {
         app.iam_state.groups.collapse();
     }
 }
 
 pub fn collapse_row_users(app: &mut App) {
-    if app.iam_state.current_user.is_some() {
-        match app.iam_state.user_tab {
-            UserTab::Permissions => app.iam_state.policies.collapse(),
-            UserTab::Groups => app.iam_state.user_group_memberships.collapse(),
-            UserTab::Tags => app.iam_state.user_tags.collapse(),
-            _ => {}
-        }
-    } else {
+    if !step_page(app, Step::Collapse) {
         app.iam_state.users.collapse();
     }
 }
 
 pub fn collapse_row_roles(app: &mut App) {
-    if app.iam_state.current_role.is_some() {
-        match app.iam_state.role_tab {
-            RoleTab::Permissions => app.iam_state.policies.collapse(),
-            RoleTab::Tags => app.iam_state.tags.collapse(),
-            _ => {}
-        }
-    } else {
+    if !step_page(app, Step::Collapse) && app.iam_state.current_role.is_none() {
         app.iam_state.roles.collapse();
     }
 }
 
 pub fn collapse_row_groups(app: &mut App) {
-    app.iam_state.groups.collapse();
+    if !step_page(app, Step::Collapse) {
+        app.iam_state.groups.collapse();
+    }
 }
 
 // ── Go back ───────────────────────────────────────────────────────────────────
 
 pub fn go_back_users(app: &mut App) {
+    if crate::iam::page::close_policy(app) {
+        return;
+    }
     app.iam_state.current_user = None;
-    app.iam_state.policies.items.clear();
-    app.iam_state.policies.reset();
+    crate::iam::page::close(&mut app.iam_state);
     app.update_current_tab_breadcrumb();
 }
 
 pub fn go_back_groups(app: &mut App) {
+    if crate::iam::page::close_policy(app) {
+        return;
+    }
     app.iam_state.current_group = None;
+    crate::iam::page::close(&mut app.iam_state);
     app.update_current_tab_breadcrumb();
 }
 
 pub fn go_back_roles(app: &mut App) {
-    if app.view_mode == crate::app::ViewMode::PolicyView {
-        app.view_mode = crate::app::ViewMode::Detail;
-        app.iam_state.current_policy = None;
-        app.iam_state.policy_document.clear();
-        app.iam_state.policy_scroll = 0;
-        app.update_current_tab_breadcrumb();
-    } else if app.iam_state.current_role.is_some() {
+    if crate::iam::page::close_policy(app) {
+        return;
+    }
+    if app.iam_state.current_role.is_some() {
         app.iam_state.current_role = None;
-        app.iam_state.policies.items.clear();
-        app.iam_state.policies.reset();
+        crate::iam::page::close(&mut app.iam_state);
         app.update_current_tab_breadcrumb();
     }
 }
@@ -665,9 +597,6 @@ pub fn go_back_roles(app: &mut App) {
 
 pub fn next_detail_tab_roles(app: &mut App) {
     app.iam_state.role_tab = app.iam_state.role_tab.next();
-    if app.iam_state.role_tab == RoleTab::Tags {
-        app.iam_state.tags.loading = true;
-    }
 }
 
 pub fn prev_detail_tab_roles(app: &mut App) {
@@ -676,9 +605,6 @@ pub fn prev_detail_tab_roles(app: &mut App) {
 
 pub fn next_detail_tab_users(app: &mut App) {
     app.iam_state.user_tab = app.iam_state.user_tab.next();
-    if app.iam_state.user_tab == UserTab::Tags {
-        app.iam_state.user_tags.loading = true;
-    }
 }
 
 pub fn prev_detail_tab_users(app: &mut App) {
@@ -695,24 +621,28 @@ pub fn prev_detail_tab_groups(app: &mut App) {
 
 // ── Select item ───────────────────────────────────────────────────────────────
 
+/// Enter on the Permissions tab: open the document of the selected policy.
+fn open_selected_policy(app: &mut App) {
+    if app.view_mode == crate::app::ViewMode::PolicyView {
+        return;
+    }
+    let filtered = filtered_iam_policies(app);
+    if let Some(policy) = app.iam_state.policies.get_selected(&filtered).cloned() {
+        crate::iam::page::open_policy(app, &policy);
+    }
+}
+
 pub fn select_item_users(app: &mut App) {
     if app.iam_state.current_user.is_some() {
         if app.iam_state.user_tab == UserTab::Permissions {
-            let filtered = filtered_iam_policies(app);
-            if let Some(policy) = app.iam_state.policies.get_selected(&filtered) {
-                app.iam_state.current_policy = Some(policy.policy_name.clone());
-                app.iam_state.policy_scroll = 0;
-                app.view_mode = crate::app::ViewMode::PolicyView;
-                app.iam_state.policies.loading = true;
-                app.update_current_tab_breadcrumb();
-            }
+            open_selected_policy(app);
         }
     } else {
         let filtered = filtered_iam_users(app);
         if let Some(user) = app.iam_state.users.get_selected(&filtered) {
             app.iam_state.current_user = Some(user.user_name.clone());
             app.iam_state.user_tab = UserTab::Permissions;
-            app.iam_state.policies.reset();
+            crate::iam::page::request(app);
             app.update_current_tab_breadcrumb();
         }
     }
@@ -721,21 +651,14 @@ pub fn select_item_users(app: &mut App) {
 pub fn select_item_roles(app: &mut App) {
     if app.iam_state.current_role.is_some() {
         if app.iam_state.role_tab == RoleTab::Permissions {
-            let filtered = filtered_iam_policies(app);
-            if let Some(policy) = app.iam_state.policies.get_selected(&filtered) {
-                app.iam_state.current_policy = Some(policy.policy_name.clone());
-                app.iam_state.policy_scroll = 0;
-                app.view_mode = crate::app::ViewMode::PolicyView;
-                app.iam_state.policies.loading = true;
-                app.update_current_tab_breadcrumb();
-            }
+            open_selected_policy(app);
         }
     } else {
         let filtered = filtered_iam_roles(app);
         if let Some(role) = app.iam_state.roles.get_selected(&filtered) {
             app.iam_state.current_role = Some(role.role_name.clone());
             app.iam_state.role_tab = RoleTab::Permissions;
-            app.iam_state.policies.reset();
+            crate::iam::page::request(app);
             app.update_current_tab_breadcrumb();
         }
     }
@@ -746,8 +669,12 @@ pub fn select_item_groups(app: &mut App) {
         let filtered = filtered_iam_groups(app);
         if let Some(group) = app.iam_state.groups.get_selected(&filtered) {
             app.iam_state.current_group = Some(group.group_name.clone());
+            app.iam_state.group_tab = GroupTab::Users;
+            crate::iam::page::request(app);
             app.update_current_tab_breadcrumb();
         }
+    } else if app.iam_state.group_tab == GroupTab::Permissions {
+        open_selected_policy(app);
     }
 }
 
@@ -810,16 +737,29 @@ pub fn yank_roles(app: &App) {
 }
 
 pub fn yank_groups(app: &App) {
-    use crate::iam;
-    if let Some(group_name) = &app.iam_state.current_group {
-        let arn = iam::format_arn(&app.aws.config.account_id, "group", group_name);
-        app.clipboard.request_text(&arn);
-    } else {
-        let filtered = filtered_iam_groups(app);
-        if let Some(group) = app.iam_state.groups.get_selected(&filtered) {
-            let arn = iam::format_arn(&app.aws.config.account_id, "group", &group.group_name);
-            app.clipboard.request_text(&arn);
+    // In policy view, copy the policy document JSON
+    if app.view_mode == crate::app::ViewMode::PolicyView {
+        if !app.iam_state.policy_document.is_empty() {
+            app.clipboard.request_text(&app.iam_state.policy_document);
         }
+        return;
+    }
+    // The ARN ListGroups read, path included.
+    let filtered;
+    let group = match &app.iam_state.current_group {
+        Some(name) => app
+            .iam_state
+            .groups
+            .items
+            .iter()
+            .find(|g| &g.group_name == name),
+        None => {
+            filtered = filtered_iam_groups(app);
+            app.iam_state.groups.get_selected(&filtered)
+        }
+    };
+    if let Some(group) = group.filter(|g| !g.arn.is_empty()) {
+        app.clipboard.request_text(&group.arn);
     }
 }
 
@@ -889,8 +829,15 @@ pub fn column_count_groups(app: &App) -> usize {
 
 // ── Breadcrumb / console URL ──────────────────────────────────────────────────
 
-pub fn breadcrumb_users() -> Vec<String> {
-    vec!["IAM".to_string(), "Users".to_string()]
+pub fn breadcrumb_users(app: &App) -> Vec<String> {
+    let mut parts = vec!["IAM".to_string(), "Users".to_string()];
+    if let Some(user_name) = &app.iam_state.current_user {
+        parts.push(user_name.clone());
+        if let Some(policy_name) = &app.iam_state.current_policy {
+            parts.push(policy_name.clone());
+        }
+    }
+    parts
 }
 
 pub fn breadcrumb_roles(app: &App) -> Vec<String> {
@@ -908,6 +855,9 @@ pub fn breadcrumb_groups(app: &App) -> Vec<String> {
     let mut parts = vec!["IAM".to_string(), "User Groups".to_string()];
     if let Some(group_name) = &app.iam_state.current_group {
         parts.push(group_name.clone());
+        if let Some(policy_name) = &app.iam_state.current_policy {
+            parts.push(policy_name.clone());
+        }
     }
     parts
 }
@@ -940,7 +890,6 @@ pub fn console_url_roles(app: &App) -> String {
             RoleTab::TrustRelationships => "trust_relationships",
             RoleTab::Tags => "tags",
             RoleTab::LastAccessed => "access_advisor",
-            RoleTab::RevokeSessions => "revoke_sessions",
         };
         iam::console_url_role_detail(&app.aws.config.region, role_name, section)
     } else {

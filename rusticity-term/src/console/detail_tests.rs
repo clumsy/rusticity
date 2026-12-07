@@ -88,7 +88,6 @@ mod iam {
             (RoleTab::TrustRelationships, "trust_relationships"),
             (RoleTab::Tags, "tags"),
             (RoleTab::LastAccessed, "access_advisor"),
-            (RoleTab::RevokeSessions, "revoke_sessions"),
         ];
         for (tab, section) in cases {
             let mut app = roles_app();

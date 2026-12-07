@@ -226,8 +226,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         let prev_view_mode = app.view_mode;
                         let mut prev_service_selected = app.service_selected;
                         let prev_service = app.current_service;
-                        let prev_current_role = app.iam_state.current_role.clone();
-                        let prev_current_group = app.iam_state.current_group.clone();
                         // Save tabs before handle_action — region change clears them
                         let prev_tabs = app.tabs.clone();
                         let prev_current_tab = app.current_tab;
@@ -534,111 +532,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             app.cfn_state.detail_loading = false;
                         }
 
-                        // IAM users, roles and groups read in the background (tab runtime).
-
-                        // Load role policies when entering role detail view
-                        if app.current_service == Service::IamRoles
-                            && app.iam_state.current_role.is_some()
-                            && prev_current_role != app.iam_state.current_role
-                        {
-                            let role_name = app.iam_state.current_role.clone().unwrap();
-                            app.iam_state.policies.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = app.load_role_policies(&role_name).await {
-                                app.error_message = Some(format!("Failed to load role policies: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            // Also load trust policy
-                            if let Err(e) = app.load_trust_policy(&role_name).await {
-                                app.error_message = Some(format!("Failed to load trust policy: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            // Also load last accessed services
-                            if let Err(e) = app.load_last_accessed_services(&role_name).await {
-                                app.error_message = Some(format!("Failed to load last accessed services: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.policies.loading = false;
-                        }
-
-                        // Load group policies when entering group detail view
-                        if app.current_service == Service::IamUserGroups
-                            && app.iam_state.current_group.is_some()
-                            && prev_current_group != app.iam_state.current_group
-                        {
-                            let group_name = app.iam_state.current_group.clone().unwrap();
-                            app.iam_state.policies.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = app.load_group_policies(&group_name).await {
-                                app.error_message = Some(format!("Failed to load group policies: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.policies.loading = false;
-
-                            // Also load group users
-                            app.iam_state.group_users.loading = true;
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = app.load_group_users(&group_name).await {
-                                app.error_message = Some(format!("Failed to load group users: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.group_users.loading = false;
-                        }
-
-                        // Load tags when switching to Tags tab
-                        if app.current_service == Service::IamRoles
-                            && app.iam_state.current_role.is_some()
-                            && app.iam_state.role_tab == rusticity_term::ui::iam::RoleTab::Tags
-                            && app.iam_state.tags.loading
-                        {
-                            let role_name = app.iam_state.current_role.clone().unwrap();
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = app.load_role_tags(&role_name).await {
-                                app.error_message = Some(format!("Failed to load role tags: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.tags.loading = false;
-                        }
-
-                        // Load user tags when switching to Tags tab
-                        if app.current_service == Service::IamUsers
-                            && app.iam_state.current_user.is_some()
-                            && app.iam_state.user_tab == rusticity_term::ui::iam::UserTab::Tags
-                            && app.iam_state.user_tags.loading
-                        {
-                            let user_name = app.iam_state.current_user.clone().unwrap();
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            if let Err(e) = app.load_user_tags(&user_name).await {
-                                app.error_message = Some(format!("Failed to load user tags: {:#}", e));
-                                app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                            }
-                            app.iam_state.user_tags.loading = false;
-                        }
-
-                        // Load policy document when entering policy view
-                        if app.view_mode == ViewMode::PolicyView
-                            && app.iam_state.policies.loading
-                        {
-                            let role_name = app.iam_state.current_role.clone();
-                            let policy_name = app.iam_state.current_policy.clone();
-
-                            if let (Some(role_name), Some(policy_name)) = (role_name, policy_name) {
-                                terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                                if let Err(e) = app.load_policy_document(&role_name, &policy_name).await {
-                                    app.error_message = Some(format!("Failed to load policy document: {:#}", e));
-                                    app.error_scroll = 0;
-                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
-                                }
-                                app.iam_state.policies.loading = false;
-                            }
-                        }
+                        // IAM lists and pages read in the background (tab runtime).
 
                         // Execute Insights query if loading was triggered
                         if app.current_service == Service::CloudWatchInsights && app.log_groups_state.loading && !prev_loading {

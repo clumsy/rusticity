@@ -2,7 +2,7 @@
 //! viewer, through the real key map and App action pipeline.
 use super::*;
 use crate::{
-    app::{App, Service, Tab, ViewMode},
+    app::{App, Service, Tab},
     keymap::handle_key,
     tab_runtime::TabId,
 };
@@ -377,6 +377,7 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
             |app, text| {
                 app.iam_state.current_role = Some("role".into());
                 app.iam_state.role_tab = crate::ui::iam::RoleTab::TrustRelationships;
+                crate::iam::page::mark_loaded(app);
                 app.iam_state.trust_policy_document = text;
             },
             |app| app.iam_state.trust_policy_scroll,
@@ -385,8 +386,13 @@ fn every_registered_viewer_searches_and_scrolls_its_own_pane() {
             "IAM policy document",
             Service::IamRoles,
             |app, text| {
-                app.view_mode = ViewMode::PolicyView;
-                app.iam_state.policy_document = text;
+                app.iam_state.current_role = Some("role".into());
+                crate::iam::page::mark_loaded(app);
+                let source = rusticity_core::iam::page::PolicySource::RoleInline {
+                    role: "role".into(),
+                    policy: "inline".into(),
+                };
+                crate::iam::page::mark_policy_loaded(app, source, &text);
             },
             |app| app.iam_state.policy_scroll,
         ),

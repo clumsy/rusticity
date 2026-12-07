@@ -21,12 +21,11 @@ use crate::ecr::repo::Column as EcrColumn;
 use crate::ecr::repo::Repository as EcrRepository;
 use crate::efs::fs::Column as EfsColumn;
 use crate::fsx::fs::Column as FsxColumn;
-use crate::iam::{
-    GroupUser as IamGroupUser, Policy as IamPolicy, RoleColumn, RoleTag as IamRoleTag, UserColumn,
-    UserTag as IamUserTag,
-};
 #[cfg(test)]
-use crate::iam::{IamRole, IamUser, LastAccessedService};
+use crate::iam::{
+    IamRole, IamUser, LastAccessedService, Policy as IamPolicy, RoleTag as IamRoleTag,
+};
+use crate::iam::{RoleColumn, UserColumn};
 use crate::keymap::{Action, Mode};
 use crate::kms::key::Key as KmsKey;
 pub use crate::lambda::{
@@ -73,8 +72,10 @@ pub use crate::ui::ecr::{
 };
 pub use crate::ui::efs::State as EfsState;
 pub use crate::ui::fsx::State as FsxState;
+use crate::ui::iam::RoleTab;
 pub use crate::ui::iam::State as IamState;
-use crate::ui::iam::{GroupTab, RoleTab, UserTab};
+#[cfg(test)]
+use crate::ui::iam::{GroupTab, UserTab};
 pub use crate::ui::kms::{State as KmsState, Tab as KmsTab};
 pub use crate::ui::lambda::{
     filtered_lambda_applications, filtered_lambda_functions,
@@ -563,35 +564,19 @@ impl App {
             }
         } else if self.current_service == Service::IamUsers {
             if self.iam_state.current_user.is_some() {
-                if self.iam_state.user_tab == UserTab::Tags {
-                    Some(&mut self.iam_state.user_tags.filter)
-                } else {
-                    Some(&mut self.iam_state.policies.filter)
-                }
+                crate::iam::actions::page_filter_mut(self)
             } else {
                 Some(&mut self.iam_state.users.filter)
             }
         } else if self.current_service == Service::IamRoles {
             if self.iam_state.current_role.is_some() {
-                if self.iam_state.role_tab == RoleTab::Tags {
-                    Some(&mut self.iam_state.tags.filter)
-                } else if self.iam_state.role_tab == RoleTab::LastAccessed {
-                    Some(&mut self.iam_state.last_accessed_filter)
-                } else {
-                    Some(&mut self.iam_state.policies.filter)
-                }
+                crate::iam::actions::page_filter_mut(self)
             } else {
                 Some(&mut self.iam_state.roles.filter)
             }
         } else if self.current_service == Service::IamUserGroups {
             if self.iam_state.current_group.is_some() {
-                if self.iam_state.group_tab == GroupTab::Permissions {
-                    Some(&mut self.iam_state.policies.filter)
-                } else if self.iam_state.group_tab == GroupTab::Users {
-                    Some(&mut self.iam_state.group_users.filter)
-                } else {
-                    None
-                }
+                crate::iam::actions::page_filter_mut(self)
             } else {
                 Some(&mut self.iam_state.groups.filter)
             }
@@ -1777,8 +1762,7 @@ impl App {
                 // Don't allow opening preferences for IAM role tabs without preferences
                 if self.current_service == Service::IamRoles
                     && self.iam_state.current_role.is_some()
-                    && (self.iam_state.role_tab == RoleTab::TrustRelationships
-                        || self.iam_state.role_tab == RoleTab::RevokeSessions)
+                    && self.iam_state.role_tab == RoleTab::TrustRelationships
                 {
                     return;
                 }
@@ -3024,7 +3008,7 @@ impl App {
                 parts.extend(crate::cfn::actions::breadcrumb(self));
             }
             Service::IamUsers => {
-                parts.extend(crate::iam::actions::breadcrumb_users());
+                parts.extend(crate::iam::actions::breadcrumb_users(self));
             }
             Service::IamRoles => {
                 parts.extend(crate::iam::actions::breadcrumb_roles(self));
@@ -3243,6 +3227,8 @@ impl App {
                 {
                     // Navigate dropdown in Normal mode
                     crate::cw::actions::insights_next_item_dropdown(self);
+                } else if self.view_mode == ViewMode::PolicyView {
+                    crate::iam::actions::scroll_down_policy_view_one(self);
                 } else if self.current_service == Service::ApiGatewayApis {
                     crate::apig::actions::next_item(self);
                 } else if self.current_service == Service::SqsQueues
@@ -3627,11 +3613,6 @@ impl App {
             && self.iam_state.role_tab == RoleTab::TrustRelationships
         {
             crate::iam::actions::scroll_down_trust_policy(self);
-        } else if self.current_service == Service::IamRoles
-            && self.iam_state.current_role.is_some()
-            && self.iam_state.role_tab == RoleTab::RevokeSessions
-        {
-            crate::iam::actions::scroll_down_revoke_sessions(self);
         } else if self.mode == Mode::Normal {
             if self.current_service == Service::S3Buckets {
                 crate::s3::actions::page_down_normal(self);
@@ -3773,11 +3754,6 @@ impl App {
             && self.iam_state.role_tab == RoleTab::TrustRelationships
         {
             crate::iam::actions::scroll_up_trust_policy(self);
-        } else if self.current_service == Service::IamRoles
-            && self.iam_state.current_role.is_some()
-            && self.iam_state.role_tab == RoleTab::RevokeSessions
-        {
-            crate::iam::actions::scroll_up_revoke_sessions(self);
         } else if self.mode == Mode::Normal {
             if self.current_service == Service::S3Buckets {
                 crate::s3::actions::page_up_normal(self);
@@ -3821,6 +3797,8 @@ impl App {
                 crate::iam::actions::page_up_normal_users(self);
             } else if self.current_service == Service::IamRoles {
                 crate::iam::actions::page_up_normal_roles(self);
+            } else if self.current_service == Service::IamUserGroups {
+                crate::iam::actions::page_up_normal_groups(self);
             }
         }
     }
@@ -4946,179 +4924,6 @@ impl App {
             .await?;
         self.cfn_state.change_sets.items = change_sets.into();
         self.cfn_state.change_sets.reset();
-        Ok(())
-    }
-
-    pub async fn load_role_policies(&mut self, role_name: &str) -> anyhow::Result<()> {
-        let attached = self
-            .aws
-            .iam_client
-            .list_attached_role_policies(role_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?
-            .iter()
-            .filter_map(|p| Some((p.policy_name()?.to_string(), p.policy_arn()?.to_string())))
-            .collect();
-        let inline = self
-            .aws
-            .iam_client
-            .list_role_policies(role_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-        self.iam_state.policies.items = self.permission_policies(attached, inline).await.into();
-        Ok(())
-    }
-
-    pub async fn load_group_policies(&mut self, group_name: &str) -> anyhow::Result<()> {
-        let attached = self
-            .aws
-            .iam_client
-            .list_attached_group_policies(group_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?
-            .iter()
-            .filter_map(|p| Some((p.policy_name()?.to_string(), p.policy_arn()?.to_string())))
-            .collect();
-        let inline = self
-            .aws
-            .iam_client
-            .list_group_policies(group_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-        self.iam_state.policies.items = self.permission_policies(attached, inline).await.into();
-        Ok(())
-    }
-
-    /// The Permissions policies rows: each managed policy as GetPolicy reads
-    /// it, then the inline ones.
-    async fn permission_policies(
-        &self,
-        attached: Vec<(String, String)>,
-        inline: Vec<String>,
-    ) -> Vec<IamPolicy> {
-        let mut policies = Vec::with_capacity(attached.len() + inline.len());
-        for (name, arn) in &attached {
-            let read = self.aws.iam_client.policy_facts(arn).await;
-            policies.push(crate::iam::rows::managed_policy(name, arn, &read));
-        }
-        policies.extend(inline.into_iter().map(crate::iam::rows::inline_policy));
-        policies
-    }
-
-    pub async fn load_group_users(&mut self, group_name: &str) -> anyhow::Result<()> {
-        let users = self
-            .aws
-            .iam_client
-            .get_group_users(group_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-
-        let group_users: Vec<IamGroupUser> = users
-            .into_iter()
-            .map(|u| {
-                let creation_time = {
-                    let dt = u.create_date();
-                    let timestamp = dt.secs();
-                    let datetime =
-                        chrono::DateTime::from_timestamp(timestamp, 0).unwrap_or_default();
-                    datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                };
-
-                IamGroupUser {
-                    user_name: u.user_name().to_string(),
-                    creation_time,
-                }
-            })
-            .collect();
-
-        self.iam_state.group_users.items = group_users.into();
-
-        Ok(())
-    }
-
-    pub async fn load_policy_document(
-        &mut self,
-        role_name: &str,
-        policy_name: &str,
-    ) -> anyhow::Result<()> {
-        // Find the policy to get its ARN and type
-        let policy = self
-            .iam_state
-            .policies
-            .items
-            .iter()
-            .find(|p| p.policy_name == policy_name)
-            .ok_or_else(|| anyhow::anyhow!("Policy not found"))?;
-
-        let document = if let Some(policy_arn) = &policy.policy_arn {
-            // Managed policy - use get_policy_version
-            self.aws
-                .iam_client
-                .get_policy_version(policy_arn)
-                .await
-                .map_err(|e| anyhow::anyhow!(e))?
-        } else {
-            // Inline policy - use get_role_policy
-            self.aws
-                .iam_client
-                .get_role_policy(role_name, policy_name)
-                .await
-                .map_err(|e| anyhow::anyhow!(e))?
-        };
-
-        self.iam_state.policy_document = document;
-
-        Ok(())
-    }
-
-    pub async fn load_trust_policy(&mut self, role_name: &str) -> anyhow::Result<()> {
-        let document = self
-            .aws
-            .iam_client
-            .get_role(role_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-
-        self.iam_state.trust_policy_document = document;
-
-        Ok(())
-    }
-
-    pub async fn load_last_accessed_services(&mut self, _role_name: &str) -> anyhow::Result<()> {
-        // TODO: Implement real AWS API call to get service last accessed details
-        self.iam_state.last_accessed_services.items = vec![].into();
-        self.iam_state.last_accessed_services.selected = 0;
-
-        Ok(())
-    }
-
-    pub async fn load_role_tags(&mut self, role_name: &str) -> anyhow::Result<()> {
-        let tags = self
-            .aws
-            .iam_client
-            .list_role_tags(role_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-        self.iam_state.tags.items = tags
-            .into_iter()
-            .map(|(k, v)| IamRoleTag { key: k, value: v })
-            .collect();
-        self.iam_state.tags.reset();
-        Ok(())
-    }
-
-    pub async fn load_user_tags(&mut self, user_name: &str) -> anyhow::Result<()> {
-        let tags = self
-            .aws
-            .iam_client
-            .list_user_tags(user_name)
-            .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-        self.iam_state.user_tags.items = tags
-            .into_iter()
-            .map(|(k, v)| IamUserTag { key: k, value: v })
-            .collect();
-        self.iam_state.user_tags.reset();
         Ok(())
     }
 
@@ -8235,6 +8040,10 @@ mod iam_policy_view_tests {
             creation_time: "2023-01-01".to_string(),
             edited_time: "2023-01-01".to_string(),
             policy_arn: None,
+            source: Some(rusticity_core::iam::page::PolicySource::RoleInline {
+                role: "TestRole".into(),
+                policy: "TestPolicy".into(),
+            }),
         }]
         .into();
         app.iam_state.policies.reset();
@@ -8244,7 +8053,13 @@ mod iam_policy_view_tests {
         assert_eq!(app.view_mode, ViewMode::PolicyView);
         assert_eq!(app.iam_state.current_policy, Some("TestPolicy".to_string()));
         assert_eq!(app.iam_state.policy_scroll, 0);
-        assert!(app.iam_state.policies.loading);
+        assert!(
+            matches!(
+                app.iam_state.load_status(Service::IamRoles),
+                crate::async_read::ReadStatus::Loading { .. }
+            ),
+            "the document reads"
+        );
     }
 
     #[test]
@@ -8418,6 +8233,7 @@ mod iam_policy_view_tests {
             creation_time: "2023-01-01".to_string(),
             edited_time: "2023-01-01".to_string(),
             policy_arn: None,
+            source: None,
         }]
         .into();
         app.iam_state.policies.reset();
@@ -8445,6 +8261,7 @@ mod iam_policy_view_tests {
             creation_time: "2024-01-01 00:00:00 (UTC)".to_string(),
             edited_time: "2024-06-01 00:00:00 (UTC)".to_string(),
             policy_arn: Some("arn:aws:iam::123:policy/MyManagedPolicy".to_string()),
+            source: None,
         };
         assert_ne!(
             managed.creation_time, "-",
@@ -8465,6 +8282,7 @@ mod iam_policy_view_tests {
             creation_time: "-".to_string(),
             edited_time: "-".to_string(),
             policy_arn: None,
+            source: None,
         };
         assert_eq!(
             inline.creation_time, "-",
@@ -12255,7 +12073,7 @@ mod region_latency_tests {
         app.iam_state.role_tab = RoleTab::Permissions;
 
         app.handle_action(Action::PrevDetailTab);
-        assert_eq!(app.iam_state.role_tab, RoleTab::RevokeSessions);
+        assert_eq!(app.iam_state.role_tab, RoleTab::LastAccessed);
 
         // Test IAM Users detail tabs
         app.current_service = Service::IamUsers;
@@ -12898,9 +12716,7 @@ mod region_latency_tests {
         app.handle_action(Action::NextDetailTab);
         assert_eq!(app.iam_state.role_tab, RoleTab::LastAccessed);
 
-        app.handle_action(Action::NextDetailTab);
-        assert_eq!(app.iam_state.role_tab, RoleTab::RevokeSessions);
-
+        // Revoke sessions, a write in the console, is not a tab.
         app.handle_action(Action::NextDetailTab);
         assert_eq!(
             app.iam_state.role_tab,
@@ -15324,11 +15140,6 @@ mod lambda_version_tab_tests {
 
         // TrustRelationships tab should not allow preferences
         app.iam_state.role_tab = RoleTab::TrustRelationships;
-        app.handle_action(Action::OpenColumnSelector);
-        assert_eq!(app.mode, Mode::Normal);
-
-        // RevokeSessions tab should not allow preferences
-        app.iam_state.role_tab = RoleTab::RevokeSessions;
         app.handle_action(Action::OpenColumnSelector);
         assert_eq!(app.mode, Mode::Normal);
 

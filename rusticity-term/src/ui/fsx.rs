@@ -627,6 +627,7 @@ fn render_tags_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Rect)
             mode: app.mode,
             row_scroll: &app.row_scroll,
             loading: false,
+            read: None,
         },
     );
 }

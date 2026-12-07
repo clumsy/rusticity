@@ -105,10 +105,21 @@ fn kind(app: &App) -> Option<Kind> {
         {
             Kind::EfsPolicy
         }
-        Service::IamRoles if app.view_mode == ViewMode::PolicyView => Kind::IamPolicyDocument,
+        // Each IAM document pane renders only once its read is in.
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups
+            if app.view_mode == ViewMode::PolicyView
+                && crate::iam::page::active(app)
+                && crate::iam::page::policy_status(app).0.is_ready() =>
+        {
+            Kind::IamPolicyDocument
+        }
         Service::IamRoles
             if app.iam_state.current_role.is_some()
-                && app.iam_state.role_tab == crate::ui::iam::RoleTab::TrustRelationships =>
+                && app.view_mode != ViewMode::PolicyView
+                && app.iam_state.role_tab == crate::ui::iam::RoleTab::TrustRelationships
+                && crate::iam::page::part(app, crate::iam::page::Part::Trust)
+                    .0
+                    .is_ready() =>
         {
             Kind::IamTrustPolicy
         }
@@ -199,8 +210,8 @@ fn identity(app: &App, kind: Kind) -> String {
             .unwrap_or_default(),
         Kind::IamTrustPolicy => app.iam_state.current_role.clone().unwrap_or_default(),
         Kind::IamPolicyDocument => format!(
-            "{}:{}",
-            app.iam_state.current_role.clone().unwrap_or_default(),
+            "{:?}:{}",
+            app.iam_state.policy_source,
             app.iam_state.policy_document.len()
         ),
         Kind::CfnTemplate => app.cfn_state.current_stack.clone().unwrap_or_default(),

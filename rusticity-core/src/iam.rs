@@ -104,6 +104,8 @@ where
         .await
 }
 
+pub mod page;
+
 pub struct IamClient {
     config: AwsConfig,
 }
@@ -147,51 +149,6 @@ impl IamClient {
             .collect::<Result<Vec<_>, _>>()
             .await
             .map_err(|e| format!("Failed to list groups: {}", e))
-    }
-
-    pub async fn list_attached_role_policies(
-        &self,
-        role_name: &str,
-    ) -> Result<Vec<aws_sdk_iam::types::AttachedPolicy>, String> {
-        let client = self.config.iam_client();
-
-        let response = client
-            .list_attached_role_policies()
-            .role_name(role_name)
-            .send()
-            .await
-            .map_err(|e| format!("Failed to list attached role policies: {}", e))?;
-
-        Ok(response.attached_policies.unwrap_or_default())
-    }
-
-    pub async fn list_attached_group_policies(
-        &self,
-        group_name: &str,
-    ) -> Result<Vec<aws_sdk_iam::types::AttachedPolicy>, String> {
-        let client = self.config.iam_client();
-
-        let response = client
-            .list_attached_group_policies()
-            .group_name(group_name)
-            .send()
-            .await
-            .map_err(|e| format!("Failed to list attached group policies: {}", e))?;
-
-        Ok(response.attached_policies.unwrap_or_default())
-    }
-
-    pub async fn list_role_policies(&self, role_name: &str) -> Result<Vec<String>, String> {
-        let client = self.config.iam_client();
-
-        let response = client
-            .list_role_policies()
-            .role_name(role_name)
-            .send()
-            .await
-            .map_err(|e| format!("Failed to list role policies: {}", e))?;
-
-        Ok(response.policy_names)
     }
 
     /// What each user signs in with, in order (see `UserCredentials`).
@@ -259,35 +216,6 @@ impl IamClient {
         .await
     }
 
-    pub async fn get_group_users(
-        &self,
-        group_name: &str,
-    ) -> Result<Vec<aws_sdk_iam::types::User>, String> {
-        let client = self.config.iam_client();
-
-        let response = client
-            .get_group()
-            .group_name(group_name)
-            .send()
-            .await
-            .map_err(|e| format!("Failed to get group users: {}", e))?;
-
-        Ok(response.users)
-    }
-
-    pub async fn list_group_policies(&self, group_name: &str) -> Result<Vec<String>, String> {
-        let client = self.config.iam_client();
-
-        let response = client
-            .list_group_policies()
-            .group_name(group_name)
-            .send()
-            .await
-            .map_err(|e| format!("Failed to list group policies: {}", e))?;
-
-        Ok(response.policy_names)
-    }
-
     pub async fn get_role_policy(
         &self,
         role_name: &str,
@@ -301,7 +229,7 @@ impl IamClient {
             .policy_name(policy_name)
             .send()
             .await
-            .map_err(|e| format!("Failed to get role policy: {}", e))?;
+            .map_err(sdk_error)?;
 
         let policy_document = response.policy_document();
 
@@ -326,7 +254,7 @@ impl IamClient {
             .policy_arn(policy_arn)
             .send()
             .await
-            .map_err(|e| format!("Failed to get policy: {}", e))?;
+            .map_err(sdk_error)?;
 
         let default_version = policy_response
             .policy()
@@ -340,7 +268,7 @@ impl IamClient {
             .version_id(default_version)
             .send()
             .await
-            .map_err(|e| format!("Failed to get policy version: {}", e))?;
+            .map_err(sdk_error)?;
 
         let policy_document = version_response
             .policy_version()
@@ -367,7 +295,7 @@ impl IamClient {
             .role_name(role_name)
             .send()
             .await
-            .map_err(|e| format!("Failed to get role: {}", e))?;
+            .map_err(sdk_error)?;
 
         let assume_role_policy = response
             .role()
@@ -394,7 +322,7 @@ impl IamClient {
             .role_name(role_name)
             .send()
             .await
-            .map_err(|e| format!("Failed to list role tags: {}", e))?;
+            .map_err(sdk_error)?;
 
         Ok(response
             .tags()
@@ -411,7 +339,7 @@ impl IamClient {
             .user_name(user_name)
             .send()
             .await
-            .map_err(|e| format!("Failed to list user tags: {}", e))?;
+            .map_err(sdk_error)?;
 
         Ok(response
             .tags()

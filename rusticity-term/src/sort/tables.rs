@@ -274,6 +274,26 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::iam::policies_default_sort(),
             )
         }
+        Service::IamUsers if crate::ui::iam::shows_memberships(app) => {
+            let all = crate::ui::iam::MEMBERSHIP_COLUMNS;
+            Described::choice(
+                columns(all, all, Some),
+                all,
+                app.iam_state.memberships_sort,
+                crate::ui::iam::memberships_default_sort(),
+            )
+        }
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups
+            if crate::ui::iam::shows_last_accessed(app) =>
+        {
+            let all = crate::ui::iam::LAST_ACCESSED_COLUMNS;
+            Described::choice(
+                columns(all, all, Some),
+                all,
+                app.iam_state.last_accessed_sort,
+                crate::ui::iam::last_accessed_default_sort(),
+            )
+        }
         Service::IamUsers if app.iam_state.user_tab == crate::ui::iam::UserTab::Tags => {
             let all = &crate::tags::COLUMN_NAMES;
             Described::order(
@@ -514,16 +534,30 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             toggle_choice(&mut app.iam_state.policies_sort);
             app.iam_state.policies.reset();
         }
-        Service::IamUsers if app.iam_state.current_user.is_some() => {
-            // Tags: the only other user table `describe` sorts.
+        Service::IamUsers if crate::ui::iam::shows_memberships(app) => {
+            toggle_choice(&mut app.iam_state.memberships_sort);
+            app.iam_state.user_group_memberships.reset();
+        }
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups
+            if crate::ui::iam::shows_last_accessed(app) =>
+        {
+            toggle_choice(&mut app.iam_state.last_accessed_sort);
+            app.iam_state.last_accessed_services.reset();
+        }
+        Service::IamUsers
+            if app.iam_state.current_user.is_some()
+                && app.iam_state.user_tab == crate::ui::iam::UserTab::Tags =>
+        {
             toggle_order(
                 &mut app.iam_state.user_tags_sort,
                 crate::tags::default_sort(),
             );
             app.iam_state.user_tags.reset();
         }
-        Service::IamRoles if app.iam_state.current_role.is_some() => {
-            // Tags: the only other role table `describe` sorts.
+        Service::IamRoles
+            if app.iam_state.current_role.is_some()
+                && app.iam_state.role_tab == crate::ui::iam::RoleTab::Tags =>
+        {
             toggle_order(
                 &mut app.iam_state.role_tags_sort,
                 crate::tags::default_sort(),

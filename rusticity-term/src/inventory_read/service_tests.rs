@@ -374,7 +374,7 @@ inventory_contract!(
     entered: |app: &App| app.iam_state.current_user.is_some(),
     loading_label: "Loading IAM users",
     empty: "No users in this account.",
-    detail_refresh: false,
+    detail_refresh: true,
 );
 
 inventory_contract!(
@@ -390,7 +390,7 @@ inventory_contract!(
     entered: |app: &App| app.iam_state.current_role.is_some(),
     loading_label: "Loading IAM roles",
     empty: "No roles in this account.",
-    detail_refresh: false,
+    detail_refresh: true,
 );
 
 inventory_contract!(
@@ -406,5 +406,5 @@ inventory_contract!(
     entered: |app: &App| app.iam_state.current_group.is_some(),
     loading_label: "Loading IAM user groups",
     empty: "No user groups in this account.",
-    detail_refresh: false,
+    detail_refresh: true,
 );

@@ -148,6 +148,9 @@ pub struct TagsConfig<'a, T> {
     /// Keeps the tags on screen while the selection moves among them.
     pub row_scroll: &'a crate::ui::table::RowScroll,
     pub loading: bool,
+    /// The read of the tags and why it failed, when the caller tracks one:
+    /// until it is ready its state shows in place of the rows.
+    pub(crate) read: Option<(crate::async_read::ReadStatus, Option<&'a str>)>,
 }
 
 pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) {
@@ -188,24 +191,37 @@ pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) 
         TagSort::Key => "Key",
         TagSort::Value => "Value",
     };
-    render_table(
-        frame,
-        TableConfig {
-            items: view.items,
-            selected_index: view.selected_index,
-            expanded_index: view.expanded_index,
-            columns: &config.columns,
-            sort_column,
-            sort_direction: config.direction,
-            title: format_title(&format!("Tags ({})", view.total_items)),
-            area: chunks[1],
-            get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
-            column_scroll: None,
-            matches: crate::ui::table::Matches::text(&config.table.filter),
-            row_scroll: config.row_scroll,
-            is_active: config.mode == Mode::Normal,
-        },
-    );
+    let table = TableConfig {
+        items: view.items,
+        selected_index: view.selected_index,
+        expanded_index: view.expanded_index,
+        columns: &config.columns,
+        sort_column,
+        sort_direction: config.direction,
+        title: format_title(&format!("Tags ({})", view.total_items)),
+        area: chunks[1],
+        get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
+        column_scroll: None,
+        matches: crate::ui::table::Matches::text(&config.table.filter),
+        row_scroll: config.row_scroll,
+        is_active: config.mode == Mode::Normal,
+    };
+    match config.read {
+        Some((status, error)) => {
+            crate::ui::loading::render_table(
+                frame,
+                table,
+                status,
+                "tags",
+                error,
+                crate::ui::loading::EmptyState {
+                    no_items: "No tags.",
+                    has_unfiltered_items: !config.items.is_empty(),
+                },
+            );
+        }
+        None => render_table(frame, table),
+    }
 }
 
 pub fn fixed_columns() -> Vec<PreferenceColumn> {
@@ -487,6 +503,7 @@ mod tests {
                             mode: Mode::Normal,
                             row_scroll: &Default::default(),
                             loading: false,
+                            read: None,
                         },
                     )
                 })
@@ -533,6 +550,7 @@ mod tests {
                         mode: Mode::Normal,
                         row_scroll: &Default::default(),
                         loading: false,
+                        read: None,
                     },
                 )
             })

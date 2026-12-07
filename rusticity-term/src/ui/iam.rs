@@ -3,22 +3,21 @@ use crate::common::{
     filter_by_field, format_duration_seconds, render_pagination_text, CyclicEnum, InputFocus,
     SortDirection,
 };
+use crate::iam::page::Part;
 use crate::iam::{
     GroupColumn, GroupUser, GroupUserColumn, IamGroup, IamRole, IamUser, LastAccessedService,
-    Policy, PolicyColumn, RoleColumn, RoleTag, UserColumn, UserGroup, UserTag,
+    LastAccessedServiceColumn, Policy, PolicyColumn, RoleColumn, RoleTag, UserColumn, UserGroup,
+    UserGroupColumn, UserTag,
 };
 use crate::keymap::Mode;
 use crate::table::TableState;
 use crate::tags::{self, TagsConfig};
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
-use crate::ui::table::{
-    expanded_from_columns, plain_expanded_content, render_table, Column, TableConfig,
-};
+use crate::ui::table::{expanded_from_columns, plain_expanded_content, Column, TableConfig};
 use crate::ui::{
     block_height_for, calculate_dynamic_height, format_title, labeled_field,
-    render_fields_with_dynamic_columns, render_json_highlighted, render_last_accessed_section,
-    render_permissions_section, render_search_filter, render_summary, render_tabs,
-    render_tags_section, titled_block, vertical,
+    render_fields_with_dynamic_columns, render_last_accessed_section, render_permissions_section,
+    render_search_filter, render_summary, render_tabs, render_tags_section, titled_block, vertical,
 };
 use ratatui::{prelude::*, widgets::*};
 
@@ -68,13 +67,14 @@ impl UserTab {
     }
 }
 
+/// The tabs of a role page. Revoke sessions, a write in the console, is not
+/// one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RoleTab {
     Permissions,
     TrustRelationships,
     Tags,
     LastAccessed,
-    RevokeSessions,
 }
 
 impl CyclicEnum for RoleTab {
@@ -83,7 +83,6 @@ impl CyclicEnum for RoleTab {
         Self::TrustRelationships,
         Self::Tags,
         Self::LastAccessed,
-        Self::RevokeSessions,
     ];
 }
 
@@ -94,7 +93,6 @@ impl RoleTab {
             RoleTab::TrustRelationships => "Trust relationships",
             RoleTab::Tags => "Tags",
             RoleTab::LastAccessed => "Last Accessed",
-            RoleTab::RevokeSessions => "Revoke sessions",
         }
     }
 }
@@ -160,6 +158,18 @@ pub struct State {
     pub role_tags_sort: crate::sort::SortOrder,
     /// The Tags of an entered user, Key ascending until chosen.
     pub user_tags_sort: crate::sort::SortOrder,
+    /// The Groups tab of an entered user; see `crate::sort::Choice`.
+    pub memberships_sort: crate::sort::Choice,
+    /// The Last accessed (Access Advisor) tab; see `crate::sort::Choice`.
+    pub last_accessed_sort: crate::sort::Choice,
+    /// The read of the entered user, role or group page; see
+    /// `crate::iam::page`.
+    pub(crate) page: Option<crate::elb::DetailRead<crate::iam::page::Tabs>>,
+    /// The Access Advisor read of the entered page, for Last accessed.
+    pub(crate) access: Option<crate::elb::DetailRead<Vec<LastAccessedService>>>,
+    /// The document read of the policy opened from Permissions, and where.
+    pub(crate) policy: Option<crate::elb::DetailRead<String>>,
+    pub(crate) policy_source: Option<rusticity_core::iam::page::PolicySource>,
     pub users: TableState<IamUser>,
     pub current_user: Option<String>,
     pub user_tab: UserTab,
@@ -188,9 +198,8 @@ pub struct State {
     pub last_accessed_filter: String,
     pub last_accessed_history_filter: AccessHistoryFilter,
     pub last_accessed_input_focus: InputFocus,
-    pub revoke_sessions_scroll: usize,
-    /// The tab-owned list reads; an entered user, role or group keeps its
-    /// existing loaders.
+    /// The tab-owned list reads; an entered user, role or group reads its
+    /// page instead (`page`).
     pub(crate) users_inventory: crate::inventory_read::OwnedInventory<IamUser>,
     pub(crate) roles_inventory: crate::inventory_read::OwnedInventory<IamRole>,
     pub(crate) groups_inventory: crate::inventory_read::OwnedInventory<IamGroup>,
@@ -212,6 +221,12 @@ impl State {
             policies_sort: Default::default(),
             role_tags_sort: crate::tags::default_sort(),
             user_tags_sort: crate::tags::default_sort(),
+            memberships_sort: Default::default(),
+            last_accessed_sort: Default::default(),
+            page: None,
+            access: None,
+            policy: None,
+            policy_source: None,
             users: TableState::new(),
             current_user: None,
             user_tab: UserTab::Permissions,
@@ -240,19 +255,40 @@ impl State {
             last_accessed_filter: String::new(),
             last_accessed_history_filter: AccessHistoryFilter::NoFilter,
             last_accessed_input_focus: InputFocus::Filter,
-            revoke_sessions_scroll: 0,
             users_inventory: Default::default(),
             roles_inventory: Default::default(),
             groups_inventory: Default::default(),
         }
     }
 
-    /// The status of the list of `service`, one of the three IAM lists.
+    /// The status of the level on screen: the policy document opened from a
+    /// page, else the entered page (still loading while its Access Advisor
+    /// read runs), else the list of `service`, one of the three IAM lists.
     pub(crate) fn load_status(
         &self,
         service: crate::app::Service,
     ) -> crate::async_read::ReadStatus {
         use crate::app::Service;
+        use crate::async_read::ReadStatus;
+        let entered = match service {
+            Service::IamUsers => self.current_user.is_some(),
+            Service::IamRoles => self.current_role.is_some(),
+            Service::IamUserGroups => self.current_group.is_some(),
+            _ => false,
+        };
+        if entered {
+            if let Some(policy) = &self.policy {
+                return policy.status();
+            }
+            let page = self
+                .page
+                .as_ref()
+                .map_or(ReadStatus::Idle, |read| read.status());
+            return match self.access.as_ref().map(|read| read.status()) {
+                Some(access @ ReadStatus::Loading { .. }) if page.is_ready() => access,
+                _ => page,
+            };
+        }
         match service {
             Service::IamUsers => self.users_inventory.status(&self.users),
             Service::IamRoles => self.roles_inventory.status(&self.roles),
@@ -265,10 +301,12 @@ impl State {
 pub fn render_users(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
-    if app.iam_state.current_user.is_some() {
-        render_user_detail(frame, app, area);
-    } else {
+    if app.iam_state.current_user.is_none() {
         render_user_list(frame, app, area);
+    } else if app.view_mode == ViewMode::PolicyView {
+        render_policy_view(frame, app, area);
+    } else {
+        render_user_detail(frame, app, area);
     }
 }
 
@@ -354,22 +392,24 @@ pub fn render_user_list(frame: &mut Frame, app: &App, area: Rect) {
 pub fn render_roles(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
-    if app.view_mode == ViewMode::PolicyView {
-        render_policy_view(frame, app, area);
-    } else if app.iam_state.current_role.is_some() {
-        render_role_detail(frame, app, area);
-    } else {
+    if app.iam_state.current_role.is_none() {
         render_role_list(frame, app, area);
+    } else if app.view_mode == ViewMode::PolicyView {
+        render_policy_view(frame, app, area);
+    } else {
+        render_role_detail(frame, app, area);
     }
 }
 
 pub fn render_user_groups(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
-    if app.iam_state.current_group.is_some() {
-        render_group_detail(frame, app, area);
-    } else {
+    if app.iam_state.current_group.is_none() {
         render_group_list(frame, app, area);
+    } else if app.view_mode == ViewMode::PolicyView {
+        render_policy_view(frame, app, area);
+    } else {
+        render_group_detail(frame, app, area);
     }
 }
 
@@ -406,13 +446,7 @@ pub fn render_group_detail(frame: &mut Frame, app: &App, area: Rect) {
                 &[
                     ("User group name: ", group.group_name.clone()),
                     ("Creation time: ", group.creation_time.clone()),
-                    (
-                        "ARN: ",
-                        format!(
-                            "arn:aws:iam::{}:group/{}",
-                            app.aws.config.account_id, group.group_name
-                        ),
-                    ),
+                    ("ARN: ", group.arn.clone()),
                 ],
             );
         }
@@ -521,7 +555,37 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    render_page_table(
+        frame,
+        app,
+        config,
+        Part::Users,
+        "No users in this group.",
+        !app.iam_state.group_users.items.is_empty(),
+    );
+}
+
+/// A table of the entered page: its tab read owns the rows.
+fn render_page_table<T>(
+    frame: &mut Frame,
+    app: &App,
+    config: TableConfig<T>,
+    part: Part,
+    no_items: &str,
+    has_unfiltered_items: bool,
+) {
+    let (status, error) = crate::iam::page::part(app, part);
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        status,
+        "rows",
+        error,
+        crate::ui::loading::EmptyState {
+            no_items,
+            has_unfiltered_items,
+        },
+    );
 }
 
 pub fn render_group_access_advisor_tab(frame: &mut Frame, app: &App, area: Rect) {
@@ -780,49 +844,23 @@ pub fn render_role_detail(frame: &mut Frame, app: &App, area: Rect) {
             );
         }
         RoleTab::TrustRelationships => {
-            crate::text_viewer::render(
-                frame,
-                app,
-                chunks[2],
-                &app.iam_state.trust_policy_document,
-                app.iam_state.trust_policy_scroll,
-                "Trust Policy",
-                true,
-                crate::ui::Highlight::Json,
-            );
+            // GetRole owns the document: nothing shows until it is read.
+            let (status, error) = crate::iam::page::part(app, Part::Trust);
+            if !crate::ui::loading::render(frame, chunks[2], status, "trust policy", error) {
+                crate::text_viewer::render(
+                    frame,
+                    app,
+                    chunks[2],
+                    &app.iam_state.trust_policy_document,
+                    app.iam_state.trust_policy_scroll,
+                    "Trust Policy",
+                    true,
+                    crate::ui::Highlight::Json,
+                );
+            }
         }
         RoleTab::Tags => {
             render_tags_section(frame, chunks[2], |f, area| render_tags_table(f, app, area));
-        }
-        RoleTab::RevokeSessions => {
-            let example_policy = r#"{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Deny",
-            "Action": [
-                "*"
-            ],
-            "Resource": [
-                "*"
-            ],
-            "Condition": {
-                "DateLessThan": {
-                    "aws:TokenIssueTime": "[policy creation time]"
-                }
-            }
-        }
-    ]
-}"#;
-
-            render_json_highlighted(
-                frame,
-                chunks[2],
-                example_policy,
-                app.iam_state.revoke_sessions_scroll,
-                " Example Policy ",
-                true,
-            );
         }
         RoleTab::LastAccessed => {
             render_last_accessed_section(
@@ -925,6 +963,11 @@ pub fn render_permissions_tab(frame: &mut Frame, app: &App, area: Rect) {
 pub fn render_policy_view(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
+    // The document read owns the pane: nothing older shows while it reads.
+    let (status, error) = crate::iam::page::policy_status(app);
+    if crate::ui::loading::render(frame, area, status, "policy", error) {
+        return;
+    }
     crate::text_viewer::render(
         frame,
         app,
@@ -1020,7 +1063,14 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    render_page_table(
+        frame,
+        app,
+        config,
+        Part::Permissions,
+        "No permissions policies.",
+        !app.iam_state.policies.items.is_empty(),
+    );
 
     // Render dropdown for policy type when focused (after table so it appears on top)
     if app.mode == Mode::FilterInput && app.iam_state.policy_input_focus == POLICY_TYPE_DROPDOWN {
@@ -1059,6 +1109,7 @@ pub fn render_tags_table(frame: &mut Frame, app: &App, area: Rect) {
             mode: app.mode,
             row_scroll: &app.row_scroll,
             loading: false,
+            read: Some(crate::iam::page::part(app, Part::Tags)),
         },
     );
 }
@@ -1077,21 +1128,7 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     let page_size = app.iam_state.user_group_memberships.page_size.value();
-    let filtered_groups: Vec<_> = app
-        .iam_state
-        .user_group_memberships
-        .items
-        .iter()
-        .filter(|g| {
-            if app.iam_state.user_group_memberships.filter.is_empty() {
-                true
-            } else {
-                g.group_name
-                    .to_lowercase()
-                    .contains(&app.iam_state.user_group_memberships.filter.to_lowercase())
-            }
-        })
-        .collect();
+    let filtered_groups = filtered_memberships(app);
 
     let filtered_count = filtered_groups.len();
     let total_pages = filtered_count.div_ceil(page_size);
@@ -1119,11 +1156,11 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         .take(page_size)
         .collect();
 
-    use crate::iam::UserGroupColumn;
-    let columns: Vec<Box<dyn Column<UserGroup>>> = vec![
-        Box::new(UserGroupColumn::GroupName),
-        Box::new(UserGroupColumn::AttachedPolicies),
-    ];
+    let columns: Vec<Box<dyn Column<UserGroup>>> = UserGroupColumn::ALL
+        .into_iter()
+        .map(|column| Box::new(column) as Box<dyn Column<UserGroup>>)
+        .collect();
+    let (sort_column, sort_direction) = membership_sort_header(app);
 
     let expanded_index = app
         .iam_state
@@ -1142,8 +1179,8 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         selected_index: app.iam_state.user_group_memberships.selected - scroll_offset,
         expanded_index,
         columns: &columns,
-        sort_column: "",
-        sort_direction: SortDirection::Asc,
+        sort_column: &sort_column,
+        sort_direction,
         title: format_title(&format!(
             "User groups membership ({})",
             app.iam_state.user_group_memberships.items.len()
@@ -1161,7 +1198,14 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    render_page_table(
+        frame,
+        app,
+        config,
+        Part::Groups,
+        "This user is not in any group.",
+        !app.iam_state.user_group_memberships.items.is_empty(),
+    );
 }
 
 pub fn render_user_last_accessed_tab(frame: &mut Frame, app: &App, area: Rect) {
@@ -1186,6 +1230,7 @@ pub fn render_user_tags_table(frame: &mut Frame, app: &App, area: Rect) {
             mode: app.mode,
             row_scroll: &app.row_scroll,
             loading: false,
+            read: Some(crate::iam::page::part(app, Part::Tags)),
         },
     );
 }
@@ -1199,33 +1244,8 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
         area,
     );
 
-    // Filter services
     let page_size = app.iam_state.last_accessed_services.page_size.value();
-    let filtered_services: Vec<_> = app
-        .iam_state
-        .last_accessed_services
-        .items
-        .iter()
-        .filter(|s| {
-            let matches_filter = if app.iam_state.last_accessed_filter.is_empty() {
-                true
-            } else {
-                s.service
-                    .to_lowercase()
-                    .contains(&app.iam_state.last_accessed_filter.to_lowercase())
-            };
-            let matches_history = match app.iam_state.last_accessed_history_filter {
-                AccessHistoryFilter::NoFilter => true,
-                AccessHistoryFilter::ServicesAccessed => {
-                    !s.last_accessed.is_empty() && s.last_accessed != "Not accessed"
-                }
-                AccessHistoryFilter::ServicesNotAccessed => {
-                    s.last_accessed.is_empty() || s.last_accessed == "Not accessed"
-                }
-            };
-            matches_filter && matches_history
-        })
-        .collect();
+    let filtered_services = filtered_last_accessed(app);
 
     let filtered_count = filtered_services.len();
     let total_pages = filtered_count.div_ceil(page_size);
@@ -1267,12 +1287,11 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
         .take(page_size)
         .collect();
 
-    use crate::iam::LastAccessedServiceColumn;
-    let columns: Vec<Box<dyn Column<LastAccessedService>>> = vec![
-        Box::new(LastAccessedServiceColumn::Service),
-        Box::new(LastAccessedServiceColumn::PoliciesGranting),
-        Box::new(LastAccessedServiceColumn::LastAccessed),
-    ];
+    let columns: Vec<Box<dyn Column<LastAccessedService>>> = LastAccessedServiceColumn::ALL
+        .into_iter()
+        .map(|column| Box::new(column) as Box<dyn Column<LastAccessedService>>)
+        .collect();
+    let (sort_column, sort_direction) = last_accessed_sort_header(app);
 
     let expanded_index = app
         .iam_state
@@ -1295,8 +1314,8 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
             .saturating_sub(scroll_offset),
         expanded_index,
         columns: &columns,
-        sort_column: "Last accessed",
-        sort_direction: SortDirection::Desc,
+        sort_column: &sort_column,
+        sort_direction,
         title: format_title(&format!(
             "Allowed services ({})",
             app.iam_state.last_accessed_services.items.len()
@@ -1314,7 +1333,14 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
         })),
     };
 
-    render_table(frame, config);
+    render_page_table(
+        frame,
+        app,
+        config,
+        Part::LastAccessed,
+        "No services are allowed.",
+        !app.iam_state.last_accessed_services.items.is_empty(),
+    );
 
     // Render dropdown for history filter when focused (after table so it appears on top)
     if app.mode == Mode::FilterInput && app.iam_state.last_accessed_input_focus == HISTORY_FILTER {
@@ -1497,31 +1523,118 @@ fn group_user_sort_header(app: &App) -> (String, SortDirection) {
         })
 }
 
+/// The columns of the Groups tab of a user, all shown.
+pub const MEMBERSHIP_COLUMNS: &[crate::common::ColumnId] = &["Group name", "Attached policies"];
+
+/// The columns of the Last accessed (Access Advisor) tab, all shown.
+pub const LAST_ACCESSED_COLUMNS: &[crate::common::ColumnId] =
+    &["Service", "Policies granting permissions", "Last accessed"];
+
+/// The order until a column is chosen in Sort by.
+pub fn memberships_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new("Group name", SortDirection::Asc)
+}
+
+/// The order until a column is chosen in Sort by: the latest use first.
+pub fn last_accessed_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new("Last accessed", SortDirection::Desc)
+}
+
+/// The entered user shows its Groups tab.
+pub fn shows_memberships(app: &App) -> bool {
+    app.current_service == crate::app::Service::IamUsers
+        && app.iam_state.current_user.is_some()
+        && app.iam_state.user_tab == UserTab::Groups
+}
+
+/// The entered user, role or group shows its Last accessed (Access
+/// Advisor) tab.
+pub fn shows_last_accessed(app: &App) -> bool {
+    use crate::app::Service;
+    let state = &app.iam_state;
+    match app.current_service {
+        Service::IamUsers => {
+            state.current_user.is_some() && state.user_tab == UserTab::LastAccessed
+        }
+        Service::IamRoles => {
+            state.current_role.is_some() && state.role_tab == RoleTab::LastAccessed
+        }
+        Service::IamUserGroups => {
+            state.current_group.is_some() && state.group_tab == GroupTab::AccessAdvisor
+        }
+        _ => false,
+    }
+}
+
+/// The Groups tab rows of the entered user, in the order chosen in
+/// Preferences.
+pub fn filtered_memberships(app: &App) -> Vec<&UserGroup> {
+    let order = app
+        .iam_state
+        .memberships_sort
+        .order(memberships_default_sort(), MEMBERSHIP_COLUMNS);
+    let table = &app.iam_state.user_group_memberships;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_field(items, &table.filter, |g| &g.group_name);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(UserGroupColumn::from_name(id), row)
+        });
+        rows
+    })
+}
+
+/// A service unused in the tracking period has no date: it sorts last.
+fn accessed(service: &LastAccessedService) -> bool {
+    service.last_accessed != crate::iam::rows::NOT_ACCESSED
+}
+
+/// The Last accessed rows of the entered page: the service filter and the
+/// access history dropdown, in the order chosen in Preferences.
 pub fn filtered_last_accessed(app: &App) -> Vec<&LastAccessedService> {
-    app.iam_state
-        .last_accessed_services
-        .items
-        .iter()
-        .filter(|s| {
-            let matches_filter = if app.iam_state.last_accessed_filter.is_empty() {
-                true
-            } else {
-                s.service
-                    .to_lowercase()
-                    .contains(&app.iam_state.last_accessed_filter.to_lowercase())
-            };
-            let matches_history = match app.iam_state.last_accessed_history_filter {
+    let state = &app.iam_state;
+    let order = state
+        .last_accessed_sort
+        .order(last_accessed_default_sort(), LAST_ACCESSED_COLUMNS);
+    let history = state.last_accessed_history_filter;
+    let filter = &state.last_accessed_filter;
+    let table = &state.last_accessed_services;
+    let key = crate::table::order_key((filter, history as u8, order));
+    table.ordered(key, |items| {
+        let mut rows: Vec<&LastAccessedService> = filter_by_field(items, filter, |s| &s.service)
+            .into_iter()
+            .filter(|s| match history {
                 AccessHistoryFilter::NoFilter => true,
-                AccessHistoryFilter::ServicesAccessed => {
-                    !s.last_accessed.is_empty() && s.last_accessed != "Not accessed"
-                }
-                AccessHistoryFilter::ServicesNotAccessed => {
-                    s.last_accessed.is_empty() || s.last_accessed == "Not accessed"
-                }
-            };
-            matches_filter && matches_history
+                AccessHistoryFilter::ServicesAccessed => accessed(s),
+                AccessHistoryFilter::ServicesNotAccessed => !accessed(s),
+            })
+            .collect();
+        crate::sort::apply(&mut rows, order, |row, id| {
+            let column = LastAccessedServiceColumn::from_name(id);
+            if matches!(column, Some(LastAccessedServiceColumn::LastAccessed)) && !accessed(row) {
+                return String::new();
+            }
+            crate::sort::cell(column, row)
+        });
+        rows
+    })
+}
+
+/// Header of the order in effect: the chosen column, else the table default.
+fn membership_sort_header(app: &App) -> (String, SortDirection) {
+    app.iam_state
+        .memberships_sort
+        .header(memberships_default_sort(), MEMBERSHIP_COLUMNS, |id| {
+            crate::sort::name::<UserGroup, _>(UserGroupColumn::from_name(id))
         })
-        .collect()
+}
+
+/// Header of the order in effect: the chosen column, else the table default.
+fn last_accessed_sort_header(app: &App) -> (String, SortDirection) {
+    app.iam_state.last_accessed_sort.header(
+        last_accessed_default_sort(),
+        LAST_ACCESSED_COLUMNS,
+        |id| crate::sort::name::<LastAccessedService, _>(LastAccessedServiceColumn::from_name(id)),
+    )
 }
 
 /// Read the users in-line (finder or bookmark open); the rows count as read.
@@ -1692,6 +1805,7 @@ pub(crate) async fn fetch_groups(
             users: crate::iam::rows::group_users(read),
             permissions: crate::iam::rows::group_permissions(read),
             creation_time: crate::common::format_optional_timestamp(utc(g.create_date())),
+            arn: g.arn().to_string(),
         })
         .collect())
 }

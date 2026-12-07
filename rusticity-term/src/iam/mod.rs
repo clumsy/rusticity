@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod inventory;
+pub(crate) mod page;
 pub(crate) mod rows;
 
 use crate::common::t;
@@ -170,6 +171,9 @@ pub struct IamGroup {
     pub users: String,
     pub permissions: String,
     pub creation_time: String,
+    /// From ListGroups; the Access Advisor report reads by ARN.
+    #[serde(default)]
+    pub arn: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +186,9 @@ pub struct Policy {
     pub creation_time: String,
     pub edited_time: String,
     pub policy_arn: Option<String>,
+    /// Where Enter reads its document from.
+    #[serde(skip)]
+    pub source: Option<rusticity_core::iam::page::PolicySource>,
 }
 
 #[derive(Debug, Clone)]
@@ -531,11 +538,34 @@ pub enum UserGroupColumn {
     AttachedPolicies,
 }
 
+impl UserGroupColumn {
+    pub const ALL: [UserGroupColumn; 2] = [Self::GroupName, Self::AttachedPolicies];
+
+    /// The column named `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|column| Column::<UserGroup>::name(column) == name)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum LastAccessedServiceColumn {
     Service,
     PoliciesGranting,
     LastAccessed,
+}
+
+impl LastAccessedServiceColumn {
+    pub const ALL: [LastAccessedServiceColumn; 3] =
+        [Self::Service, Self::PoliciesGranting, Self::LastAccessed];
+
+    /// The column named `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|column| Column::<LastAccessedService>::name(column) == name)
+    }
 }
 
 impl<'a> Column<&'a IamUser> for UserColumn {
@@ -862,9 +892,11 @@ impl Column<LastAccessedService> for LastAccessedServiceColumn {
 
     fn width(&self) -> u16 {
         match self {
-            Self::Service => 30,
+            // Service names whole, up to "AWS Systems Manager Incident Manager Contacts".
+            Self::Service => 47,
             Self::PoliciesGranting => 40,
-            Self::LastAccessed => 30,
+            // "Not accessed in the tracking period" whole, with the padding.
+            Self::LastAccessed => 37,
         }
     }
 

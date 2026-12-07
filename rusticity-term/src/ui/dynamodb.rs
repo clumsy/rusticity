@@ -1311,6 +1311,7 @@ fn render_tags_tab(frame: &mut Frame, app: &App, area: Rect) {
             mode: app.mode,
             row_scroll: &app.row_scroll,
             loading: app.dynamodb_state.tags_loading,
+            read: None,
         },
     );
 }

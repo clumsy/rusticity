@@ -9,8 +9,17 @@ use crate::{
 };
 use std::time::Duration;
 
-/// A list read plus one or two reads per row; bounded so a hung read surfaces.
+/// A list read plus the reads of each row, which stop at
+/// `rusticity_core::iam::ROW_READS_TIMEOUT`; bounded so a hung list read
+/// surfaces.
 const TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Role last activity needs one GetRole a role (11 s for 901 roles), so it
+/// is read only while its column is shown; showing it reads the roles again.
+pub(crate) fn reads_role_last_activity(app: &App) -> bool {
+    app.iam_role_visible_column_ids
+        .contains(&crate::iam::RoleColumn::LastActivity.id())
+}
 
 fn scope(app: &App, service: Service) -> ReadScope {
     let list = match service {
@@ -110,6 +119,7 @@ pub async fn poll(app: &mut App) -> bool {
     }
     let scope = scope(app, service);
     let config = app.aws.config.clone();
+    let last_activity = reads_role_last_activity(app);
     let state = &mut app.iam_state;
     let changed = match service {
         Service::IamUsers => {
@@ -120,7 +130,7 @@ pub async fn poll(app: &mut App) -> bool {
                 .await
         }
         Service::IamRoles => {
-            let fetch = move || crate::ui::iam::fetch_roles(config);
+            let fetch = move || crate::ui::iam::fetch_roles(config, last_activity);
             state
                 .roles_inventory
                 .poll(&mut state.roles, &scope, "IAM roles", TIMEOUT, fetch)
@@ -147,3 +157,6 @@ pub async fn poll(app: &mut App) -> bool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

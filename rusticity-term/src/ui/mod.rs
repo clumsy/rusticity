@@ -5296,7 +5296,7 @@ mod tests {
     #[test]
     fn test_iam_users_default_columns() {
         let app = test_app();
-        assert_eq!(app.iam_user_visible_column_ids.len(), 11);
+        assert_eq!(app.iam_user_visible_column_ids.len(), 10);
         assert!(app
             .iam_user_visible_column_ids
             .contains(&"column.iam.user.user_name"));
@@ -5311,14 +5311,19 @@ mod tests {
     #[test]
     fn test_iam_users_all_columns() {
         let app = test_app();
-        assert_eq!(app.iam_user_column_ids.len(), 14);
+        assert_eq!(app.iam_user_column_ids.len(), 12);
         assert!(app
             .iam_user_column_ids
             .contains(&"column.iam.user.creation_time"));
         assert!(app
             .iam_user_column_ids
             .contains(&"column.iam.user.console_access"));
-        assert!(app
+        // Never read, so never shown: the password last change is in the
+        // credential report only (GetLoginProfile has the first password).
+        assert!(!app
+            .iam_user_column_ids
+            .contains(&"column.iam.user.password_age"));
+        assert!(!app
             .iam_user_column_ids
             .contains(&"column.iam.user.signing_certs"));
     }
@@ -5336,7 +5341,6 @@ mod tests {
                 groups: "admins".to_string(),
                 last_activity: "2024-01-01".to_string(),
                 mfa: "Enabled".to_string(),
-                password_age: "30 days".to_string(),
                 console_last_sign_in: "2024-01-01".to_string(),
                 access_key_id: "AKIA...".to_string(),
                 active_key_age: "60 days".to_string(),
@@ -5344,7 +5348,6 @@ mod tests {
                 arn: "arn:aws:iam::123456789012:user/alice".to_string(),
                 creation_time: "2023-01-01".to_string(),
                 console_access: "Enabled".to_string(),
-                signing_certs: "0".to_string(),
             },
             crate::iam::IamUser {
                 user_name: "bob".to_string(),
@@ -5352,7 +5355,6 @@ mod tests {
                 groups: "developers".to_string(),
                 last_activity: "2024-01-02".to_string(),
                 mfa: "Disabled".to_string(),
-                password_age: "45 days".to_string(),
                 console_last_sign_in: "2024-01-02".to_string(),
                 access_key_id: "AKIA...".to_string(),
                 active_key_age: "90 days".to_string(),
@@ -5360,7 +5362,6 @@ mod tests {
                 arn: "arn:aws:iam::123456789012:user/bob".to_string(),
                 creation_time: "2023-02-01".to_string(),
                 console_access: "Enabled".to_string(),
-                signing_certs: "1".to_string(),
             },
         ]
         .into();
@@ -5395,7 +5396,6 @@ mod tests {
                 groups: String::new(),
                 last_activity: "-".to_string(),
                 mfa: "Disabled".to_string(),
-                password_age: "-".to_string(),
                 console_last_sign_in: "-".to_string(),
                 access_key_id: "-".to_string(),
                 active_key_age: "-".to_string(),
@@ -5403,7 +5403,6 @@ mod tests {
                 arn: format!("arn:aws:iam::123456789012:user/user{}", i),
                 creation_time: "2023-01-01".to_string(),
                 console_access: "Disabled".to_string(),
-                signing_certs: "0".to_string(),
             });
         }
 
@@ -5431,7 +5430,6 @@ mod tests {
             groups: "admins,developers".to_string(),
             last_activity: "2024-01-01".to_string(),
             mfa: "Enabled".to_string(),
-            password_age: "30 days".to_string(),
             console_last_sign_in: "2024-01-01 10:00:00".to_string(),
             access_key_id: "AKIAIOSFODNN7EXAMPLE".to_string(),
             active_key_age: "60 days".to_string(),
@@ -5439,7 +5437,6 @@ mod tests {
             arn: "arn:aws:iam::123456789012:user/admin/testuser".to_string(),
             creation_time: "2023-01-01 00:00:00".to_string(),
             console_access: "Enabled".to_string(),
-            signing_certs: "2".to_string(),
         }]
         .into();
 

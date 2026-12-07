@@ -1,0 +1,212 @@
+//! IAM list values from what was read. A failed or timed-out read shows
+//! "Unavailable", never a value; "-" is a value read and absent.
+use super::{IamUser, Policy};
+use crate::common::format_optional_timestamp;
+use chrono::{DateTime, Utc};
+use rusticity_core::iam::{AccessKey, GroupFacts, PolicyFacts, UserCredentials};
+
+pub(crate) const UNAVAILABLE: &str = "Unavailable";
+
+/// What ListUsers returns for one user.
+pub(crate) struct ListedUser {
+    pub name: String,
+    pub path: String,
+    pub arn: String,
+    pub created: Option<DateTime<Utc>>,
+    /// PasswordLastUsed: the last console sign-in, when IAM has one.
+    pub signed_in: Option<DateTime<Utc>>,
+}
+
+/// The users list row of `listed`, with what it signs in with as of `now`.
+pub(crate) fn user(listed: ListedUser, read: &UserCredentials, now: DateTime<Utc>) -> IamUser {
+    let keys = read.access_keys.as_deref().map_err(|_| ());
+    IamUser {
+        user_name: listed.name,
+        path: listed.path,
+        groups: shown(read.groups.as_deref().map_err(|_| ()), |groups| {
+            if groups.is_empty() {
+                "-".into()
+            } else {
+                groups.join(", ")
+            }
+        }),
+        // The last console sign-in or access key use, whichever is later.
+        last_activity: shown(
+            keys.and_then(last_used)
+                .map(|keys_used| listed.signed_in.max(keys_used)),
+            format_optional_timestamp,
+        ),
+        mfa: shown(read.mfa_devices.as_deref().map_err(|_| ()), mfa),
+        console_last_sign_in: format_optional_timestamp(listed.signed_in),
+        access_key_id: shown(keys, key_ids),
+        active_key_age: shown(keys, |keys| active_key_age(keys, now)),
+        access_key_last_used: shown(keys.and_then(last_used), format_optional_timestamp),
+        arn: listed.arn,
+        creation_time: format_optional_timestamp(listed.created),
+        console_access: match read.console_access {
+            Ok(true) => "Enabled".into(),
+            Ok(false) => "Disabled".into(),
+            Err(_) => UNAVAILABLE.into(),
+        },
+    }
+}
+
+fn shown<T>(read: Result<T, ()>, text: impl FnOnce(T) -> String) -> String {
+    read.map(text).unwrap_or_else(|()| UNAVAILABLE.into())
+}
+
+/// The latest use of any of `keys`; unknown when one could not be read.
+fn last_used(keys: &[AccessKey]) -> Result<Option<DateTime<Utc>>, ()> {
+    keys.iter()
+        .try_fold(None, |latest, key| match key.last_used {
+            Ok(used) => Ok(latest.max(used)),
+            Err(_) => Err(()),
+        })
+}
+
+/// The MFA column of the console: each device type, or None.
+fn mfa(serials: &[String]) -> String {
+    let mut kinds: Vec<&str> = Vec::new();
+    for serial in serials {
+        let kind = mfa_type(serial);
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    if kinds.is_empty() {
+        "None".into()
+    } else {
+        kinds.join(", ")
+    }
+}
+
+/// A virtual device or security key is known by its ARN, a hardware TOTP
+/// token by the serial number on it.
+fn mfa_type(serial: &str) -> &str {
+    let Some(resource) = serial
+        .strip_prefix("arn:")
+        .and_then(|arn| arn.splitn(5, ':').nth(4))
+    else {
+        return "Hardware";
+    };
+    match resource.split('/').next().unwrap_or_default() {
+        "mfa" => "Virtual",
+        "u2f" => "Security key",
+        "sms-mfa" => "SMS",
+        other => other,
+    }
+}
+
+/// `Active - AKIA...` for each key, as the console lists them.
+fn key_ids(keys: &[AccessKey]) -> String {
+    if keys.is_empty() {
+        return "-".into();
+    }
+    keys.iter()
+        .map(|key| {
+            let status = if key.active { "Active" } else { "Inactive" };
+            format!("{status} - {}", key.id)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Days since the oldest active key was created.
+fn active_key_age(keys: &[AccessKey], now: DateTime<Utc>) -> String {
+    keys.iter()
+        .filter(|key| key.active)
+        .filter_map(|key| key.created)
+        .min()
+        .map(|created| {
+            let days = (now - created).num_days().max(0);
+            if days == 1 {
+                "1 day".into()
+            } else {
+                format!("{days} days")
+            }
+        })
+        .unwrap_or_else(|| "-".into())
+}
+
+/// The roles list Last activity, from GetRole.
+pub(crate) fn role_last_activity(read: &Result<Option<DateTime<Utc>>, String>) -> String {
+    match read {
+        Ok(used) => format_optional_timestamp(*used),
+        Err(_) => UNAVAILABLE.into(),
+    }
+}
+
+/// The user groups list Users column.
+pub(crate) fn group_users(read: &GroupFacts) -> String {
+    match read.users {
+        Ok(users) => users.to_string(),
+        Err(_) => UNAVAILABLE.into(),
+    }
+}
+
+/// The user groups list Permissions column.
+pub(crate) fn group_permissions(read: &GroupFacts) -> String {
+    match read.permissions {
+        Ok(true) => "Defined".into(),
+        Ok(false) => "Not defined".into(),
+        Err(_) => UNAVAILABLE.into(),
+    }
+}
+
+/// AWS owns the policies of the `aws` account; any other is the customer's.
+pub(crate) fn policy_type(arn: &str) -> &'static str {
+    if arn.split(':').nth(4) == Some("aws") {
+        "AWS managed"
+    } else {
+        "Customer managed"
+    }
+}
+
+/// A managed policy attached directly, as GetPolicy reads it.
+pub(crate) fn managed_policy(name: &str, arn: &str, read: &Result<PolicyFacts, String>) -> Policy {
+    let (description, attached_entities, creation_time, edited_time) = match read {
+        Ok(facts) => (
+            if facts.description.is_empty() {
+                "-".into()
+            } else {
+                facts.description.clone()
+            },
+            facts.attachments.to_string(),
+            format_optional_timestamp(facts.created),
+            format_optional_timestamp(facts.updated),
+        ),
+        Err(_) => (
+            UNAVAILABLE.into(),
+            UNAVAILABLE.into(),
+            UNAVAILABLE.into(),
+            UNAVAILABLE.into(),
+        ),
+    };
+    Policy {
+        policy_name: name.into(),
+        policy_type: policy_type(arn).into(),
+        attached_via: "Direct".into(),
+        attached_entities,
+        description,
+        creation_time,
+        edited_time,
+        policy_arn: Some(arn.into()),
+    }
+}
+
+/// An inline policy: it has no description, attachments or dates.
+pub(crate) fn inline_policy(name: String) -> Policy {
+    Policy {
+        policy_name: name,
+        policy_type: "Inline".into(),
+        attached_via: "Direct".into(),
+        attached_entities: "-".into(),
+        description: "-".into(),
+        creation_time: "-".into(),
+        edited_time: "-".into(),
+        policy_arn: None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

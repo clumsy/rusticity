@@ -1132,7 +1132,6 @@ fn iam_user(name: &str) -> crate::iam::IamUser {
         groups: String::new(),
         last_activity: String::new(),
         mfa: String::new(),
-        password_age: String::new(),
         console_last_sign_in: String::new(),
         access_key_id: String::new(),
         active_key_age: String::new(),
@@ -1140,7 +1139,6 @@ fn iam_user(name: &str) -> crate::iam::IamUser {
         arn: String::new(),
         creation_time: String::new(),
         console_access: String::new(),
-        signing_certs: String::new(),
     }
 }
 

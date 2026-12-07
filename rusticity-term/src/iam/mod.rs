@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod inventory;
+pub(crate) mod rows;
 
 use crate::common::t;
 use crate::common::{format_duration_seconds, ColumnId, UTC_TIMESTAMP_WIDTH};
@@ -138,7 +139,6 @@ pub struct IamUser {
     pub groups: String,
     pub last_activity: String,
     pub mfa: String,
-    pub password_age: String,
     pub console_last_sign_in: String,
     pub access_key_id: String,
     pub active_key_age: String,
@@ -146,7 +146,6 @@ pub struct IamUser {
     pub arn: String,
     pub creation_time: String,
     pub console_access: String,
-    pub signing_certs: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -155,6 +154,7 @@ pub struct IamRole {
     pub role_name: String,
     pub path: String,
     pub trusted_entities: String,
+    /// Empty when not read: it is read only while its column is shown.
     pub last_activity: String,
     pub arn: String,
     pub creation_time: String,
@@ -202,11 +202,11 @@ pub struct UserGroup {
     pub attached_policies: String,
 }
 
+/// A member of a user group, as GetGroup returns it. Its groups and last
+/// activity need more reads a member, so they are not shown.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GroupUser {
     pub user_name: String,
-    pub groups: String,
-    pub last_activity: String,
     pub creation_time: String,
 }
 
@@ -224,7 +224,6 @@ pub enum UserColumn {
     Groups,
     LastActivity,
     Mfa,
-    PasswordAge,
     ConsoleLastSignIn,
     AccessKeyId,
     ActiveKeyAge,
@@ -232,7 +231,6 @@ pub enum UserColumn {
     Arn,
     CreationTime,
     ConsoleAccess,
-    SigningCerts,
 }
 
 impl UserColumn {
@@ -241,7 +239,6 @@ impl UserColumn {
     const ID_GROUPS: &'static str = "column.iam.user.groups";
     const ID_LAST_ACTIVITY: &'static str = "column.iam.user.last_activity";
     const ID_MFA: &'static str = "column.iam.user.mfa";
-    const ID_PASSWORD_AGE: &'static str = "column.iam.user.password_age";
     const ID_CONSOLE_LAST_SIGN_IN: &'static str = "column.iam.user.console_last_sign_in";
     const ID_ACCESS_KEY_ID: &'static str = "column.iam.user.access_key_id";
     const ID_ACTIVE_KEY_AGE: &'static str = "column.iam.user.active_key_age";
@@ -249,7 +246,6 @@ impl UserColumn {
     const ID_ARN: &'static str = "column.iam.user.arn";
     const ID_CREATION_TIME: &'static str = "column.iam.user.creation_time";
     const ID_CONSOLE_ACCESS: &'static str = "column.iam.user.console_access";
-    const ID_SIGNING_CERTS: &'static str = "column.iam.user.signing_certs";
 
     pub const fn id(&self) -> &'static str {
         match self {
@@ -258,7 +254,6 @@ impl UserColumn {
             Self::Groups => Self::ID_GROUPS,
             Self::LastActivity => Self::ID_LAST_ACTIVITY,
             Self::Mfa => Self::ID_MFA,
-            Self::PasswordAge => Self::ID_PASSWORD_AGE,
             Self::ConsoleLastSignIn => Self::ID_CONSOLE_LAST_SIGN_IN,
             Self::AccessKeyId => Self::ID_ACCESS_KEY_ID,
             Self::ActiveKeyAge => Self::ID_ACTIVE_KEY_AGE,
@@ -266,7 +261,6 @@ impl UserColumn {
             Self::Arn => Self::ID_ARN,
             Self::CreationTime => Self::ID_CREATION_TIME,
             Self::ConsoleAccess => Self::ID_CONSOLE_ACCESS,
-            Self::SigningCerts => Self::ID_SIGNING_CERTS,
         }
     }
 
@@ -277,7 +271,6 @@ impl UserColumn {
             Self::Groups => "Groups",
             Self::LastActivity => "Last activity",
             Self::Mfa => "MFA",
-            Self::PasswordAge => "Password age",
             Self::ConsoleLastSignIn => "Console last sign-in",
             Self::AccessKeyId => "Access key ID",
             Self::ActiveKeyAge => "Active key age",
@@ -285,7 +278,6 @@ impl UserColumn {
             Self::Arn => "ARN",
             Self::CreationTime => "Creation time",
             Self::ConsoleAccess => "Console access",
-            Self::SigningCerts => "Signing certificates",
         }
     }
 
@@ -306,7 +298,6 @@ impl UserColumn {
             Self::ID_GROUPS => Some(Self::Groups),
             Self::ID_LAST_ACTIVITY => Some(Self::LastActivity),
             Self::ID_MFA => Some(Self::Mfa),
-            Self::ID_PASSWORD_AGE => Some(Self::PasswordAge),
             Self::ID_CONSOLE_LAST_SIGN_IN => Some(Self::ConsoleLastSignIn),
             Self::ID_ACCESS_KEY_ID => Some(Self::AccessKeyId),
             Self::ID_ACTIVE_KEY_AGE => Some(Self::ActiveKeyAge),
@@ -314,19 +305,17 @@ impl UserColumn {
             Self::ID_ARN => Some(Self::Arn),
             Self::ID_CREATION_TIME => Some(Self::CreationTime),
             Self::ID_CONSOLE_ACCESS => Some(Self::ConsoleAccess),
-            Self::ID_SIGNING_CERTS => Some(Self::SigningCerts),
             _ => None,
         }
     }
 
-    pub fn all() -> [UserColumn; 14] {
+    pub fn all() -> [UserColumn; 12] {
         [
             Self::UserName,
             Self::Path,
             Self::Groups,
             Self::LastActivity,
             Self::Mfa,
-            Self::PasswordAge,
             Self::ConsoleLastSignIn,
             Self::AccessKeyId,
             Self::ActiveKeyAge,
@@ -334,7 +323,6 @@ impl UserColumn {
             Self::Arn,
             Self::CreationTime,
             Self::ConsoleAccess,
-            Self::SigningCerts,
         ]
     }
 
@@ -349,7 +337,6 @@ impl UserColumn {
             Self::Groups.id(),
             Self::LastActivity.id(),
             Self::Mfa.id(),
-            Self::PasswordAge.id(),
             Self::ConsoleLastSignIn.id(),
             Self::AccessKeyId.id(),
             Self::ActiveKeyAge.id(),
@@ -481,8 +468,6 @@ impl RoleColumn {
 #[derive(Debug, Clone, Copy)]
 pub enum GroupUserColumn {
     UserName,
-    Groups,
-    LastActivity,
     CreationTime,
 }
 
@@ -528,7 +513,6 @@ impl<'a> Column<&'a IamUser> for UserColumn {
             Self::Groups => "Groups",
             Self::LastActivity => "Last activity",
             Self::Mfa => "MFA",
-            Self::PasswordAge => "Password age",
             Self::ConsoleLastSignIn => "Console last sign-in",
             Self::AccessKeyId => "Access key ID",
             Self::ActiveKeyAge => "Active key age",
@@ -536,7 +520,6 @@ impl<'a> Column<&'a IamUser> for UserColumn {
             Self::Arn => "ARN",
             Self::CreationTime => "Creation time",
             Self::ConsoleAccess => "Console access",
-            Self::SigningCerts => "Signing certificates",
         }
     }
 
@@ -555,17 +538,15 @@ impl<'a> Column<&'a IamUser> for UserColumn {
             Self::UserName => 20,
             Self::Path => 15,
             Self::Groups => 20,
-            Self::LastActivity => 20,
+            Self::LastActivity => UTC_TIMESTAMP_WIDTH as usize,
             Self::Mfa => 10,
-            Self::PasswordAge => 15,
-            Self::ConsoleLastSignIn => 25,
-            Self::AccessKeyId => 25,
+            Self::ConsoleLastSignIn => UTC_TIMESTAMP_WIDTH as usize,
+            Self::AccessKeyId => 31,
             Self::ActiveKeyAge => 18,
             Self::AccessKeyLastUsed => UTC_TIMESTAMP_WIDTH as usize,
             Self::Arn => 50,
             Self::CreationTime => 30,
             Self::ConsoleAccess => 15,
-            Self::SigningCerts => 15,
         };
         self.name().len().max(custom) as u16
     }
@@ -577,7 +558,6 @@ impl<'a> Column<&'a IamUser> for UserColumn {
             Self::Groups => item.groups.clone(),
             Self::LastActivity => item.last_activity.clone(),
             Self::Mfa => item.mfa.clone(),
-            Self::PasswordAge => item.password_age.clone(),
             Self::ConsoleLastSignIn => item.console_last_sign_in.clone(),
             Self::AccessKeyId => item.access_key_id.clone(),
             Self::ActiveKeyAge => item.active_key_age.clone(),
@@ -585,7 +565,6 @@ impl<'a> Column<&'a IamUser> for UserColumn {
             Self::Arn => item.arn.clone(),
             Self::CreationTime => item.creation_time.clone(),
             Self::ConsoleAccess => item.console_access.clone(),
-            Self::SigningCerts => item.signing_certs.clone(),
         };
         (text, ratatui::style::Style::default())
     }
@@ -671,7 +650,7 @@ impl Column<IamRole> for RoleColumn {
             Self::RoleName => 30,
             Self::Path => 15,
             Self::TrustedEntities => 30,
-            Self::LastActivity => 20,
+            Self::LastActivity => UTC_TIMESTAMP_WIDTH as usize,
             Self::Arn => 50,
             Self::CreationTime => 30,
             Self::Description => 40,
@@ -702,8 +681,6 @@ impl Column<GroupUser> for GroupUserColumn {
     fn name(&self) -> std::borrow::Cow<'_, str> {
         std::borrow::Cow::Borrowed(match self {
             Self::UserName => "User name",
-            Self::Groups => "Groups",
-            Self::LastActivity => "Last activity",
             Self::CreationTime => "Creation time",
         })
     }
@@ -711,8 +688,6 @@ impl Column<GroupUser> for GroupUserColumn {
     fn width(&self) -> u16 {
         let custom = match self {
             Self::UserName => 20,
-            Self::Groups => 20,
-            Self::LastActivity => 20,
             Self::CreationTime => 30,
         };
         self.name().len().max(custom) as u16
@@ -721,8 +696,6 @@ impl Column<GroupUser> for GroupUserColumn {
     fn render(&self, item: &GroupUser) -> (String, ratatui::style::Style) {
         let text = match self {
             Self::UserName => item.user_name.clone(),
-            Self::Groups => item.groups.clone(),
-            Self::LastActivity => item.last_activity.clone(),
             Self::CreationTime => item.creation_time.clone(),
         };
         (text, ratatui::style::Style::default())

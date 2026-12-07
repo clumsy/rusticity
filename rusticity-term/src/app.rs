@@ -4954,108 +4954,59 @@ impl App {
     }
 
     pub async fn load_role_policies(&mut self, role_name: &str) -> anyhow::Result<()> {
-        // Load attached (managed) policies
-        let attached_policies = self
+        let attached = self
             .aws
             .iam_client
             .list_attached_role_policies(role_name)
             .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-
-        let mut policies: Vec<IamPolicy> = Vec::new();
-        for p in attached_policies {
-            let (creation_time, edited_time) = if let Some(arn) = p.policy_arn() {
-                self.aws
-                    .iam_client
-                    .get_policy_metadata(arn)
-                    .await
-                    .unwrap_or_else(|_| ("-".to_string(), "-".to_string()))
-            } else {
-                ("-".to_string(), "-".to_string())
-            };
-            policies.push(IamPolicy {
-                policy_name: p.policy_name().unwrap_or("").to_string(),
-                policy_type: "Managed".to_string(),
-                attached_via: "Direct".to_string(),
-                attached_entities: "-".to_string(),
-                description: "-".to_string(),
-                creation_time,
-                edited_time,
-                policy_arn: p.policy_arn().map(|s| s.to_string()),
-            });
-        }
-
-        // Load inline policies
-        let inline_policy_names = self
+            .map_err(|e| anyhow::anyhow!(e))?
+            .iter()
+            .filter_map(|p| Some((p.policy_name()?.to_string(), p.policy_arn()?.to_string())))
+            .collect();
+        let inline = self
             .aws
             .iam_client
             .list_role_policies(role_name)
             .await
             .map_err(|e| anyhow::anyhow!(e))?;
-
-        for policy_name in inline_policy_names {
-            policies.push(IamPolicy {
-                policy_name,
-                policy_type: "Inline".to_string(),
-                attached_via: "Direct".to_string(),
-                attached_entities: "-".to_string(),
-                description: "-".to_string(),
-                creation_time: "-".to_string(),
-                edited_time: "-".to_string(),
-                policy_arn: None,
-            });
-        }
-
-        self.iam_state.policies.items = policies.into();
-
+        self.iam_state.policies.items = self.permission_policies(attached, inline).await.into();
         Ok(())
     }
 
     pub async fn load_group_policies(&mut self, group_name: &str) -> anyhow::Result<()> {
-        let attached_policies = self
+        let attached = self
             .aws
             .iam_client
             .list_attached_group_policies(group_name)
             .await
-            .map_err(|e| anyhow::anyhow!(e))?;
-
-        let mut policies: Vec<IamPolicy> = attached_policies
-            .into_iter()
-            .map(|p| IamPolicy {
-                policy_name: p.policy_name().unwrap_or("").to_string(),
-                policy_type: "AWS managed".to_string(),
-                attached_via: "Direct".to_string(),
-                attached_entities: "-".to_string(),
-                description: "-".to_string(),
-                creation_time: "-".to_string(),
-                edited_time: "-".to_string(),
-                policy_arn: p.policy_arn().map(|s| s.to_string()),
-            })
+            .map_err(|e| anyhow::anyhow!(e))?
+            .iter()
+            .filter_map(|p| Some((p.policy_name()?.to_string(), p.policy_arn()?.to_string())))
             .collect();
-
-        let inline_policy_names = self
+        let inline = self
             .aws
             .iam_client
             .list_group_policies(group_name)
             .await
             .map_err(|e| anyhow::anyhow!(e))?;
-
-        for policy_name in inline_policy_names {
-            policies.push(IamPolicy {
-                policy_name,
-                policy_type: "Inline".to_string(),
-                attached_via: "Direct".to_string(),
-                attached_entities: "-".to_string(),
-                description: "-".to_string(),
-                creation_time: "-".to_string(),
-                edited_time: "-".to_string(),
-                policy_arn: None,
-            });
-        }
-
-        self.iam_state.policies.items = policies.into();
-
+        self.iam_state.policies.items = self.permission_policies(attached, inline).await.into();
         Ok(())
+    }
+
+    /// The Permissions policies rows: each managed policy as GetPolicy reads
+    /// it, then the inline ones.
+    async fn permission_policies(
+        &self,
+        attached: Vec<(String, String)>,
+        inline: Vec<String>,
+    ) -> Vec<IamPolicy> {
+        let mut policies = Vec::with_capacity(attached.len() + inline.len());
+        for (name, arn) in &attached {
+            let read = self.aws.iam_client.policy_facts(arn).await;
+            policies.push(crate::iam::rows::managed_policy(name, arn, &read));
+        }
+        policies.extend(inline.into_iter().map(crate::iam::rows::inline_policy));
+        policies
     }
 
     pub async fn load_group_users(&mut self, group_name: &str) -> anyhow::Result<()> {
@@ -5079,8 +5030,6 @@ impl App {
 
                 IamGroupUser {
                     user_name: u.user_name().to_string(),
-                    groups: String::new(),
-                    last_activity: String::new(),
                     creation_time,
                 }
             })
@@ -10016,7 +9965,6 @@ mod region_latency_tests {
                 groups: String::new(),
                 last_activity: String::new(),
                 mfa: String::new(),
-                password_age: String::new(),
                 console_last_sign_in: String::new(),
                 access_key_id: String::new(),
                 active_key_age: String::new(),
@@ -10024,7 +9972,6 @@ mod region_latency_tests {
                 arn: format!("arn:aws:iam::123456789012:user/user{}", i),
                 creation_time: "2025-01-01 00:00:00 (UTC)".to_string(),
                 console_access: String::new(),
-                signing_certs: String::new(),
             })
             .collect();
 

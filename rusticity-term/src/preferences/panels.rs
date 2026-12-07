@@ -614,6 +614,13 @@ impl Panel {
                     if visible {
                         columns.push(id);
                     }
+                    // Its values are read only while it is shown.
+                    if visible
+                        && matches!(self, Self::Roles)
+                        && id == crate::iam::RoleColumn::LastActivity.id()
+                    {
+                        crate::iam::inventory::request(app, crate::app::Service::IamRoles);
+                    }
                 }
             }
             Some(PreferenceAction::SetPageSize(size)) => self.set_page_size(app, size),

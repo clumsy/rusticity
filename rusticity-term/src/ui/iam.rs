@@ -484,8 +484,6 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
 
     let columns: Vec<Box<dyn Column<GroupUser>>> = vec![
         Box::new(GroupUserColumn::UserName),
-        Box::new(GroupUserColumn::Groups),
-        Box::new(GroupUserColumn::LastActivity),
         Box::new(GroupUserColumn::CreationTime),
     ];
 
@@ -515,8 +513,8 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|user: &GroupUser| {
             plain_expanded_content(format!(
-                "User name: {}\nGroups: {}\nLast activity: {}\nCreation time: {}",
-                user.user_name, user.groups, user.last_activity, user.creation_time
+                "User name: {}\nCreation time: {}",
+                user.user_name, user.creation_time
             ))
         })),
     };
@@ -1482,66 +1480,61 @@ pub async fn load_iam_users(app: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// ListUsers, then each user's login profile and access keys.
+/// ListUsers, then what each user signs in with (see
+/// `rusticity_core::iam::UserCredentials`).
 pub(crate) async fn fetch_users(config: rusticity_core::AwsConfig) -> anyhow::Result<Vec<IamUser>> {
+    use rusticity_core::iam::utc;
     let client = rusticity_core::IamClient::new(config);
     let users = client.list_users().await.map_err(|e| anyhow::anyhow!(e))?;
-
-    let mut iam_users = Vec::new();
-    for u in users {
-        let user_name = u.user_name().to_string();
-
-        let has_console = client.get_login_profile(&user_name).await.unwrap_or(false);
-        let access_key_count = client.list_access_keys(&user_name).await.unwrap_or(0);
-        let creation_time = {
-            let dt = u.create_date();
-            let timestamp = dt.secs();
-            let datetime = chrono::DateTime::from_timestamp(timestamp, 0).unwrap_or_default();
-            datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-        };
-
-        iam_users.push(IamUser {
-            user_name,
-            path: u.path().to_string(),
-            groups: String::new(),
-            last_activity: String::new(),
-            mfa: String::new(),
-            password_age: String::new(),
-            console_last_sign_in: String::new(),
-            access_key_id: access_key_count.to_string(),
-            active_key_age: String::new(),
-            access_key_last_used: String::new(),
-            arn: u.arn().to_string(),
-            creation_time,
-            console_access: if has_console {
-                "Enabled".to_string()
-            } else {
-                "Disabled".to_string()
-            },
-            signing_certs: String::new(),
-        });
-    }
-
-    Ok(iam_users)
+    let names: Vec<String> = users.iter().map(|u| u.user_name().to_string()).collect();
+    let read = client.user_credentials(&names).await;
+    let now = chrono::Utc::now();
+    Ok(users
+        .iter()
+        .zip(&read)
+        .map(|(u, read)| {
+            let listed = crate::iam::rows::ListedUser {
+                name: u.user_name().to_string(),
+                path: u.path().to_string(),
+                arn: u.arn().to_string(),
+                created: utc(u.create_date()),
+                signed_in: u.password_last_used().and_then(utc),
+            };
+            crate::iam::rows::user(listed, read, now)
+        })
+        .collect())
 }
 
 /// Read the roles in-line (finder or bookmark open); the rows count as read.
 pub async fn load_iam_roles(app: &mut App) -> anyhow::Result<()> {
-    app.iam_state.roles.items = fetch_roles(app.aws.config.clone()).await?.into();
+    let last_activity = crate::iam::inventory::reads_role_last_activity(app);
+    app.iam_state.roles.items = fetch_roles(app.aws.config.clone(), last_activity)
+        .await?
+        .into();
     crate::iam::inventory::mark_loaded(app, crate::app::Service::IamRoles);
     Ok(())
 }
 
-/// ListRoles, with each trust policy and last use.
-pub(crate) async fn fetch_roles(config: rusticity_core::AwsConfig) -> anyhow::Result<Vec<IamRole>> {
-    let roles = rusticity_core::IamClient::new(config)
-        .list_roles()
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
+/// ListRoles, with each trust policy. Last activity is read, one GetRole a
+/// role, only when `last_activity` (its column is shown); else it stays
+/// empty.
+pub(crate) async fn fetch_roles(
+    config: rusticity_core::AwsConfig,
+    last_activity: bool,
+) -> anyhow::Result<Vec<IamRole>> {
+    let client = rusticity_core::IamClient::new(config);
+    let roles = client.list_roles().await.map_err(|e| anyhow::anyhow!(e))?;
+    let last_used = if last_activity {
+        let names: Vec<String> = roles.iter().map(|r| r.role_name().to_string()).collect();
+        client.roles_last_used(&names).await
+    } else {
+        Vec::new()
+    };
 
     let roles: Vec<IamRole> = roles
         .into_iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(index, r)| {
             let trusted_entities = r
                 .assume_role_policy_document()
                 .and_then(|doc| {
@@ -1594,24 +1587,10 @@ pub(crate) async fn fetch_roles(config: rusticity_core::AwsConfig) -> anyhow::Re
                 })
                 .unwrap_or_default();
 
-            let last_activity = r
-                .role_last_used()
-                .and_then(|last_used| {
-                    last_used.last_used_date().map(|dt| {
-                        let timestamp = dt.secs();
-                        let datetime =
-                            chrono::DateTime::from_timestamp(timestamp, 0).unwrap_or_default();
-                        datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                    })
-                })
-                .or_else(|| {
-                    r.role_last_used().and_then(|last_used| {
-                        last_used
-                            .region()
-                            .map(|region| format!("Used in {}", region))
-                    })
-                })
-                .unwrap_or_else(|| "-".to_string());
+            let last_activity = last_used
+                .get(index)
+                .map(crate::iam::rows::role_last_activity)
+                .unwrap_or_default();
 
             IamRole {
                 role_name: r.role_name().to_string(),
@@ -1643,35 +1622,27 @@ pub async fn load_iam_user_groups(app: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// ListGroups, then each group's member count.
+/// ListGroups, then each group's members and policies (see
+/// `rusticity_core::iam::GroupFacts`).
 pub(crate) async fn fetch_groups(
     config: rusticity_core::AwsConfig,
 ) -> anyhow::Result<Vec<IamGroup>> {
+    use rusticity_core::iam::utc;
     let client = rusticity_core::IamClient::new(config);
     let groups = client.list_groups().await.map_err(|e| anyhow::anyhow!(e))?;
-
-    let mut iam_groups = Vec::new();
-    for g in groups {
-        let creation_time = {
-            let dt = g.create_date();
-            let timestamp = dt.secs();
-            let datetime = chrono::DateTime::from_timestamp(timestamp, 0).unwrap_or_default();
-            datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-        };
-
-        let group_name = g.group_name().to_string();
-        let user_count = client.get_group(&group_name).await.unwrap_or(0);
-
-        iam_groups.push(IamGroup {
-            group_name,
+    let names: Vec<String> = groups.iter().map(|g| g.group_name().to_string()).collect();
+    let read = client.group_facts(&names).await;
+    Ok(groups
+        .iter()
+        .zip(&read)
+        .map(|(g, read)| IamGroup {
+            group_name: g.group_name().to_string(),
             path: g.path().to_string(),
-            users: user_count.to_string(),
-            permissions: "Defined".to_string(),
-            creation_time,
-        });
-    }
-
-    Ok(iam_groups)
+            users: crate::iam::rows::group_users(read),
+            permissions: crate::iam::rows::group_permissions(read),
+            creation_time: crate::common::format_optional_timestamp(utc(g.create_date())),
+        })
+        .collect())
 }
 
 /// Header of the order in effect: the chosen column, else the table default.

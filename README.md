@@ -44,7 +44,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - ☸ **EKS**: Clusters of the Region (ARN, API server endpoint, status, Kubernetes version, support period of that version, upgrade policy, created, certificate authority, provider, EKS Auto Mode, VPC, authentication mode, control plane scaling tier and location); Enter opens a cluster page with its cluster info (status, version and support period, endpoint and its access, OpenID Connect provider, IAM role, platform version, networking) and the Compute (node groups and Fargate profiles; `f`/`F` switches), Add-ons, Access, Update history and Tags tabs, each read on its own; clusters can be bookmarked
 - ⚡ **EventBridge**: Read-only event buses, rules per bus, and rule details (event pattern or schedule, targets, monitoring, tags)
 - 🗄️ **FSx**: File systems (Windows, Lustre, ONTAP, OpenZFS) — list with customizable columns
-- 👤 **IAM**: Users, roles, groups, policies, and permissions
+- 👤 **IAM**: Users with their groups, MFA, access keys, console access and last activity; roles, whose Last activity is read only while its column is shown (one read a role); user groups with their members and permissions; policies and permissions. A value that could not be read shows Unavailable
 - 🔑 **KMS**: Managed keys with read-only metadata, aliases, rotation status, policy and tags
 - λ **Lambda**: Functions, versions, aliases, layers, applications, and monitoring
 - 🛢️ **RDS**: Databases — read-only DB instance inventory with customizable metadata, maintenance, recommendations and monitoring columns

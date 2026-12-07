@@ -152,9 +152,11 @@ explicitly. Output tabs are not saved in sessions; their in-memory results may
 contain sensitive AWS metadata and are discarded on close or AWS context change.
 
 Press `p` in a table for its preferences. `Sort by` lists the visible columns;
-Space on a column sorts by it, and Space again flips the direction. Every table
+Space on a column sorts by it, and Space again flips the direction. Every list
 starts in a fixed order (by name for most lists, newest first for stacks, file
-systems, Lambda functions and events), and `Sort by` marks the column in effect.
+systems, Lambda functions and events), and `Sort by` marks the column in effect;
+CloudTrail events stay newest first and S3 buckets keep their tree. On IAM
+pages the Permissions policies, group Users and Tags tables sort the same way.
 
 ## Regions and tabs
 

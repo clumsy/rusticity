@@ -452,15 +452,11 @@ pub fn selected(app: &App) -> Option<Resource> {
                     region: region.to_string(),
                 });
             }
-            // Route through the canonical `ui::cw::alarms::filtered_alarms`
+            // Route through the canonical `ui::cw::alarms::shown_alarms`
             // helper so the tab predicate (AllAlarms vs InAlarm state ==
-            // "ALARM") and the case-insensitive name `contains` filter match
-            // the renderer exactly.
-            let filtered = crate::ui::cw::alarms::filtered_alarms(
-                &app.alarms_state.table.items,
-                app.alarms_state.alarm_tab,
-                &app.alarms_state.table.filter,
-            );
+            // "ALARM"), the case-insensitive name `contains` filter and the
+            // order match the renderer exactly.
+            let filtered = crate::ui::cw::alarms::shown_alarms(app);
             let alarm = filtered.get(app.alarms_state.table.selected)?;
             Some(Resource {
                 kind: ResourceKind::Alarm,

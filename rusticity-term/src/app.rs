@@ -8,7 +8,7 @@ use crate::cfn::Column as CfnColumn;
 use crate::cfn::Stack as CfnStack;
 use crate::clipboard::ClipboardState;
 use crate::cloudtrail::{CloudTrailEvent, CloudTrailEventColumn, EventResourceColumn};
-use crate::common::{ColumnId, CyclicEnum, InputFocus, PageSize, SortDirection};
+use crate::common::{ColumnId, CyclicEnum, InputFocus, PageSize};
 pub use crate::cw::insights::InsightsFocus;
 use crate::cw::insights::InsightsState;
 pub use crate::cw::{Alarm, AlarmColumn};
@@ -240,10 +240,10 @@ pub struct App {
     pub iam_user_column_ids: Vec<ColumnId>,
     pub iam_role_visible_column_ids: Vec<ColumnId>,
     pub iam_role_column_ids: Vec<ColumnId>,
-    pub iam_group_visible_column_ids: Vec<String>,
-    pub iam_group_column_ids: Vec<String>,
-    pub iam_policy_visible_column_ids: Vec<String>,
-    pub iam_policy_column_ids: Vec<String>,
+    pub iam_group_visible_column_ids: Vec<ColumnId>,
+    pub iam_group_column_ids: Vec<ColumnId>,
+    pub iam_policy_visible_column_ids: Vec<ColumnId>,
+    pub iam_policy_column_ids: Vec<ColumnId>,
     pub view_mode: ViewMode,
     pub error_message: Option<String>,
     pub error_scroll: usize,
@@ -292,8 +292,8 @@ pub struct CloudWatchAlarmsState {
     pub alarm_tab: AlarmTab,
     pub view_as: AlarmViewMode,
     pub wrap_lines: bool,
-    pub sort_column: String,
-    pub sort_direction: SortDirection,
+    /// Chosen in Preferences; see `crate::sort::Choice`.
+    pub sort: crate::sort::Choice,
     pub input_focus: InputFocus,
     /// The list read (see `crate::cw::alarm_inventory`).
     pub(crate) inventory: crate::inventory_read::OwnedInventory<Alarm>,
@@ -857,31 +857,27 @@ impl App {
             iam_role_visible_column_ids: RoleColumn::visible(),
             iam_role_column_ids: RoleColumn::ids(),
             iam_group_visible_column_ids: vec![
-                "Group name".to_string(),
-                "Users".to_string(),
-                "Permissions".to_string(),
-                "Creation time".to_string(),
+                "Group name",
+                "Users",
+                "Permissions",
+                "Creation time",
             ],
             iam_group_column_ids: vec![
-                "Group name".to_string(),
-                "Path".to_string(),
-                "Users".to_string(),
-                "Permissions".to_string(),
-                "Creation time".to_string(),
+                "Group name",
+                "Path",
+                "Users",
+                "Permissions",
+                "Creation time",
             ],
-            iam_policy_visible_column_ids: vec![
-                "Policy name".to_string(),
-                "Type".to_string(),
-                "Attached via".to_string(),
-            ],
+            iam_policy_visible_column_ids: vec!["Policy name", "Type", "Attached via"],
             iam_policy_column_ids: vec![
-                "Policy name".to_string(),
-                "Type".to_string(),
-                "Attached via".to_string(),
-                "Attached entities".to_string(),
-                "Description".to_string(),
-                "Creation time".to_string(),
-                "Edited time".to_string(),
+                "Policy name",
+                "Type",
+                "Attached via",
+                "Attached entities",
+                "Description",
+                "Creation time",
+                "Edited time",
             ],
             preference_section: Preferences::Columns,
             view_mode: ViewMode::List,
@@ -5313,9 +5309,7 @@ impl CloudWatchAlarmsState {
             alarm_tab: AlarmTab::AllAlarms,
             view_as: AlarmViewMode::Table,
             wrap_lines: false,
-            // The list read sorts rows by name.
-            sort_column: "Name".to_string(),
-            sort_direction: SortDirection::Asc,
+            sort: Default::default(),
             input_focus: InputFocus::Filter,
             inventory: Default::default(),
             metrics: None,
@@ -15376,15 +15370,21 @@ mod lambda_version_tab_tests {
         app.handle_action(Action::NextPreferences);
         assert_eq!(app.column_selector_index, 4);
 
-        // NextPreferences from page size -> column section
+        // NextPreferences from page size -> sort by
+        app.handle_action(Action::NextPreferences);
+        assert_eq!(app.column_selector_index, 9);
+
+        // NextPreferences from sort by -> column section
         app.handle_action(Action::NextPreferences);
         assert_eq!(app.column_selector_index, 0);
 
-        // PrevPreferences from column section -> page size
+        // PrevPreferences from column section -> sort by
+        app.handle_action(Action::PrevPreferences);
+        assert_eq!(app.column_selector_index, 9);
+
+        // PrevPreferences from sort by -> page size -> column section
         app.handle_action(Action::PrevPreferences);
         assert_eq!(app.column_selector_index, 4);
-
-        // PrevPreferences from page size -> column section
         app.handle_action(Action::PrevPreferences);
         assert_eq!(app.column_selector_index, 0);
     }
@@ -15691,8 +15691,18 @@ mod lambda_version_tab_tests {
         app.handle_action(Action::PrevPreferences);
         assert_eq!(app.column_selector_index, 0); // Columns
 
+        // Sort by comes last.
+        let sort_by_idx = crate::preferences::bindings::active(&app)
+            .unwrap()
+            .rows()
+            .iter()
+            .position(|r| matches!(r, crate::preferences::PreferenceRow::Section("Sort by")))
+            .unwrap();
         app.handle_action(Action::PrevPreferences);
-        assert_eq!(app.column_selector_index, 28); // Wrap to WrapLines
+        assert_eq!(app.column_selector_index, sort_by_idx); // Wrap to Sort by
+
+        app.handle_action(Action::PrevPreferences);
+        assert_eq!(app.column_selector_index, 28); // WrapLines
     }
 
     #[test]

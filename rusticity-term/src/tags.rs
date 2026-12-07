@@ -52,6 +52,22 @@ pub enum TagSort {
     Value,
 }
 
+/// The Tags default order: Key, ascending, as the console lists tags.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(COLUMN_NAMES[0], SortDirection::Asc)
+}
+
+/// The renderer order of a Tags order chosen in Preferences.
+pub fn sort_of(order: crate::sort::SortOrder) -> (TagSort, SortDirection) {
+    let order = order.effective(default_sort(), &COLUMN_NAMES);
+    let sort = if order.column == COLUMN_NAMES[1] {
+        TagSort::Value
+    } else {
+        TagSort::Key
+    };
+    (sort, order.direction)
+}
+
 pub fn filtered<'a, T: Tag>(items: &'a [T], filter: &str, sort: TagSort) -> Vec<&'a T> {
     filtered_in(items, filter, sort, SortDirection::Asc)
 }
@@ -588,7 +604,16 @@ mod tests {
                 .count(),
             3
         );
-        assert_eq!(model.max_index(), 7);
+        // Columns, page sizes, then Sort by Key or Value.
+        assert_eq!(
+            model
+                .rows()
+                .iter()
+                .filter(|r| matches!(r, PreferenceRow::Sort { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(model.max_index(), 11);
     }
 
     #[test]

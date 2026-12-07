@@ -241,6 +241,67 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             app.iam_state.roles_sort,
             crate::ui::iam::roles_default_sort(),
         ),
+        Service::IamUserGroups if app.iam_state.current_group.is_none() => Described::choice(
+            columns(
+                &app.iam_group_column_ids,
+                &app.iam_group_visible_column_ids,
+                |id| crate::iam::GroupColumn::from_name(id).map(|_| id),
+            ),
+            &app.iam_group_visible_column_ids,
+            app.iam_state.groups_sort,
+            crate::ui::iam::groups_default_sort(),
+        ),
+        Service::IamUserGroups if app.iam_state.group_tab == crate::ui::iam::GroupTab::Users => {
+            let all = crate::ui::iam::GROUP_USER_COLUMNS;
+            Described::choice(
+                columns(all, all, Some),
+                all,
+                app.iam_state.group_users_sort,
+                crate::ui::iam::group_users_default_sort(),
+            )
+        }
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups
+            if crate::ui::iam::shows_policies(app) =>
+        {
+            Described::choice(
+                columns(
+                    &app.iam_policy_column_ids,
+                    &app.iam_policy_visible_column_ids,
+                    |id| crate::iam::PolicyColumn::from_name(id).map(|_| id),
+                ),
+                &app.iam_policy_visible_column_ids,
+                app.iam_state.policies_sort,
+                crate::ui::iam::policies_default_sort(),
+            )
+        }
+        Service::IamUsers if app.iam_state.user_tab == crate::ui::iam::UserTab::Tags => {
+            let all = &crate::tags::COLUMN_NAMES;
+            Described::order(
+                columns(all, all, Some),
+                all,
+                app.iam_state.user_tags_sort,
+                crate::tags::default_sort(),
+            )
+        }
+        Service::IamRoles if app.iam_state.role_tab == crate::ui::iam::RoleTab::Tags => {
+            let all = &crate::tags::COLUMN_NAMES;
+            Described::order(
+                columns(all, all, Some),
+                all,
+                app.iam_state.role_tags_sort,
+                crate::tags::default_sort(),
+            )
+        }
+        Service::CloudWatchAlarms if app.alarms_state.current_alarm.is_none() => Described::choice(
+            columns(
+                &app.cw_alarm_column_ids,
+                &app.cw_alarm_visible_column_ids,
+                |id| crate::cw::alarms::AlarmColumn::from_id(id).map(|c| c.default_name()),
+            ),
+            &app.cw_alarm_visible_column_ids,
+            app.alarms_state.sort,
+            crate::ui::cw::alarms::default_sort(),
+        ),
         Service::SqsQueues if app.sqs_state.current_queue.is_none() => Described::choice(
             columns(&app.sqs_column_ids, &app.sqs_visible_column_ids, |id| {
                 crate::sqs::queue::Column::from_id(id).map(|c| c.default_name())
@@ -438,6 +499,40 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         Service::CloudFormationStacks => {
             toggle_choice(&mut app.cfn_state.sort);
             app.cfn_state.table.reset();
+        }
+        Service::IamUserGroups if app.iam_state.current_group.is_none() => {
+            toggle_choice(&mut app.iam_state.groups_sort);
+            app.iam_state.groups.reset();
+        }
+        Service::IamUserGroups if app.iam_state.group_tab == crate::ui::iam::GroupTab::Users => {
+            toggle_choice(&mut app.iam_state.group_users_sort);
+            app.iam_state.group_users.reset();
+        }
+        Service::IamUsers | Service::IamRoles | Service::IamUserGroups
+            if crate::ui::iam::shows_policies(app) =>
+        {
+            toggle_choice(&mut app.iam_state.policies_sort);
+            app.iam_state.policies.reset();
+        }
+        Service::IamUsers if app.iam_state.current_user.is_some() => {
+            // Tags: the only other user table `describe` sorts.
+            toggle_order(
+                &mut app.iam_state.user_tags_sort,
+                crate::tags::default_sort(),
+            );
+            app.iam_state.user_tags.reset();
+        }
+        Service::IamRoles if app.iam_state.current_role.is_some() => {
+            // Tags: the only other role table `describe` sorts.
+            toggle_order(
+                &mut app.iam_state.role_tags_sort,
+                crate::tags::default_sort(),
+            );
+            app.iam_state.tags.reset();
+        }
+        Service::CloudWatchAlarms => {
+            toggle_choice(&mut app.alarms_state.sort);
+            app.alarms_state.table.reset();
         }
         Service::IamUsers => {
             toggle_choice(&mut app.iam_state.users_sort);

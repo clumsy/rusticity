@@ -11,13 +11,10 @@ use crate::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 
-/// Lists that keep the order their rows arrived in.
-const UNSORTED: &[Service] = &[
-    Service::CloudWatchAlarms,
-    Service::CloudTrailEvents,
-    Service::IamUserGroups,
-    Service::S3Buckets,
-];
+/// Lists that keep the order their rows arrived in, and offer no Sort by:
+/// CloudTrail reads its events newest first one page at a time, and S3
+/// buckets are a tree of prefixes. Every other list orders its rows.
+pub(crate) const UNSORTED: &[Service] = &[Service::CloudTrailEvents, Service::S3Buckets];
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = handle_key(KeyEvent::new(code, KeyModifiers::NONE), app.mode) {
@@ -64,6 +61,48 @@ fn moving_through_a_list_never_orders_it_again() {
         });
         if moving != 0 {
             failures.push(format!("{}: moving ordered {moving} times", service.name()));
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Every list that orders its rows says so: Preferences offers Sort by and
+/// marks the column in effect with its direction. A list that keeps its
+/// arrival order offers none.
+#[test]
+fn every_ordered_list_offers_sort_by_with_the_order_in_effect() {
+    use crate::preferences::{bindings, PreferenceRow};
+    let mut failures = Vec::new();
+    for (service, seed, _) in cases() {
+        let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+        app.current_service = service;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        seed(&mut app);
+        let model = bindings::model_for(&app, service);
+        let offered = model
+            .rows()
+            .iter()
+            .any(|row| matches!(row, PreferenceRow::Sort { .. }));
+        let marked = model.rows().iter().any(|row| {
+            matches!(
+                row,
+                PreferenceRow::Sort {
+                    selected: true,
+                    direction: Some(_),
+                    ..
+                }
+            )
+        });
+        if UNSORTED.contains(&service) {
+            if offered {
+                failures.push(format!("{}: offers Sort by", service.name()));
+            }
+        } else if !marked {
+            failures.push(format!(
+                "{}: no Sort by marks the order in effect",
+                service.name()
+            ));
         }
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));

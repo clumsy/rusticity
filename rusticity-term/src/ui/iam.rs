@@ -1,7 +1,7 @@
 use crate::app::{App, ViewMode};
 use crate::common::{
-    filter_by_field, filter_by_fields, format_duration_seconds, render_pagination_text, CyclicEnum,
-    InputFocus, SortDirection,
+    filter_by_field, format_duration_seconds, render_pagination_text, CyclicEnum, InputFocus,
+    SortDirection,
 };
 use crate::iam::{
     GroupColumn, GroupUser, GroupUserColumn, IamGroup, IamRole, IamUser, LastAccessedService,
@@ -9,7 +9,7 @@ use crate::iam::{
 };
 use crate::keymap::Mode;
 use crate::table::TableState;
-use crate::tags::{self, TagSort, TagsConfig};
+use crate::tags::{self, TagsConfig};
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
 use crate::ui::table::{
     expanded_from_columns, plain_expanded_content, render_table, Column, TableConfig,
@@ -150,6 +150,16 @@ pub struct State {
     pub users_sort: crate::sort::Choice,
     /// Chosen in Preferences; see `crate::sort::Choice`.
     pub roles_sort: crate::sort::Choice,
+    /// Chosen in Preferences; see `crate::sort::Choice`.
+    pub groups_sort: crate::sort::Choice,
+    /// The Users tab of an entered group; see `crate::sort::Choice`.
+    pub group_users_sort: crate::sort::Choice,
+    /// The Permissions policies of an entered user, role or group.
+    pub policies_sort: crate::sort::Choice,
+    /// The Tags of an entered role, Key ascending until chosen.
+    pub role_tags_sort: crate::sort::SortOrder,
+    /// The Tags of an entered user, Key ascending until chosen.
+    pub user_tags_sort: crate::sort::SortOrder,
     pub users: TableState<IamUser>,
     pub current_user: Option<String>,
     pub user_tab: UserTab,
@@ -197,6 +207,11 @@ impl State {
         Self {
             users_sort: Default::default(),
             roles_sort: Default::default(),
+            groups_sort: Default::default(),
+            group_users_sort: Default::default(),
+            policies_sort: Default::default(),
+            role_tags_sort: crate::tags::default_sort(),
+            user_tags_sort: crate::tags::default_sort(),
             users: TableState::new(),
             current_user: None,
             user_tab: UserTab::Permissions,
@@ -441,21 +456,7 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     let page_size = app.iam_state.group_users.page_size.value();
-    let filtered_users: Vec<_> = app
-        .iam_state
-        .group_users
-        .items
-        .iter()
-        .filter(|u| {
-            if app.iam_state.group_users.filter.is_empty() {
-                true
-            } else {
-                u.user_name
-                    .to_lowercase()
-                    .contains(&app.iam_state.group_users.filter.to_lowercase())
-            }
-        })
-        .collect();
+    let filtered_users = filtered_group_users(app);
 
     let filtered_count = filtered_users.len();
     let total_pages = filtered_count.div_ceil(page_size);
@@ -482,10 +483,11 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         .take(page_size)
         .collect();
 
-    let columns: Vec<Box<dyn Column<GroupUser>>> = vec![
-        Box::new(GroupUserColumn::UserName),
-        Box::new(GroupUserColumn::CreationTime),
-    ];
+    let columns: Vec<Box<dyn Column<GroupUser>>> = GroupUserColumn::ALL
+        .into_iter()
+        .map(|column| Box::new(column) as Box<dyn Column<GroupUser>>)
+        .collect();
+    let (sort_column, sort_direction) = group_user_sort_header(app);
 
     let expanded_index = app.iam_state.group_users.expanded_item.and_then(|idx| {
         if idx >= scroll_offset && idx < scroll_offset + page_size {
@@ -500,8 +502,8 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         selected_index: app.iam_state.group_users.selected - scroll_offset,
         expanded_index,
         columns: &columns,
-        sort_column: "User name",
-        sort_direction: SortDirection::Asc,
+        sort_column: &sort_column,
+        sort_direction,
         title: format_title(&format!(
             "Users ({})",
             app.iam_state.group_users.items.len()
@@ -564,20 +566,13 @@ pub fn render_group_list(frame: &mut Frame, app: &App, area: Rect) {
         .take(page_size)
         .collect();
 
-    let mut columns: Vec<Box<dyn Column<IamGroup>>> = vec![];
-    for col_name in &app.iam_group_visible_column_ids {
-        let column = match col_name.as_str() {
-            "Group name" => Some(GroupColumn::GroupName),
-            "Path" => Some(GroupColumn::Path),
-            "Users" => Some(GroupColumn::Users),
-            "Permissions" => Some(GroupColumn::Permissions),
-            "Creation time" => Some(GroupColumn::CreationTime),
-            _ => None,
-        };
-        if let Some(c) = column {
-            columns.push(Box::new(c));
-        }
-    }
+    let columns: Vec<Box<dyn Column<IamGroup>>> = app
+        .iam_group_visible_column_ids
+        .iter()
+        .filter_map(|name| GroupColumn::from_name(name))
+        .map(|column| Box::new(column) as Box<dyn Column<IamGroup>>)
+        .collect();
+    let (sort_column, sort_direction) = group_sort_header(app);
 
     let expanded_index = app.iam_state.groups.expanded_item.and_then(|idx| {
         if idx >= scroll_offset && idx < scroll_offset + page_size {
@@ -592,8 +587,8 @@ pub fn render_group_list(frame: &mut Frame, app: &App, area: Rect) {
         selected_index: app.iam_state.groups.selected - scroll_offset,
         expanded_index,
         columns: &columns,
-        sort_column: "Group name",
-        sort_direction: SortDirection::Asc,
+        sort_column: &sort_column,
+        sort_direction,
         title: format_title(&format!(
             "User groups ({})",
             app.iam_state.groups.items.len()
@@ -951,29 +946,9 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         area,
     );
 
-    // Filter policies
+    // The rows the keys move over, in the same order.
     let page_size = app.iam_state.policies.page_size.value();
-    let filtered_policies: Vec<_> = app
-        .iam_state
-        .policies
-        .items
-        .iter()
-        .filter(|p| {
-            let matches_filter = if app.iam_state.policies.filter.is_empty() {
-                true
-            } else {
-                p.policy_name
-                    .to_lowercase()
-                    .contains(&app.iam_state.policies.filter.to_lowercase())
-            };
-            let matches_type = if app.iam_state.policy_type_filter == "All types" {
-                true
-            } else {
-                p.policy_type == app.iam_state.policy_type_filter
-            };
-            matches_filter && matches_type
-        })
-        .collect();
+    let filtered_policies = filtered_iam_policies(app);
 
     let filtered_count = filtered_policies.len();
     let total_pages = filtered_count.div_ceil(page_size);
@@ -1011,20 +986,13 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         .take(page_size)
         .collect();
 
-    // Define columns
-    let mut columns: Vec<Box<dyn Column<Policy>>> = vec![];
-    for col in &app.iam_policy_visible_column_ids {
-        match col.as_str() {
-            "Policy name" => columns.push(Box::new(PolicyColumn::PolicyName)),
-            "Type" => columns.push(Box::new(PolicyColumn::Type)),
-            "Attached via" => columns.push(Box::new(PolicyColumn::AttachedVia)),
-            "Attached entities" => columns.push(Box::new(PolicyColumn::AttachedEntities)),
-            "Description" => columns.push(Box::new(PolicyColumn::Description)),
-            "Creation time" => columns.push(Box::new(PolicyColumn::CreationTime)),
-            "Edited time" => columns.push(Box::new(PolicyColumn::EditedTime)),
-            _ => {}
-        }
-    }
+    let columns: Vec<Box<dyn Column<Policy>>> = app
+        .iam_policy_visible_column_ids
+        .iter()
+        .filter_map(|name| PolicyColumn::from_name(name))
+        .map(|column| Box::new(column) as Box<dyn Column<Policy>>)
+        .collect();
+    let (sort_column, sort_direction) = policy_sort_header(app);
 
     let expanded_index = app.iam_state.policies.expanded_item.and_then(|idx| {
         if idx >= scroll_offset && idx < scroll_offset + page_size {
@@ -1039,8 +1007,8 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         selected_index: app.iam_state.policies.selected - scroll_offset,
         expanded_index,
         columns: &columns,
-        sort_column: "Policy name",
-        sort_direction: SortDirection::Asc,
+        sort_column: &sort_column,
+        sort_direction,
         title: format_title(&format!("Permissions policies ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
@@ -1084,8 +1052,8 @@ pub fn render_tags_table(frame: &mut Frame, app: &App, area: Rect) {
                 Box::new(crate::iam::TagColumn::Key),
                 Box::new(crate::iam::TagColumn::Value),
             ],
-            sort: TagSort::Source,
-            direction: crate::common::SortDirection::Asc,
+            sort: tags::sort_of(app.iam_state.role_tags_sort).0,
+            direction: tags::sort_of(app.iam_state.role_tags_sort).1,
             window: crate::table::TableWindow::ScrollOffset,
             focus: app.iam_state.role_input_focus,
             mode: app.mode,
@@ -1211,8 +1179,8 @@ pub fn render_user_tags_table(frame: &mut Frame, app: &App, area: Rect) {
                 Box::new(crate::iam::TagColumn::Key),
                 Box::new(crate::iam::TagColumn::Value),
             ],
-            sort: TagSort::Source,
-            direction: crate::common::SortDirection::Asc,
+            sort: tags::sort_of(app.iam_state.user_tags_sort).0,
+            direction: tags::sort_of(app.iam_state.user_tags_sort).1,
             window: crate::table::TableWindow::ScrollOffset,
             focus: app.iam_state.user_input_focus,
             mode: app.mode,
@@ -1398,52 +1366,135 @@ pub fn filtered_iam_roles(app: &App) -> Vec<&IamRole> {
     })
 }
 
-/// Canonical group-list filter: case-insensitive `contains` on `group_name`,
-/// shared by the group-list renderer, the group keyboard-action handlers, and
-/// `finder::related::selected` so all three index the same ordered list.
+/// Canonical group-list rows: case-insensitive `contains` on `group_name`,
+/// in the order chosen in Preferences, shared by the group-list renderer,
+/// the group keyboard-action handlers, and `finder::related::selected` so
+/// all three index the same ordered list.
 pub fn filtered_iam_groups(app: &App) -> Vec<&IamGroup> {
-    filter_by_field(
-        &app.iam_state.groups.items,
-        &app.iam_state.groups.filter,
-        |g| &g.group_name,
-    )
-}
-
-pub fn filtered_iam_policies(app: &App) -> Vec<&Policy> {
-    app.iam_state
-        .policies
-        .items
-        .iter()
-        .filter(|p| {
-            let matches_filter = if app.iam_state.policies.filter.is_empty() {
-                true
-            } else {
-                p.policy_name
-                    .to_lowercase()
-                    .contains(&app.iam_state.policies.filter.to_lowercase())
-            };
-            let matches_type = if app.iam_state.policy_type_filter == "All types" {
-                true
-            } else {
-                p.policy_type == app.iam_state.policy_type_filter
-            };
-            matches_filter && matches_type
-        })
-        .collect()
-}
-
-pub fn filtered_tags(app: &App) -> Vec<&RoleTag> {
-    filter_by_fields(&app.iam_state.tags.items, &app.iam_state.tags.filter, |t| {
-        vec![&t.key, &t.value]
+    let order = app
+        .iam_state
+        .groups_sort
+        .order(groups_default_sort(), &app.iam_group_visible_column_ids);
+    let table = &app.iam_state.groups;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_field(items, &table.filter, |g| &g.group_name);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(GroupColumn::from_name(id), row)
+        });
+        rows
     })
 }
 
+/// The Permissions policies rows of the entered user, role or group: the
+/// name filter and the Type dropdown, in the order chosen in Preferences.
+pub fn filtered_iam_policies(app: &App) -> Vec<&Policy> {
+    let order = app
+        .iam_state
+        .policies_sort
+        .order(policies_default_sort(), &app.iam_policy_visible_column_ids);
+    let table = &app.iam_state.policies;
+    let kind = &app.iam_state.policy_type_filter;
+    let key = crate::table::order_key((&table.filter, kind, order));
+    table.ordered(key, |items| {
+        let filter = table.filter.to_lowercase();
+        let mut rows: Vec<&Policy> = items
+            .iter()
+            .filter(|p| filter.is_empty() || p.policy_name.to_lowercase().contains(&filter))
+            .filter(|p| kind == "All types" || p.policy_type == *kind)
+            .collect();
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(PolicyColumn::from_name(id), row)
+        });
+        rows
+    })
+}
+
+/// The Users tab rows of the entered group, in the order chosen in
+/// Preferences.
+pub fn filtered_group_users(app: &App) -> Vec<&GroupUser> {
+    let order = app
+        .iam_state
+        .group_users_sort
+        .order(group_users_default_sort(), GROUP_USER_COLUMNS);
+    let table = &app.iam_state.group_users;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let mut rows = filter_by_field(items, &table.filter, |u| &u.user_name);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(GroupUserColumn::from_name(id), row)
+        });
+        rows
+    })
+}
+
+pub fn filtered_tags(app: &App) -> Vec<&RoleTag> {
+    let (sort, direction) = tags::sort_of(app.iam_state.role_tags_sort);
+    let table = &app.iam_state.tags;
+    tags::filtered_in(&table.items, &table.filter, sort, direction)
+}
+
 pub fn filtered_user_tags(app: &App) -> Vec<&UserTag> {
-    filter_by_fields(
-        &app.iam_state.user_tags.items,
-        &app.iam_state.user_tags.filter,
-        |t| vec![&t.key, &t.value],
+    let (sort, direction) = tags::sort_of(app.iam_state.user_tags_sort);
+    let table = &app.iam_state.user_tags;
+    tags::filtered_in(&table.items, &table.filter, sort, direction)
+}
+
+/// The columns of the Users tab of a group, all shown.
+pub const GROUP_USER_COLUMNS: &[crate::common::ColumnId] = &["User name", "Creation time"];
+
+/// The order until a column is chosen in Sort by.
+pub fn groups_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new("Group name", SortDirection::Asc)
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn group_users_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new("User name", SortDirection::Asc)
+}
+
+/// The order until a column is chosen in Sort by.
+pub fn policies_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new("Policy name", SortDirection::Asc)
+}
+
+/// The entered user, role or group shows its Permissions policies.
+pub fn shows_policies(app: &App) -> bool {
+    use crate::app::Service;
+    let state = &app.iam_state;
+    match app.current_service {
+        Service::IamUsers => state.current_user.is_some() && state.user_tab == UserTab::Permissions,
+        Service::IamRoles => state.current_role.is_some() && state.role_tab == RoleTab::Permissions,
+        Service::IamUserGroups => {
+            state.current_group.is_some() && state.group_tab == GroupTab::Permissions
+        }
+        _ => false,
+    }
+}
+
+/// Header of the order in effect: the chosen column, else the table default.
+fn group_sort_header(app: &App) -> (String, SortDirection) {
+    app.iam_state.groups_sort.header(
+        groups_default_sort(),
+        &app.iam_group_visible_column_ids,
+        |id| crate::sort::name::<IamGroup, _>(GroupColumn::from_name(id)),
     )
+}
+
+/// Header of the order in effect: the chosen column, else the table default.
+fn policy_sort_header(app: &App) -> (String, SortDirection) {
+    app.iam_state.policies_sort.header(
+        policies_default_sort(),
+        &app.iam_policy_visible_column_ids,
+        |id| crate::sort::name::<Policy, _>(PolicyColumn::from_name(id)),
+    )
+}
+
+/// Header of the order in effect: the chosen column, else the table default.
+fn group_user_sort_header(app: &App) -> (String, SortDirection) {
+    app.iam_state
+        .group_users_sort
+        .header(group_users_default_sort(), GROUP_USER_COLUMNS, |id| {
+            crate::sort::name::<GroupUser, _>(GroupUserColumn::from_name(id))
+        })
 }
 
 pub fn filtered_last_accessed(app: &App) -> Vec<&LastAccessedService> {

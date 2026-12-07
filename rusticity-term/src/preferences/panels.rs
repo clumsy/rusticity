@@ -39,6 +39,7 @@ pub(super) enum Panel {
     Users,
     Roles,
     Groups,
+    GroupUsers,
     Policies,
     StackTags,
     Memberships,
@@ -166,7 +167,17 @@ impl Panel {
                     Self::Roles
                 }
             }
-            Service::IamUserGroups => Self::Groups,
+            Service::IamUserGroups => {
+                if app.iam_state.current_group.is_some() {
+                    match app.iam_state.group_tab {
+                        iam::GroupTab::Users => Self::GroupUsers,
+                        iam::GroupTab::Permissions => Self::Policies,
+                        iam::GroupTab::AccessAdvisor => Self::LastAccessed,
+                    }
+                } else {
+                    Self::Groups
+                }
+            }
             _ => Self::Empty,
         }
     }
@@ -414,6 +425,7 @@ impl Panel {
                 false,
             ),
             Self::StackTags => fixed(&["Key", "Value"]),
+            Self::GroupUsers => fixed(&["User name", "Creation time"]),
             Self::Memberships => fixed(&["Group name", "Attached policies"]),
             Self::LastAccessed => fixed(&["Service", "Policies granting", "Last accessed"]),
             Self::Empty => Vec::new(),
@@ -472,6 +484,7 @@ impl Panel {
                 | Self::Users
                 | Self::Roles
                 | Self::Groups
+                | Self::GroupUsers
                 | Self::Policies
                 | Self::Memberships
                 | Self::LastAccessed
@@ -504,6 +517,7 @@ impl Panel {
             Self::Users => Some(app.iam_state.users.page_size),
             Self::Roles => Some(app.iam_state.roles.page_size),
             Self::Groups => Some(app.iam_state.groups.page_size),
+            Self::GroupUsers => Some(app.iam_state.group_users.page_size),
             Self::Policies => Some(app.iam_state.policies.page_size),
             Self::StackTags => Some(app.cfn_state.tags.page_size),
             Self::Memberships => Some(app.iam_state.user_group_memberships.page_size),
@@ -545,6 +559,7 @@ impl Panel {
             Self::Users => app.iam_state.users.page_size = size,
             Self::Roles => app.iam_state.roles.page_size = size,
             Self::Groups => app.iam_state.groups.page_size = size,
+            Self::GroupUsers => app.iam_state.group_users.page_size = size,
             Self::Policies => app.iam_state.policies.page_size = size,
             Self::StackTags => app.cfn_state.tags.page_size = size,
             Self::Memberships => app.iam_state.user_group_memberships.page_size = size,
@@ -584,6 +599,8 @@ impl Panel {
             Self::Changes => &mut app.cfn_change_set_visible_column_ids,
             Self::Users => &mut app.iam_user_visible_column_ids,
             Self::Roles => &mut app.iam_role_visible_column_ids,
+            Self::Groups => &mut app.iam_group_visible_column_ids,
+            Self::Policies => &mut app.iam_policy_visible_column_ids,
             _ => return None,
         })
     }
@@ -596,8 +613,6 @@ impl Panel {
             Self::Versions => &mut app.lambda_state.version_visible_column_ids,
             Self::Aliases => &mut app.lambda_state.alias_visible_column_ids,
             Self::Layers => &mut app.lambda_state.layer_visible_column_ids,
-            Self::Groups => &mut app.iam_group_visible_column_ids,
-            Self::Policies => &mut app.iam_policy_visible_column_ids,
             _ => return None,
         })
     }

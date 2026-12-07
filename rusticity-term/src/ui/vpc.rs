@@ -61,7 +61,7 @@ pub fn default_sort() -> crate::sort::SortOrder {
 
 /// The Tags tab default order: Key, ascending, as the console lists tags.
 pub fn tags_default_sort() -> crate::sort::SortOrder {
-    crate::sort::SortOrder::new("Key", SortDirection::Asc)
+    crate::tags::default_sort()
 }
 
 /// Read-only VPC detail: the Details pane, the console ribbon below it, and
@@ -141,17 +141,9 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
     };
     match state.detail_tab {
         DetailTab::Tags => {
-            use crate::tags::{self, TagSort, TagsConfig};
+            use crate::tags::{self, TagsConfig};
             // The order chosen in Preferences drives the shared renderer.
-            let order = state
-                .tags_sort
-                .effective(tags_default_sort(), &["Key", "Value"]);
-            let sort = if order.column == "Value" {
-                TagSort::Value
-            } else {
-                TagSort::Key
-            };
-            let direction = order.direction;
+            let (sort, direction) = tags::sort_of(state.tags_sort);
             tags::render(
                 frame,
                 content,

@@ -138,11 +138,7 @@ pub fn alarms_select_item(app: &mut App) {
         // the renderer and `finder::related::selected`. Previously this used the
         // raw unfiltered items, so pressing Enter under an active tab/name
         // filter could open a different alarm than the highlighted row.
-        let filtered_alarms = crate::ui::cw::alarms::filtered_alarms(
-            &app.alarms_state.table.items,
-            app.alarms_state.alarm_tab,
-            &app.alarms_state.table.filter,
-        );
+        let filtered_alarms = crate::ui::cw::alarms::shown_alarms(app);
         let selected_name = app
             .alarms_state
             .table

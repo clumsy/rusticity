@@ -365,6 +365,13 @@ impl GroupColumn {
             Self::CreationTime,
         ]
     }
+
+    /// The column the list keeps under `name`, its default name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::all()
+            .into_iter()
+            .find(|column| Column::<IamGroup>::default_name(column) == name)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -471,6 +478,17 @@ pub enum GroupUserColumn {
     CreationTime,
 }
 
+impl GroupUserColumn {
+    pub const ALL: [GroupUserColumn; 2] = [Self::UserName, Self::CreationTime];
+
+    /// The column named `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|column| Column::<GroupUser>::name(column) == name)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum PolicyColumn {
     PolicyName,
@@ -480,6 +498,25 @@ pub enum PolicyColumn {
     Description,
     CreationTime,
     EditedTime,
+}
+
+impl PolicyColumn {
+    pub const ALL: [PolicyColumn; 7] = [
+        Self::PolicyName,
+        Self::Type,
+        Self::AttachedVia,
+        Self::AttachedEntities,
+        Self::Description,
+        Self::CreationTime,
+        Self::EditedTime,
+    ];
+
+    /// The column the Permissions policies table keeps under `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|column| Column::<Policy>::name(column) == name)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -718,7 +755,8 @@ impl Column<Policy> for PolicyColumn {
     fn width(&self) -> u16 {
         match self {
             Self::PolicyName => 30,
-            Self::Type => 15,
+            // "Customer managed" whole, with the cell padding.
+            Self::Type => 18,
             Self::AttachedVia => 20,
             Self::AttachedEntities => 20,
             Self::Description => 40,

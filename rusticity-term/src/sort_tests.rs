@@ -176,6 +176,8 @@ fn every_table_offers_one_sort_section_that_toggles() {
         Service::CloudFormationStacks,
         Service::IamUsers,
         Service::IamRoles,
+        Service::IamUserGroups,
+        Service::CloudWatchAlarms,
     ] {
         app.current_service = service;
         app.mode = Mode::Normal;
@@ -311,6 +313,12 @@ fn every_list_starts_in_its_default_order_and_marks_it() {
             crate::iam::RoleColumn::RoleName.id(),
             Asc,
         ),
+        (Service::IamUserGroups, "Group name", Asc),
+        (
+            Service::CloudWatchAlarms,
+            crate::cw::AlarmColumn::Name.id(),
+            Asc,
+        ),
         (Service::EventBridgeEventBuses, "Name", Asc),
         (Service::Ec2LoadBalancers, "Name", Asc),
         (Service::Ec2TargetGroups, "Name", Asc),
@@ -431,5 +439,242 @@ mod choice_tables {
             .collect();
         assert_eq!(names, ["zeta", "mid", "alpha"]);
         assert!(screen(&app).contains("Name ↓"));
+    }
+}
+
+/// IAM tables and the alarms list order their rows by the shared chooser:
+/// the default order from the first draw, the header arrow on its column,
+/// and Sort by in Preferences, with the keys on the same rows.
+mod iam_and_alarms {
+    use super::*;
+    use crate::iam::{GroupUser, IamGroup, Policy, RoleTag, UserTag};
+    use crate::ui::iam::{GroupTab, RoleTab, UserTab};
+
+    fn app(service: Service) -> App {
+        let mut app = App::new_without_client("beta".into(), Some("us-east-1".into()));
+        app.current_service = service;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        app
+    }
+
+    fn policy(name: &str, kind: &str) -> Policy {
+        Policy {
+            policy_name: name.into(),
+            policy_type: kind.into(),
+            attached_via: "Direct".into(),
+            attached_entities: "-".into(),
+            description: "-".into(),
+            creation_time: "-".into(),
+            edited_time: "-".into(),
+            policy_arn: None,
+        }
+    }
+
+    fn policy_names(app: &App) -> Vec<String> {
+        crate::ui::iam::filtered_iam_policies(app)
+            .iter()
+            .map(|p| p.policy_name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn user_groups_list_orders_by_name_and_follows_sort_by() {
+        let mut app = app(Service::IamUserGroups);
+        app.iam_state.groups.items = [("ops", "1"), ("admins", "12"), ("dev", "3")]
+            .into_iter()
+            .map(|(name, users)| IamGroup {
+                group_name: name.into(),
+                users: users.into(),
+                ..Default::default()
+            })
+            .collect();
+        let names = |app: &App| -> Vec<String> {
+            crate::ui::iam::filtered_iam_groups(app)
+                .iter()
+                .map(|g| g.group_name.clone())
+                .collect()
+        };
+        assert_eq!(names(&app), ["admins", "dev", "ops"]);
+        assert!(screen(&app).contains("Group name ↑"));
+        sort_by(&mut app, "Users");
+        assert_eq!(names(&app), ["ops", "dev", "admins"], "1, 3, 12");
+        assert!(screen(&app).contains("Users ↑"));
+        // Enter opens the row on screen.
+        app.iam_state.groups.selected = 0;
+        app.handle_action(Action::Select);
+        assert_eq!(app.iam_state.current_group.as_deref(), Some("ops"));
+    }
+
+    #[test]
+    fn permissions_policies_order_on_every_iam_page() {
+        for service in [Service::IamUsers, Service::IamRoles, Service::IamUserGroups] {
+            let mut app = app(service);
+            match service {
+                Service::IamUsers => {
+                    app.iam_state.current_user = Some("alice".into());
+                    app.iam_state.user_tab = UserTab::Permissions;
+                }
+                Service::IamRoles => {
+                    app.iam_state.current_role = Some("web".into());
+                    app.iam_state.role_tab = RoleTab::Permissions;
+                }
+                _ => {
+                    app.iam_state.current_group = Some("admins".into());
+                    app.iam_state.group_tab = GroupTab::Permissions;
+                }
+            }
+            app.iam_state.policies.items = vec![
+                policy("ZetaAccess", "AWS managed"),
+                policy("inline-deploy", "Inline"),
+                policy("BetaAccess", "Customer managed"),
+            ]
+            .into();
+            assert_eq!(
+                policy_names(&app),
+                ["BetaAccess", "inline-deploy", "ZetaAccess"],
+                "{service:?} starts by name, in any case"
+            );
+            assert!(
+                screen(&app).contains("Policy name ↑"),
+                "{service:?} marks the order"
+            );
+            sort_by(&mut app, "Type");
+            assert_eq!(
+                policy_names(&app),
+                ["ZetaAccess", "BetaAccess", "inline-deploy"],
+                "{service:?} follows Sort by"
+            );
+            let text = screen(&app);
+            assert!(text.contains("Type ↑"), "{service:?}");
+            // The longest type shows whole, never cut to "Customer mana".
+            assert!(text.contains("Customer managed"), "{service:?}");
+        }
+    }
+
+    #[test]
+    fn group_users_tab_preferences_follow_the_tab_and_order_it() {
+        let mut app = app(Service::IamUserGroups);
+        app.iam_state.current_group = Some("admins".into());
+        app.iam_state.group_tab = GroupTab::Users;
+        app.iam_state.group_users.items = [("carol", "2024"), ("alice", "2026"), ("bob", "2025")]
+            .into_iter()
+            .map(|(name, created)| GroupUser {
+                user_name: name.into(),
+                creation_time: format!("{created}-01-01 00:00:00 (UTC)"),
+            })
+            .collect();
+        let model = bindings::active(&app).unwrap();
+        let columns: Vec<String> = model
+            .rows()
+            .iter()
+            .filter_map(|row| match row {
+                PreferenceRow::Column(c) => Some(c.label.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            columns,
+            ["User name", "Creation time"],
+            "the tab on screen, not the groups list"
+        );
+        let names = |app: &App| -> Vec<String> {
+            crate::ui::iam::filtered_group_users(app)
+                .iter()
+                .map(|u| u.user_name.clone())
+                .collect()
+        };
+        assert_eq!(names(&app), ["alice", "bob", "carol"]);
+        assert!(screen(&app).contains("User name ↑"));
+        sort_by(&mut app, "Creation time");
+        assert_eq!(names(&app), ["carol", "bob", "alice"]);
+    }
+
+    #[test]
+    fn role_and_user_tags_order_by_key_and_follow_sort_by() {
+        let mut role = app(Service::IamRoles);
+        role.iam_state.current_role = Some("web".into());
+        role.iam_state.role_tab = RoleTab::Tags;
+        role.iam_state.tags.items = vec![
+            RoleTag {
+                key: "team".into(),
+                value: "core".into(),
+            },
+            RoleTag {
+                key: "env".into(),
+                value: "prod".into(),
+            },
+        ]
+        .into();
+        let keys = |app: &App| -> Vec<String> {
+            crate::ui::iam::filtered_tags(app)
+                .iter()
+                .map(|t| t.key.clone())
+                .collect()
+        };
+        assert_eq!(keys(&role), ["env", "team"]);
+        assert!(screen(&role).contains("Key ↑"));
+        sort_by(&mut role, "Value");
+        assert_eq!(keys(&role), ["team", "env"], "core before prod");
+        assert!(screen(&role).contains("Value ↑"));
+
+        let mut user = app(Service::IamUsers);
+        user.iam_state.current_user = Some("alice".into());
+        user.iam_state.user_tab = UserTab::Tags;
+        user.iam_state.user_tags.items = vec![
+            UserTag {
+                key: "team".into(),
+                value: "core".into(),
+            },
+            UserTag {
+                key: "env".into(),
+                value: "prod".into(),
+            },
+        ]
+        .into();
+        let keys = |app: &App| -> Vec<String> {
+            crate::ui::iam::filtered_user_tags(app)
+                .iter()
+                .map(|t| t.key.clone())
+                .collect()
+        };
+        assert_eq!(keys(&user), ["env", "team"]);
+        sort_by(&mut user, "Key");
+        assert_eq!(keys(&user), ["team", "env"], "Key flips to descending");
+    }
+
+    #[test]
+    fn alarms_order_by_name_and_follow_sort_by() {
+        use crate::cw::{Alarm, AlarmColumn};
+        let mut app = app(Service::CloudWatchAlarms);
+        app.alarms_state.table.items = [("disk", "OK"), ("cpu", "ALARM"), ("mem", "OK")]
+            .into_iter()
+            .map(|(name, state)| Alarm {
+                name: name.into(),
+                state: state.into(),
+                ..Default::default()
+            })
+            .collect();
+        let names = |app: &App| -> Vec<String> {
+            crate::ui::cw::alarms::shown_alarms(app)
+                .iter()
+                .map(|a| a.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&app), ["cpu", "disk", "mem"]);
+        assert!(screen(&app).contains("Name ↑"));
+        sort_by(&mut app, AlarmColumn::State.id());
+        assert_eq!(
+            names(&app),
+            ["cpu", "disk", "mem"],
+            "In alarm before OK; ties keep the order they were read in"
+        );
+        sort_by(&mut app, AlarmColumn::Name.id());
+        sort_by(&mut app, AlarmColumn::Name.id());
+        assert_eq!(names(&app), ["mem", "disk", "cpu"], "Name descending");
+        // Enter opens the alarm on screen.
+        app.alarms_state.table.selected = 0;
+        crate::cw::actions::alarms_select_item(&mut app);
+        assert_eq!(app.alarms_state.current_alarm.as_deref(), Some("mem"));
     }
 }

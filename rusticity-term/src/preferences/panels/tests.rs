@@ -125,7 +125,7 @@ fn alarms_radio_toggle_and_section_navigation_share_the_schema() {
         .collect();
     assert_eq!(
         sections.iter().map(|(_, label)| *label).collect::<Vec<_>>(),
-        ["Columns", "View as", "Page size", "Wrap lines"]
+        ["Columns", "View as", "Page size", "Wrap lines", "Sort by"]
     );
     for &(index, _) in sections.iter().skip(1).chain(sections.iter().take(1)) {
         app.handle_action(Action::NextPreferences);

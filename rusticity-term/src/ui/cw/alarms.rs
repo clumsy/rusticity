@@ -95,6 +95,42 @@ pub fn filtered_alarms<'a>(items: &'a [Alarm], tab: AlarmTab, filter: &str) -> V
         .collect()
 }
 
+/// The order until a column is chosen in Sort by.
+pub fn default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new(AlarmColumn::Name.id(), crate::common::SortDirection::Asc)
+}
+
+/// The alarms on screen: [`filtered_alarms`] in the order chosen in
+/// Preferences, shared by the renderer, Enter and the related resources.
+pub fn shown_alarms(app: &App) -> Vec<&Alarm> {
+    let state = &app.alarms_state;
+    let order = state
+        .sort
+        .order(default_sort(), &app.cw_alarm_visible_column_ids);
+    let in_alarm = state.alarm_tab == AlarmTab::InAlarm;
+    let key = crate::table::order_key((&state.table.filter, in_alarm, order));
+    state.table.ordered(key, |items| {
+        let mut rows = filtered_alarms(items, state.alarm_tab, &state.table.filter);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(table_column(id), row)
+        });
+        rows
+    })
+}
+
+fn table_column(id: &str) -> Option<AlarmTableColumn> {
+    AlarmColumn::from_id(id).map(|column_type| AlarmTableColumn { column_type })
+}
+
+/// Header of the order in effect: the chosen column, else the default.
+fn sort_header(app: &App) -> (String, crate::common::SortDirection) {
+    app.alarms_state
+        .sort
+        .header(default_sort(), &app.cw_alarm_visible_column_ids, |id| {
+            crate::sort::name::<Alarm, _>(table_column(id))
+        })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AlarmViewMode {
     Table,
@@ -576,12 +612,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let tabs: Vec<(&str, AlarmTab)> = AlarmTab::ALL.iter().map(|tab| (tab.name(), *tab)).collect();
     crate::ui::render_tabs(frame, chunks[1], &tabs, &app.alarms_state.alarm_tab);
 
-    // Filter alarms
-    let filtered_alarms: Vec<&Alarm> = filtered_alarms(
-        &app.alarms_state.table.items,
-        app.alarms_state.alarm_tab,
-        &app.alarms_state.table.filter,
-    );
+    // The rows the keys move over, in the same order.
+    let filtered_alarms: Vec<&Alarm> = shown_alarms(app);
+    let (sort_column, sort_direction) = sort_header(app);
 
     let count = filtered_alarms.len();
     let title = format_title(&format!("Alarms ({})", count));
@@ -616,8 +649,8 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             }
         }),
         columns: &columns,
-        sort_column: &app.alarms_state.sort_column,
-        sort_direction: app.alarms_state.sort_direction,
+        sort_column: &sort_column,
+        sort_direction,
         title,
         area: chunks[2],
         column_scroll: Some(&app.column_scroll),

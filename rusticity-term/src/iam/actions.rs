@@ -208,18 +208,7 @@ pub fn next_item_groups(app: &mut App) {
     if app.iam_state.current_group.is_some() {
         match app.iam_state.group_tab {
             GroupTab::Users => {
-                let filtered: Vec<_> = app
-                    .iam_state
-                    .group_users
-                    .items
-                    .iter()
-                    .filter(|u| {
-                        app.iam_state.group_users.filter.is_empty()
-                            || u.user_name
-                                .to_lowercase()
-                                .contains(&app.iam_state.group_users.filter.to_lowercase())
-                    })
-                    .collect();
+                let filtered = crate::ui::iam::filtered_group_users(app);
                 if !filtered.is_empty() {
                     app.iam_state.group_users.next_item(filtered.len());
                 }
@@ -326,18 +315,7 @@ pub fn page_down_normal_groups(app: &mut App) {
     if app.iam_state.current_group.is_some() {
         match app.iam_state.group_tab {
             GroupTab::Users => {
-                let filtered: Vec<_> = app
-                    .iam_state
-                    .group_users
-                    .items
-                    .iter()
-                    .filter(|u| {
-                        app.iam_state.group_users.filter.is_empty()
-                            || u.user_name
-                                .to_lowercase()
-                                .contains(&app.iam_state.group_users.filter.to_lowercase())
-                    })
-                    .collect();
+                let filtered = crate::ui::iam::filtered_group_users(app);
                 if !filtered.is_empty() {
                     app.iam_state.group_users.page_down(filtered.len());
                 }

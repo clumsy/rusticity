@@ -11,6 +11,8 @@ pub struct RestApi {
     pub endpoint_configuration: String,
     pub protocol_type: String,
     pub disable_execute_api_endpoint: bool,
+    /// The API status of a REST API, as GetRestApis returns it (AVAILABLE,
+    /// PENDING, UPDATING or FAILED); HTTP and WebSocket APIs carry none.
     pub status: String,
     /// The TLS policy of a REST API, as GetRestApis returns it; HTTP and
     /// WebSocket APIs carry none.
@@ -101,7 +103,10 @@ impl ApiGatewayClient {
                             .unwrap_or_default(),
                         protocol_type: "REST".to_string(),
                         disable_execute_api_endpoint: api.disable_execute_api_endpoint,
-                        status: "AVAILABLE".to_string(),
+                        status: api
+                            .api_status
+                            .map(|status| status.as_str().to_string())
+                            .unwrap_or_default(),
                         security_policy: api
                             .security_policy
                             .map(|policy| policy.as_str().to_string())
@@ -159,7 +164,7 @@ impl ApiGatewayClient {
                         disable_execute_api_endpoint: api
                             .disable_execute_api_endpoint
                             .unwrap_or(false),
-                        status: "AVAILABLE".to_string(),
+                        status: String::new(),
                         security_policy: String::new(),
                     });
                 }
@@ -275,3 +280,6 @@ impl ApiGatewayClient {
         Ok(resources)
     }
 }
+
+#[cfg(test)]
+mod tests;

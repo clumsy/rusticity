@@ -38,9 +38,14 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     crate::spec_table::input(&mut state.list, keys, action)
 }
 
+/// A REST API status (GetRestApis `apiStatus`) as the console shows it.
+/// While UPDATING the API can still be invoked.
 pub fn format_status(status: &str) -> (String, Color) {
     match status.to_uppercase().as_str() {
         "AVAILABLE" => ("✅ Available".to_string(), Color::Green),
+        "UPDATING" => ("⏳ Updating".to_string(), Color::Yellow),
+        "PENDING" => ("⏳ Pending".to_string(), Color::Yellow),
+        "FAILED" => ("Failed".to_string(), Color::Red),
         _ => (status.to_string(), Color::White),
     }
 }

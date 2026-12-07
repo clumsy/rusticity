@@ -14,6 +14,12 @@ fn api(id: &str, name: &str, protocol: &str) -> RestApi {
         description: format!("{name} description"),
         protocol_type: protocol.into(),
         endpoint_configuration: "REGIONAL".into(),
+        // GetRestApis returns a status; GetApis returns none.
+        status: if protocol == "REST" {
+            "AVAILABLE".into()
+        } else {
+            String::new()
+        },
         ..Default::default()
     }
 }
@@ -80,8 +86,17 @@ fn every_column_shows_by_name_order_with_console_labels() {
         assert!(text.contains(header), "{header}");
     }
     assert!(text.contains("WEBSOCKET") && text.contains("Regional"));
+    let row = |name: &str| {
+        text.lines()
+            .find(|line| line.contains(&format!(" {name} ")))
+            .unwrap()
+            .to_string()
+    };
     // The emoji takes two cells on screen.
-    assert!(text.contains("✅") && text.contains("Available"), "{text}");
+    assert!(row("billing").contains("✅") && row("billing").contains("Available"));
+    for name in ["chat", "orders"] {
+        assert!(!row(name).contains("Available"), "{name}: none read");
+    }
 }
 
 #[test]

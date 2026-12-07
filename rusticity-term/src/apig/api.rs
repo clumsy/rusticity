@@ -68,13 +68,9 @@ fn endpoint_type(api: &RestApi) -> String {
     }
 }
 
-/// `✅ Available` unless the default execute-api endpoint is disabled.
+/// The API status read for a REST API; HTTP and WebSocket APIs have none.
 fn api_status(api: &RestApi) -> String {
-    if api.disable_execute_api_endpoint {
-        "Disabled".into()
-    } else {
-        "✅ Available".into()
-    }
+    super::format_status(&api.status).0
 }
 
 #[cfg(test)]
@@ -124,15 +120,27 @@ mod tests {
     }
 
     #[test]
-    fn api_status_is_available_in_green_unless_disabled() {
-        let mut api = api("HTTP");
-        assert_eq!(cell("API status", &api), "✅ Available");
-        assert_eq!(
-            crate::vpc::list::style(&cell("API status", &api)).fg,
-            Some(ratatui::style::Color::Green)
-        );
-        api.disable_execute_api_endpoint = true;
-        assert_eq!(cell("API status", &api), "Disabled");
+    fn api_status_is_the_one_read() {
+        use ratatui::style::Color;
+        let mut rest = api("REST");
+        for (read, shown, color) in [
+            ("AVAILABLE", "✅ Available", Some(Color::Green)),
+            ("UPDATING", "⏳ Updating", Some(Color::Yellow)),
+            ("PENDING", "⏳ Pending", Some(Color::Yellow)),
+            ("FAILED", "Failed", Some(Color::Red)),
+        ] {
+            rest.status = read.into();
+            assert_eq!(cell("API status", &rest), shown, "{read}");
+            assert_eq!(crate::vpc::list::style(shown).fg, color, "{read}");
+        }
+        // A disabled default endpoint is not a status.
+        rest.status = "AVAILABLE".into();
+        rest.disable_execute_api_endpoint = true;
+        assert_eq!(cell("API status", &rest), "✅ Available");
+        // GetApis returns no status for HTTP and WebSocket APIs.
+        for protocol in ["HTTP", "WEBSOCKET"] {
+            assert_eq!(cell("API status", &api(protocol)), "-", "{protocol}");
+        }
     }
 
     #[test]

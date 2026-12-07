@@ -29,7 +29,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 ## Supported Services
 
 - 📜 **ACM**: Read-only certificate inventory (domain, status, type, in use, renewal eligibility, key algorithm, validity dates); no certificate bodies or private keys
-- 🌐 **API Gateway**: REST APIs, HTTP APIs, and WebSocket APIs
+- 🌐 **API Gateway**: REST APIs, HTTP APIs, and WebSocket APIs, with the security policy and API status of each REST API
 - 🧠 **Bedrock**: Foundation models of the Region (name, ID, provider, input and output modalities, streaming, inference types, customizations, lifecycle) with a page per model (Details in console order, Pricing from the rate card of its public offer, and Access: authorization, entitlement, Region availability and agreement)
 - 📊 **CloudWatch Logs**: Log groups, log streams, log events
 - 🔍 **CloudWatch Logs Insights**: Query and analyze logs

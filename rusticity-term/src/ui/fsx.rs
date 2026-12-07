@@ -488,6 +488,7 @@ fn render_updates_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Re
         area,
         get_expanded_content: Some(Box::new(|u: &FsxUpdate| expanded_from_columns(&columns, u))),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -593,6 +594,7 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
         area,
         get_expanded_content: Some(Box::new(|b: &FsxBackup| expanded_from_columns(&columns, b))),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -677,6 +679,7 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, fs)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.fsx_state.file_systems.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

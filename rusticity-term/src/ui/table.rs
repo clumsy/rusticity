@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod match_tests;
 mod owned_column;
 #[cfg(test)]
 mod row_scroll_tests;
@@ -99,6 +101,144 @@ pub struct TableConfig<'a, T> {
     pub column_scroll: Option<&'a ColumnScroll>,
     /// Keeps the rows on screen while the selection moves among them.
     pub row_scroll: &'a RowScroll,
+    /// The text its filter matched, marked in the cells.
+    pub matches: Matches,
+}
+
+/// The text a filter matched, as its cells mark it: every occurrence in any
+/// case. Empty for a table with no text filter, or one whose filter is a
+/// query its cells need not hold (a server search).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Matches {
+    /// One char per char of the text, so offsets stay aligned; lowercase
+    /// unless `exact`.
+    needles: Vec<Vec<char>>,
+    /// In the case typed only, as the log events filter matches.
+    exact: bool,
+}
+
+fn fold(text: &str, exact: bool) -> Vec<char> {
+    if exact {
+        return text.chars().collect();
+    }
+    text.chars()
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
+        .collect()
+}
+
+impl Matches {
+    /// Nothing to mark.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// The whole filter in any case, as table filters match it.
+    pub fn text(filter: &str) -> Self {
+        Self::of([filter], false)
+    }
+
+    /// Each word of the filter in any case, as picker filters match them.
+    pub fn words(filter: &str) -> Self {
+        Self::of(filter.split_whitespace(), false)
+    }
+
+    /// The whole filter in the case typed, as the log events filter matches.
+    pub fn exact(filter: &str) -> Self {
+        Self::of([filter], true)
+    }
+
+    /// Text of only spaces marks nothing to see.
+    fn of<'a>(needles: impl IntoIterator<Item = &'a str>, exact: bool) -> Self {
+        let needles: Vec<Vec<char>> = needles
+            .into_iter()
+            .filter(|needle| !needle.trim().is_empty())
+            .map(|needle| fold(needle, exact))
+            .collect();
+        // Nothing to mark is the same in any case.
+        let exact = exact && !needles.is_empty();
+        Self { needles, exact }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.needles.is_empty()
+    }
+
+    /// The char ranges of `text` it matches, in order, overlaps merged.
+    fn ranges(&self, text: &str) -> Vec<(usize, usize)> {
+        if self.needles.is_empty() {
+            return Vec::new();
+        }
+        let hay = fold(text, self.exact);
+        let mut found = Vec::new();
+        for needle in &self.needles {
+            let mut at = 0;
+            while at + needle.len() <= hay.len() {
+                if hay[at..at + needle.len()] == needle[..] {
+                    found.push((at, at + needle.len()));
+                    at += needle.len();
+                } else {
+                    at += 1;
+                }
+            }
+        }
+        found.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (start, end) in found {
+            match merged.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => merged.push((start, end)),
+            }
+        }
+        merged
+    }
+
+    /// `text` in `style`, each match in [`styles::filter_match`] over it.
+    pub fn spans(&self, text: &str, style: Style) -> Vec<Span<'static>> {
+        let ranges = self.ranges(text);
+        if ranges.is_empty() {
+            return vec![Span::styled(text.to_string(), style)];
+        }
+        let bounds: Vec<usize> = text
+            .char_indices()
+            .map(|(at, _)| at)
+            .chain(std::iter::once(text.len()))
+            .collect();
+        let marked = style.patch(styles::filter_match());
+        let mut spans = Vec::new();
+        let mut at = 0;
+        for (start, end) in ranges {
+            if start > at {
+                spans.push(Span::styled(
+                    text[bounds[at]..bounds[start]].to_string(),
+                    style,
+                ));
+            }
+            spans.push(Span::styled(
+                text[bounds[start]..bounds[end]].to_string(),
+                marked,
+            ));
+            at = end;
+        }
+        if bounds[at] < text.len() {
+            spans.push(Span::styled(text[bounds[at]..].to_string(), style));
+        }
+        spans
+    }
+
+    /// A cell of `prefix` (a column mark, cursor or tree branch, never
+    /// marked), then `text` in `style` with its matches marked.
+    pub fn cell(&self, prefix: impl Into<String>, text: &str, style: Style) -> Cell<'static> {
+        let mut spans = vec![Span::raw(prefix.into())];
+        spans.extend(self.spans(text, style));
+        Cell::from(Line::from(spans))
+    }
+}
+
+// Tests: what each table drawn on this thread marked.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static MARKED: std::cell::RefCell<Vec<Matches>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn format_header_cell(name: &str, column_index: usize) -> String {
@@ -562,6 +702,8 @@ fn shown_constraints<T>(
 }
 
 pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
+    #[cfg(test)]
+    MARKED.with(|marked| marked.borrow_mut().push(config.matches.clone()));
     let border_style = if config.is_active {
         styles::active_border()
     } else {
@@ -618,11 +760,15 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                     };
                 }
 
+                // The cell text after its prefix (styled on its own), with
+                // the filter matches marked.
+                let marked = |prefix: Span<'static>, text: &str| {
+                    let mut spans = vec![prefix];
+                    spans.extend(config.matches.spans(text, style));
+                    Cell::from(Line::from(spans))
+                };
                 if i > 0 {
-                    Cell::from(Line::from(vec![
-                        Span::raw("⋮ "),
-                        Span::styled(content, style),
-                    ]))
+                    marked(Span::raw("⋮ "), &content)
                 } else {
                     // First column: render indent + cursor in white, rest in style
                     if is_expanded {
@@ -634,13 +780,13 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                         } else {
                             ("", content.as_str())
                         };
-                        Cell::from(Line::from(vec![
+                        marked(
                             Span::styled(
                                 indent_cursor.to_string(),
                                 Style::default().fg(Color::White),
                             ),
-                            Span::styled(text.to_string(), style),
-                        ]))
+                            text,
+                        )
                     } else if is_selected {
                         // content = "{indent}► {text}"
                         let cursor_str = format!("{} ", CURSOR_COLLAPSED);
@@ -650,21 +796,18 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                         } else {
                             ("", content.as_str())
                         };
-                        Cell::from(Line::from(vec![
+                        marked(
                             Span::styled(
                                 indent_cursor.to_string(),
                                 Style::default().fg(Color::White),
                             ),
-                            Span::styled(text.to_string(), style),
-                        ]))
+                            text,
+                        )
                     } else {
                         // content = "{indent}  {text}" — split at first non-space after indent
                         let non_space = content.find(|c: char| c != ' ').unwrap_or(0);
                         let (spaces, text) = content.split_at(non_space);
-                        Cell::from(Line::from(vec![
-                            Span::raw(spaces.to_string()),
-                            Span::styled(text.to_string(), style),
-                        ]))
+                        marked(Span::raw(spaces.to_string()), text)
                     }
                 }
             })
@@ -835,20 +978,16 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                             "│ "
                         };
 
-                        let spans = if let Some(colon_pos) = line_content.find(": ") {
+                        // The filter matches only values, never the field names.
+                        let mut spans = vec![Span::raw(format!("{}{}", indent, indicator))];
+                        if let Some(colon_pos) = line_content.find(": ") {
                             let col_name = &line_content[..colon_pos + 2];
                             let rest = &line_content[colon_pos + 2..];
-                            vec![
-                                Span::raw(format!("{}{}", indent, indicator)),
-                                Span::styled(col_name.to_string(), styles::label()),
-                                Span::styled(rest.to_string(), *line_style),
-                            ]
+                            spans.push(Span::styled(col_name.to_string(), styles::label()));
+                            spans.extend(config.matches.spans(rest, *line_style));
                         } else {
-                            vec![
-                                Span::raw(format!("{}{}", indent, indicator)),
-                                Span::styled(line_content.to_string(), *line_style),
-                            ]
-                        };
+                            spans.extend(config.matches.spans(line_content, *line_style));
+                        }
 
                         let paragraph = Paragraph::new(Line::from(spans));
                         frame.render_widget(paragraph, line_area);
@@ -1114,6 +1253,7 @@ mod tests {
                 ]
             })),
             column_scroll: None,
+            matches: crate::ui::table::Matches::none(),
             row_scroll: &RowScroll::default(),
             is_active: true,
         };

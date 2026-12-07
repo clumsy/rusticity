@@ -141,6 +141,12 @@ impl State {
             }
         };
     }
+    /// The words the rows on screen were found by: the input without its
+    /// `@service` and `region:` qualifiers.
+    pub(crate) fn query_text(&self) -> &str {
+        self.query.as_ref().map_or("", |query| query.text.as_str())
+    }
+
     /// Ctrl+L reads something: a resource is selected and its kind has a
     /// related-resource read.
     pub fn related_available(app: &App) -> bool {

@@ -640,6 +640,7 @@ fn render_slot(
                     .collect()
             })),
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::text(&table.rows.filter),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

@@ -86,6 +86,16 @@ pub fn highlight() -> Style {
     bg_dark_gray()
 }
 
+/// Text a filter matched in a cell: black on yellow, as the current match
+/// in the text viewer. Reversed yellow on black, so the selected row, whose
+/// highlight sets only the background, still shows it (dark gray on yellow).
+pub fn filter_match() -> Style {
+    Style::default()
+        .fg(Color::Yellow)
+        .bg(Color::Black)
+        .add_modifier(Modifier::REVERSED)
+}
+
 pub fn label() -> Style {
     bold()
 }

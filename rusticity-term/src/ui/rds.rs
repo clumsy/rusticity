@@ -156,6 +156,7 @@ pub fn render_instances(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, instance)
             })),
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::text(&state.instances.filter),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

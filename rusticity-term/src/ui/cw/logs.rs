@@ -318,6 +318,7 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, group)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.log_groups_state.log_groups.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -567,6 +568,7 @@ fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_sty
             expanded_from_columns(&columns, stream)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.log_groups_state.stream_filter),
         row_scroll: &app.row_scroll,
         is_active: border_style.fg == Some(Color::Green)
             && (app.mode != Mode::FilterInput
@@ -710,6 +712,8 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         .sum();
     let message_max_width = table_width.saturating_sub(fixed_width).saturating_sub(3); // -3 for highlight symbol
 
+    // The filter text in the events it kept, in the case typed, as it matched.
+    let matches = crate::ui::table::Matches::exact(&app.log_groups_state.event_filter);
     let mut table_row_to_event_idx = Vec::new();
     let event_rows = visible_events.iter().enumerate().flat_map(|(idx, event)| {
         let is_expanded = app.log_groups_state.expanded_event == Some(idx);
@@ -739,8 +743,13 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                         .next()
                         .unwrap_or("")
                         .replace('\t', " ");
-                    if msg.len() > message_max_width {
-                        format!("{}…", &msg[..message_max_width.saturating_sub(1)])
+                    // Cut at a character, never inside one.
+                    if msg.chars().count() > message_max_width {
+                        let kept: String = msg
+                            .chars()
+                            .take(message_max_width.saturating_sub(1))
+                            .collect();
+                        format!("{kept}…")
                     } else {
                         msg
                     }
@@ -758,13 +767,8 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                     .unwrap_or_else(|| "-".to_string()),
             };
 
-            let cell_content = if i > 0 {
-                format!("⋮ {}", content)
-            } else {
-                content
-            };
-
-            cells.push(Cell::from(cell_content));
+            let prefix = if i > 0 { "⋮ " } else { "" };
+            cells.push(matches.cell(prefix, &content, Style::default()));
         }
         table_row_to_event_idx.push(idx);
         rows.push(Row::new(cells).height(1));
@@ -785,7 +789,7 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                     _ => "-".to_string(),
                 };
                 let full_line = format!("{}: {}", col.name(), value);
-                line_count += full_line.len().div_ceil(max_width);
+                line_count += full_line.chars().count().div_ceil(max_width.max(1));
             }
 
             for _ in 0..line_count {
@@ -900,21 +904,11 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                 let col_name = format!("{}: ", col.name());
                 let full_line = format!("{}{}", col_name, value);
 
-                // Wrap long lines, marking first line
-                if full_line.len() <= max_width {
-                    lines.push((full_line, true)); // true = first line with column name
-                } else {
-                    // First chunk includes column name
-                    let first_chunk_len = max_width.min(full_line.len());
-                    lines.push((full_line[..first_chunk_len].to_string(), true));
-
-                    // Remaining chunks are continuation
-                    let mut remaining = &full_line[first_chunk_len..];
-                    while !remaining.is_empty() {
-                        let take = max_width.min(remaining.len());
-                        lines.push((remaining[..take].to_string(), false)); // false = continuation
-                        remaining = &remaining[take..];
-                    }
+                // Wrap long lines at characters, never inside one; the first
+                // line holds the column name (true), the rest continue it.
+                let chars: Vec<char> = full_line.chars().collect();
+                for (index, chunk) in chars.chunks(max_width.max(1)).enumerate() {
+                    lines.push((chunk.iter().collect::<String>(), index == 0));
                 }
             }
 
@@ -965,26 +959,20 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                         "│ "
                     };
 
-                    // Bold column name only on first line of each field
-                    let spans = if *is_first {
-                        if let Some(colon_pos) = line.find(": ") {
-                            let col_name = &line[..colon_pos + 2];
-                            let rest = &line[colon_pos + 2..];
-                            vec![
-                                Span::raw(indicator),
-                                Span::styled(
-                                    col_name.to_string(),
-                                    Style::default().add_modifier(Modifier::BOLD),
-                                ),
-                                Span::raw(rest.to_string()),
-                            ]
-                        } else {
-                            vec![Span::raw(indicator), Span::raw(line.clone())]
+                    // Bold column name only on first line of each field; the
+                    // filter marks values, never the names.
+                    let mut spans = vec![Span::raw(indicator)];
+                    match line.find(": ").filter(|_| *is_first) {
+                        Some(colon_pos) => {
+                            spans.push(Span::styled(
+                                line[..colon_pos + 2].to_string(),
+                                Style::default().add_modifier(Modifier::BOLD),
+                            ));
+                            spans.extend(matches.spans(&line[colon_pos + 2..], Style::default()));
                         }
-                    } else {
                         // Continuation line - no bold
-                        vec![Span::raw(indicator), Span::raw(line.clone())]
-                    };
+                        None => spans.extend(matches.spans(line, Style::default())),
+                    }
 
                     let paragraph = Paragraph::new(Line::from(spans));
                     frame.render_widget(paragraph, line_area);
@@ -1091,6 +1079,7 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
         area: chunks[1],
         get_expanded_content: None,
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.log_groups_state.tags.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode == Mode::Normal,
     };

@@ -545,6 +545,11 @@ pub(crate) fn render<T: 'static>(
             })),
             is_active: app.mode == Mode::Normal,
             column_scroll: Some(&app.column_scroll),
+            matches: if table.query {
+                crate::ui::table::Matches::none()
+            } else {
+                crate::ui::table::Matches::text(&table.rows.filter)
+            },
             row_scroll: &app.row_scroll,
         },
         status,

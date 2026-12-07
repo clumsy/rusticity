@@ -253,6 +253,7 @@ pub fn render_instances(
                 expanded_from_columns(&columns, instance)
             })),
             column_scroll: Some(column_scroll),
+            matches: crate::ui::table::Matches::text(&state.table.filter),
             row_scroll,
             is_active: mode == Mode::Normal,
         },

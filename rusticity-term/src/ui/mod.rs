@@ -1125,7 +1125,11 @@ fn render_service_picker(frame: &mut Frame, app: &App, area: Rect) {
         .style(Style::default());
 
     let filtered = app.filtered_services();
-    let items: Vec<ListItem> = filtered.iter().map(|s| ListItem::new(*s)).collect();
+    let matches = crate::ui::table::Matches::words(&app.service_picker.filter);
+    let items: Vec<ListItem> = filtered
+        .iter()
+        .map(|s| ListItem::new(Line::from(matches.spans(s, Style::default()))))
+        .collect();
 
     let list = List::new(items)
         .block(
@@ -1188,11 +1192,12 @@ fn render_tab_picker(frame: &mut Frame, app: &App, area: Rect) {
 
     // Tab list - use filtered tabs
     let filtered_tabs = app.get_filtered_tabs();
+    let matches = crate::ui::table::Matches::words(&app.tab_filter);
     let items: Vec<ListItem> = filtered_tabs
         .iter()
         .enumerate()
         .map(|(index, (_, tab))| {
-            let mut line = vec![Span::raw(tab.breadcrumb.clone())];
+            let mut line = matches.spans(&tab.breadcrumb, Style::default());
             let region = app.tab_region(tab.id);
             if !region.is_empty() {
                 // The selected row has a DarkGray background.
@@ -1201,10 +1206,9 @@ fn render_tab_picker(frame: &mut Frame, app: &App, area: Rect) {
                 } else {
                     Color::DarkGray
                 };
-                line.push(Span::styled(
-                    format!(" ({region})"),
-                    Style::default().fg(color),
-                ));
+                line.push(Span::styled(" (", Style::default().fg(color)));
+                line.extend(matches.spans(region, Style::default().fg(color)));
+                line.push(Span::styled(")", Style::default().fg(color)));
             }
             ListItem::new(Line::from(line))
         })
@@ -1483,6 +1487,7 @@ fn render_region_selector(frame: &mut Frame, app: &App, area: Rect) {
 
     // Filtered list below
     let filtered = app.get_filtered_regions();
+    let matches = crate::ui::table::Matches::words(&app.region_filter);
     let items: Vec<ListItem> = filtered
         .iter()
         .map(|r| {
@@ -1495,7 +1500,7 @@ fn render_region_selector(frame: &mut Frame, app: &App, area: Rect) {
                 "{} › {} › {} {}{}",
                 r.group, r.name, r.code, opt_in, latency_str
             );
-            ListItem::new(display)
+            ListItem::new(Line::from(matches.spans(&display, Style::default())))
         })
         .collect();
 

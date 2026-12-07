@@ -185,6 +185,7 @@ pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) 
             area: chunks[1],
             get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
             column_scroll: None,
+            matches: crate::ui::table::Matches::text(&config.table.filter),
             row_scroll: config.row_scroll,
             is_active: config.mode == Mode::Normal,
         },

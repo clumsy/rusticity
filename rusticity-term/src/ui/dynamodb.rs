@@ -691,6 +691,7 @@ fn render_indexes_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         area,
         get_expanded_content: Some(Box::new(|i: &DdbIndex| expanded_from_columns(&columns, i))),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -771,6 +772,7 @@ fn render_global_tables_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Re
             expanded_from_columns(&columns, r)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -896,6 +898,7 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
         area,
         get_expanded_content: Some(Box::new(|b: &DdbBackup| expanded_from_columns(&columns, b))),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -1243,6 +1246,7 @@ fn render_items_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         area: chunks[1],
         get_expanded_content: Some(Box::new(|i: &DdbItem| expanded_from_columns(&columns, i))),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&state.item_filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -1363,6 +1367,7 @@ pub fn render_tables_list(frame: &mut Frame, app: &App, area: Rect) {
         area: chunks[1],
         get_expanded_content: Some(Box::new(|t: &DdbTable| expanded_from_columns(&columns, t))),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.dynamodb_state.tables.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

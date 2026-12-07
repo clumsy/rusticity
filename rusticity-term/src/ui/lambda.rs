@@ -405,6 +405,7 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, func)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.lambda_state.table.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -552,6 +553,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, ver)
             })),
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::text(&app.lambda_state.version_table.filter),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         };
@@ -642,6 +644,7 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, alias)
             })),
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::text(&app.lambda_state.alias_table.filter),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         };
@@ -955,6 +958,7 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                     expanded_from_columns(&columns, alias)
                 })),
                 column_scroll: Some(&app.column_scroll),
+                matches: crate::ui::table::Matches::text(&app.lambda_state.alias_table.filter),
                 row_scroll: &app.row_scroll,
                 is_active: app.mode != Mode::FilterInput,
             };
@@ -1220,6 +1224,7 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
             ])
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.lambda_state.detail_tab == DetailTab::Code,
     };
@@ -1300,6 +1305,7 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, app)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.lambda_application_state.table.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -1528,6 +1534,9 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
                 ))
             })),
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::text(
+                &app.lambda_application_state.resources.filter,
+            ),
             row_scroll: &app.row_scroll,
             is_active: true,
         };

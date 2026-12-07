@@ -168,18 +168,19 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                         .filter(|col| *col != ResourceColumn::Path),
                 );
 
+                let matches = crate::ui::table::Matches::text(&app.apig_state.route_filter);
                 let tree_rows = renderer.render(|resource, tree_prefix| {
                     visible_columns
                         .iter()
                         .enumerate()
                         .map(|(i, col)| {
-                            if i == 0 {
-                                let (text, _) = col.render(resource);
-                                ratatui::widgets::Cell::from(format!("{}{}", tree_prefix, text))
+                            let (text, _) = col.render(resource);
+                            let prefix = if i == 0 {
+                                tree_prefix.to_string()
                             } else {
-                                let (text, _) = col.render(resource);
-                                ratatui::widgets::Cell::from(text)
-                            }
+                                String::new()
+                            };
+                            matches.cell(prefix, &text, Style::default())
                         })
                         .collect()
                 });
@@ -251,19 +252,20 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                         .filter(|col| *col != RouteColumn::RouteKey), // Skip if already added
                 );
 
+                let matches = crate::ui::table::Matches::text(&app.apig_state.route_filter);
                 let tree_rows = renderer.render(|route, tree_prefix| {
                     visible_columns
                         .iter()
                         .enumerate()
                         .map(|(i, col)| {
-                            if i == 0 {
-                                // First column gets tree prefix
-                                let (text, _) = col.render(route);
-                                ratatui::widgets::Cell::from(format!("{}{}", tree_prefix, text))
+                            // First column gets tree prefix
+                            let (text, _) = col.render(route);
+                            let prefix = if i == 0 {
+                                tree_prefix.to_string()
                             } else {
-                                let (text, _) = col.render(route);
-                                ratatui::widgets::Cell::from(text)
-                            }
+                                String::new()
+                            };
+                            matches.cell(prefix, &text, Style::default())
                         })
                         .collect()
                 });

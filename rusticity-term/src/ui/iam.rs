@@ -317,6 +317,7 @@ pub fn render_user_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, user)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.users.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -509,6 +510,7 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.group_users.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|user: &GroupUser| {
@@ -600,6 +602,7 @@ pub fn render_group_list(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.groups.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|group: &IamGroup| {
@@ -692,6 +695,7 @@ pub fn render_role_list(frame: &mut Frame, app: &App, area: Rect) {
         title: format_title(&format!("Roles ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.roles.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|role: &IamRole| {
@@ -1042,6 +1046,7 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         title: format_title(&format!("Permissions policies ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.policies.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|policy: &Policy| {
@@ -1179,6 +1184,7 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.user_group_memberships.filter),
         row_scroll: &app.row_scroll,
         is_active: true,
         get_expanded_content: Some(Box::new(|group: &UserGroup| {
@@ -1331,6 +1337,7 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.iam_state.last_accessed_filter),
         row_scroll: &app.row_scroll,
         is_active: true,
         get_expanded_content: Some(Box::new(|service: &LastAccessedService| {

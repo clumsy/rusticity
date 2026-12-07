@@ -374,6 +374,8 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
         // Directory buckets - not supported yet
         Vec::new()
     };
+    // The filter text in the cells it matched.
+    let matches = crate::ui::table::Matches::text(&app.s3_state.buckets.filter);
 
     // Paginate the filtered buckets
     // Note: selected_row is a global row index (including expanded children)
@@ -658,25 +660,28 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
                 .enumerate()
                 .filter_map(|(i, col_id)| {
                     BucketColumn::from_id(col_id).map(|col| {
-                        let content = match col {
+                        // The prefix before the cell text: the indicator and
+                        // icon of the name, the column mark of the others.
+                        let (prefix, content) = match col {
                             BucketColumn::Name => {
-                                format!("{}🪣 {}", expand_indicator, bucket.name)
+                                (format!("{}🪣 ", expand_indicator), bucket.name.clone())
                             }
-                            BucketColumn::Region => {
+                            BucketColumn::Region => (
+                                String::new(),
                                 if bucket.region.is_empty() {
                                     "?".to_string()
                                 } else {
                                     bucket.region.clone()
-                                }
-                            }
-                            BucketColumn::CreationDate => formatted_date.clone(),
+                                },
+                            ),
+                            BucketColumn::CreationDate => (String::new(), formatted_date.clone()),
                         };
-                        let cell_content = if i > 0 {
-                            format!("⋮ {}", content)
+                        let prefix = if i > 0 {
+                            format!("⋮ {}", prefix)
                         } else {
-                            content
+                            prefix
                         };
-                        Cell::from(cell_content)
+                        matches.cell(prefix, &content, Style::default())
                     })
                 })
                 .collect();
@@ -1096,6 +1101,8 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
             })[0] as u16;
 
     let visible_objects = crate::s3::object::visible_objects(&app.s3_state);
+    // The filter text in the objects it kept; nested rows are not filtered.
+    let matches = crate::ui::table::Matches::text(&app.s3_state.object_filter);
     let rows: Vec<Row> = filtered_objects
         .iter()
         .flat_map(|(_, obj)| {
@@ -1119,7 +1126,6 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                     .cloned()
                     .unwrap_or_default(),
             );
-            let display_name = format!("{}{} {}", expand_indicator, icon, name);
             let obj_type = if obj.is_prefix { "Folder" } else { "File" };
             let size = if obj.is_prefix {
                 String::new()
@@ -1154,12 +1160,13 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                 Style::default()
             };
 
+            let cell = |prefix: &str, text: &str| matches.cell(prefix, text, Style::default());
             let mut result = vec![Row::new(vec![
-                Cell::from(display_name),
-                Cell::from(format!("⋮ {}", obj_type)),
-                Cell::from(format!("⋮ {}", datetime)),
-                Cell::from(format!("⋮ {}", size)),
-                Cell::from(format!("⋮ {}", storage)),
+                cell(&format!("{}{} ", expand_indicator, icon), name),
+                cell("⋮ ", obj_type),
+                cell("⋮ ", &datetime),
+                cell("⋮ ", &size),
+                cell("⋮ ", &storage),
             ])
             .style(style)];
 

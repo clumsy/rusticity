@@ -86,6 +86,7 @@ pub fn render_session_picker(
         area: chunks[1],
         get_expanded_content: None,
         column_scroll: None,
+        matches: crate::ui::table::Matches::words(&app.session_filter),
         row_scroll: &app.row_scroll,
         is_active: true,
     };

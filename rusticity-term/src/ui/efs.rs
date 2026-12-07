@@ -469,6 +469,7 @@ fn render_access_points_tab(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, ap)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.efs_state.access_points.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -522,6 +523,7 @@ fn render_network_tab(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, mt)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -772,6 +774,7 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, fs)
         })),
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.efs_state.file_systems.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

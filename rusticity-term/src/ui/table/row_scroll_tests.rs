@@ -241,6 +241,7 @@ fn expanded_table(scroll: &super::RowScroll, selections: &[usize]) -> Vec<String
                         })),
                         is_active: true,
                         column_scroll: None,
+                        matches: crate::ui::table::Matches::none(),
                         row_scroll: scroll,
                     },
                 )

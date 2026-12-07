@@ -310,6 +310,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             area: sections[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::text(&state.table.filter),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

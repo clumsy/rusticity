@@ -342,6 +342,8 @@ fn render_input_pane(frame: &mut Frame, app: &App, area: Rect, query_height: u16
             ),
         };
 
+        let matches =
+            crate::ui::table::Matches::text(&app.insights_state.insights.log_group_search);
         let items: Vec<ListItem> = app
             .insights_state
             .insights
@@ -354,8 +356,9 @@ fn render_input_pane(frame: &mut Frame, app: &App, area: Rect, query_height: u16
                     .selected_log_groups
                     .contains(name);
                 let checkbox = if is_selected { "☑" } else { "☐" };
-                let text = format!("{} {}", checkbox, name);
-                ListItem::new(text)
+                let mut line = vec![Span::raw(format!("{} ", checkbox))];
+                line.extend(matches.spans(name, Style::default()));
+                ListItem::new(Line::from(line))
             })
             .collect();
 

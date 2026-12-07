@@ -267,6 +267,7 @@ mod tests {
                                 area: f.area(),
                                 get_expanded_content: None,
                                 column_scroll: None,
+                                matches: crate::ui::table::Matches::none(),
                                 row_scroll: &Default::default(),
                                 is_active: true,
                             },

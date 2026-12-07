@@ -155,6 +155,7 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         title,
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::text(&app.cloudtrail_state.table.filter),
         row_scroll: &app.row_scroll,
         is_active: !matches!(
             app.mode,
@@ -271,6 +272,7 @@ fn render_event_detail(frame: &mut Frame, app: &App, area: Rect) {
             title: format_title(&format!("Resources referenced ({})", resource_count)),
             area: chunks[1],
             column_scroll: Some(&app.column_scroll),
+            matches: crate::ui::table::Matches::none(),
             row_scroll: &app.row_scroll,
             is_active: app.cloudtrail_state.detail_focus == CloudTrailDetailFocus::Resources,
             get_expanded_content: Some(Box::new(|resource: &EventResource| {

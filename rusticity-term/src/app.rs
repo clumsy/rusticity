@@ -161,6 +161,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub elastic_ips_state: crate::vpc::elastic_ips::State,
     pub bedrock_state: crate::bedrock::State,
+    pub ecs_state: crate::ecs::State,
     pub eks_state: crate::eks::State,
     pub nat_gateways_state: crate::vpc::nat_gateways::State,
     pub network_acls_state: crate::vpc::network_acls::State,
@@ -408,6 +409,7 @@ pub enum Service {
     VpcEndpoints,
     VpcElasticIps,
     BedrockFoundationModels,
+    EcsClusters,
     EksClusters,
     VpcNatGateways,
     VpcNetworkAcls,
@@ -453,6 +455,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::VpcElasticIps => "VPC › Elastic IPs",
             Service::BedrockFoundationModels => "Bedrock › Foundation models",
+            Service::EcsClusters => "ECS › Clusters",
             Service::EksClusters => "EKS › Clusters",
             Service::VpcNatGateways => "VPC › NAT gateways",
             Service::VpcNetworkAcls => "VPC › Network ACLs",
@@ -710,6 +713,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             elastic_ips_state: Default::default(),
             bedrock_state: Default::default(),
+            ecs_state: Default::default(),
             eks_state: Default::default(),
             nat_gateways_state: Default::default(),
             network_acls_state: Default::default(),
@@ -1038,6 +1042,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::vpc::elastic_ips::handle_action(self, &action)
             || crate::bedrock::handle_action(self, &action)
+            || crate::ecs::handle_action(self, &action)
             || crate::eks::handle_action(self, &action)
             || crate::vpc::nat_gateways::handle_action(self, &action)
             || crate::vpc::network_acls::handle_action(self, &action)
@@ -2978,6 +2983,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
+            Service::EcsClusters => parts.extend(crate::ecs::breadcrumb()),
             Service::EksClusters => parts.extend(crate::eks::breadcrumb(self)),
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
             Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb(self)),
@@ -3091,6 +3097,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::VpcElasticIps => crate::vpc::elastic_ips::console_url(self),
             Service::BedrockFoundationModels => crate::bedrock::console_url(self),
+            Service::EcsClusters => crate::ecs::console_url(self),
             Service::EksClusters => crate::eks::console_url(self),
             Service::VpcNatGateways => crate::vpc::nat_gateways::console_url(self),
             Service::VpcNetworkAcls => crate::vpc::network_acls::console_url(self),
@@ -4197,6 +4204,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "VPC › Elastic IPs" => Service::VpcElasticIps,
                     "Bedrock › Foundation models" => Service::BedrockFoundationModels,
+                    "ECS › Clusters" => Service::EcsClusters,
                     "EKS › Clusters" => Service::EksClusters,
                     "VPC › NAT gateways" => Service::VpcNatGateways,
                     "VPC › Network ACLs" => Service::VpcNetworkAcls,
@@ -5370,6 +5378,7 @@ impl ServicePickerState {
                 "EC2 › Load balancers",
                 "EC2 › Target groups",
                 "ECR › Repositories",
+                "ECS › Clusters",
                 "EKS › Clusters",
                 "IAM › Users",
                 "IAM › Roles",
@@ -5432,6 +5441,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "VpcElasticIps" => Some(Service::VpcElasticIps),
         "BedrockFoundationModels" => Some(Service::BedrockFoundationModels),
+        "EcsClusters" => Some(Service::EcsClusters),
         "EksClusters" => Some(Service::EksClusters),
         "VpcNatGateways" => Some(Service::VpcNatGateways),
         "VpcNetworkAcls" => Some(Service::VpcNetworkAcls),

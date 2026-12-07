@@ -88,6 +88,7 @@ enum Snapshot {
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     VpcElasticIps(Box<crate::vpc::elastic_ips::State>, ViewMode),
     BedrockFoundationModels(Box<crate::bedrock::State>, ViewMode),
+    EcsClusters(Box<crate::ecs::State>, ViewMode),
     EksClusters(Box<crate::eks::State>, ViewMode),
     VpcNatGateways(Box<crate::vpc::nat_gateways::State>, ViewMode),
     VpcNetworkAcls(Box<crate::vpc::network_acls::State>, ViewMode),
@@ -135,6 +136,7 @@ impl Snapshot {
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::VpcElasticIps(..) => Service::VpcElasticIps,
             Snapshot::BedrockFoundationModels(..) => Service::BedrockFoundationModels,
+            Snapshot::EcsClusters(..) => Service::EcsClusters,
             Snapshot::EksClusters(..) => Service::EksClusters,
             Snapshot::VpcNatGateways(..) => Service::VpcNatGateways,
             Snapshot::VpcNetworkAcls(..) => Service::VpcNetworkAcls,
@@ -240,6 +242,9 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
             Box::new(std::mem::take(&mut app.bedrock_state)),
             view_mode,
         ),
+        Service::EcsClusters => {
+            Snapshot::EcsClusters(Box::new(std::mem::take(&mut app.ecs_state)), view_mode)
+        }
         Service::EksClusters => {
             Snapshot::EksClusters(Box::new(std::mem::take(&mut app.eks_state)), view_mode)
         }
@@ -388,6 +393,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::BedrockFoundationModels(s, vm) => {
             app.bedrock_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::EcsClusters(s, vm) => {
+            app.ecs_state = *s;
             app.view_mode = vm;
         }
         Snapshot::EksClusters(s, vm) => {
@@ -713,6 +722,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::VpcElasticIps => crate::vpc::elastic_ips::request(app),
         Service::BedrockFoundationModels => crate::bedrock::request(app),
+        Service::EcsClusters => crate::ecs::request(app),
         Service::EksClusters => crate::eks::request(app),
         Service::VpcNatGateways => crate::vpc::nat_gateways::request(app),
         Service::VpcNetworkAcls => crate::vpc::network_acls::request(app),
@@ -833,6 +843,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcEndpoints
             | Service::VpcElasticIps
             | Service::BedrockFoundationModels
+            | Service::EcsClusters
             | Service::EksClusters
             | Service::VpcNatGateways
             | Service::VpcNetworkAcls
@@ -903,6 +914,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::VpcElasticIps => app.elastic_ips_state.load_status(),
         Service::BedrockFoundationModels => app.bedrock_state.load_status(),
+        Service::EcsClusters => app.ecs_state.load_status(),
         Service::EksClusters => app.eks_state.load_status(),
         Service::VpcNatGateways => app.nat_gateways_state.load_status(),
         Service::VpcNetworkAcls => app.network_acls_state.load_status(),
@@ -951,6 +963,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::VpcElasticIps(s, _) => s.load_status(),
         Snapshot::BedrockFoundationModels(s, _) => s.load_status(),
+        Snapshot::EcsClusters(s, _) => s.load_status(),
         Snapshot::EksClusters(s, _) => s.load_status(),
         Snapshot::VpcNatGateways(s, _) => s.load_status(),
         Snapshot::VpcNetworkAcls(s, _) => s.load_status(),
@@ -1199,6 +1212,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::VpcElasticIps => crate::vpc::elastic_ips::poll(app).await,
         Service::BedrockFoundationModels => crate::bedrock::poll(app).await,
+        Service::EcsClusters => crate::ecs::poll(app).await,
         Service::EksClusters => crate::eks::poll(app).await,
         Service::VpcNatGateways => crate::vpc::nat_gateways::poll(app).await,
         Service::VpcNetworkAcls => crate::vpc::network_acls::poll(app).await,

@@ -143,6 +143,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::BedrockFoundationModels if app.bedrock_state.view.is_some() => "model details",
         Service::BedrockFoundationModels => "foundation models",
         Service::EksClusters if app.eks_state.view.is_some() => "cluster details",
+        Service::EcsClusters => "clusters",
         Service::EksClusters => "clusters",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
@@ -491,6 +492,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::VpcElasticIps
                 | Service::BedrockFoundationModels
+                | Service::EcsClusters
                 | Service::EksClusters
                 | Service::VpcNatGateways
                 | Service::VpcNetworkAcls

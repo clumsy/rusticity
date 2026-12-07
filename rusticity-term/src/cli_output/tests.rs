@@ -289,6 +289,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::VpcEndpoints,
         Service::VpcElasticIps,
         Service::BedrockFoundationModels,
+        Service::EcsClusters,
         Service::EksClusters,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,

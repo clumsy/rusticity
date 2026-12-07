@@ -205,6 +205,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-addresses",
     "bedrock list-foundation-models",
     "bedrock get-foundation-model",
+    "ecs list-clusters",
     "eks list-clusters",
     "eks list-nodegroups",
     "eks list-fargate-profiles",

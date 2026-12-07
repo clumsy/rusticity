@@ -44,6 +44,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         // finder or related-resource target.
         Service::CliOutput(_)
         | Service::AcmCertificates
+        | Service::EcsClusters
         | Service::EventBridgeEventBuses
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups

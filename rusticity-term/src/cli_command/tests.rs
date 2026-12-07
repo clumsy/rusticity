@@ -297,6 +297,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "bedrock",
             "list-foundation-models",
         ),
+        (Service::EcsClusters, "ecs", "list-clusters"),
         (Service::EksClusters, "eks", "list-clusters"),
         (Service::VpcNatGateways, "ec2", "describe-nat-gateways"),
         (Service::VpcNetworkAcls, "ec2", "describe-network-acls"),

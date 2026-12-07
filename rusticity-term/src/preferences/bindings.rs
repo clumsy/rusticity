@@ -52,6 +52,7 @@ enum Source {
     VpcEndpoints,
     VpcElasticIps,
     BedrockFoundationModels,
+    EcsClusters,
     EksClusters,
     VpcNatGateways,
     VpcNetworkAcls,
@@ -195,6 +196,7 @@ impl Source {
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::VpcElasticIps => Self::VpcElasticIps,
             Service::BedrockFoundationModels => Self::BedrockFoundationModels,
+            Service::EcsClusters => Self::EcsClusters,
             Service::EksClusters => Self::EksClusters,
             Service::VpcNatGateways => Self::VpcNatGateways,
             Service::VpcNetworkAcls => Self::VpcNetworkAcls,
@@ -403,6 +405,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
+            | Self::EcsClusters
             | Self::EksClusters
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
@@ -528,6 +531,7 @@ impl Source {
             Self::VpcEndpoints => app.vpc_endpoints_state.list.rows.page_size,
             Self::VpcElasticIps => crate::vpc::elastic_ips::table(app).page_size(),
             Self::BedrockFoundationModels => app.bedrock_state.list.rows.page_size,
+            Self::EcsClusters => app.ecs_state.list.rows.page_size,
             Self::EksClusters => crate::eks::table(app).page_size(),
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
             Self::VpcNetworkAcls => crate::vpc::network_acls::table(app).page_size(),
@@ -599,6 +603,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
+            | Self::EcsClusters
             | Self::EksClusters
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
@@ -669,6 +674,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
+            | Self::EcsClusters
             | Self::EksClusters
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
@@ -695,6 +701,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcEndpoints => Some(&app.vpc_endpoints_state.list),
         Source::VpcElasticIps => Some(crate::vpc::elastic_ips::table(app)),
         Source::BedrockFoundationModels => crate::bedrock::table(app),
+        Source::EcsClusters => Some(&app.ecs_state.list),
         Source::EksClusters => Some(crate::eks::table(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table(app)),
@@ -715,6 +722,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
         Source::VpcElasticIps => Some(crate::vpc::elastic_ips::table_mut(app)),
         Source::BedrockFoundationModels => crate::bedrock::table_mut(app),
+        Source::EcsClusters => Some(&mut app.ecs_state.list),
         Source::EksClusters => Some(crate::eks::table_mut(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),

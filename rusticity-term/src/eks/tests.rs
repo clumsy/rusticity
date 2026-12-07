@@ -97,11 +97,11 @@ fn cell(column: &str, cluster: &EksCluster) -> String {
 }
 
 #[test]
-fn the_list_follows_ecr_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_ecs_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
-    assert_eq!(at("EKS › Clusters"), at("ECR › Repositories") + 1);
+    assert_eq!(at("EKS › Clusters"), at("ECS › Clusters") + 1);
     assert_eq!(Service::EksClusters.name(), "EKS › Clusters");
 
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));

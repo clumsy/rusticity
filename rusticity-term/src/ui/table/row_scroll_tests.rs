@@ -60,6 +60,7 @@ fn loaded(app: &mut App) {
     crate::rds::inventory::mark_loaded(app);
     crate::secretsmanager::inventory::mark_loaded(app);
     crate::bedrock::mark_loaded(app);
+    crate::ecs::mark_loaded(app);
     crate::eks::mark_loaded(app);
     crate::vpc::inventory::mark_loaded(app);
     crate::vpc::subnets::mark_loaded(app);

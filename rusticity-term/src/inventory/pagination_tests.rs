@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.bedrock_state.list.rows.selected,
         ),
         (
+            Service::EcsClusters,
+            |a| fill(&mut a.ecs_state.list.rows),
+            |a| a.ecs_state.list.rows.selected,
+        ),
+        (
             Service::EksClusters,
             |a| fill(&mut a.eks_state.list.rows),
             |a| a.eks_state.list.rows.selected,

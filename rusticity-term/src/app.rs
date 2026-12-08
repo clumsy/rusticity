@@ -1766,6 +1766,16 @@ impl App {
                 {
                     return;
                 }
+                // Nor for the SNS topic tabs that show a document or a pane.
+                if crate::sns::subscriptions::active(self)
+                    && matches!(
+                        self.sns_state.subscriptions.tab,
+                        crate::sns::subscriptions::Tab::AccessPolicy
+                            | crate::sns::subscriptions::Tab::Encryption
+                    )
+                {
+                    return;
+                }
 
                 // Don't allow opening preferences for certain SQS tabs
                 if self.current_service == Service::SqsQueues
@@ -2955,7 +2965,7 @@ impl App {
             Service::SnsTopics => {
                 parts.extend(["SNS".into(), "Topics".into()]);
                 if let Some(topic) = &self.sns_state.subscriptions.topic {
-                    parts.extend([topic.name.clone(), "Subscriptions".into()]);
+                    parts.push(topic.name.clone());
                 }
             }
             Service::StepFunctionsStateMachines => {

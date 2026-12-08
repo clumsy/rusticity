@@ -96,6 +96,7 @@ impl SnsClient {
     }
 }
 pub mod subscriptions;
+pub mod topic;
 pub use subscriptions::SnsSubscription;
 
 #[cfg(test)]

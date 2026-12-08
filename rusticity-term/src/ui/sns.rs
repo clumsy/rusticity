@@ -18,6 +18,8 @@ use rusticity_core::SnsTopic;
 pub struct State {
     /// Chosen in Preferences; see `crate::sort::Choice`.
     pub sort: crate::sort::Choice,
+    /// The Tags of an entered topic, Key ascending until chosen.
+    pub tags_sort: crate::sort::SortOrder,
     pub topics: TableState<SnsTopic>,
     pub subscriptions: crate::sns::subscriptions::State,
     pub input_focus: InputFocus,
@@ -35,6 +37,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             sort: Default::default(),
+            tags_sort: crate::tags::default_sort(),
             topics: TableState::new(),
             subscriptions: crate::sns::subscriptions::State::default(),
             input_focus: InputFocus::Filter,
@@ -54,7 +57,8 @@ impl State {
     /// an empty Idle inventory stays "Not loaded" rather than claiming empty.
     pub(crate) fn load_status(&self) -> ReadStatus {
         if self.subscriptions.topic.is_some() {
-            return self.subscriptions.read_status();
+            // The tab on screen: its own read, or the part of it it shows.
+            return self.subscriptions.tab_status().0;
         }
         match self.inventory.status() {
             ReadStatus::Ready { .. } if self.inventory_error.is_some() => ReadStatus::Failed,

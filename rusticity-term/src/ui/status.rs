@@ -99,7 +99,15 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
     let label = match tab.service {
         Service::KmsKeys if app.kms_state.detail.source.is_some() => "KMS key details",
         Service::KmsKeys => "KMS keys",
-        Service::SnsTopics if app.sns_state.subscriptions.topic.is_some() => "subscriptions",
+        Service::SnsTopics if app.sns_state.subscriptions.topic.is_some() => {
+            use crate::sns::subscriptions::Tab;
+            match app.sns_state.subscriptions.tab {
+                Tab::Subscriptions => "subscriptions",
+                Tab::AccessPolicy => "access policy",
+                Tab::Encryption => "encryption",
+                Tab::Tags => "tags",
+            }
+        }
         Service::SnsTopics => "SNS topics",
         Service::StepFunctionsStateMachines
             if app.stepfunctions_state.executions.machine.is_some() =>
@@ -460,9 +468,38 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         hints.extend(last_hint("q", "quit"));
         hints
     } else if app.mode == Mode::Normal
+        && crate::sns::subscriptions::active(app)
+        && matches!(
+            app.sns_state.subscriptions.tab,
+            crate::sns::subscriptions::Tab::AccessPolicy
+                | crate::sns::subscriptions::Tab::Encryption
+        )
+    {
+        // A document or a pane: nothing to select or filter.
+        let mut hints = first_hint("⇤⇥", "tabs");
+        if app.sns_state.subscriptions.tab == crate::sns::subscriptions::Tab::AccessPolicy {
+            hints.extend(hint("↑↓", "scroll"));
+            hints.extend(hint("/", "search"));
+            hints.extend(hint("y", "copy policy"));
+        } else {
+            hints.extend(hint("y", "copy ARN"));
+        }
+        hints.extend(hint("^o", "console"));
+        hints.extend(hint("^p", "print"));
+        hints.extend(hint("^r", "refresh"));
+        hints.extend(hint("⎋", "back"));
+        hints.extend(last_hint("q", "quit"));
+        hints
+    } else if app.mode == Mode::Normal
         && (crate::sns::subscriptions::active(app) || crate::stepfunctions::executions::active(app))
     {
-        let mut hints = first_hint("↑↓", "select");
+        let mut hints = if crate::sns::subscriptions::active(app) {
+            let mut hints = first_hint("⇤⇥", "tabs");
+            hints.extend(hint("↑↓", "select"));
+            hints
+        } else {
+            first_hint("↑↓", "select")
+        };
         hints.extend(hint("⏎/←→", "expand"));
         hints.extend(hint("i", "filter"));
         hints.extend(hint("p", "preferences"));
@@ -520,7 +557,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             hints.extend(hint("⏎", "executions"));
             hints.extend(hint("←→", "toggle"));
         } else if app.current_service == Service::SnsTopics {
-            hints.extend(hint("⏎", "subscriptions"));
+            hints.extend(hint("⏎", "topic details"));
             hints.extend(hint("←→", "toggle"));
         } else if app.current_service == Service::RdsInstances {
             hints.extend(hint("⏎", "database details"));

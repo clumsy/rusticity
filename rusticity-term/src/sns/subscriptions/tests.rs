@@ -48,9 +48,24 @@ fn row(i: usize) -> SnsSubscription {
 async fn finish(app: &mut App, result: Result<Vec<SnsSubscription>, String>) {
     let topic = app.sns_state.subscriptions.topic.as_ref().unwrap().clone();
     let scope = scope(app, &topic);
+    let detail = detail_scope(app, &topic);
     let state = &mut app.sns_state.subscriptions;
     state.read.request(scope);
     assert!(state.read.start(async move { result }));
+    // The topic read never ends here, so no request leaves the test.
+    if state
+        .detail
+        .as_ref()
+        .is_none_or(|read| !read.matches_scope(&detail))
+    {
+        state.request_detail(detail.clone());
+    }
+    state
+        .detail
+        .as_mut()
+        .unwrap()
+        .drive(&detail, "SNS topic read failed", std::future::pending)
+        .await;
     tokio::task::yield_now().await;
     assert!(poll(app).await);
 }
@@ -89,7 +104,7 @@ fn prefs(app: &App) -> crate::preferences::Preferences {
 fn enter_uses_filtered_topic_and_escape_keeps_topics_filter_selection_and_preferences() {
     let mut app = app();
     app.sns_state.topics.expanded_item = Some(0);
-    assert!(screen(&app, 240, 40).contains("subscriptions"));
+    assert!(screen(&app, 240, 40).contains("topic details"));
     open(&mut app);
     assert_eq!(
         app.sns_state.subscriptions.topic.as_ref().unwrap().arn,
@@ -97,8 +112,12 @@ fn enter_uses_filtered_topic_and_escape_keeps_topics_filter_selection_and_prefer
     );
     assert!(app.sns_state.subscriptions.table.loading);
     assert!(!app.sns_state.topics.loading);
-    assert!(app.breadcrumbs().contains("chosen"));
-    assert!(app.breadcrumbs().contains("Subscriptions"));
+    // The topic page: Subscriptions is its first tab, not a level.
+    assert!(
+        app.breadcrumbs().ends_with("chosen"),
+        "{}",
+        app.breadcrumbs()
+    );
     let text = screen(&app, 240, 40);
     assert!(text.contains("Details"));
     assert!(text.contains("Loading subscriptions"));
@@ -401,4 +420,316 @@ fn refresh_cannot_rebind_old_subscriptions_to_a_changed_context() {
     assert!(app.sns_state.subscriptions.topic.is_none());
     assert!(app.sns_state.subscriptions.table.items.is_empty());
     assert!(!app.sns_state.subscriptions.busy());
+}
+
+// ── The tabs of the topic page ────────────────────────────────────────────────
+
+const POLICY: &str = "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Action\": \"sns:Publish\"\n    }\n  ]\n}";
+
+/// What the topic read returns: its tags could not be read.
+fn detail() -> TopicDetail {
+    TopicDetail {
+        attributes: Ok(TopicAttributes {
+            display_name: "Alarms to Slack".into(),
+            owner: "123456789012".into(),
+            policy: POLICY.into(),
+            kms_key: "alias/aws/sns".into(),
+            content_based_deduplication: None,
+        }),
+        tags: Err("AuthorizationError: not authorized to perform SNS:ListTagsForResource".into()),
+    }
+}
+
+/// Finish the topic read with `result`; the subscriptions read runs on and
+/// never ends, so no request leaves the test.
+async fn finish_detail(app: &mut App, result: Result<TopicDetail, String>) {
+    let topic = app.sns_state.subscriptions.topic.as_ref().unwrap().clone();
+    let detail = detail_scope(app, &topic);
+    let state = &mut app.sns_state.subscriptions;
+    if state.read.is_pending() {
+        assert!(state.read.start(std::future::pending()));
+    }
+    let read = state.detail.as_mut().expect("entering reads the topic");
+    let (started, _) = read
+        .drive(&detail, "SNS topic read failed", || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(poll(app).await);
+}
+
+fn tab(app: &mut App, to: Tab) {
+    while app.sns_state.subscriptions.tab != to {
+        press(app, KeyCode::Tab, KeyModifiers::NONE);
+    }
+}
+
+#[test]
+fn entering_a_topic_reads_its_tabs_and_shows_none_until_then() {
+    let mut app = app();
+    open(&mut app);
+    assert!(matches!(
+        app.sns_state.subscriptions.detail_status().0,
+        crate::async_read::ReadStatus::Loading { .. }
+    ));
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("Subscriptions ⋮ Access policy ⋮ Encryption ⋮ Tags"),
+        "the console tabs, in console order: {text}"
+    );
+    assert!(text.contains("Display name: …") && text.contains("Topic owner: …"));
+
+    tab(&mut app, Tab::AccessPolicy);
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("Loading…"), "{text}");
+    assert!(
+        !text.contains("This topic has no access policy."),
+        "never empty"
+    );
+    assert!(text.contains("Loading access policy"));
+    tab(&mut app, Tab::Encryption);
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("Loading…") && !text.contains("Disabled"),
+        "{text}"
+    );
+    tab(&mut app, Tab::Tags);
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("Tags (_)") && !text.contains("No tags."),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn each_tab_shows_its_own_read_or_its_own_error() {
+    let mut app = app();
+    open(&mut app);
+    finish_detail(&mut app, Ok(detail())).await;
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("Display name: Alarms to Slack"), "{text}");
+    assert!(text.contains("Topic owner: 123456789012"));
+    assert!(
+        text.contains("Loading subscriptions"),
+        "Subscriptions still reads on its own"
+    );
+
+    tab(&mut app, Tab::AccessPolicy);
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("sns:Publish") && text.contains("2012-10-17"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(app.sns_state.subscriptions.policy_scroll, 1);
+    // The shared viewer: a search Esc clears before Esc leaves the page.
+    press(&mut app, KeyCode::Char('/'), KeyModifiers::NONE);
+    assert_eq!(app.mode, Mode::ViewerSearch);
+    for c in "Publish".chars() {
+        press(&mut app, KeyCode::Char(c), KeyModifiers::NONE);
+    }
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(screen(&app, 240, 40).contains("/Publish  1 of 1"));
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(
+        app.sns_state.subscriptions.topic.is_some(),
+        "the search goes first"
+    );
+    assert!(!screen(&app, 240, 40).contains("/Publish"));
+
+    tab(&mut app, Tab::Encryption);
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("Encryption: Enabled"), "{text}");
+    assert!(text.contains("AWS KMS key: alias/aws/sns"));
+
+    // Tags: its own read failed, and only its table says so.
+    tab(&mut app, Tab::Tags);
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("SNS:ListTagsForResource"), "{text}");
+    assert!(text.contains("Tags (_)"));
+    assert!(
+        text.contains("Display name: Alarms to Slack"),
+        "the page stays"
+    );
+
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    assert_eq!(app.sns_state.subscriptions.tab, Tab::Subscriptions, "wraps");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.sns_state.subscriptions.topic.is_none());
+    assert!(
+        app.sns_state.subscriptions.detail.is_none(),
+        "leaving drops the read"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_topic_read_says_so_and_an_unencrypted_topic_says_disabled() {
+    let mut app = app();
+    open(&mut app);
+    finish_detail(
+        &mut app,
+        Err("AuthorizationError: not authorized to perform SNS:GetTopicAttributes".into()),
+    )
+    .await;
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("Display name: unavailable"), "{text}");
+    tab(&mut app, Tab::Encryption);
+    assert!(screen(&app, 240, 40).contains("SNS:GetTopicAttributes"));
+
+    let plain = TopicAttributes::default();
+    assert_eq!(
+        encryption_fields(&plain),
+        [("Encryption", "Disabled".to_string())],
+        "no key: disabled, and no key named"
+    );
+    let standard = SnsTopic::from_arn(TOPIC).unwrap();
+    let ready = crate::async_read::ReadStatus::Ready { at: None };
+    let names: Vec<_> = fields(&standard, ready, Some(&plain))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        ["Name", "ARN", "Type", "Display name", "Topic owner"]
+    );
+    let fifo = SnsTopic::from_arn("arn:aws:sns:us-east-1:123456789012:orders.fifo").unwrap();
+    let dedup = TopicAttributes {
+        content_based_deduplication: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(
+        fields(&fifo, ready, Some(&dedup)).last().unwrap(),
+        &(
+            "Content-based message deduplication",
+            "Disabled".to_string()
+        )
+    );
+}
+
+#[tokio::test]
+async fn tags_tab_uses_the_shared_tags_input_sort_and_preferences() {
+    let mut app = app();
+    open(&mut app);
+    finish_detail(
+        &mut app,
+        Ok(TopicDetail {
+            tags: Ok(vec![
+                ("team".into(), "ops".into()),
+                ("app".into(), "web".into()),
+            ]),
+            ..detail()
+        }),
+    )
+    .await;
+    tab(&mut app, Tab::Tags);
+    let keys = |app: &App| -> Vec<String> {
+        let (sort, direction) = crate::tags::sort_of(app.sns_state.tags_sort);
+        let state = &app.sns_state.subscriptions;
+        crate::tags::filtered_in(&state.tags.items, &state.tags.filter, sort, direction)
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect()
+    };
+    assert_eq!(keys(&app), ["app", "team"], "Key ascending");
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("Tags (2)") && text.contains("Key ↑"),
+        "{text}"
+    );
+    crate::sort_tests::sort_by(&mut app, "Value");
+    assert_eq!(keys(&app), ["team", "app"], "ops before web");
+
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(app.sns_state.subscriptions.tags.selected, 1);
+    assert_eq!(app.sns_state.subscriptions.table.selected, 0);
+    press(&mut app, KeyCode::Char('i'), KeyModifiers::NONE);
+    for c in "te".chars() {
+        press(&mut app, KeyCode::Char(c), KeyModifiers::NONE);
+    }
+    assert_eq!(app.sns_state.subscriptions.tags.filter, "te");
+    assert!(app.sns_state.subscriptions.table.filter.is_empty());
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    app.mode = Mode::Normal;
+
+    press(&mut app, KeyCode::Char('p'), KeyModifiers::NONE);
+    assert_eq!(app.mode, Mode::ColumnSelector);
+    let model = prefs(&app);
+    assert_eq!(
+        model
+            .columns()
+            .map(|c| c.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Key", "Value"]
+    );
+    assert_eq!(
+        model
+            .rows()
+            .iter()
+            .filter(|r| matches!(r, PreferenceRow::PageSize { .. }))
+            .count(),
+        3
+    );
+}
+
+#[tokio::test]
+async fn ctrl_y_ctrl_o_and_preferences_follow_the_tab_on_screen() {
+    let mut app = loaded();
+    let topic_url = format!("#/topic/{}", urlencoding::encode(TOPIC));
+    assert!(app.get_console_url().contains("#/subscription/"));
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    assert!(line(&app).starts_with("aws sns list-subscriptions-by-topic"));
+    for (to, expected) in [
+        (Tab::AccessPolicy, "aws sns get-topic-attributes"),
+        (Tab::Encryption, "aws sns get-topic-attributes"),
+        (Tab::Tags, "aws sns list-tags-for-resource"),
+    ] {
+        tab(&mut app, to);
+        let command = line(&app);
+        assert!(
+            command.starts_with(expected) && command.contains(TOPIC),
+            "{to:?}: {command}"
+        );
+        assert!(
+            app.get_console_url().ends_with(&topic_url),
+            "{to:?}: the topic, not a subscription"
+        );
+    }
+    // A document and a pane have no preferences.
+    for to in [Tab::AccessPolicy, Tab::Encryption] {
+        tab(&mut app, to);
+        press(&mut app, KeyCode::Char('p'), KeyModifiers::NONE);
+        assert_eq!(app.mode, Mode::Normal, "{to:?}");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_r_reads_both_again_and_nothing_older_shows() {
+    let mut app = app();
+    open(&mut app);
+    finish_detail(
+        &mut app,
+        Ok(TopicDetail {
+            tags: Ok(vec![("team".into(), "ops".into())]),
+            ..detail()
+        }),
+    )
+    .await;
+    assert_eq!(app.sns_state.subscriptions.tags.items.len(), 1);
+    tab(&mut app, Tab::AccessPolicy);
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    press(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let state = &app.sns_state.subscriptions;
+    assert!(state.tags.items.is_empty(), "nothing older shows");
+    assert_eq!(state.policy_scroll, 0);
+    assert!(matches!(
+        state.detail_status().0,
+        crate::async_read::ReadStatus::Loading { .. }
+    ));
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("Loading…") && !text.contains("sns:Publish"),
+        "{text}"
+    );
 }

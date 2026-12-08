@@ -58,6 +58,7 @@ enum Kind {
     CliOutput(u64),
     KmsPolicy,
     SqsPolicy,
+    SnsPolicy,
     EfsPolicy,
     IamTrustPolicy,
     IamPolicyDocument,
@@ -86,6 +87,13 @@ fn kind(app: &App) -> Option<Kind> {
                 && app.sqs_state.detail_tab == crate::ui::sqs::QueueDetailTab::QueuePolicies =>
         {
             Kind::SqsPolicy
+        }
+        // The access policy pane renders only once its read is in.
+        Service::SnsTopics
+            if crate::sns::subscriptions::policy(app).is_some_and(|policy| !policy.is_empty())
+                && app.sns_state.subscriptions.tab_status().0.is_ready() =>
+        {
+            Kind::SnsPolicy
         }
         // The policy pane renders only once the entered file system's row exists.
         Service::EfsFileSystems
@@ -160,6 +168,7 @@ fn text(app: &App, kind: Kind) -> &str {
             .queue()
             .map(|queue| queue.policy.as_str())
             .unwrap_or_default(),
+        Kind::SnsPolicy => crate::sns::subscriptions::policy(app).unwrap_or_default(),
         Kind::EfsPolicy => &app.efs_state.policy_document,
         Kind::IamTrustPolicy => &app.iam_state.trust_policy_document,
         Kind::IamPolicyDocument => &app.iam_state.policy_document,
@@ -178,6 +187,7 @@ fn scroll_mut(app: &mut App, kind: Kind) -> Option<&mut usize> {
         Kind::CliOutput(id) => crate::cli_output::viewer_scroll_mut(app, id)?,
         Kind::KmsPolicy => &mut app.kms_state.detail.view_mut()?.policy_scroll,
         Kind::SqsPolicy => &mut app.sqs_state.policy_scroll,
+        Kind::SnsPolicy => &mut app.sns_state.subscriptions.policy_scroll,
         Kind::EfsPolicy => &mut app.efs_state.policy_scroll,
         Kind::IamTrustPolicy => &mut app.iam_state.trust_policy_scroll,
         Kind::IamPolicyDocument => &mut app.iam_state.policy_scroll,
@@ -203,6 +213,13 @@ fn identity(app: &App, kind: Kind) -> String {
             .map(|key| key.key_arn.clone())
             .unwrap_or_default(),
         Kind::SqsPolicy => app.sqs_state.current_queue.clone().unwrap_or_default(),
+        Kind::SnsPolicy => app
+            .sns_state
+            .subscriptions
+            .topic
+            .as_ref()
+            .map(|topic| topic.arn.clone())
+            .unwrap_or_default(),
         Kind::EfsPolicy => app
             .efs_state
             .current_file_system

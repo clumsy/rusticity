@@ -36,6 +36,7 @@ enum Source {
     VpcVpcs,
     SnsTopics,
     SnsSubscriptions,
+    SnsTags,
     SfnStateMachines,
     SfnExecutions,
     SecretsManagerSecrets,
@@ -172,7 +173,13 @@ impl Source {
             }
             Service::VpcVpcs => Self::VpcVpcs,
             Service::SnsTopics if app.sns_state.subscriptions.topic.is_some() => {
-                Self::SnsSubscriptions
+                use crate::sns::subscriptions::Tab;
+                match app.sns_state.subscriptions.tab {
+                    Tab::Subscriptions => Self::SnsSubscriptions,
+                    Tab::Tags => Self::SnsTags,
+                    // A document and a pane: no table to set up.
+                    Tab::AccessPolicy | Tab::Encryption => return None,
+                }
             }
             Service::SnsTopics => Self::SnsTopics,
             Service::StepFunctionsStateMachines
@@ -291,7 +298,7 @@ impl Source {
             Self::DdbReplicas => fixed(&dynamodb::REPLICAS_COLUMNS),
             Self::DdbBackups => fixed(&dynamodb::BACKUPS_COLUMNS),
             Self::DdbTags => tags::fixed_columns(),
-            Self::IamUserTags | Self::IamRoleTags => tags::fixed_columns(),
+            Self::IamUserTags | Self::IamRoleTags | Self::SnsTags => tags::fixed_columns(),
             Self::Ec2Tags => app
                 .ec2_state
                 .tag_column_ids
@@ -447,10 +454,11 @@ impl Source {
             | Self::DdbTags
             | Self::Ec2Tags
             | Self::IamUserTags
-            | Self::IamRoleTags => tags::preferences(
+            | Self::IamRoleTags
+            | Self::SnsTags => tags::preferences(
                 cols,
                 self.page_size(app),
-                matches!(self, Self::IamUserTags | Self::IamRoleTags),
+                matches!(self, Self::IamUserTags | Self::IamRoleTags | Self::SnsTags),
             ),
             _ => Preferences::table(cols, self.page_size(app)),
         };
@@ -542,6 +550,7 @@ impl Source {
             Self::Ec2Tags => app.ec2_state.tags.page_size,
             Self::IamUserTags => app.iam_state.user_tags.page_size,
             Self::IamRoleTags => app.iam_state.tags.page_size,
+            Self::SnsTags => app.sns_state.subscriptions.tags.page_size,
         }
     }
 
@@ -621,6 +630,7 @@ impl Source {
             Self::Ec2Tags => app.ec2_state.tags.set_page_size(size),
             Self::IamUserTags => app.iam_state.user_tags.set_page_size(size),
             Self::IamRoleTags => app.iam_state.tags.set_page_size(size),
+            Self::SnsTags => app.sns_state.subscriptions.tags.set_page_size(size),
         }
     }
 

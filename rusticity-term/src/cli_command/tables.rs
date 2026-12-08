@@ -155,11 +155,27 @@ fn step_functions(app: &App) -> Result<Option<Target>, String> {
 // Top inventory → list-topics. Entered topic → list-subscriptions-by-topic for
 // the parent topic ARN.
 fn sns(app: &App) -> Result<Option<Target>, String> {
-    if let Some(topic) = &app.sns_state.subscriptions.topic {
+    use crate::sns::subscriptions::Tab;
+    let page = &app.sns_state.subscriptions;
+    if let Some(topic) = &page.topic {
         let region = topic.arn.split(':').nth(3).unwrap_or_default().to_string();
+        // The read behind the tab on screen.
+        let (operation, input) = match page.tab {
+            Tab::Subscriptions => (
+                "sns list-subscriptions-by-topic",
+                json!({ "TopicArn": topic.arn }),
+            ),
+            Tab::AccessPolicy | Tab::Encryption => {
+                ("sns get-topic-attributes", json!({ "TopicArn": topic.arn }))
+            }
+            Tab::Tags => (
+                "sns list-tags-for-resource",
+                json!({ "ResourceArn": topic.arn }),
+            ),
+        };
         return Ok(Some(view(
-            "sns list-subscriptions-by-topic",
-            json!({ "TopicArn": topic.arn }),
+            operation,
+            input,
             None,
             Some(scope_resource(
                 ResourceKind::Topic,

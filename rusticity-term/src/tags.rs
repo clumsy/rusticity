@@ -255,6 +255,7 @@ pub(crate) enum Source {
     Ec2,
     IamUser,
     IamRole,
+    SnsTopic,
 }
 impl Source {
     pub(crate) fn active(app: &App) -> Option<Self> {
@@ -295,6 +296,12 @@ impl Source {
                     && app.iam_state.role_tab == iam::RoleTab::Tags =>
             {
                 Some(Self::IamRole)
+            }
+            Service::SnsTopics
+                if crate::sns::subscriptions::active(app)
+                    && app.sns_state.subscriptions.tab == crate::sns::subscriptions::Tab::Tags =>
+            {
+                Some(Self::SnsTopic)
             }
             _ => None,
         }
@@ -341,6 +348,12 @@ impl Source {
                 TagSort::Source,
             )
             .len(),
+            Self::SnsTopic => filtered(
+                &app.sns_state.subscriptions.tags.items,
+                &app.sns_state.subscriptions.tags.filter,
+                TagSort::Source,
+            )
+            .len(),
         }
     }
 }
@@ -353,6 +366,7 @@ pub fn active_filter_mut(app: &mut App) -> Option<&mut String> {
         Source::Ec2 => &mut app.ec2_state.tags.filter,
         Source::IamUser => &mut app.iam_state.user_tags.filter,
         Source::IamRole => &mut app.iam_state.tags.filter,
+        Source::SnsTopic => &mut app.sns_state.subscriptions.tags.filter,
     })
 }
 
@@ -364,6 +378,7 @@ pub fn reset_active(app: &mut App) -> bool {
         Some(Source::Ec2) => app.ec2_state.tags.reset(),
         Some(Source::IamUser) => app.iam_state.user_tags.reset(),
         Some(Source::IamRole) => app.iam_state.tags.reset(),
+        Some(Source::SnsTopic) => app.sns_state.subscriptions.tags.reset(),
         None => return false,
     }
     true
@@ -432,6 +447,10 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         Source::Ec2 => dispatch!(app.ec2_state.tags, app.ec2_state.input_focus),
         Source::IamUser => dispatch!(app.iam_state.user_tags, app.iam_state.user_input_focus),
         Source::IamRole => dispatch!(app.iam_state.tags, app.iam_state.role_input_focus),
+        Source::SnsTopic => dispatch!(
+            app.sns_state.subscriptions.tags,
+            app.sns_state.subscriptions.tags_focus
+        ),
     }
 }
 

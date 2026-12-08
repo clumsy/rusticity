@@ -176,6 +176,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "stepfunctions list-executions",
     "sns list-topics",
     "sns list-subscriptions-by-topic",
+    "sns get-topic-attributes",
+    "sns list-tags-for-resource",
     "secretsmanager list-secrets",
     "secretsmanager describe-secret",
     "secretsmanager list-secret-version-ids",

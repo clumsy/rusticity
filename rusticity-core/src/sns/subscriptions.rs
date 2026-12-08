@@ -109,7 +109,7 @@ impl SnsClient {
 
     /// Reject a missing/malformed topic ARN and known account/Region mismatches
     /// against the active config before spending a request.
-    fn validate_topic_target(&self, topic_arn: &str) -> Result<()> {
+    pub(super) fn validate_topic_target(&self, topic_arn: &str) -> Result<()> {
         if topic_arn.is_empty() {
             bail!("SNS topic ARN is required");
         }

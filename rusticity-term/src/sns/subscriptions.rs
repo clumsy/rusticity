@@ -1,10 +1,17 @@
-//! Topic-scoped subscriptions. Keys never await AWS and selection/filter state
-//! in the parent Topics table is retained when this view closes.
+//! The page of an entered topic: its Subscriptions, Access policy,
+//! Encryption and Tags tabs. Subscriptions has its own read; the topic
+//! attributes (details, access policy, encryption) and its tags are read
+//! at once on their own, each failing alone. Keys never await AWS and
+//! selection/filter state in the parent Topics table is retained when this
+//! view closes.
 use super::subscription::Column;
 use crate::{
     app::{App, Service},
     async_read::{AsyncRead, ReadScope, ReadStatus},
-    common::{filter_by_fields, render_pagination_text, ColumnId, InputFocus, SortDirection},
+    common::{
+        filter_by_fields, render_pagination_text, ColumnId, CyclicEnum, InputFocus, SortDirection,
+    },
+    elb::DetailRead,
     inventory::{self, InventoryInput},
     keymap::{Action, Mode},
     table::{TableState, TableWindow},
@@ -15,34 +22,129 @@ use crate::{
         table::{expanded_from_columns, TableConfig},
     },
 };
-use ratatui::prelude::*;
-use rusticity_core::{sns::SnsSubscription, SnsClient, SnsTopic};
+use ratatui::{prelude::*, widgets::Paragraph};
+use rusticity_core::{
+    sns::{
+        topic::{TopicAttributes, TopicDetail},
+        SnsSubscription,
+    },
+    SnsClient, SnsTopic,
+};
+use std::time::Duration;
+
+/// Bound on the read of the topic attributes and tags.
+const DETAIL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The tabs of a topic page, in console order. Data protection policy,
+/// Delivery policy, Delivery status logging and Integrations are not read,
+/// so they are not shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Subscriptions,
+    AccessPolicy,
+    Encryption,
+    Tags,
+}
+
+impl CyclicEnum for Tab {
+    const ALL: &'static [Self] = &[
+        Self::Subscriptions,
+        Self::AccessPolicy,
+        Self::Encryption,
+        Self::Tags,
+    ];
+}
+
+impl Tab {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Subscriptions => "Subscriptions",
+            Self::AccessPolicy => "Access policy",
+            Self::Encryption => "Encryption",
+            Self::Tags => "Tags",
+        }
+    }
+}
 
 pub struct State {
     pub topic: Option<SnsTopic>,
+    pub tab: Tab,
     pub table: TableState<SnsSubscription>,
     pub input_focus: InputFocus,
     pub column_ids: Vec<ColumnId>,
     pub visible_column_ids: Vec<ColumnId>,
     pub error: Option<String>,
     read: AsyncRead<Vec<SnsSubscription>>,
+    /// The attributes and tags of the topic, read on their own.
+    pub(crate) detail: Option<DetailRead<TopicDetail>>,
+    pub tags: TableState<(String, String)>,
+    pub tags_focus: InputFocus,
+    pub policy_scroll: usize,
 }
 impl Default for State {
     fn default() -> Self {
         Self {
             topic: None,
+            tab: Tab::default(),
             table: TableState::new(),
             input_focus: InputFocus::Filter,
             column_ids: Column::ids(),
             visible_column_ids: Column::default_visible_ids(),
             error: None,
             read: AsyncRead::default(),
+            detail: None,
+            tags: TableState::new(),
+            tags_focus: InputFocus::Filter,
+            policy_scroll: 0,
         }
     }
 }
 impl State {
     pub fn busy(&self) -> bool {
-        self.read.is_busy()
+        self.read.is_busy() || self.detail.as_ref().is_some_and(DetailRead::is_busy)
+    }
+
+    /// The status of the attributes and tags read, and why it failed.
+    pub(crate) fn detail_status(&self) -> (ReadStatus, Option<&str>) {
+        match &self.detail {
+            Some(read) => (read.status(), read.error()),
+            None => (ReadStatus::Idle, None),
+        }
+    }
+
+    /// The status of the tab on screen, and why it failed: a part whose own
+    /// read failed is Failed while the read is Ready.
+    pub(crate) fn tab_status(&self) -> (ReadStatus, Option<&str>) {
+        if self.tab == Tab::Subscriptions {
+            return (self.read_status(), self.error.as_deref());
+        }
+        let (status, error) = self.detail_status();
+        let Some(detail) = self.detail.as_ref().and_then(DetailRead::detail) else {
+            return (status, error);
+        };
+        let failed = match self.tab {
+            Tab::Tags => detail.tags.as_ref().err(),
+            _ => detail.attributes.as_ref().err(),
+        };
+        match failed {
+            Some(error) => (ReadStatus::Failed, Some(error.as_str())),
+            None => (status, None),
+        }
+    }
+
+    /// The attributes of the topic, once read.
+    pub(crate) fn attributes(&self) -> Option<&TopicAttributes> {
+        let detail = self.detail.as_ref()?.detail()?;
+        detail.attributes.as_ref().ok()
+    }
+
+    /// Drop the shown attributes, tags and policy and queue them again.
+    fn request_detail(&mut self, scope: ReadScope) {
+        self.tags.items.clear();
+        self.tags.reset();
+        self.policy_scroll = 0;
+        self.detail = Some(DetailRead::requested(scope));
     }
     /// View-facing read state, never inferred from row count. Loading from the
     /// shared read while busy; Failed when the last read failed; Ready once a
@@ -70,6 +172,66 @@ impl State {
 }
 fn scope(app: &App, topic: &SnsTopic) -> ReadScope {
     ReadScope::from_app(app, topic.arn.clone())
+}
+fn detail_scope(app: &App, topic: &SnsTopic) -> ReadScope {
+    ReadScope::from_app(app, format!("sns:topic:{}", topic.arn))
+}
+
+/// The access policy on screen, once read; empty when the topic has none.
+pub(crate) fn policy(app: &App) -> Option<&str> {
+    let state = &app.sns_state.subscriptions;
+    (active(app) && state.tab == Tab::AccessPolicy)
+        .then(|| state.attributes())
+        .flatten()
+        .map(|attributes| attributes.policy.as_str())
+}
+
+/// Keys of the Access policy, Encryption and Tags tabs that belong to the
+/// page: Tab, the document scroll, and `y`. Table keys of Tags go to the
+/// shared tags input; the text viewer takes its own. Filter keys do nothing
+/// on a tab without a table.
+fn handle_page_tab(app: &mut App, action: &Action) -> bool {
+    let state = &mut app.sns_state.subscriptions;
+    let lines = |state: &State| {
+        state
+            .attributes()
+            .map_or(0, |attributes| attributes.policy.lines().count())
+    };
+    match (state.tab, action) {
+        (Tab::AccessPolicy, Action::NextItem) => {
+            let last = lines(state).saturating_sub(1);
+            state.policy_scroll = (state.policy_scroll + 1).min(last);
+            true
+        }
+        (Tab::AccessPolicy, Action::PrevItem) => {
+            state.policy_scroll = state.policy_scroll.saturating_sub(1);
+            true
+        }
+        (Tab::AccessPolicy, Action::PageDown | Action::ScrollDown) => {
+            let last = lines(state).saturating_sub(1);
+            state.policy_scroll = (state.policy_scroll + 10).min(last);
+            true
+        }
+        (Tab::AccessPolicy, Action::PageUp | Action::ScrollUp) => {
+            state.policy_scroll = state.policy_scroll.saturating_sub(10);
+            true
+        }
+        (Tab::AccessPolicy, Action::Yank) => {
+            match policy(app).filter(|policy| !policy.is_empty()) {
+                Some(policy) => app.clipboard.request_text(policy),
+                None => app.clipboard.report_failure("No access policy read"),
+            }
+            true
+        }
+        (_, Action::Yank) => {
+            if let Some(topic) = &state.topic {
+                app.clipboard.request_text(&topic.arn);
+            }
+            true
+        }
+        (Tab::AccessPolicy | Tab::Encryption, Action::StartFilter) => true,
+        _ => false,
+    }
 }
 pub fn active(app: &App) -> bool {
     app.service_selected
@@ -116,9 +278,11 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                 return true;
             };
             let scope = scope(app, &topic);
+            let detail = detail_scope(app, &topic);
             let state = &mut app.sns_state.subscriptions;
             state.close();
             state.read.request(scope);
+            state.request_detail(detail);
             state.topic = Some(topic);
             state.table.loading = true;
             app.page_input.clear();
@@ -126,6 +290,13 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
             return true;
         }
         return false;
+    }
+    // The shared viewer of the access policy first: search, sideways scroll,
+    // and Esc that clears a search before it goes back.
+    if app.sns_state.subscriptions.tab == Tab::AccessPolicy
+        && crate::text_viewer::handle_action(app, action)
+    {
+        return true;
     }
     if app.mode == Mode::Normal {
         match action {
@@ -135,15 +306,25 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                 app.update_current_tab_breadcrumb();
                 return true;
             }
+            Action::NextDetailTab | Action::PrevDetailTab => {
+                let state = &mut app.sns_state.subscriptions;
+                state.tab = if *action == Action::NextDetailTab {
+                    state.tab.next()
+                } else {
+                    state.tab.prev()
+                };
+                app.page_input.clear();
+                return true;
+            }
             Action::Refresh => {
-                let scope = app
+                let scopes = app
                     .sns_state
                     .subscriptions
                     .topic
                     .as_ref()
-                    .map(|topic| scope(app, topic));
+                    .map(|topic| (scope(app, topic), detail_scope(app, topic)));
                 let state = &mut app.sns_state.subscriptions;
-                if let Some(scope) = scope {
+                if let Some((scope, detail)) = scopes {
                     if !state.read.matches_scope(&scope) {
                         state.close();
                         app.update_current_tab_breadcrumb();
@@ -153,9 +334,13 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                     // old result is never shown during or after the fresh read.
                     state.clear_for_refresh();
                     state.read.request(scope);
+                    state.request_detail(detail);
                 }
                 state.table.loading = true;
                 return true;
+            }
+            _ if app.sns_state.subscriptions.tab != Tab::Subscriptions => {
+                return handle_page_tab(app, action);
             }
             Action::Yank => {
                 match selected(app).filter(|s| s.status == "Confirmed") {
@@ -168,6 +353,10 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
             }
             _ => {}
         }
+    }
+    if app.sns_state.subscriptions.tab != Tab::Subscriptions {
+        // The subscriptions table is not on screen: its keys never reach it.
+        return false;
     }
     let filtered_count = filtered(app).len();
     let selected_arn = selected(app)
@@ -251,25 +440,174 @@ pub async fn poll(app: &mut App) -> bool {
         }
         changed = true;
     }
-    changed
+    poll_detail(app, &topic).await || changed
+}
+
+/// Drive the read of the topic attributes and tags.
+async fn poll_detail(app: &mut App, topic: &SnsTopic) -> bool {
+    let scope = detail_scope(app, topic);
+    let config = app.aws.config.clone();
+    let state = &mut app.sns_state.subscriptions;
+    let mut changed = false;
+    if !state
+        .detail
+        .as_ref()
+        .is_some_and(|read| read.matches_scope(&scope))
+    {
+        state.request_detail(scope.clone());
+        changed = true;
+    }
+    let read = state.detail.as_mut().expect("requested above");
+    let arn = topic.arn.clone();
+    let (moved, arrived) = read
+        .drive(&scope, "SNS topic read failed", move || async move {
+            let read = SnsClient::new(config);
+            match tokio::time::timeout(DETAIL_TIMEOUT, read.topic_details(&arn)).await {
+                Ok(detail) => detail.map(Box::new).map_err(|e| format!("{e:#}")),
+                Err(_) => Err(format!(
+                    "SNS topic read timed out after {}s",
+                    DETAIL_TIMEOUT.as_secs()
+                )),
+            }
+        })
+        .await;
+    if arrived {
+        let tags = state
+            .detail
+            .as_ref()
+            .and_then(DetailRead::detail)
+            .and_then(|d| d.tags.as_ref().ok())
+            .cloned()
+            .unwrap_or_default();
+        state.tags.items = tags.into();
+        state.tags.reset();
+    }
+    changed || moved
+}
+
+/// The Details pane, in console order. Name, type and ARN come from the
+/// entered row; the rest only from the fresh attributes read.
+pub(crate) fn fields(
+    topic: &SnsTopic,
+    status: ReadStatus,
+    attributes: Option<&TopicAttributes>,
+) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    let fresh = |read: fn(&TopicAttributes) -> String| {
+        crate::elb::view::fresh(status, attributes, |a| value(&read(a)))
+    };
+    let mut fields = vec![
+        ("Name", topic.name.clone()),
+        ("ARN", topic.arn.clone()),
+        ("Type", topic.topic_type.clone()),
+        ("Display name", fresh(|a| a.display_name.clone())),
+        ("Topic owner", fresh(|a| a.owner.clone())),
+    ];
+    if topic.topic_type == "FIFO" {
+        fields.push((
+            "Content-based message deduplication",
+            fresh(|a| match a.content_based_deduplication {
+                Some(true) => "Enabled".into(),
+                Some(false) => "Disabled".into(),
+                None => String::new(),
+            }),
+        ));
+    }
+    fields
+}
+
+/// The Encryption tab: whether a KMS key encrypts the topic, and which.
+pub(crate) fn encryption_fields(attributes: &TopicAttributes) -> Vec<(&'static str, String)> {
+    if attributes.kms_key.is_empty() {
+        vec![("Encryption", "Disabled".into())]
+    } else {
+        vec![
+            ("Encryption", "Enabled".into()),
+            ("AWS KMS key", attributes.kms_key.clone()),
+        ]
+    }
 }
 
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let state = &app.sns_state.subscriptions;
     let Some(topic) = &state.topic else { return };
-    let fields = vec![
-        ui::labeled_field("Name", &topic.name),
-        ui::labeled_field("Type", &topic.topic_type),
-        ui::labeled_field("ARN", &topic.arn),
-    ];
-    let summary = ui::Summary::new("Details", fields);
+    // A failed attributes read leaves those fields unavailable, not unread.
+    let (detail, _) = state.detail_status();
+    let attributes_status = match state.detail.as_ref().and_then(DetailRead::detail) {
+        Some(d) if d.attributes.is_err() => ReadStatus::Failed,
+        _ => detail,
+    };
+    let summary = crate::elb::view::summary(
+        "Details",
+        fields(topic, attributes_status, state.attributes()),
+    );
+    let tabs: Vec<(&str, Tab)> = Tab::ALL.iter().map(|tab| (tab.name(), *tab)).collect();
     let sections = Layout::vertical([
         Constraint::Length(summary.height(area.width)),
+        Constraint::Length(1),
         Constraint::Min(0),
     ])
     .split(area);
     summary.render_fill(frame, sections[0]);
-    let body = sections[1];
+    ui::render_tabs(frame, sections[1], &tabs, &state.tab);
+    let body = sections[2];
+    let (status, error) = state.tab_status();
+    match state.tab {
+        Tab::Subscriptions => render_subscriptions(frame, app, body),
+        Tab::AccessPolicy => {
+            if ui::loading::render(frame, body, status, "access policy", error) {
+                return;
+            }
+            match policy(app).filter(|policy| !policy.is_empty()) {
+                Some(policy) => crate::text_viewer::render(
+                    frame,
+                    app,
+                    body,
+                    policy,
+                    state.policy_scroll,
+                    "Access policy",
+                    true,
+                    ui::Highlight::Json,
+                ),
+                None => frame.render_widget(
+                    Paragraph::new("This topic has no access policy.")
+                        .block(ui::titled_block("Access policy")),
+                    body,
+                ),
+            }
+        }
+        Tab::Encryption => {
+            if ui::loading::render(frame, body, status, "encryption", error) {
+                return;
+            }
+            if let Some(attributes) = state.attributes() {
+                let pane = crate::elb::view::summary("Encryption", encryption_fields(attributes));
+                let height = pane.height(body.width).min(body.height);
+                pane.render_fill(frame, Rect { height, ..body });
+            }
+        }
+        Tab::Tags => crate::tags::render(
+            frame,
+            body,
+            crate::tags::TagsConfig {
+                table: &state.tags,
+                items: &state.tags.items,
+                columns: crate::tags::columns(),
+                sort: crate::tags::sort_of(app.sns_state.tags_sort).0,
+                direction: crate::tags::sort_of(app.sns_state.tags_sort).1,
+                window: TableWindow::SelectedPage,
+                focus: state.tags_focus,
+                mode: app.mode,
+                row_scroll: &app.row_scroll,
+                loading: false,
+                read: Some((status, error)),
+            },
+        ),
+    }
+}
+
+fn render_subscriptions(frame: &mut Frame, app: &App, body: Rect) {
+    let state = &app.sns_state.subscriptions;
     let sections = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).split(body);
     let view = state
         .table

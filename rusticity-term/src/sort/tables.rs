@@ -76,6 +76,12 @@ fn spec_dyn(t: &dyn crate::spec_table::AnyTable) -> Described {
     )
 }
 
+/// The Tags tab of an entered SNS topic is on screen.
+fn sns_tags(app: &App) -> bool {
+    let page = &app.sns_state.subscriptions;
+    page.topic.is_some() && page.tab == crate::sns::subscriptions::Tab::Tags
+}
+
 /// The sortable table on screen for `service`, if any.
 fn describe(app: &App, service: Service) -> Option<Described> {
     use crate::eventbridge::{Level, Tab};
@@ -391,6 +397,15 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::sns::default_sort(),
             )
         }
+        Service::SnsTopics if sns_tags(app) => {
+            let all = &crate::tags::COLUMN_NAMES;
+            Described::order(
+                columns(all, all, Some),
+                all,
+                app.sns_state.tags_sort,
+                crate::tags::default_sort(),
+            )
+        }
         Service::StepFunctionsStateMachines
             if app.stepfunctions_state.executions.machine.is_none() =>
         {
@@ -595,6 +610,10 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         Service::KmsKeys => {
             toggle_choice(&mut app.kms_state.sort);
             app.kms_state.keys.reset();
+        }
+        Service::SnsTopics if sns_tags(app) => {
+            toggle_order(&mut app.sns_state.tags_sort, crate::tags::default_sort());
+            app.sns_state.subscriptions.tags.reset();
         }
         Service::SnsTopics => {
             toggle_choice(&mut app.sns_state.sort);

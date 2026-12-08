@@ -15,8 +15,10 @@ pub fn selected_arn(app: &App) -> Option<String> {
 pub fn console_url(app: &App) -> String {
     use crate::console::{component, ConsoleUrl};
     if let Some(topic) = &app.sns_state.subscriptions.topic {
+        let subscriptions =
+            app.sns_state.subscriptions.tab == super::subscriptions::Tab::Subscriptions;
         if let Some(subscription) =
-            super::subscriptions::selected(app).filter(|s| s.status == "Confirmed")
+            super::subscriptions::selected(app).filter(|s| subscriptions && s.status == "Confirmed")
         {
             // A confirmed subscription deep-links to its own regional route; the
             // subscription ARN is a raw value encoded exactly once.

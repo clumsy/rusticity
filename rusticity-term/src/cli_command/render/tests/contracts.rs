@@ -277,7 +277,8 @@ fn view_targets() -> Vec<Target> {
     super::super::VIEW_OPERATIONS.iter().map(|&operation| {
         let input = match operation {
             "stepfunctions list-executions" => json!({"stateMachineArn":"arn:aws:states:us-east-1:123456789012:stateMachine:orders"}),
-            "sns list-subscriptions-by-topic" => json!({"TopicArn":"arn:aws:sns:us-east-1:123456789012:orders"}),
+            "sns list-subscriptions-by-topic" | "sns get-topic-attributes" => json!({"TopicArn":"arn:aws:sns:us-east-1:123456789012:orders"}),
+            "sns list-tags-for-resource" => json!({"ResourceArn":"arn:aws:sns:us-east-1:123456789012:orders"}),
             "sqs list-queue-tags" => json!({"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/orders"}),
             "sqs list-message-move-tasks" => json!({"SourceArn":"arn:aws:sqs:us-east-1:123456789012:orders"}),
             "lambda list-event-source-mappings" => json!({"EventSourceArn":"arn:aws:sqs:us-east-1:123456789012:orders"}),

@@ -317,7 +317,11 @@ pub fn active(app: &App) -> bool {
 
 pub fn filtered(app: &App) -> Vec<&ExecutionMetadata> {
     let state = &app.stepfunctions_state.executions;
-    let mut rows = filter_by_fields(&state.table.items, &state.table.filter, |e| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.table.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_fields(&state.table.items, terms.free(), |e| {
         let count = e
             .redrive_count
             .map(|count| count.to_string())
@@ -336,6 +340,7 @@ pub fn filtered(app: &App) -> Vec<&ExecutionMetadata> {
         .map(std::borrow::Cow::Borrowed)
         .chain(std::iter::once(std::borrow::Cow::Owned(count)))
     });
+    terms.retain(&mut rows, |row, column| column.render(row).0);
     rows.sort_by(|a, b| {
         // Most recent starts first; ties broken by name then ARN for stability.
         chrono::DateTime::parse_from_rfc3339(&b.start_date)
@@ -611,7 +616,8 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             area: sections[1],
             get_expanded_content: Some(Box::new(|e| expanded_from_columns(&expanded, e))),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.table.filter),
+            matches: crate::ui::table::Matches::text(&state.table.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

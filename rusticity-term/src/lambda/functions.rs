@@ -2,7 +2,8 @@ use crate::app::App;
 use crate::common::{CyclicEnum, InputFocus};
 use crate::keymap::Mode;
 use crate::ui::lambda::{
-    filtered_lambda_functions, DetailTab as LambdaDetailTab, VersionDetailTab, FILTER_CONTROLS,
+    filtered_aliases, filtered_lambda_functions, filtered_versions, DetailTab as LambdaDetailTab,
+    VersionDetailTab, FILTER_CONTROLS,
 };
 
 // ── Navigation ────────────────────────────────────────────────────────────────
@@ -25,27 +26,10 @@ pub fn next_item(app: &mut App) {
     } else if app.lambda_state.current_function.is_some()
         && app.lambda_state.detail_tab == LambdaDetailTab::Versions
     {
-        let filtered: Vec<_> = app
-            .lambda_state
-            .version_table
-            .items
-            .iter()
-            .filter(|v| {
-                app.lambda_state.version_table.filter.is_empty()
-                    || v.version
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                    || v.aliases
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                    || v.description
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-            })
-            .collect();
-        if !filtered.is_empty() {
+        let count = filtered_versions(app).len();
+        if count > 0 {
             app.lambda_state.version_table.selected =
-                (app.lambda_state.version_table.selected + 1).min(filtered.len() - 1);
+                (app.lambda_state.version_table.selected + 1).min(count - 1);
             app.lambda_state.version_table.snap_to_page();
         }
     } else if app.lambda_state.current_function.is_some()
@@ -53,29 +37,10 @@ pub fn next_item(app: &mut App) {
             || (app.lambda_state.current_version.is_some()
                 && app.lambda_state.detail_tab == LambdaDetailTab::Configuration))
     {
-        let version_filter = app.lambda_state.current_version.clone();
-        let filtered: Vec<_> = app
-            .lambda_state
-            .alias_table
-            .items
-            .iter()
-            .filter(|a| {
-                (version_filter.is_none() || a.versions.contains(version_filter.as_ref().unwrap()))
-                    && (app.lambda_state.alias_table.filter.is_empty()
-                        || a.name
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                        || a.versions
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                        || a.description
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase()))
-            })
-            .collect();
-        if !filtered.is_empty() {
+        let count = filtered_aliases(app).len();
+        if count > 0 {
             app.lambda_state.alias_table.selected =
-                (app.lambda_state.alias_table.selected + 1).min(filtered.len() - 1);
+                (app.lambda_state.alias_table.selected + 1).min(count - 1);
             app.lambda_state.alias_table.snap_to_page();
         }
     } else if app.lambda_state.current_function.is_none() {
@@ -113,24 +78,7 @@ pub fn page_down_filter_input(app: &mut App) {
         && app.lambda_state.version_input_focus == InputFocus::Pagination
     {
         let page_size = app.lambda_state.version_table.page_size.value();
-        let filtered_count: usize = app
-            .lambda_state
-            .version_table
-            .items
-            .iter()
-            .filter(|v| {
-                app.lambda_state.version_table.filter.is_empty()
-                    || v.version
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                    || v.aliases
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                    || v.description
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-            })
-            .count();
+        let filtered_count = filtered_versions(app).len();
         let target = app.lambda_state.version_table.selected + page_size;
         app.lambda_state.version_table.selected = target.min(filtered_count.saturating_sub(1));
     } else if app.lambda_state.current_function.is_some()
@@ -140,26 +88,7 @@ pub fn page_down_filter_input(app: &mut App) {
         && app.lambda_state.alias_input_focus == InputFocus::Pagination
     {
         let page_size = app.lambda_state.alias_table.page_size.value();
-        let version_filter = app.lambda_state.current_version.clone();
-        let filtered_count = app
-            .lambda_state
-            .alias_table
-            .items
-            .iter()
-            .filter(|a| {
-                (version_filter.is_none() || a.versions.contains(version_filter.as_ref().unwrap()))
-                    && (app.lambda_state.alias_table.filter.is_empty()
-                        || a.name
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                        || a.versions
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                        || a.description
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase()))
-            })
-            .count();
+        let filtered_count = filtered_aliases(app).len();
         let target = app.lambda_state.alias_table.selected + page_size;
         app.lambda_state.alias_table.selected = target.min(filtered_count.saturating_sub(1));
     } else if app.lambda_state.current_function.is_none() {
@@ -288,22 +217,7 @@ pub fn go_to_page(app: &mut App, page: usize) {
     if app.lambda_state.current_function.is_some()
         && app.lambda_state.detail_tab == LambdaDetailTab::Versions
     {
-        let filtered_count = app
-            .lambda_state
-            .version_table
-            .filtered(|v| {
-                app.lambda_state.version_table.filter.is_empty()
-                    || v.version
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                    || v.aliases
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                    || v.description
-                        .to_lowercase()
-                        .contains(&app.lambda_state.version_table.filter.to_lowercase())
-            })
-            .len();
+        let filtered_count = filtered_versions(app).len();
         app.lambda_state
             .version_table
             .goto_page(page, filtered_count);
@@ -419,29 +333,14 @@ pub fn select_item(app: &mut App) {
         && app.lambda_state.detail_tab == LambdaDetailTab::Versions
     {
         if app.mode == Mode::Normal {
-            let page_size = app.lambda_state.version_table.page_size.value();
-            let filtered: Vec<_> = app
+            // The highlighted row of the rows on screen.
+            let version = app
                 .lambda_state
                 .version_table
-                .items
-                .iter()
-                .filter(|v| {
-                    app.lambda_state.version_table.filter.is_empty()
-                        || v.version
-                            .to_lowercase()
-                            .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                        || v.aliases
-                            .to_lowercase()
-                            .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                })
-                .collect();
-            let current_page = app.lambda_state.version_table.selected / page_size;
-            let start_idx = current_page * page_size;
-            let end_idx = (start_idx + page_size).min(filtered.len());
-            let paginated: Vec<_> = filtered[start_idx..end_idx].to_vec();
-            let page_index = app.lambda_state.version_table.selected % page_size;
-            if let Some(version) = paginated.get(page_index) {
-                app.lambda_state.current_version = Some(version.version.clone());
+                .get_selected(&filtered_versions(app))
+                .map(|v| v.version.clone());
+            if let Some(version) = version {
+                app.lambda_state.current_version = Some(version);
                 app.lambda_state.detail_tab = LambdaDetailTab::Code;
                 app.lambda_state.version_detail_tab = VersionDetailTab::Code;
                 crate::lambda::detail::enter(app);
@@ -460,23 +359,13 @@ pub fn select_item(app: &mut App) {
     } else if app.lambda_state.current_function.is_some()
         && app.lambda_state.detail_tab == LambdaDetailTab::Aliases
     {
-        let filtered: Vec<_> = app
+        let alias = app
             .lambda_state
             .alias_table
-            .items
-            .iter()
-            .filter(|a| {
-                app.lambda_state.alias_table.filter.is_empty()
-                    || a.name
-                        .to_lowercase()
-                        .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                    || a.versions
-                        .to_lowercase()
-                        .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-            })
-            .collect();
-        if let Some(alias) = app.lambda_state.alias_table.get_selected(&filtered) {
-            app.lambda_state.current_alias = Some(alias.name.clone());
+            .get_selected(&filtered_aliases(app))
+            .map(|a| a.name.clone());
+        if let Some(alias) = alias {
+            app.lambda_state.current_alias = Some(alias);
             // The alias page shows its row; it reads its configuration.
             crate::lambda::detail::enter(app);
         }

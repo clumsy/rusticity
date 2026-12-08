@@ -86,7 +86,11 @@ fn ordered_instances<'a>(
     items: &'a [RdsInstance],
     order: crate::sort::SortOrder,
 ) -> Vec<&'a RdsInstance> {
-    let mut instances = filter_by_fields(items, &state.instances.filter, |instance| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.instances.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut instances = filter_by_fields(items, terms.free(), |instance| {
         [
             &instance.identifier,
             &instance.engine,
@@ -102,6 +106,7 @@ fn ordered_instances<'a>(
             &instance.subnet_group,
         ]
     });
+    terms.retain(&mut instances, |row, column| column.render(row).0);
     instances.sort_by(|a, b| a.identifier.cmp(&b.identifier));
     crate::sort::apply(&mut instances, order, |row, id| {
         Column::from_id(id)
@@ -156,7 +161,8 @@ pub fn render_instances(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, instance)
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.instances.filter),
+            matches: crate::ui::table::Matches::text(&state.instances.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

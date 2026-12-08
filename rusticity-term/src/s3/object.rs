@@ -92,6 +92,66 @@ fn scope(app: &App) -> String {
     )
 }
 
+/// The headers of the objects table, in order.
+pub(crate) const HEADERS: [&str; 5] = ["Name", "Type", "Last modified", "Size", "Storage class"];
+
+/// The name of `object` in the folder `prefix` on screen.
+pub(crate) fn shown_name<'a>(object: &'a Object, prefix: &str) -> &'a str {
+    object.key.strip_prefix(prefix).unwrap_or(&object.key)
+}
+
+/// The cells of an object row as the table shows them, under [`HEADERS`],
+/// its name in the folder `prefix`.
+pub(crate) fn cells(object: &Object, prefix: &str) -> [String; 5] {
+    let (kind, size) = if object.is_prefix {
+        ("Folder", String::new())
+    } else {
+        ("File", crate::common::format_bytes(object.size))
+    };
+    let mut storage = object.storage_class.chars();
+    let storage = match storage.next() {
+        Some(first) => first
+            .to_uppercase()
+            .chain(storage.as_str().to_lowercase().chars())
+            .collect(),
+        None => String::new(),
+    };
+    [
+        shown_name(object, prefix).to_string(),
+        kind.to_string(),
+        crate::common::format_iso_timestamp(&object.last_modified),
+        size,
+        storage,
+    ]
+}
+
+/// The objects of the folder on screen the filter keeps: the free text in
+/// their names, each `column:value` term in its cell. Their children are
+/// not filtered.
+pub(crate) fn root_objects(state: &ui::s3::State) -> Vec<&Object> {
+    let prefix = state
+        .prefix_stack
+        .last()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.object_filter,
+        HEADERS.iter().enumerate().map(|(i, name)| (i, *name)),
+    );
+    let free = terms.free().to_lowercase();
+    state
+        .objects
+        .iter()
+        .filter(|object| shown_name(object, prefix).to_lowercase().contains(&free))
+        .filter(|object| {
+            terms.terms().is_empty() || {
+                let cells = cells(object, prefix);
+                terms.holds(|i| cells[*i].clone())
+            }
+        })
+        .collect()
+}
+
 /// The same visible ordering as the objects table: filter root rows, then append
 /// expanded descendants. Loading prefixes have no selectable object yet.
 pub fn visible_objects(state: &ui::s3::State) -> Vec<&Object> {
@@ -106,20 +166,7 @@ pub fn visible_objects(state: &ui::s3::State) -> Vec<&Object> {
         }
     }
     let mut rows = vec![];
-    let prefix = state
-        .prefix_stack
-        .last()
-        .map(String::as_str)
-        .unwrap_or_default();
-    let filter = state.object_filter.to_lowercase();
-    for object in state.objects.iter().filter(|object| {
-        object
-            .key
-            .strip_prefix(prefix)
-            .unwrap_or(&object.key)
-            .to_lowercase()
-            .contains(&filter)
-    }) {
+    for object in root_objects(state) {
         append(object, state, &mut rows);
     }
     rows

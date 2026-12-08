@@ -110,11 +110,53 @@ pub struct TableConfig<'a, T> {
 /// query its cells need not hold (a server search).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Matches {
-    /// One char per char of the text, so offsets stay aligned; lowercase
-    /// unless `exact`.
-    needles: Vec<Vec<char>>,
-    /// In the case typed only, as the log events filter matches.
+    /// Each needle, one char per char of its text so offsets stay aligned,
+    /// and whether it matches in the case typed; lowercase otherwise.
+    needles: Vec<(Vec<char>, bool)>,
+    /// The free text matches in the case typed only, as the log events
+    /// filter matches it.
     exact: bool,
+    /// The filter as typed, when it may name a column: see [`Self::named`].
+    typed: Option<String>,
+    /// Each column its table filter reads, hidden ones included, under each
+    /// name the filter reads it by: see [`Self::named`].
+    names: Vec<(usize, String)>,
+}
+
+/// The marks of each column of a table: a `column:value` term only in its
+/// own column, the free text in every cell (see `crate::column_filter`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnMarks {
+    /// Each name a column goes by, in lowercase, with its column.
+    names: Vec<(usize, String)>,
+    /// The marks of each column, by its number in [`Matches::named`].
+    columns: Vec<Matches>,
+    /// Under any other name: the free text alone.
+    other: Matches,
+}
+
+impl ColumnMarks {
+    /// The marks of the cells of column `index`, numbered as
+    /// [`Matches::headed`] or [`Matches::named`] number them.
+    pub fn column(&self, index: usize) -> &Matches {
+        self.columns.get(index).unwrap_or(&self.other)
+    }
+
+    /// The marks of text under no column: the free text alone.
+    pub fn free(&self) -> &Matches {
+        &self.other
+    }
+
+    /// The marks of a value shown under `label`, a header or the label of
+    /// an expanded row's field such as `Type: A`: those of the column it
+    /// names, else the free text.
+    pub fn labeled(&self, label: &str) -> &Matches {
+        let label = label.to_lowercase();
+        self.names
+            .iter()
+            .find(|(_, name)| *name == label)
+            .map_or(&self.other, |(column, _)| self.column(*column))
+    }
 }
 
 fn fold(text: &str, exact: bool) -> Vec<char> {
@@ -132,9 +174,95 @@ impl Matches {
         Self::default()
     }
 
-    /// The whole filter in any case, as table filters match it.
+    /// The whole filter in any case, as table filters match it. Read over
+    /// the columns of its table ([`Self::headed`]), its `column:value` terms
+    /// mark only their own columns.
     pub fn text(filter: &str) -> Self {
-        Self::of([filter], false)
+        Self {
+            // Only a colon can name a column.
+            typed: filter.contains(':').then(|| filter.to_string()),
+            ..Self::of([filter], false)
+        }
+    }
+
+    /// The filter read over the columns of its table, headed `headers` in
+    /// order, hidden ones included, as `crate::column_filter` reads it: a
+    /// term marks only its own column, so a term on a hidden column marks
+    /// nothing on screen and the free text around it still marks.
+    pub fn headed<N: Into<String>>(self, headers: impl IntoIterator<Item = N>) -> Self {
+        self.named(headers.into_iter().enumerate())
+    }
+
+    /// [`Self::headed`] with each column under each name its filter reads
+    /// it by, as `(column, name)`: a spec table reads a label or an id.
+    pub fn named<N: Into<String>>(mut self, names: impl IntoIterator<Item = (usize, N)>) -> Self {
+        // A filter with no colon names no column: nothing to read.
+        if self.typed.is_some() {
+            self.names = names
+                .into_iter()
+                .map(|(column, name)| (column, name.into()))
+                .collect();
+        }
+        self
+    }
+
+    /// The marks of each column its filter reads (see [`Self::named`]). A
+    /// filter that names none of them marks the same in every cell.
+    pub fn columns(&self) -> ColumnMarks {
+        let marks = self.read_columns();
+        #[cfg(test)]
+        FREE_MARKED.with(|free| free.borrow_mut().push(marks.other.clone()));
+        marks
+    }
+
+    fn read_columns(&self) -> ColumnMarks {
+        let same = || ColumnMarks {
+            names: Vec::new(),
+            columns: Vec::new(),
+            other: Self {
+                typed: None,
+                names: Vec::new(),
+                ..self.clone()
+            },
+        };
+        let Some(typed) = self.typed.as_deref().filter(|_| !self.names.is_empty()) else {
+            return same();
+        };
+        let filter = crate::column_filter::ColumnFilter::parse(
+            typed,
+            self.names
+                .iter()
+                .map(|(column, name)| (*column, name.as_str())),
+        );
+        if filter.terms().is_empty() {
+            return same();
+        }
+        // The free text in its own case rule, each term in any case.
+        let marks = |index: Option<usize>| {
+            let values = filter
+                .terms()
+                .iter()
+                .filter(|(column, _)| Some(*column) == index)
+                .map(|(_, value)| value.as_str());
+            let mut marks = Self::of([filter.free()], self.exact);
+            marks.needles.extend(Self::of(values, false).needles);
+            marks
+        };
+        let count = self
+            .names
+            .iter()
+            .map(|(column, _)| column + 1)
+            .max()
+            .unwrap_or(0);
+        ColumnMarks {
+            names: self
+                .names
+                .iter()
+                .map(|(column, name)| (*column, name.to_lowercase()))
+                .collect(),
+            columns: (0..count).map(|column| marks(Some(column))).collect(),
+            other: marks(None),
+        }
     }
 
     /// Each word of the filter in any case, as picker filters match them.
@@ -143,20 +271,30 @@ impl Matches {
     }
 
     /// The whole filter in the case typed, as the log events filter matches.
+    /// Read over the columns of its table ([`Self::headed`]), its
+    /// `column:value` terms mark only their own columns, in any case.
     pub fn exact(filter: &str) -> Self {
-        Self::of([filter], true)
+        Self {
+            typed: filter.contains(':').then(|| filter.to_string()),
+            ..Self::of([filter], true)
+        }
     }
 
     /// Text of only spaces marks nothing to see.
     fn of<'a>(needles: impl IntoIterator<Item = &'a str>, exact: bool) -> Self {
-        let needles: Vec<Vec<char>> = needles
+        let needles: Vec<(Vec<char>, bool)> = needles
             .into_iter()
             .filter(|needle| !needle.trim().is_empty())
-            .map(|needle| fold(needle, exact))
+            .map(|needle| (fold(needle, exact), exact))
             .collect();
         // Nothing to mark is the same in any case.
         let exact = exact && !needles.is_empty();
-        Self { needles, exact }
+        Self {
+            needles,
+            exact,
+            typed: None,
+            names: Vec::new(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -168,9 +306,21 @@ impl Matches {
         if self.needles.is_empty() {
             return Vec::new();
         }
-        let hay = fold(text, self.exact);
+        // Each case only when a needle reads it: cells are drawn every frame.
+        let in_case = |exact: bool| self.needles.iter().any(|(_, e)| *e == exact);
+        let typed: Vec<char> = if in_case(true) {
+            text.chars().collect()
+        } else {
+            Vec::new()
+        };
+        let folded = if in_case(false) {
+            fold(text, false)
+        } else {
+            Vec::new()
+        };
         let mut found = Vec::new();
-        for needle in &self.needles {
+        for (needle, exact) in &self.needles {
+            let hay = if *exact { &typed } else { &folded };
             let mut at = 0;
             while at + needle.len() <= hay.len() {
                 if hay[at..at + needle.len()] == needle[..] {
@@ -234,10 +384,13 @@ impl Matches {
     }
 }
 
-// Tests: what each table drawn on this thread marked.
+// Tests: what each table drawn on this thread marked, and the free text it
+// marked apart from its `column:value` terms.
 #[cfg(test)]
 thread_local! {
     pub(crate) static MARKED: std::cell::RefCell<Vec<Matches>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    pub(crate) static FREE_MARKED: std::cell::RefCell<Vec<Matches>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -718,6 +871,13 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
 
     let data = data_widths(&config);
     let shown = visible_columns(&config, &data);
+    // A `column:value` term marks only its own column: the marks of each
+    // column on screen, looked up once a draw.
+    let marks = config.matches.columns();
+    let shown_marks: Vec<&Matches> = shown
+        .iter()
+        .map(|shown| marks.labeled(&shown.column.name()))
+        .collect();
 
     // Headers with sort indicators
     let header_cells = shown.iter().enumerate().map(|(index, column)| {
@@ -761,10 +921,11 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                 }
 
                 // The cell text after its prefix (styled on its own), with
-                // the filter matches marked.
+                // the filter matches of its column marked.
+                let column_marks = shown_marks[i];
                 let marked = |prefix: Span<'static>, text: &str| {
                     let mut spans = vec![prefix];
-                    spans.extend(config.matches.spans(text, style));
+                    spans.extend(column_marks.spans(text, style));
                     Cell::from(Line::from(spans))
                 };
                 if i > 0 {
@@ -978,15 +1139,17 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                             "│ "
                         };
 
-                        // The filter matches only values, never the field names.
+                        // The filter matches only values, never the field names;
+                        // a term only the value under its own column.
                         let mut spans = vec![Span::raw(format!("{}{}", indent, indicator))];
                         if let Some(colon_pos) = line_content.find(": ") {
                             let col_name = &line_content[..colon_pos + 2];
                             let rest = &line_content[colon_pos + 2..];
                             spans.push(Span::styled(col_name.to_string(), styles::label()));
-                            spans.extend(config.matches.spans(rest, *line_style));
+                            let labeled = marks.labeled(&line_content[..colon_pos]);
+                            spans.extend(labeled.spans(rest, *line_style));
                         } else {
-                            spans.extend(config.matches.spans(line_content, *line_style));
+                            spans.extend(marks.free().spans(line_content, *line_style));
                         }
 
                         let paragraph = Paragraph::new(Line::from(spans));

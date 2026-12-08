@@ -5,13 +5,13 @@
 //! application.
 use crate::app::App;
 use crate::common::{CyclicEnum, InputFocus};
-use crate::ui::lambda::{filtered_lambda_applications, FILTER_CONTROLS};
+use crate::ui::lambda::{filtered_lambda_applications, filtered_resources, FILTER_CONTROLS};
 
 // ── Navigation ────────────────────────────────────────────────────────────────
 
 pub fn next_item(app: &mut App) {
     if app.lambda_application_state.current_application.is_some() {
-        let len = app.lambda_application_state.resources.items.len();
+        let len = filtered_resources(app).len();
         if len > 0 {
             app.lambda_application_state.resources.next_item(len);
         }
@@ -45,7 +45,7 @@ pub fn prev_item(app: &mut App) {
 pub fn page_down_filter_input(app: &mut App) {
     if app.lambda_application_state.current_application.is_some() {
         let page_size = app.lambda_application_state.resources.page_size.value();
-        let filtered_count = app.lambda_application_state.resources.items.len();
+        let filtered_count = filtered_resources(app).len();
         app.lambda_application_state
             .resource_input_focus
             .handle_page_down(

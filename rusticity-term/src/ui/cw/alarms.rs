@@ -81,18 +81,25 @@ impl AlarmTab {
 ///
 /// Applies the current tab predicate first (AllAlarms = every row, InAlarm =
 /// rows whose uppercased state is exactly "ALARM"), then a case-insensitive
-/// `contains` on the alarm name. Preserve source order so rendering and actions
-/// interpret `table.selected` against the same filtered rows.
+/// `contains` on the alarm name, and each `column:value` term in its column.
+/// Preserve source order so rendering and actions interpret `table.selected`
+/// against the same filtered rows.
 pub fn filtered_alarms<'a>(items: &'a [Alarm], tab: AlarmTab, filter: &str) -> Vec<&'a Alarm> {
-    let name_filter = crate::common::TextFilter::new(filter);
-    items
+    let terms = crate::column_filter::of::<Alarm, _>(
+        filter,
+        AlarmColumn::all().map(|column_type| AlarmTableColumn { column_type }),
+    );
+    let name_filter = crate::common::TextFilter::new(terms.free());
+    let mut rows: Vec<&Alarm> = items
         .iter()
         .filter(|a| match tab {
             AlarmTab::AllAlarms => true,
             AlarmTab::InAlarm => a.state.to_uppercase() == "ALARM",
         })
         .filter(|a| name_filter.matches(&a.name))
-        .collect()
+        .collect();
+    terms.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 /// The order until a column is chosen in Sort by.
@@ -140,6 +147,7 @@ pub enum AlarmViewMode {
 
 const COLOR_ORANGE: Color = Color::Rgb(255, 165, 0);
 
+#[derive(Clone, Copy)]
 struct AlarmTableColumn {
     column_type: AlarmColumn,
 }
@@ -654,7 +662,10 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         title,
         area: chunks[2],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.alarms_state.table.filter),
+        matches: crate::column_filter::marks::<Alarm, _>(
+            &app.alarms_state.table.filter,
+            AlarmColumn::all().map(|column_type| AlarmTableColumn { column_type }),
+        ),
         row_scroll: &app.row_scroll,
         is_active: !matches!(
             app.mode,

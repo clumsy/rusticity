@@ -1,6 +1,6 @@
 use crate::app::{App, S3Object as AppS3Object};
 use crate::common::{
-    filter_by_field, format_bytes, format_iso_timestamp, render_scrollbar, CyclicEnum, InputFocus,
+    filter_by_field, format_iso_timestamp, render_scrollbar, CyclicEnum, InputFocus,
     UTC_TIMESTAMP_WIDTH,
 };
 use crate::keymap::Mode;
@@ -198,7 +198,37 @@ impl ObjectTab {
 /// separate concern applied by callers, because the Directory tab currently
 /// shows no buckets at all.
 pub fn filtered_buckets<'a>(buckets: &'a [S3Bucket], filter: &str) -> Vec<&'a S3Bucket> {
-    filter_by_field(buckets, filter, |b| &b.name)
+    let terms = crate::column_filter::ColumnFilter::parse(
+        filter,
+        BucketColumn::all().map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_field(buckets, terms.free(), |b| &b.name);
+    terms.retain(&mut rows, |bucket, column| bucket_cell(bucket, *column));
+    rows
+}
+
+/// A bucket cell as the list shows it: an unread Region as `?`, the
+/// creation date as `YYYY-MM-DD HH:MM:SS (UTC)`.
+pub(crate) fn bucket_cell(bucket: &S3Bucket, column: BucketColumn) -> String {
+    match column {
+        BucketColumn::Name => bucket.name.clone(),
+        BucketColumn::Region if bucket.region.is_empty() => "?".to_string(),
+        BucketColumn::Region => bucket.region.clone(),
+        BucketColumn::CreationDate => {
+            // Parse ISO 8601 format: 2025-05-07T12:34:47Z
+            let parts: Vec<&str> = bucket.creation_date.split('T').collect();
+            if parts.len() == 2 {
+                let time = parts[1]
+                    .trim_end_matches('Z')
+                    .split('.')
+                    .next()
+                    .unwrap_or(parts[1]);
+                format!("{} {} (UTC)", parts[0], time)
+            } else {
+                bucket.creation_date.clone()
+            }
+        }
+    }
 }
 
 pub fn calculate_filtered_bucket_rows(app: &App) -> usize {
@@ -375,7 +405,9 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
         Vec::new()
     };
     // The filter text in the cells it matched.
-    let matches = crate::ui::table::Matches::text(&app.s3_state.buckets.filter);
+    let marks = crate::ui::table::Matches::text(&app.s3_state.buckets.filter)
+        .headed(BucketColumn::all().iter().map(|c| c.name()))
+        .columns();
 
     // Paginate the filtered buckets
     // Note: selected_row is a global row index (including expanded children)
@@ -578,25 +610,6 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
                 format!("{} ", CURSOR_COLLAPSED)
             };
 
-            // Format date as YYYY-MM-DD HH:MM:SS (UTC)
-            let formatted_date = if bucket.creation_date.contains('T') {
-                // Parse ISO 8601 format: 2025-05-07T12:34:47Z
-                let parts: Vec<&str> = bucket.creation_date.split('T').collect();
-                if parts.len() == 2 {
-                    let date = parts[0];
-                    let time = parts[1]
-                        .trim_end_matches('Z')
-                        .split('.')
-                        .next()
-                        .unwrap_or(parts[1]);
-                    format!("{} {} (UTC)", date, time)
-                } else {
-                    bucket.creation_date.clone()
-                }
-            } else {
-                bucket.creation_date.clone()
-            };
-
             // Calculate row index for this bucket
             fn count_expanded_children(
                 objects: &[S3Object],
@@ -662,26 +675,20 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
                     BucketColumn::from_id(col_id).map(|col| {
                         // The prefix before the cell text: the indicator and
                         // icon of the name, the column mark of the others.
-                        let (prefix, content) = match col {
-                            BucketColumn::Name => {
-                                (format!("{}🪣 ", expand_indicator), bucket.name.clone())
-                            }
-                            BucketColumn::Region => (
-                                String::new(),
-                                if bucket.region.is_empty() {
-                                    "?".to_string()
-                                } else {
-                                    bucket.region.clone()
-                                },
-                            ),
-                            BucketColumn::CreationDate => (String::new(), formatted_date.clone()),
+                        let prefix = match col {
+                            BucketColumn::Name => format!("{}🪣 ", expand_indicator),
+                            _ => String::new(),
                         };
                         let prefix = if i > 0 {
                             format!("⋮ {}", prefix)
                         } else {
                             prefix
                         };
-                        matches.cell(prefix, &content, Style::default())
+                        let content = bucket_cell(bucket, col);
+                        // A `column:value` term marks only its own column.
+                        marks
+                            .labeled(&col.name())
+                            .cell(prefix, &content, Style::default())
                     })
                 })
                 .collect();
@@ -1041,28 +1048,14 @@ fn message_row<'a>(columns: usize, text: String, style: Style) -> Row<'a> {
 }
 
 fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
-    // Filter objects by prefix
-    let filtered_objects: Vec<_> = app
+    // The objects of the folder the filter keeps, as Enter and `y` see them.
+    let filtered_objects = crate::s3::object::root_objects(&app.s3_state);
+    let folder = app
         .s3_state
-        .objects
-        .iter()
-        .enumerate()
-        .filter(|(_, obj)| {
-            if app.s3_state.object_filter.is_empty() {
-                true
-            } else {
-                let name = obj.key.trim_start_matches(
-                    &app.s3_state
-                        .prefix_stack
-                        .last()
-                        .cloned()
-                        .unwrap_or_default(),
-                );
-                name.to_lowercase()
-                    .contains(&app.s3_state.object_filter.to_lowercase())
-            }
-        })
-        .collect();
+        .prefix_stack
+        .last()
+        .cloned()
+        .unwrap_or_default();
 
     let count = filtered_objects.len();
     let status = crate::s3::tree::objects_status(&app.s3_state)
@@ -1078,15 +1071,8 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
     // Calculate max name width
     let max_name_width = filtered_objects
         .iter()
-        .map(|(_, obj)| {
-            let name = obj.key.trim_start_matches(
-                &app.s3_state
-                    .prefix_stack
-                    .last()
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            name.len() + 4 // +4 for icon and expand indicator
+        .map(|obj| {
+            crate::s3::object::shown_name(obj, &folder).len() + 4 // +4 for icon and expand indicator
         })
         .max()
         .unwrap_or(30)
@@ -1101,11 +1087,14 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
             })[0] as u16;
 
     let visible_objects = crate::s3::object::visible_objects(&app.s3_state);
-    // The filter text in the objects it kept; nested rows are not filtered.
-    let matches = crate::ui::table::Matches::text(&app.s3_state.object_filter);
+    // The filter text in the objects it kept, a `column:value` term in its
+    // own column; nested rows are not filtered.
+    let marks = crate::ui::table::Matches::text(&app.s3_state.object_filter)
+        .headed(crate::s3::object::HEADERS)
+        .columns();
     let rows: Vec<Row> = filtered_objects
         .iter()
-        .flat_map(|(_, obj)| {
+        .flat_map(|obj| {
             let icon = if obj.is_prefix { "📁" } else { "📄" };
 
             // Add expand indicator for prefixes
@@ -1119,35 +1108,8 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                 String::new()
             };
 
-            let name = obj.key.trim_start_matches(
-                &app.s3_state
-                    .prefix_stack
-                    .last()
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            let obj_type = if obj.is_prefix { "Folder" } else { "File" };
-            let size = if obj.is_prefix {
-                String::new()
-            } else {
-                format_bytes(obj.size)
-            };
-
-            // Format datetime with (UTC)
-            let datetime = format_iso_timestamp(&obj.last_modified);
-
-            // Format storage class
-            let storage = if obj.storage_class.is_empty() {
-                String::new()
-            } else {
-                obj.storage_class
-                    .chars()
-                    .next()
-                    .unwrap()
-                    .to_uppercase()
-                    .to_string()
-                    + &obj.storage_class[1..].to_lowercase()
-            };
+            let [name, obj_type, datetime, size, storage] =
+                crate::s3::object::cells(obj, &folder);
 
             let row_idx = visible_objects
                 .iter()
@@ -1160,13 +1122,15 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                 Style::default()
             };
 
-            let cell = |prefix: &str, text: &str| matches.cell(prefix, text, Style::default());
+            let cell = |column: usize, prefix: &str, text: &str| {
+                marks.column(column).cell(prefix, text, Style::default())
+            };
             let mut result = vec![Row::new(vec![
-                cell(&format!("{}{} ", expand_indicator, icon), name),
-                cell("⋮ ", obj_type),
-                cell("⋮ ", &datetime),
-                cell("⋮ ", &size),
-                cell("⋮ ", &storage),
+                cell(0, &format!("{}{} ", expand_indicator, icon), &name),
+                cell(1, "⋮ ", &obj_type),
+                cell(2, "⋮ ", &datetime),
+                cell(3, "⋮ ", &size),
+                cell(4, "⋮ ", &storage),
             ])
             .style(style)];
 
@@ -1209,34 +1173,8 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
                             } else {
                                 "📄"
                             };
-                            let child_name = preview_obj
-                                .key
-                                .strip_prefix(parent_key)
-                                .unwrap_or(&preview_obj.key);
-
-                            let child_type = if preview_obj.is_prefix {
-                                "Folder"
-                            } else {
-                                "File"
-                            };
-                            let child_size = if preview_obj.is_prefix {
-                                String::new()
-                            } else {
-                                format_bytes(preview_obj.size)
-                            };
-                            let child_datetime = format_iso_timestamp(&preview_obj.last_modified);
-                            let child_storage = if preview_obj.storage_class.is_empty() {
-                                String::new()
-                            } else {
-                                preview_obj
-                                    .storage_class
-                                    .chars()
-                                    .next()
-                                    .unwrap()
-                                    .to_uppercase()
-                                    .to_string()
-                                    + &preview_obj.storage_class[1..].to_lowercase()
-                            };
+                            let [child_name, child_type, child_datetime, child_size, child_storage] =
+                                crate::s3::object::cells(preview_obj, parent_key);
 
                             let child_style = if *child_row_idx == app.s3_state.selected_object {
                                 Style::default().bg(Color::DarkGray)

@@ -788,13 +788,9 @@ impl table::Column<Application> for ApplicationColumn {
         }
     }
 
+    /// The header is the name Preferences shows.
     fn default_name(&self) -> &'static str {
-        match self {
-            Self::Name => "Application name",
-            Self::Description => "Description",
-            Self::Status => "Status",
-            Self::LastModified => "Last modified",
-        }
+        ApplicationColumn::default_name(self)
     }
 
     fn width(&self) -> u16 {

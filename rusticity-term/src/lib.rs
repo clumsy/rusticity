@@ -11,6 +11,7 @@ pub mod cli_command;
 pub mod cli_output;
 pub mod clipboard;
 pub mod cloudtrail;
+mod column_filter;
 pub mod common;
 mod console;
 pub mod cw;

@@ -113,10 +113,42 @@ impl TabData {
         }
     }
 
+    /// The cells of a row by header: every row names its cells the same.
+    fn headers(&self) -> &[(String, String)] {
+        self.table
+            .items
+            .first()
+            .map(|row| &row.0[..])
+            .unwrap_or(&[])
+    }
+
+    /// The marks of its filter, read over the headers [`Self::filtered`]
+    /// reads.
+    pub(crate) fn matches(&self) -> crate::ui::table::Matches {
+        crate::ui::table::Matches::text(&self.table.filter)
+            .headed(self.headers().iter().map(|(name, _)| name.as_str()))
+    }
+
+    /// Rows holding the free text in any cell, and each `column:value`
+    /// term in its cell; every row names its cells by header.
     fn filtered(&self) -> Vec<&Row> {
-        crate::common::filter_by_fields(&self.table.items, &self.table.filter, |row| {
+        let terms = crate::column_filter::ColumnFilter::parse(
+            &self.table.filter,
+            self.headers()
+                .iter()
+                .map(|(name, _)| (name.as_str(), name.as_str())),
+        );
+        let mut rows = crate::common::filter_by_fields(&self.table.items, terms.free(), |row| {
             row.0.iter().map(|(_, value)| value.as_str())
-        })
+        });
+        terms.retain(&mut rows, |row, header| {
+            row.0
+                .iter()
+                .find(|(name, _)| name == header)
+                .map(|(_, value)| value.clone())
+                .unwrap_or_default()
+        });
+        rows
     }
 
     /// This section's own render state, given the shared read's status while a

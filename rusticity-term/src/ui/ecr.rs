@@ -79,7 +79,12 @@ pub fn filtered_ecr_repositories(app: &App) -> Vec<&EcrRepository> {
         .order(default_sort(), &app.ecr_repo_visible_column_ids);
     let table = &app.ecr_state.repositories;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_field(items, &table.filter, |r| &r.name);
+        let filter = crate::column_filter::of::<EcrRepository, _>(
+            &table.filter,
+            crate::ecr::repo::Column::all(),
+        );
+        let mut rows = filter_by_field(items, filter.free(), |r| &r.name);
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::ecr::repo::Column::from_id(id), row)
         });
@@ -88,11 +93,15 @@ pub fn filtered_ecr_repositories(app: &App) -> Vec<&EcrRepository> {
 }
 
 pub fn filtered_ecr_images(app: &App) -> Vec<&EcrImage> {
-    filter_by_fields(
-        &app.ecr_state.images.items,
+    let filter = crate::column_filter::of::<EcrImage, _>(
         &app.ecr_state.images.filter,
-        |img| [&img.tag, &img.digest],
-    )
+        crate::ecr::image::Column::all(),
+    );
+    let mut rows = filter_by_fields(&app.ecr_state.images.items, filter.free(), |img| {
+        [&img.tag, &img.digest]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn render_repositories(frame: &mut Frame, app: &App, area: Rect) {
@@ -169,7 +178,10 @@ pub fn render_repository_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, repo)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.ecr_state.repositories.filter),
+        matches: crate::column_filter::marks::<EcrRepository, _>(
+            &app.ecr_state.repositories.filter,
+            crate::ecr::repo::Column::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -226,7 +238,10 @@ pub fn render_images(frame: &mut Frame, app: &App, area: Rect) {
             area: chunks[1],
             get_expanded_content: Some(Box::new(|image| expanded_from_columns(&columns, image))),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.ecr_state.images.filter),
+            matches: crate::column_filter::marks::<EcrImage, _>(
+                &app.ecr_state.images.filter,
+                crate::ecr::image::Column::all(),
+            ),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         },

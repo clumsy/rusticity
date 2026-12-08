@@ -168,7 +168,10 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                         .filter(|col| *col != ResourceColumn::Path),
                 );
 
-                let matches = crate::ui::table::Matches::text(&app.apig_state.route_filter);
+                // A `column:value` term marks only its own column.
+                let marks = crate::ui::table::Matches::text(&app.apig_state.route_filter)
+                    .headed(ApigResource::headers())
+                    .columns();
                 let tree_rows = renderer.render(|resource, tree_prefix| {
                     visible_columns
                         .iter()
@@ -180,7 +183,9 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                             } else {
                                 String::new()
                             };
-                            matches.cell(prefix, &text, Style::default())
+                            marks
+                                .labeled(&col.name())
+                                .cell(prefix, &text, Style::default())
                         })
                         .collect()
                 });
@@ -252,7 +257,10 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                         .filter(|col| *col != RouteColumn::RouteKey), // Skip if already added
                 );
 
-                let matches = crate::ui::table::Matches::text(&app.apig_state.route_filter);
+                // A `column:value` term marks only its own column.
+                let marks = crate::ui::table::Matches::text(&app.apig_state.route_filter)
+                    .headed(crate::apig::route::Route::headers())
+                    .columns();
                 let tree_rows = renderer.render(|route, tree_prefix| {
                     visible_columns
                         .iter()
@@ -265,7 +273,9 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                             } else {
                                 String::new()
                             };
-                            matches.cell(prefix, &text, Style::default())
+                            marks
+                                .labeled(&col.name())
+                                .cell(prefix, &text, Style::default())
                         })
                         .collect()
                 });
@@ -530,6 +540,9 @@ pub fn build_resource_hierarchy(
     (root_resources, children_map)
 }
 
+/// The items the filter keeps, each with the children it keeps: an item
+/// whose name holds the free text, and whose cells hold each `column:value`
+/// term, keeps all its children; any other item stays while a child stays.
 pub fn filter_tree_items<T: TreeItem + Clone>(
     items: &[T],
     children_map: &HashMap<String, Vec<T>>,
@@ -539,12 +552,17 @@ pub fn filter_tree_items<T: TreeItem + Clone>(
         return (items.to_vec(), children_map.clone());
     }
 
-    let filter_lower = filter.to_lowercase();
+    let headers = T::headers();
+    let terms = crate::column_filter::ColumnFilter::parse(
+        filter,
+        headers.iter().map(|h| (h.as_str(), h.as_str())),
+    );
+    let free = terms.free().to_lowercase();
     let mut filtered_items = Vec::new();
     let mut filtered_children = HashMap::new();
 
     for item in items {
-        if matches_filter(item, children_map, &filter_lower, &mut filtered_children) {
+        if matches_filter(item, children_map, &free, &terms, &mut filtered_children) {
             filtered_items.push(item.clone());
         }
     }
@@ -556,10 +574,11 @@ fn matches_filter<T: TreeItem + Clone>(
     item: &T,
     children_map: &HashMap<String, Vec<T>>,
     filter: &str,
+    terms: &crate::column_filter::ColumnFilter<'_, &str>,
     filtered_children: &mut HashMap<String, Vec<T>>,
 ) -> bool {
     // Check if item itself matches
-    if item.display_name().to_lowercase().contains(filter) {
+    if item.display_name().to_lowercase().contains(filter) && terms.holds(|h| item.cell(h)) {
         // Include all children
         if let Some(children) = children_map.get(item.id()) {
             filtered_children.insert(item.id().to_string(), children.clone());
@@ -571,7 +590,7 @@ fn matches_filter<T: TreeItem + Clone>(
     if let Some(children) = children_map.get(item.id()) {
         let mut matching_children = Vec::new();
         for child in children {
-            if matches_filter(child, children_map, filter, filtered_children) {
+            if matches_filter(child, children_map, filter, terms, filtered_children) {
                 matching_children.push(child.clone());
             }
         }

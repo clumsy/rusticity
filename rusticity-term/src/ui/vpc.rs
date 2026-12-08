@@ -248,7 +248,11 @@ fn ordered_vpcs<'a>(
     items: &'a [Vpc],
     order: crate::sort::SortOrder,
 ) -> Vec<&'a Vpc> {
-    let mut vpcs = filter_by_fields(items, &state.vpcs.filter, |vpc| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.vpcs.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut vpcs = filter_by_fields(items, terms.free(), |vpc| {
         [
             &vpc.name,
             &vpc.vpc_id,
@@ -267,6 +271,7 @@ fn ordered_vpcs<'a>(
             &vpc.main_network_acl,
         ]
     });
+    terms.retain(&mut vpcs, |row, column| column.render(row).0);
     vpcs.sort_by(|a, b| a.vpc_id.cmp(&b.vpc_id));
     crate::sort::apply(&mut vpcs, order, |row, id| {
         Column::from_id(id)
@@ -325,7 +330,8 @@ pub fn render_vpcs(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&expanded_columns, vpc)
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.vpcs.filter),
+            matches: crate::ui::table::Matches::text(&state.vpcs.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

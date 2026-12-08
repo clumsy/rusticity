@@ -665,7 +665,7 @@ fn render_table_tab(frame: &mut Frame, app: &App, area: Rect) {
                     .collect()
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&table.rows.filter),
+            matches: table.matches(),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

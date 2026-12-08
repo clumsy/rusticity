@@ -106,9 +106,20 @@ impl TabData {
         self.table.items.clear();
         self.table.reset();
     }
+    /// The marks of its filter on `tab`, read over the columns
+    /// [`Self::filtered`] reads.
+    fn matches(&self, tab: DetailTab) -> crate::ui::table::Matches {
+        crate::ui::table::Matches::text(&self.table.filter)
+            .headed(tab.columns().iter().map(|(name, _)| *name))
+    }
     fn filtered(&self, tab: DetailTab) -> Vec<&Row> {
-        let query = self.table.filter.to_lowercase();
-        self.table
+        let terms = crate::column_filter::ColumnFilter::parse(
+            &self.table.filter,
+            tab.columns().iter().map(|(name, _)| (*name, *name)),
+        );
+        let query = terms.free().to_lowercase();
+        let mut rows: Vec<&Row> = self
+            .table
             .items
             .iter()
             .filter(|row| {
@@ -120,7 +131,9 @@ impl TabData {
                         .any(|(_, value)| value.to_lowercase().contains(&query))
                 }
             })
-            .collect()
+            .collect();
+        terms.retain(&mut rows, |row, name| row.field(name).to_string());
+        rows
     }
 }
 

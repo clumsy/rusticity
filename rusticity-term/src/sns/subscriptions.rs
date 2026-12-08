@@ -240,7 +240,11 @@ pub fn active(app: &App) -> bool {
 }
 pub fn filtered(app: &App) -> Vec<&SnsSubscription> {
     let state = &app.sns_state.subscriptions;
-    let mut rows = filter_by_fields(&state.table.items, &state.table.filter, |s| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.table.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_fields(&state.table.items, terms.free(), |s| {
         [
             &s.protocol,
             &s.endpoint,
@@ -249,6 +253,7 @@ pub fn filtered(app: &App) -> Vec<&SnsSubscription> {
             &s.owner,
         ]
     });
+    terms.retain(&mut rows, |row, column| column.render(row).0);
     rows.sort_by(|a, b| {
         a.protocol
             .cmp(&b.protocol)
@@ -648,7 +653,8 @@ fn render_subscriptions(frame: &mut Frame, app: &App, body: Rect) {
             area: sections[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.table.filter),
+            matches: crate::ui::table::Matches::text(&state.table.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

@@ -173,9 +173,11 @@ pub fn filtered_efs_file_systems(app: &App) -> Vec<&EfsFileSystem> {
         .order(default_sort(), &app.efs_visible_column_ids);
     let table = &app.efs_state.file_systems;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_fields(items, &table.filter, |fs| {
+        let filter = crate::column_filter::of::<EfsFileSystem, _>(&table.filter, fs::Column::all());
+        let mut rows = filter_by_fields(items, filter.free(), |fs| {
             [&fs.name, &fs.file_system_id, &fs.availability_zone]
         });
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::efs::fs::Column::from_id(id), row)
         });
@@ -412,11 +414,15 @@ fn render_metered_size_tab(frame: &mut Frame, fs: &EfsFileSystem, area: Rect) {
 
 /// Access points filtered by the current filter (name, access point ID, or path).
 pub fn filtered_access_points(app: &App) -> Vec<&rusticity_core::efs::EfsAccessPoint> {
-    filter_by_fields(
-        &app.efs_state.access_points.items,
+    let filter = crate::column_filter::of::<rusticity_core::efs::EfsAccessPoint, _>(
         &app.efs_state.access_points.filter,
-        |ap| [&ap.name, &ap.access_point_id, &ap.path],
-    )
+        crate::efs::access_point::Column::all(),
+    );
+    let mut rows = filter_by_fields(&app.efs_state.access_points.items, filter.free(), |ap| {
+        [&ap.name, &ap.access_point_id, &ap.path]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 fn render_access_points_tab(frame: &mut Frame, app: &App, area: Rect) {
@@ -469,7 +475,10 @@ fn render_access_points_tab(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, ap)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.efs_state.access_points.filter),
+        matches: crate::column_filter::marks::<rusticity_core::efs::EfsAccessPoint, _>(
+            &app.efs_state.access_points.filter,
+            crate::efs::access_point::Column::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -775,7 +784,10 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, fs)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.efs_state.file_systems.filter),
+        matches: crate::column_filter::marks::<EfsFileSystem, _>(
+            &app.efs_state.file_systems.filter,
+            fs::Column::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

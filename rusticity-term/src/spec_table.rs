@@ -6,6 +6,7 @@
 use crate::{
     app::App,
     async_read::ReadStatus,
+    column_filter::ColumnFilter,
     common::{render_pagination_text, InputFocus, SortDirection},
     inventory::{self, InventoryInput},
     keymap::{Action, Mode},
@@ -225,32 +226,53 @@ impl<T: 'static> Table<T> {
         )
     }
 
-    /// `row` holds the lowercase `filter` in a column or its search text.
-    fn matches(&self, row: &T, filter: &str) -> bool {
+    /// Each column by its number, under its header and its id: the names
+    /// its filter reads, for the rows and their marks alike.
+    fn names(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        self.spec.iter().enumerate().flat_map(|(i, (id, _))| {
+            let label = self.label(id);
+            let id = (label != *id).then(|| (i, id.to_string()));
+            std::iter::once((i, label)).chain(id)
+        })
+    }
+
+    /// The filter read against the columns, each named by its header or
+    /// its id: see `crate::column_filter`.
+    fn column_filter(&self) -> ColumnFilter<'_, usize> {
+        ColumnFilter::parse(&self.rows.filter, self.names())
+    }
+
+    /// `row` holds the lowercase free text `free` in a column or its search
+    /// text, and every term of `filter` in its column.
+    fn matches(&self, row: &T, free: &str, filter: &ColumnFilter<'_, usize>) -> bool {
         self.query
-            || filter.is_empty()
-            || self
-                .spec
-                .iter()
-                .any(|(_, cell)| cell(row).to_lowercase().contains(filter))
-            || self
-                .search
-                .is_some_and(|text| text(row).to_lowercase().contains(filter))
+            || ((free.is_empty()
+                || self
+                    .spec
+                    .iter()
+                    .any(|(_, cell)| cell(row).to_lowercase().contains(free))
+                || self
+                    .search
+                    .is_some_and(|text| text(row).to_lowercase().contains(free)))
+                && filter.holds(|i| (self.spec[*i].1)(row)))
     }
 
     /// How many rows the filter keeps. It never sorts, and reads no cell with
     /// no filter or once the rows were ordered for the filter on screen: a
     /// key that moves through a long list costs the same as in a short one.
     pub(crate) fn filtered_len(&self) -> usize {
-        let filter = self.rows.filter.to_lowercase();
-        if self.query || filter.is_empty() {
+        if self.query || self.rows.filter.is_empty() {
             return self.rows.items.len();
         }
         if let Some(len) = self.rows.ordered_len(self.order_key()) {
             return len;
         }
+        let filter = self.column_filter();
+        let free = filter.free().to_lowercase();
         let rows = &self.rows.items;
-        rows.iter().filter(|row| self.matches(row, &filter)).count()
+        rows.iter()
+            .filter(|row| self.matches(row, &free, &filter))
+            .count()
     }
 
     /// What the order of the rows depends on besides the rows.
@@ -263,10 +285,11 @@ impl<T: 'static> Table<T> {
     pub(crate) fn filtered(&self) -> Vec<&T> {
         let order = self.order();
         self.rows.ordered(self.order_key(), |items| {
-            let filter = self.rows.filter.to_lowercase();
+            let filter = self.column_filter();
+            let free = filter.free().to_lowercase();
             let mut rows: Vec<&T> = items
                 .iter()
-                .filter(|row| self.matches(row, &filter))
+                .filter(|row| self.matches(row, &free, &filter))
                 .collect();
             let (spec, keys) = (self.spec, &self.sort_keys);
             crate::sort::apply(&mut rows, order, |row, id| {
@@ -548,7 +571,7 @@ pub(crate) fn render<T: 'static>(
             matches: if table.query {
                 crate::ui::table::Matches::none()
             } else {
-                crate::ui::table::Matches::text(&table.rows.filter)
+                crate::ui::table::Matches::text(&table.rows.filter).named(table.names())
             },
             row_scroll: &app.row_scroll,
         },

@@ -37,7 +37,7 @@ pub fn request(app: &mut App) {
 /// Enter in the filter: the prefix goes to ListQueues and the list is read
 /// again from the first page.
 pub(crate) fn apply_prefix(app: &mut App) {
-    app.sqs_state.queue_prefix = app.sqs_state.queues.filter.trim().to_string();
+    app.sqs_state.queue_prefix = crate::ui::sqs::queue_prefix(&app.sqs_state.queues.filter);
     request(app);
 }
 

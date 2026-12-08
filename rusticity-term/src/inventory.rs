@@ -153,6 +153,8 @@ pub fn handle_action<T>(input: InventoryInput<'_, T>, action: &Action) -> bool {
 }
 
 #[cfg(test)]
+mod column_filter_tests;
+#[cfg(test)]
 mod order_tests;
 #[cfg(test)]
 pub(crate) mod pagination_tests;

@@ -231,11 +231,27 @@ impl State {
     }
 }
 
+/// The queues whose name starts with the free text, the prefix ListQueues
+/// is sent (see [`queue_prefix`]), with each `column:value` term in its
+/// column.
 pub fn filtered_queues<'a>(queues: &'a [Queue], filter: &str) -> Vec<&'a Queue> {
-    queues
+    let terms = crate::column_filter::of::<Queue, _>(filter, SqsColumn::all());
+    let prefix = terms.free().to_lowercase();
+    let mut rows: Vec<&Queue> = queues
         .iter()
-        .filter(|q| filter.is_empty() || q.name.to_lowercase().starts_with(&filter.to_lowercase()))
-        .collect()
+        .filter(|q| prefix.is_empty() || q.name.to_lowercase().starts_with(&prefix))
+        .collect();
+    terms.retain(&mut rows, |row, column| column.render(row).0);
+    rows
+}
+
+/// The name prefix Enter sends to ListQueues: the filter text outside its
+/// `column:value` terms, which filter the rows read.
+pub(crate) fn queue_prefix(filter: &str) -> String {
+    crate::column_filter::of::<Queue, _>(filter, SqsColumn::all())
+        .free()
+        .trim()
+        .to_string()
 }
 
 /// The queue list as shown: prefix filter, then the chosen order.
@@ -255,21 +271,26 @@ pub fn visible_queues(app: &App) -> Vec<&Queue> {
 }
 
 pub fn filtered_lambda_triggers(app: &App) -> Vec<&LambdaTrigger> {
-    let mut filtered = filter_by_fields(
-        &app.sqs_state.triggers.items,
+    let terms = crate::column_filter::of::<LambdaTrigger, _>(
         &app.sqs_state.triggers.filter,
-        |t| [&t.uuid, &t.arn],
+        TriggerColumn::all(),
     );
+    let mut filtered = filter_by_fields(&app.sqs_state.triggers.items, terms.free(), |t| {
+        [&t.uuid, &t.arn]
+    });
+    terms.retain(&mut filtered, |row, column| column.render(row).0);
 
     filtered.sort_by(|a, b| a.last_modified.cmp(&b.last_modified));
     filtered
 }
 
 pub fn filtered_tags(app: &App) -> Vec<&QueueTag> {
-    let mut filtered =
-        filter_by_fields(&app.sqs_state.tags.items, &app.sqs_state.tags.filter, |t| {
-            [&t.key, &t.value]
-        });
+    let terms =
+        crate::column_filter::of::<QueueTag, _>(&app.sqs_state.tags.filter, TagColumn::all());
+    let mut filtered = filter_by_fields(&app.sqs_state.tags.items, terms.free(), |t| {
+        [&t.key, &t.value]
+    });
+    terms.retain(&mut filtered, |row, column| column.render(row).0);
 
     filtered.sort_by(|a, b| a.value.cmp(&b.value));
     filtered
@@ -282,25 +303,32 @@ pub fn filtered_subscriptions(app: &App) -> Vec<&SnsSubscription> {
         &app.sqs_state.subscription_region_filter
     };
 
-    let mut filtered: Vec<_> = filter_by_fields(
-        &app.sqs_state.subscriptions.items,
+    let terms = crate::column_filter::of::<SnsSubscription, _>(
         &app.sqs_state.subscriptions.filter,
-        |s| [&s.subscription_arn, &s.topic_arn],
-    )
-    .into_iter()
-    .filter(|s| s.subscription_arn.contains(region_filter))
-    .collect();
+        SubscriptionColumn::all(),
+    );
+    let mut filtered: Vec<_> =
+        filter_by_fields(&app.sqs_state.subscriptions.items, terms.free(), |s| {
+            [&s.subscription_arn, &s.topic_arn]
+        })
+        .into_iter()
+        .filter(|s| s.subscription_arn.contains(region_filter))
+        .collect();
+    terms.retain(&mut filtered, |row, column| column.render(row).0);
 
     filtered.sort_by(|a, b| a.subscription_arn.cmp(&b.subscription_arn));
     filtered
 }
 
 pub fn filtered_eventbridge_pipes(app: &App) -> Vec<&EventBridgePipe> {
-    let mut filtered = filter_by_fields(
-        &app.sqs_state.pipes.items,
+    let terms = crate::column_filter::of::<EventBridgePipe, _>(
         &app.sqs_state.pipes.filter,
-        |p| [&p.name, &p.target],
+        PipeColumn::all(),
     );
+    let mut filtered = filter_by_fields(&app.sqs_state.pipes.items, terms.free(), |p| {
+        [&p.name, &p.target]
+    });
+    terms.retain(&mut filtered, |row, column| column.render(row).0);
 
     filtered.sort_by(|a, b| a.last_modified.cmp(&b.last_modified));
     filtered
@@ -737,7 +765,10 @@ fn render_lambda_triggers_tab(frame: &mut ratatui::Frame, app: &App, area: ratat
             items: paginated,
             selected_index: app.sqs_state.triggers.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.sqs_state.triggers.filter),
+            matches: crate::column_filter::marks::<LambdaTrigger, _>(
+                &app.sqs_state.triggers.filter,
+                TriggerColumn::all(),
+            ),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("Lambda triggers ({})", filtered.len())),
@@ -828,7 +859,10 @@ fn render_eventbridge_pipes_tab(
             items: paginated,
             selected_index: app.sqs_state.pipes.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.sqs_state.pipes.filter),
+            matches: crate::column_filter::marks::<EventBridgePipe, _>(
+                &app.sqs_state.pipes.filter,
+                PipeColumn::all(),
+            ),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("EventBridge Pipes ({})", filtered.len())),
@@ -904,7 +938,10 @@ fn render_tags_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelude
             items: paginated,
             selected_index: app.sqs_state.tags.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.sqs_state.tags.filter),
+            matches: crate::column_filter::marks::<QueueTag, _>(
+                &app.sqs_state.tags.filter,
+                TagColumn::all(),
+            ),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("Tagging ({})", filtered.len())),
@@ -970,7 +1007,10 @@ fn render_subscriptions_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui
             items: paginated,
             selected_index: app.sqs_state.subscriptions.selected % page_size.max(1),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.sqs_state.subscriptions.filter),
+            matches: crate::column_filter::marks::<SnsSubscription, _>(
+                &app.sqs_state.subscriptions.filter,
+                SubscriptionColumn::all(),
+            ),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
             title: format_title(&format!("SNS subscriptions ({})", filtered.len())),
@@ -1261,7 +1301,10 @@ fn render_queue_list(frame: &mut ratatui::Frame, app: &App, area: ratatui::prelu
             expanded_from_columns(&columns, queue)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.sqs_state.queues.filter),
+        matches: crate::column_filter::marks::<Queue, _>(
+            &app.sqs_state.queues.filter,
+            SqsColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };

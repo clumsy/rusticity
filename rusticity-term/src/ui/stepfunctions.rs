@@ -75,7 +75,11 @@ fn ordered_machines<'a>(
     state: &State,
     items: &'a [StateMachineMetadata],
 ) -> Vec<&'a StateMachineMetadata> {
-    let mut rows = filter_by_fields(items, &state.machines.filter, |machine| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.machines.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_fields(items, terms.free(), |machine| {
         [
             &machine.name,
             &machine.arn,
@@ -83,6 +87,7 @@ fn ordered_machines<'a>(
             &machine.creation_date,
         ]
     });
+    terms.retain(&mut rows, |row, column| column.render(row).0);
     rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     state.sort.apply(
         &mut rows,
@@ -150,7 +155,8 @@ pub fn render_state_machines(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&expanded_columns, machine)
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.machines.filter),
+            matches: crate::ui::table::Matches::text(&state.machines.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

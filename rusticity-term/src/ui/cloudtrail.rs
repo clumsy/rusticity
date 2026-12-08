@@ -8,8 +8,51 @@ use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::Frame;
 
+#[derive(Clone, Copy)]
 struct CloudTrailEventTableColumn {
     column_type: CloudTrailEventColumn,
+}
+
+/// The events read that the filter keeps, in the order read: the free text
+/// in any of their names, sources, IP or error, each `column:value` term in
+/// its column. Shared by the table, its keys and Enter. On Enter the free
+/// text alone becomes the event name the read looks up (see
+/// [`event_name_lookup`]).
+pub fn filtered_events(app: &App) -> Vec<&CloudTrailEvent> {
+    let table = &app.cloudtrail_state.table;
+    let terms = crate::column_filter::of::<CloudTrailEvent, _>(
+        &table.filter,
+        CloudTrailEventColumn::all().map(|column_type| CloudTrailEventTableColumn { column_type }),
+    );
+    let q = terms.free().to_lowercase();
+    let mut rows: Vec<&CloudTrailEvent> = table
+        .items
+        .iter()
+        .filter(|e| {
+            q.is_empty()
+                || e.event_name.to_lowercase().contains(&q)
+                || e.username.to_lowercase().contains(&q)
+                || e.event_source.to_lowercase().contains(&q)
+                || e.resource_type.to_lowercase().contains(&q)
+                || e.resource_name.to_lowercase().contains(&q)
+                || e.source_ip_address.to_lowercase().contains(&q)
+                || e.error_code.to_lowercase().contains(&q)
+        })
+        .collect();
+    terms.retain(&mut rows, |row, column| column.render(row).0);
+    rows
+}
+
+/// The event name Enter looks up: the filter text outside its
+/// `column:value` terms, which filter the events read.
+pub fn event_name_lookup(filter: &str) -> String {
+    crate::column_filter::of::<CloudTrailEvent, _>(
+        filter,
+        CloudTrailEventColumn::all().map(|column_type| CloudTrailEventTableColumn { column_type }),
+    )
+    .free()
+    .trim()
+    .to_string()
 }
 
 impl Column<CloudTrailEvent> for CloudTrailEventTableColumn {
@@ -93,25 +136,7 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         },
     );
 
-    let filtered_events: Vec<&CloudTrailEvent> = if app.cloudtrail_state.table.filter.is_empty() {
-        app.cloudtrail_state.table.items.iter().collect()
-    } else {
-        let q = app.cloudtrail_state.table.filter.to_lowercase();
-        app.cloudtrail_state
-            .table
-            .items
-            .iter()
-            .filter(|e| {
-                e.event_name.to_lowercase().contains(&q)
-                    || e.username.to_lowercase().contains(&q)
-                    || e.event_source.to_lowercase().contains(&q)
-                    || e.resource_type.to_lowercase().contains(&q)
-                    || e.resource_name.to_lowercase().contains(&q)
-                    || e.source_ip_address.to_lowercase().contains(&q)
-                    || e.error_code.to_lowercase().contains(&q)
-            })
-            .collect()
-    };
+    let filtered_events = filtered_events(app);
 
     // Apply pagination
     let page_size = app.cloudtrail_state.table.page_size.value();
@@ -163,7 +188,11 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         title,
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cloudtrail_state.table.filter),
+        matches: crate::column_filter::marks::<CloudTrailEvent, _>(
+            &app.cloudtrail_state.table.filter,
+            CloudTrailEventColumn::all()
+                .map(|column_type| CloudTrailEventTableColumn { column_type }),
+        ),
         row_scroll: &app.row_scroll,
         is_active: !matches!(
             app.mode,

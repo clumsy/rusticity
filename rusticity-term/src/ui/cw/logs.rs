@@ -186,27 +186,40 @@ pub fn filtered_log_groups(app: &App) -> Vec<&LogGroup> {
     })
 }
 
+/// The groups whose name holds the free text (or is it, for an exact
+/// match), with each `column:value` term in its column.
 fn filtered_log_groups_unsorted(app: &App) -> Vec<&LogGroup> {
-    if app.log_groups_state.log_groups.filter.is_empty() {
-        app.log_groups_state.log_groups.items.iter().collect()
+    let state = &app.log_groups_state;
+    let filter =
+        crate::column_filter::of::<LogGroup, _>(&state.log_groups.filter, LogGroupColumn::all());
+    let free = filter.free();
+    let mut rows: Vec<&LogGroup> = if free.is_empty() {
+        state.log_groups.items.iter().collect()
     } else {
-        app.log_groups_state
+        state
             .log_groups
             .items
             .iter()
             .filter(|group| {
-                if app.log_groups_state.exact_match {
-                    group.name == app.log_groups_state.log_groups.filter
+                if state.exact_match {
+                    group.name == free
                 } else {
-                    group.name.contains(&app.log_groups_state.log_groups.filter)
+                    group.name.contains(free)
                 }
             })
             .collect()
-    }
+    };
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn filtered_log_streams(app: &App) -> Vec<&LogStream> {
-    let mut streams: Vec<&LogStream> = if app.log_groups_state.stream_filter.is_empty() {
+    let filter = crate::column_filter::of::<LogStream, _>(
+        &app.log_groups_state.stream_filter,
+        StreamColumn::all(),
+    );
+    let free = filter.free();
+    let mut streams: Vec<&LogStream> = if free.is_empty() {
         app.log_groups_state.log_streams.iter().collect()
     } else {
         app.log_groups_state
@@ -214,13 +227,14 @@ pub fn filtered_log_streams(app: &App) -> Vec<&LogStream> {
             .iter()
             .filter(|stream| {
                 if app.log_groups_state.exact_match {
-                    stream.name == app.log_groups_state.stream_filter
+                    stream.name == free
                 } else {
-                    stream.name.contains(&app.log_groups_state.stream_filter)
+                    stream.name.contains(free)
                 }
             })
             .collect()
     };
+    filter.retain(&mut streams, |row, column| column.render(row).0);
 
     // Filter out expired streams unless show_expired is enabled
     if !app.log_groups_state.show_expired {
@@ -255,15 +269,42 @@ pub fn filtered_log_streams(app: &App) -> Vec<&LogStream> {
     streams
 }
 
+/// The events whose message holds the free text in the case typed, with
+/// each `column:value` term in its column in any case.
 pub fn filtered_log_events(app: &App) -> Vec<&LogEvent> {
-    if app.log_groups_state.event_filter.is_empty() {
-        app.log_groups_state.log_events.iter().collect()
+    let state = &app.log_groups_state;
+    let terms = crate::column_filter::of::<LogEvent, _>(&state.event_filter, EventColumn::all());
+    let free = terms.free();
+    let mut rows: Vec<&LogEvent> = if free.is_empty() {
+        state.log_events.iter().collect()
     } else {
-        app.log_groups_state
+        state
             .log_events
             .iter()
-            .filter(|event| event.message.contains(&app.log_groups_state.event_filter))
+            .filter(|event| event.message.contains(free))
             .collect()
+    };
+    terms.retain(&mut rows, |event, column| event_cell(app, event, *column));
+    rows
+}
+
+/// An event cell as its column reads it: the whole message, the times as
+/// the table shows them, and the stream on screen.
+fn event_cell(app: &App, event: &LogEvent, column: EventColumn) -> String {
+    match column {
+        EventColumn::Timestamp => format_timestamp(&event.timestamp),
+        EventColumn::Message => event.message.clone(),
+        EventColumn::IngestionTime => event
+            .ingestion_time
+            .map(|t| format_timestamp(&t))
+            .unwrap_or_else(|| "-".to_string()),
+        EventColumn::EventId => "-".to_string(),
+        EventColumn::LogStreamName => app
+            .log_groups_state
+            .log_streams
+            .get(app.log_groups_state.selected_stream)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| "-".to_string()),
     }
 }
 
@@ -318,7 +359,10 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, group)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.log_groups_state.log_groups.filter),
+        matches: crate::column_filter::marks::<LogGroup, _>(
+            &app.log_groups_state.log_groups.filter,
+            LogGroupColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -568,7 +612,10 @@ fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_sty
             expanded_from_columns(&columns, stream)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.log_groups_state.stream_filter),
+        matches: crate::column_filter::marks::<LogStream, _>(
+            &app.log_groups_state.stream_filter,
+            StreamColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: border_style.fg == Some(Color::Green)
             && (app.mode != Mode::FilterInput
@@ -712,8 +759,15 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
         .sum();
     let message_max_width = table_width.saturating_sub(fixed_width).saturating_sub(3); // -3 for highlight symbol
 
-    // The filter text in the events it kept, in the case typed, as it matched.
-    let matches = crate::ui::table::Matches::exact(&app.log_groups_state.event_filter);
+    // The filter text in the events it kept, in the case typed, as it matched;
+    // a `column:value` term only in its own column.
+    let marks = crate::ui::table::Matches::exact(&app.log_groups_state.event_filter)
+        .headed(
+            EventColumn::all()
+                .iter()
+                .map(|c| TableColumn::<LogEvent>::name(c).into_owned()),
+        )
+        .columns();
     let mut table_row_to_event_idx = Vec::new();
     let event_rows = visible_events.iter().enumerate().flat_map(|(idx, event)| {
         let is_expanded = app.log_groups_state.expanded_event == Some(idx);
@@ -768,7 +822,8 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
             };
 
             let prefix = if i > 0 { "⋮ " } else { "" };
-            cells.push(matches.cell(prefix, &content, Style::default()));
+            let column_marks = marks.labeled(&TableColumn::<LogEvent>::name(&col));
+            cells.push(column_marks.cell(prefix, &content, Style::default()));
         }
         table_row_to_event_idx.push(idx);
         rows.push(Row::new(cells).height(1));
@@ -908,7 +963,7 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                 // line holds the column name (true), the rest continue it.
                 let chars: Vec<char> = full_line.chars().collect();
                 for (index, chunk) in chars.chunks(max_width.max(1)).enumerate() {
-                    lines.push((chunk.iter().collect::<String>(), index == 0));
+                    lines.push((chunk.iter().collect::<String>(), index == 0, col));
                 }
             }
 
@@ -936,7 +991,7 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                     frame.render_widget(Clear, clear_area);
                 }
 
-                for (line_idx, (line, is_first)) in lines.iter().enumerate().skip(hidden) {
+                for (line_idx, (line, is_first, column)) in lines.iter().enumerate().skip(hidden) {
                     let y = start_y + (line_idx - hidden) as u16;
                     if y >= max_y {
                         break;
@@ -960,7 +1015,9 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                     };
 
                     // Bold column name only on first line of each field; the
-                    // filter marks values, never the names.
+                    // filter marks values, never the names, and a term only
+                    // the values of its own column.
+                    let field_marks = marks.labeled(&column.name());
                     let mut spans = vec![Span::raw(indicator)];
                     match line.find(": ").filter(|_| *is_first) {
                         Some(colon_pos) => {
@@ -968,10 +1025,12 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                                 line[..colon_pos + 2].to_string(),
                                 Style::default().add_modifier(Modifier::BOLD),
                             ));
-                            spans.extend(matches.spans(&line[colon_pos + 2..], Style::default()));
+                            spans.extend(
+                                field_marks.spans(&line[colon_pos + 2..], Style::default()),
+                            );
                         }
                         // Continuation line - no bold
-                        None => spans.extend(matches.spans(line, Style::default())),
+                        None => spans.extend(field_marks.spans(line, Style::default())),
                     }
 
                     let paragraph = Paragraph::new(Line::from(spans));
@@ -1012,23 +1071,14 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
 
     // Filter tags
     let page_size = app.log_groups_state.tags.page_size.value().max(1);
-    let filtered_tags: Vec<_> = app
-        .log_groups_state
-        .tags
-        .items
-        .iter()
-        .filter(|t| {
-            if app.log_groups_state.tags.filter.is_empty() {
-                true
-            } else {
-                t.0.to_lowercase()
-                    .contains(&app.log_groups_state.tags.filter.to_lowercase())
-                    || t.1
-                        .to_lowercase()
-                        .contains(&app.log_groups_state.tags.filter.to_lowercase())
-            }
-        })
-        .collect();
+    // The shared tag filter, `key:` and `value:` terms included, in the
+    // order read.
+    let filtered_tags: Vec<_> = crate::tags::filtered_in(
+        &app.log_groups_state.tags.items,
+        &app.log_groups_state.tags.filter,
+        crate::tags::TagSort::Source,
+        crate::common::SortDirection::Asc,
+    );
 
     let filtered_count = filtered_tags.len();
     let total_pages = filtered_count.div_ceil(page_size);
@@ -1079,7 +1129,7 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
         area: chunks[1],
         get_expanded_content: None,
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.log_groups_state.tags.filter),
+        matches: crate::tags::matches(&app.log_groups_state.tags.filter),
         row_scroll: &app.row_scroll,
         is_active: app.mode == Mode::Normal,
     };

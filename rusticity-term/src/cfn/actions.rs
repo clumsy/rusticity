@@ -226,13 +226,16 @@ pub fn prev_filter_focus(app: &mut App) {
     }
 }
 
+/// Space in the filter line: the control with focus on the stack list, else
+/// a space in the text filter, as `column:value` headers hold spaces.
 pub fn toggle_filter_checkbox(app: &mut App) {
+    let list = app.cfn_state.current_stack.is_none();
     match app.cfn_state.input_focus {
-        STATUS_FILTER => {
+        STATUS_FILTER if list => {
             app.cfn_state.status_filter = app.cfn_state.status_filter.next();
             app.cfn_state.table.reset();
         }
-        VIEW_NESTED => {
+        VIEW_NESTED if list => {
             app.cfn_state.view_nested = !app.cfn_state.view_nested;
             // Clear expanded nested stack state
             app.cfn_state.expanded_items.clear();
@@ -240,7 +243,7 @@ pub fn toggle_filter_checkbox(app: &mut App) {
             app.cfn_state.table.reset();
             crate::cfn::inventory::request(app);
         }
-        _ => {}
+        _ => filter_char_push(app, ' '),
     }
 }
 

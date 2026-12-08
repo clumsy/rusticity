@@ -341,26 +341,11 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     // Filter
-    let view = app.lambda_state.table.prepare_view(
-        app.lambda_state
-            .table
-            .items
-            .iter()
-            .filter(|f| {
-                app.lambda_state.table.filter.is_empty()
-                    || f.name
-                        .to_lowercase()
-                        .contains(&app.lambda_state.table.filter.to_lowercase())
-                    || f.description
-                        .to_lowercase()
-                        .contains(&app.lambda_state.table.filter.to_lowercase())
-                    || f.runtime
-                        .to_lowercase()
-                        .contains(&app.lambda_state.table.filter.to_lowercase())
-            })
-            .collect(),
-        TableWindow::SelectedPage,
-    );
+    // The rows Enter, `y` and the keys act on, in the order chosen.
+    let view = app
+        .lambda_state
+        .table
+        .prepare_view(filtered_lambda_functions(app), TableWindow::SelectedPage);
     let pagination = render_pagination_text(view.current_page, view.total_pages);
 
     render_simple_filter(
@@ -405,7 +390,10 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, func)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.lambda_state.table.filter),
+        matches: crate::column_filter::marks::<LambdaFunction, _>(
+            &app.lambda_state.table.filter,
+            LambdaColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -485,26 +473,10 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
         );
 
         // Filter
-        let view = app.lambda_state.version_table.prepare_view(
-            app.lambda_state
-                .version_table
-                .items
-                .iter()
-                .filter(|v| {
-                    app.lambda_state.version_table.filter.is_empty()
-                        || v.version
-                            .to_lowercase()
-                            .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                        || v.aliases
-                            .to_lowercase()
-                            .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                        || v.description
-                            .to_lowercase()
-                            .contains(&app.lambda_state.version_table.filter.to_lowercase())
-                })
-                .collect(),
-            TableWindow::SelectedPage,
-        );
+        let view = app
+            .lambda_state
+            .version_table
+            .prepare_view(filtered_versions(app), TableWindow::SelectedPage);
         let pagination = render_pagination_text(view.current_page, view.total_pages);
 
         render_simple_filter(
@@ -553,7 +525,8 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, ver)
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.lambda_state.version_table.filter),
+            matches: crate::ui::table::Matches::text(&app.lambda_state.version_table.filter)
+                .headed(VersionColumn::all().map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         };
@@ -579,26 +552,10 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
         );
 
         // Filter
-        let view = app.lambda_state.alias_table.prepare_view(
-            app.lambda_state
-                .alias_table
-                .items
-                .iter()
-                .filter(|a| {
-                    app.lambda_state.alias_table.filter.is_empty()
-                        || a.name
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                        || a.versions
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                        || a.description
-                            .to_lowercase()
-                            .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                })
-                .collect(),
-            TableWindow::SelectedPage,
-        );
+        let view = app
+            .lambda_state
+            .alias_table
+            .prepare_view(filtered_aliases(app), TableWindow::SelectedPage);
         let pagination = render_pagination_text(view.current_page, view.total_pages);
 
         render_simple_filter(
@@ -644,7 +601,8 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&columns, alias)
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&app.lambda_state.alias_table.filter),
+            matches: crate::ui::table::Matches::text(&app.lambda_state.alias_table.filter)
+                .headed(AliasColumn::all().map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode != Mode::FilterInput,
         };
@@ -891,27 +849,11 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
             render_general_configuration(frame, app, chunks_content[0]);
 
             // Filter for aliases
-            let view = app.lambda_state.alias_table.prepare_view(
-                app.lambda_state
-                    .alias_table
-                    .items
-                    .iter()
-                    .filter(|a| {
-                        a.versions.contains(version_num)
-                            && (app.lambda_state.alias_table.filter.is_empty()
-                                || a.name
-                                    .to_lowercase()
-                                    .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                                || a.versions
-                                    .to_lowercase()
-                                    .contains(&app.lambda_state.alias_table.filter.to_lowercase())
-                                || a.description
-                                    .to_lowercase()
-                                    .contains(&app.lambda_state.alias_table.filter.to_lowercase()))
-                    })
-                    .collect(),
-                TableWindow::SelectedPage,
-            );
+            // The aliases of this version (see `filtered_aliases`).
+            let view = app
+                .lambda_state
+                .alias_table
+                .prepare_view(filtered_aliases(app), TableWindow::SelectedPage);
             let pagination = render_pagination_text(view.current_page, view.total_pages);
 
             render_simple_filter(
@@ -958,7 +900,8 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                     expanded_from_columns(&columns, alias)
                 })),
                 column_scroll: Some(&app.column_scroll),
-                matches: crate::ui::table::Matches::text(&app.lambda_state.alias_table.filter),
+                matches: crate::ui::table::Matches::text(&app.lambda_state.alias_table.filter)
+                    .headed(AliasColumn::all().map(|c| c.name())),
                 row_scroll: &app.row_scroll,
                 is_active: app.mode != Mode::FilterInput,
             };
@@ -1305,7 +1248,10 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, app)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.lambda_application_state.table.filter),
+        matches: crate::column_filter::marks::<LambdaApplication, _>(
+            &app.lambda_application_state.table.filter,
+            ApplicationColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -1362,9 +1308,12 @@ pub fn filtered_lambda_functions(app: &App) -> Vec<&LambdaFunction> {
         .order(default_sort(), &state.function_visible_column_ids);
     let table = &state.table;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_fields(items, &table.filter, |f| {
+        let terms =
+            crate::column_filter::of::<LambdaFunction, _>(&table.filter, LambdaColumn::all());
+        let mut rows = filter_by_fields(items, terms.free(), |f| {
             [&f.name, &f.description, &f.runtime]
         });
+        terms.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(LambdaColumn::from_id(id), row)
         });
@@ -1379,14 +1328,72 @@ pub fn filtered_lambda_applications(app: &App) -> Vec<&LambdaApplication> {
     );
     let table = &app.lambda_application_state.table;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_fields(items, &table.filter, |a| {
+        let terms = crate::column_filter::of::<LambdaApplication, _>(
+            &table.filter,
+            ApplicationColumn::all(),
+        );
+        let mut rows = filter_by_fields(items, terms.free(), |a| {
             [&a.name, &a.description, &a.status]
         });
+        terms.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::lambda::ApplicationColumn::from_id(id), row)
         });
         rows
     })
+}
+
+/// The versions of the entered function the filter keeps, in the order
+/// read: shared by the table, its keys and Enter.
+pub fn filtered_versions(app: &App) -> Vec<&Version> {
+    let table = &app.lambda_state.version_table;
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &table.filter,
+        VersionColumn::all().map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_fields(&table.items, terms.free(), |v| {
+        [&v.version, &v.aliases, &v.description]
+    });
+    terms.retain(&mut rows, |row, column| column.to_column().render(row).0);
+    rows
+}
+
+/// The aliases the filter keeps, in the order read: those of the entered
+/// version on its page, else every alias of the function. Shared by the
+/// table, its keys and Enter.
+pub fn filtered_aliases(app: &App) -> Vec<&Alias> {
+    let state = &app.lambda_state;
+    let version = state.current_version.as_deref();
+    let table = &state.alias_table;
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &table.filter,
+        AliasColumn::all().map(|c| (c, c.name())),
+    );
+    let mut rows: Vec<&Alias> = filter_by_fields(&table.items, terms.free(), |a| {
+        [&a.name, &a.versions, &a.description]
+    })
+    .into_iter()
+    .filter(|a| version.is_none_or(|v| a.versions.contains(v)))
+    .collect();
+    terms.retain(&mut rows, |row, column| column.to_column().render(row).0);
+    rows
+}
+
+/// The resources of the entered application the filter keeps, in the order
+/// read: shared by the table and its keys.
+pub fn filtered_resources(app: &App) -> Vec<&Resource> {
+    let table = &app.lambda_application_state.resources;
+    let terms = crate::column_filter::of::<Resource, _>(&table.filter, ResourceColumn::all());
+    let mut rows = filter_by_fields(&table.items, terms.free(), |r| {
+        [
+            &r.logical_id,
+            &r.physical_id,
+            &r.resource_type,
+            &r.last_modified,
+        ]
+    });
+    terms.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub async fn load_lambda_functions(app: &mut App) -> anyhow::Result<()> {
@@ -1479,14 +1486,10 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
         );
 
         // Filter with pagination
-        let view = app.lambda_application_state.resources.prepare_view(
-            app.lambda_application_state
-                .resources
-                .items
-                .iter()
-                .collect(),
-            TableWindow::SelectedPage,
-        );
+        let view = app
+            .lambda_application_state
+            .resources
+            .prepare_view(filtered_resources(app), TableWindow::SelectedPage);
         let pagination = render_pagination_text(view.current_page, view.total_pages);
 
         render_simple_filter(
@@ -1505,10 +1508,7 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
         );
 
         // Resources table
-        let title = format!(
-            " Resources ({}) ",
-            app.lambda_application_state.resources.items.len()
-        );
+        let title = format!(" Resources ({}) ", view.total_items);
 
         let columns: Vec<Box<dyn TableColumn<Resource>>> = app
             .lambda_resource_visible_column_ids
@@ -1534,8 +1534,9 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
                 ))
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(
+            matches: crate::column_filter::marks::<Resource, _>(
                 &app.lambda_application_state.resources.filter,
+                ResourceColumn::all(),
             ),
             row_scroll: &app.row_scroll,
             is_active: true,

@@ -439,7 +439,7 @@ impl RoleColumn {
             Self::Arn => "ARN",
             Self::CreationTime => "Creation time",
             Self::Description => "Description",
-            Self::MaxSessionDuration => "Max session duration",
+            Self::MaxSessionDuration => "Max CLI/API session",
         }
     }
 
@@ -699,17 +699,9 @@ impl Column<IamRole> for RoleColumn {
         }
     }
 
+    /// The header is the name Preferences shows.
     fn default_name(&self) -> &'static str {
-        match self {
-            Self::RoleName => "Role name",
-            Self::Path => "Path",
-            Self::TrustedEntities => "Trusted entities",
-            Self::LastActivity => "Last activity",
-            Self::Arn => "ARN",
-            Self::CreationTime => "Creation time",
-            Self::Description => "Description",
-            Self::MaxSessionDuration => "Max CLI/API session",
-        }
+        RoleColumn::default_name(self)
     }
 
     fn width(&self) -> u16 {

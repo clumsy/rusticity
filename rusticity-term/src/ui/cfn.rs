@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::cfn::{format_status, Column as CfnColumn, Stack as CfnStack};
+use crate::column_filter;
 use crate::common::{
     filter_by_fields, format_iso_timestamp, render_dropdown, render_pagination_text,
     translate_column, ColumnId, CyclicEnum, InputFocus, SortDirection, UTC_TIMESTAMP_WIDTH,
@@ -333,19 +334,19 @@ pub fn event_visible_column_ids() -> Vec<ColumnId> {
 }
 
 pub fn filtered_events(app: &App) -> Vec<&StackEvent> {
-    filter_by_fields(
-        &app.cfn_state.events.items,
-        &app.cfn_state.events.filter,
-        |e| {
-            [
-                &e.logical_id,
-                &e.status,
-                &e.status_reason,
-                &e.resource_type,
-                &e.physical_id,
-            ]
-        },
-    )
+    let filter =
+        column_filter::of::<StackEvent, _>(&app.cfn_state.events.filter, EventColumn::all());
+    let mut rows = filter_by_fields(&app.cfn_state.events.items, filter.free(), |e| {
+        [
+            &e.logical_id,
+            &e.status,
+            &e.status_reason,
+            &e.resource_type,
+            &e.physical_id,
+        ]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn change_set_column_ids() -> Vec<ColumnId> {
@@ -366,11 +367,15 @@ pub fn change_set_visible_column_ids() -> Vec<ColumnId> {
 }
 
 pub fn filtered_change_sets(app: &App) -> Vec<&StackChangeSet> {
-    filter_by_fields(
-        &app.cfn_state.change_sets.items,
+    let filter = column_filter::of::<StackChangeSet, _>(
         &app.cfn_state.change_sets.filter,
-        |cs| [&cs.name, &cs.status, &cs.description],
-    )
+        ChangeSetColumn::all(),
+    );
+    let mut rows = filter_by_fields(&app.cfn_state.change_sets.items, filter.free(), |cs| {
+        [&cs.name, &cs.status, &cs.description]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn filtered_cloudformation_stacks(app: &App) -> Vec<&CfnStack> {
@@ -384,11 +389,17 @@ pub fn filtered_cloudformation_stacks(app: &App) -> Vec<&CfnStack> {
 }
 
 fn ordered_stacks<'a>(app: &App, items: &'a [CfnStack]) -> Vec<&'a CfnStack> {
-    let filter = crate::common::TextFilter::new(&app.cfn_state.table.filter);
+    let terms = column_filter::ColumnFilter::parse(
+        &app.cfn_state.table.filter,
+        crate::cfn::Column::all().map(|c| (c, c.name())),
+    );
+    let filter = crate::common::TextFilter::new(terms.free());
     let status_filter = &app.cfn_state.status_filter;
 
     let passes_filter = |s: &&CfnStack| -> bool {
-        filter.matches_any([&s.name, &s.description]) && status_filter.matches(&s.status)
+        filter.matches_any([&s.name, &s.description])
+            && status_filter.matches(&s.status)
+            && terms.holds(|c| c.to_column().render(s).0)
     };
 
     if !app.cfn_state.view_nested {
@@ -442,43 +453,55 @@ pub fn output_column_ids() -> Vec<ColumnId> {
 }
 
 pub fn filtered_parameters(app: &App) -> Vec<&StackParameter> {
-    filter_by_fields(
-        &app.cfn_state.parameters.items,
+    let filter = column_filter::of::<StackParameter, _>(
         &app.cfn_state.parameters.filter,
-        |p| [&p.key, &p.value, &p.resolved_value],
-    )
+        ParameterColumn::all(),
+    );
+    let mut rows = filter_by_fields(&app.cfn_state.parameters.items, filter.free(), |p| {
+        [&p.key, &p.value, &p.resolved_value]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn filtered_outputs(app: &App) -> Vec<&StackOutput> {
-    filter_by_fields(
-        &app.cfn_state.outputs.items,
-        &app.cfn_state.outputs.filter,
-        |o| [&o.key, &o.value, &o.description, &o.export_name],
-    )
+    let filter =
+        column_filter::of::<StackOutput, _>(&app.cfn_state.outputs.filter, OutputColumn::all());
+    let mut rows = filter_by_fields(&app.cfn_state.outputs.items, filter.free(), |o| {
+        [&o.key, &o.value, &o.description, &o.export_name]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn filtered_resources(app: &App) -> Vec<&StackResource> {
-    filter_by_fields(
-        &app.cfn_state.resources.items,
+    let filter = column_filter::of::<StackResource, _>(
         &app.cfn_state.resources.filter,
-        |r| {
-            [
-                &r.logical_id,
-                &r.physical_id,
-                &r.resource_type,
-                &r.status,
-                &r.module_info,
-            ]
-        },
-    )
+        ResourceColumn::all(),
+    );
+    let mut rows = filter_by_fields(&app.cfn_state.resources.items, filter.free(), |r| {
+        [
+            &r.logical_id,
+            &r.physical_id,
+            &r.resource_type,
+            &r.status,
+            &r.module_info,
+        ]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn filtered_tags(app: &App) -> Vec<&(String, String)> {
-    filter_by_fields(
-        &app.cfn_state.tags.items,
+    let filter = column_filter::of::<(String, String), _>(
         &app.cfn_state.tags.filter,
-        |(k, v)| vec![k.as_str(), v.as_str()],
-    )
+        [TagColumn::Key, TagColumn::Value],
+    );
+    let mut rows = filter_by_fields(&app.cfn_state.tags.items, filter.free(), |(k, v)| {
+        vec![k.as_str(), v.as_str()]
+    });
+    filter.retain(&mut rows, |row, column| column.render(row).0);
+    rows
 }
 
 pub fn render_stacks(frame: &mut Frame, app: &App, area: Rect) {
@@ -596,7 +619,8 @@ pub fn render_cloudformation_stack_list(frame: &mut Frame, app: &App, area: Rect
             lines
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.table.filter),
+        matches: crate::ui::table::Matches::text(&app.cfn_state.table.filter)
+            .headed(crate::cfn::Column::all().map(|c| c.name())),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -970,7 +994,10 @@ fn render_tags(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, tag)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.tags.filter),
+        matches: column_filter::marks::<(String, String), _>(
+            &app.cfn_state.tags.filter,
+            [TagColumn::Key, TagColumn::Value],
+        ),
         row_scroll: &app.row_scroll,
         is_active: true,
     };
@@ -1410,26 +1437,8 @@ pub fn render_parameters(frame: &mut Frame, app: &App, area: Rect) {
         .constraints([Constraint::Length(3), Constraint::Min(0)])
         .split(area);
 
-    let filtered: Vec<&StackParameter> = if app.cfn_state.parameters.filter.is_empty() {
-        app.cfn_state.parameters.items.iter().collect()
-    } else {
-        app.cfn_state
-            .parameters
-            .items
-            .iter()
-            .filter(|p| {
-                p.key
-                    .to_lowercase()
-                    .contains(&app.cfn_state.parameters.filter.to_lowercase())
-                    || p.value
-                        .to_lowercase()
-                        .contains(&app.cfn_state.parameters.filter.to_lowercase())
-                    || p.resolved_value
-                        .to_lowercase()
-                        .contains(&app.cfn_state.parameters.filter.to_lowercase())
-            })
-            .collect()
-    };
+    // The rows the keys and Enter act on.
+    let filtered: Vec<&StackParameter> = filtered_parameters(app);
 
     let filtered_count = filtered.len();
     let page_size = app.cfn_state.parameters.page_size.value();
@@ -1493,7 +1502,10 @@ pub fn render_parameters(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, param)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.parameters.filter),
+        matches: column_filter::marks::<StackParameter, _>(
+            &app.cfn_state.parameters.filter,
+            ParameterColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -1507,29 +1519,8 @@ pub fn render_outputs(frame: &mut Frame, app: &App, area: Rect) {
         .constraints([Constraint::Length(3), Constraint::Min(0)])
         .split(area);
 
-    let filtered: Vec<&StackOutput> = if app.cfn_state.outputs.filter.is_empty() {
-        app.cfn_state.outputs.items.iter().collect()
-    } else {
-        app.cfn_state
-            .outputs
-            .items
-            .iter()
-            .filter(|o| {
-                o.key
-                    .to_lowercase()
-                    .contains(&app.cfn_state.outputs.filter.to_lowercase())
-                    || o.value
-                        .to_lowercase()
-                        .contains(&app.cfn_state.outputs.filter.to_lowercase())
-                    || o.description
-                        .to_lowercase()
-                        .contains(&app.cfn_state.outputs.filter.to_lowercase())
-                    || o.export_name
-                        .to_lowercase()
-                        .contains(&app.cfn_state.outputs.filter.to_lowercase())
-            })
-            .collect()
-    };
+    // The rows the keys and Enter act on.
+    let filtered: Vec<&StackOutput> = filtered_outputs(app);
 
     let filtered_count = filtered.len();
     let page_size = app.cfn_state.outputs.page_size.value();
@@ -1592,7 +1583,10 @@ pub fn render_outputs(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, output)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.outputs.filter),
+        matches: column_filter::marks::<StackOutput, _>(
+            &app.cfn_state.outputs.filter,
+            OutputColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -1669,7 +1663,10 @@ pub fn render_resources(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, resource)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.resources.filter),
+        matches: column_filter::marks::<StackResource, _>(
+            &app.cfn_state.resources.filter,
+            ResourceColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -1751,7 +1748,10 @@ fn render_events_table(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, event)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.events.filter),
+        matches: column_filter::marks::<StackEvent, _>(
+            &app.cfn_state.events.filter,
+            EventColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -1828,7 +1828,10 @@ pub fn render_change_sets(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, cs)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.cfn_state.change_sets.filter),
+        matches: column_filter::marks::<StackChangeSet, _>(
+            &app.cfn_state.change_sets.filter,
+            ChangeSetColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };

@@ -91,18 +91,39 @@ pub fn filtered_in<'a, T: Tag>(
     rows
 }
 
+/// The marks of a tags filter, read over Key and Value as [`filtered`] reads
+/// it.
+pub fn matches(filter: &str) -> crate::ui::table::Matches {
+    crate::ui::table::Matches::text(filter).headed(COLUMN_NAMES)
+}
+
+/// The tags whose key or value holds the free text, and whose `Key:` and
+/// `Value:` terms hold in their column (see `crate::column_filter`).
 fn filtered_unordered<'a, T: Tag>(items: &'a [T], filter: &str) -> Vec<&'a T> {
-    let query = filter.to_lowercase();
-    items
+    let filter = crate::column_filter::ColumnFilter::parse(
+        filter,
+        [
+            (TagColumn::Key, COLUMN_NAMES[0]),
+            (TagColumn::Value, COLUMN_NAMES[1]),
+        ],
+    );
+    let query = filter.free().to_lowercase();
+    let mut rows: Vec<&T> = items
         .iter()
         .filter(|t| {
             query.is_empty()
                 || t.key().to_lowercase().contains(&query)
                 || t.value().to_lowercase().contains(&query)
         })
-        .collect()
+        .collect();
+    filter.retain(&mut rows, |tag, column| match column {
+        TagColumn::Key => tag.key().to_string(),
+        TagColumn::Value => tag.value().to_string(),
+    });
+    rows
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TagColumn {
     Key,
     Value,
@@ -202,7 +223,7 @@ pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) 
         area: chunks[1],
         get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
         column_scroll: None,
-        matches: crate::ui::table::Matches::text(&config.table.filter),
+        matches: matches(&config.table.filter),
         row_scroll: config.row_scroll,
         is_active: config.mode == Mode::Normal,
     };

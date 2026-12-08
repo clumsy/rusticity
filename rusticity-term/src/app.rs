@@ -589,6 +589,11 @@ impl App {
             && self.log_groups_state.detail_tab == DetailTab::LogStreams
         {
             Some(&mut self.log_groups_state.stream_filter)
+        } else if self.view_mode == ViewMode::Detail
+            && self.log_groups_state.detail_tab == DetailTab::Tags
+        {
+            // The Tags tab of a log group: `i` focuses its filter.
+            Some(&mut self.log_groups_state.tags.filter)
         } else {
             None
         }
@@ -656,6 +661,8 @@ impl App {
                     self.log_groups_state.log_groups.reset();
                 } else if self.log_groups_state.detail_tab == DetailTab::LogStreams {
                     self.log_groups_state.selected_stream = 0;
+                } else {
+                    self.log_groups_state.tags.reset();
                 }
             } else if self.current_service == Service::ApiGatewayApis {
                 crate::apig::actions::apply_filter_reset(self);
@@ -2227,7 +2234,11 @@ impl App {
                 }
             }
             Action::ToggleFilterCheckbox => {
-                if self.mode == Mode::FilterInput && self.current_service == Service::Ec2Instances {
+                if self.mode == Mode::FilterInput
+                    && self.current_service == Service::Ec2Instances
+                    && self.ec2_state.current_instance.is_none()
+                    && self.ec2_state.input_focus != InputFocus::Filter
+                {
                     crate::ec2::actions::toggle_filter_checkbox(self);
                 } else if self.mode == Mode::InsightsInput
                     || (self.mode == Mode::Normal
@@ -2267,22 +2278,27 @@ impl App {
                 {
                     crate::cfn::actions::toggle_filter_checkbox(self);
                 } else if self.mode == Mode::FilterInput
-                    && self.log_groups_state.detail_tab == DetailTab::LogStreams
+                    && self.current_service == Service::CloudWatchLogGroups
+                    && matches!(
+                        self.log_groups_state.input_focus,
+                        InputFocus::Checkbox("ExactMatch") | InputFocus::Checkbox("ShowExpired")
+                    )
                 {
                     match self.log_groups_state.input_focus {
                         InputFocus::Checkbox("ExactMatch") => {
                             self.log_groups_state.exact_match = !self.log_groups_state.exact_match
                         }
-                        InputFocus::Checkbox("ShowExpired") => {
-                            self.log_groups_state.show_expired = !self.log_groups_state.show_expired
-                        }
-                        _ => {}
+                        _ => self.log_groups_state.show_expired = !self.log_groups_state.show_expired,
                     }
                 } else if self.mode == Mode::EventFilterInput
                     && self.log_groups_state.event_input_focus == EventFilterFocus::DateRange
                 {
                     self.log_groups_state.relative_unit =
                         self.log_groups_state.relative_unit.next();
+                } else if matches!(self.mode, Mode::FilterInput | Mode::EventFilterInput) {
+                    // No control has focus: a space in the text filter, as
+                    // the `column:value` headers hold spaces.
+                    self.handle_action(Action::FilterInput(' '));
                 }
             }
             Action::CycleSortColumn => {
@@ -2533,12 +2549,10 @@ impl App {
                             self.clipboard.request_text(&arn);
                         }
                     } else {
-                        // In list view - copy selected queue ARN
-                        let filtered_queues = filtered_queues(
-                            &self.sqs_state.queues.items,
-                            &self.sqs_state.queues.filter,
-                        );
-                        if let Some(queue) = self.sqs_state.queues.get_selected(&filtered_queues) {
+                        // In list view: the ARN of the queue on screen, in
+                        // the order the list shows.
+                        let shown = crate::ui::sqs::visible_queues(self);
+                        if let Some(queue) = self.sqs_state.queues.get_selected(&shown) {
                             let arn = format!(
                                 "arn:aws:sqs:{}:{}:{}",
                                 extract_region(&queue.url),
@@ -2590,8 +2604,11 @@ impl App {
                         self.cloudtrail_state.lookup,
                         Some(EventLookup::Resource { .. })
                     ) {
-                        // Apply filter: set API-level EventName filter and reload
-                        let filter_text = self.cloudtrail_state.table.filter.trim().to_string();
+                        // Apply filter: set API-level EventName filter and reload;
+                        // its `column:value` terms filter the events read.
+                        let filter_text = crate::ui::cloudtrail::event_name_lookup(
+                            &self.cloudtrail_state.table.filter,
+                        );
                         self.cloudtrail_state.lookup = if filter_text.is_empty() {
                             None
                         } else {

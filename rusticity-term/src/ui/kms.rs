@@ -133,12 +133,17 @@ pub fn filtered_kms_keys(app: &App) -> Vec<&KmsKey> {
     let tab = std::mem::discriminant(&state.tab);
     let key = crate::table::order_key((&state.keys.filter, tab, order));
     state.keys.ordered(key, |items| {
-        let text_filter = TextFilter::new(&state.keys.filter);
+        let terms = crate::column_filter::of::<KmsKey, _>(
+            &state.keys.filter,
+            crate::kms::key::Column::all(),
+        );
+        let text_filter = TextFilter::new(terms.free());
         let mut rows: Vec<&KmsKey> = items
             .iter()
             .filter(|k| state.tab.includes_key(k))
             .filter(|k| text_filter.matches_any([&k.alias, &k.key_id, &k.description]))
             .collect();
+        terms.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::kms::key::Column::from_id(id), row)
         });
@@ -217,7 +222,10 @@ pub fn render_keys(frame: &mut Frame, app: &App, area: Rect) {
         area: chunks[2],
         get_expanded_content: Some(Box::new(|k: &KmsKey| expanded_from_columns(&columns, k))),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.kms_state.keys.filter),
+        matches: crate::column_filter::marks::<KmsKey, _>(
+            &app.kms_state.keys.filter,
+            crate::kms::key::Column::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

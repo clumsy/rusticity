@@ -253,7 +253,8 @@ pub fn render_instances(
                 expanded_from_columns(&columns, instance)
             })),
             column_scroll: Some(column_scroll),
-            matches: crate::ui::table::Matches::text(&state.table.filter),
+            matches: crate::ui::table::Matches::text(&state.table.filter)
+                .headed(Column::all().map(|c| c.name())),
             row_scroll,
             is_active: mode == Mode::Normal,
         },
@@ -312,7 +313,11 @@ fn ordered_rows<'a>(
     items: &'a [Instance],
     order: crate::sort::SortOrder,
 ) -> Vec<&'a Instance> {
-    let filter = &state.table.filter;
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.table.filter,
+        Column::all().map(|c| (c, c.name())),
+    );
+    let filter = terms.free();
     let mut rows: Vec<&Instance> = items
         .iter()
         .filter(|i| state.state_filter.matches(&i.state))
@@ -330,9 +335,10 @@ fn ordered_rows<'a>(
                     &i.key_name,
                 ]
                 .iter()
-                .any(|field| field.contains(filter.as_str()))
+                .any(|field| field.contains(filter))
         })
         .collect();
+    terms.retain(&mut rows, |row, column| column.to_column().render(row).0);
     crate::sort::apply(&mut rows, order, |row, id| {
         Column::from_id(id)
             .map(|c| c.to_column().render(row).0)

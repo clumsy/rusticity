@@ -83,7 +83,11 @@ fn ordered_secrets<'a>(
     items: &'a [SecretMetadata],
     order: crate::sort::SortOrder,
 ) -> Vec<&'a SecretMetadata> {
-    let mut rows = filter_by_fields(items, &state.secrets.filter, |s| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.secrets.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_fields(items, terms.free(), |s| {
         [
             s.name.as_str(),
             s.arn.as_str(),
@@ -104,6 +108,7 @@ fn ordered_secrets<'a>(
             },
         ]
     });
+    terms.retain(&mut rows, |row, column| column.render(row).0);
     rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     crate::sort::apply(&mut rows, order, |row, id| {
         Column::from_id(id)
@@ -159,7 +164,8 @@ pub fn render_secrets(frame: &mut Frame, app: &App, area: Rect) {
             area: chunks[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.secrets.filter),
+            matches: crate::ui::table::Matches::text(&state.secrets.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

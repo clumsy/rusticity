@@ -77,9 +77,14 @@ pub fn filtered_topics(app: &App) -> Vec<&SnsTopic> {
 }
 
 fn ordered_topics<'a>(state: &State, items: &'a [SnsTopic]) -> Vec<&'a SnsTopic> {
-    let mut rows = filter_by_fields(items, &state.topics.filter, |topic| {
+    let terms = crate::column_filter::ColumnFilter::parse(
+        &state.topics.filter,
+        Column::ALL.map(|c| (c, c.name())),
+    );
+    let mut rows = filter_by_fields(items, terms.free(), |topic| {
         [&topic.name, &topic.arn, &topic.topic_type]
     });
+    terms.retain(&mut rows, |row, column| column.render(row).0);
     rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.arn.cmp(&b.arn)));
     state.sort.apply(
         &mut rows,
@@ -147,7 +152,8 @@ pub fn render_topics(frame: &mut Frame, app: &App, area: Rect) {
                 expanded_from_columns(&expanded_columns, topic)
             })),
             column_scroll: Some(&app.column_scroll),
-            matches: crate::ui::table::Matches::text(&state.topics.filter),
+            matches: crate::ui::table::Matches::text(&state.topics.filter)
+                .headed(Column::ALL.map(|c| c.name())),
             row_scroll: &app.row_scroll,
             is_active: app.mode == Mode::Normal,
         },

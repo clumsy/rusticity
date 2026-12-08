@@ -38,6 +38,21 @@ impl TreeItem for Route {
             "" // No icon, use tree expand/collapse indicators
         }
     }
+
+    fn headers() -> Vec<String> {
+        Column::all()
+            .iter()
+            .map(|c| c.name().into_owned())
+            .collect()
+    }
+
+    fn cell(&self, header: &str) -> String {
+        Column::all()
+            .iter()
+            .find(|c| c.name() == header)
+            .map(|c| c.render(self).0)
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

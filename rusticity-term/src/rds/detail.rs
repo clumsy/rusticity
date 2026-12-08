@@ -265,8 +265,22 @@ impl Table {
         self.default
     }
 
+    /// The marks of its filter, read over the columns [`Self::filtered`]
+    /// reads.
+    pub(crate) fn matches(&self) -> crate::ui::table::Matches {
+        crate::ui::table::Matches::text(&self.rows.filter)
+            .headed(self.columns.iter().map(|(name, _)| *name))
+    }
+
     pub(crate) fn filtered(&self) -> Vec<&Row> {
-        let filter = self.rows.filter.to_lowercase();
+        let terms = crate::column_filter::ColumnFilter::parse(
+            &self.rows.filter,
+            self.columns
+                .iter()
+                .enumerate()
+                .map(|(i, (name, _))| (i, *name)),
+        );
+        let filter = terms.free().to_lowercase();
         let mut rows: Vec<&Row> = self
             .rows
             .items
@@ -279,6 +293,9 @@ impl Table {
                         .any(|cell| cell.to_lowercase().contains(&filter))
             })
             .collect();
+        terms.retain(&mut rows, |row, i| {
+            row.cells.get(*i).cloned().unwrap_or_default()
+        });
         let columns = self.columns;
         self.sort.apply(
             &mut rows,

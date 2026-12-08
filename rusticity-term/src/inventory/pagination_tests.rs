@@ -251,22 +251,37 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
     ]
 }
 
+/// The list of `service` on screen with its rows from `seed`.
+pub(super) fn opened(service: Service, seed: Seed) -> App {
+    let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+    app.current_service = service;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    seed(&mut app);
+    app
+}
+
 fn press(app: &mut App, code: KeyCode) {
     let action = handle_key(KeyEvent::new(code, KeyModifiers::NONE), app.mode)
         .unwrap_or_else(|| panic!("{code:?} is bound in {:?}", app.mode));
     app.handle_action(action);
 }
 
-/// `i`, then Tab until Right moves a whole page; Left moves it back.
-fn pages_with_arrows(service: Service, seed: Seed, selected: Selected) -> Result<(), String> {
-    let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
-    app.current_service = service;
-    app.service_selected = true;
-    app.mode = Mode::Normal;
-    seed(&mut app);
+/// `i`, `filter` typed, then Tab until Right moves a whole page; Left moves
+/// it back.
+pub(super) fn pages_with_arrows(
+    service: Service,
+    seed: Seed,
+    selected: Selected,
+    filter: &str,
+) -> Result<(), String> {
+    let mut app = opened(service, seed);
     app.handle_action(Action::StartFilter);
     if app.mode != Mode::FilterInput {
         return Err(format!("`i` left the mode at {:?}", app.mode));
+    }
+    for c in filter.chars() {
+        press(&mut app, KeyCode::Char(c));
     }
     for _ in 0..6 {
         press(&mut app, KeyCode::Tab);
@@ -293,7 +308,7 @@ fn left_and_right_page_every_list_from_its_pagination_control() {
     let failures: Vec<String> = cases()
         .into_iter()
         .filter_map(|(service, seed, selected)| {
-            pages_with_arrows(service, seed, selected)
+            pages_with_arrows(service, seed, selected, "")
                 .err()
                 .map(|why| format!("{}: {why}", service.name()))
         })

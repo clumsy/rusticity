@@ -24,6 +24,20 @@ pub trait TreeItem {
             "📄"
         }
     }
+
+    /// The headers of the columns its table shows, which `column:value`
+    /// filter terms name (see `crate::column_filter`); none by default.
+    fn headers() -> Vec<String>
+    where
+        Self: Sized,
+    {
+        Vec::new()
+    }
+
+    /// The text of its cell under `header`, as its row shows it.
+    fn cell(&self, _header: &str) -> String {
+        String::new()
+    }
 }
 
 /// Generic tree renderer that handles hierarchical display with expand/collapse

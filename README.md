@@ -127,7 +127,17 @@ for keyboard help. When a table is wider than the screen, `Shift+Left` and
 `Shift+Right` scroll its columns; the first column stays, and `«`/`»` mark
 hidden columns. The text typed in a filter shows black on yellow wherever it
 appears in the rows the filter kept, in any case, in every table and picker
-(a Resource Explorer query, which its rows need not contain, marks nothing). Press `Space`, then `f` to find resources across services,
+(a Resource Explorer query, which its rows need not contain, marks nothing).
+A table filter also takes `column:value` terms for any of its columns, hidden
+ones included, named as Preferences shows them, in any case: `type:cname`,
+`runtime:python architecture:arm64`, or
+`web ttl (seconds):300` for text in any column and a TTL of 300. Each term keeps
+the rows whose cell in that column holds its value, and marks it there only; a
+value runs to the next term, so it may hold spaces, and text that names no
+column is matched as typed, colons included. Where Enter sends the filter to
+AWS, it sends only the text outside the terms: the name prefix of SQS queues
+and the event name of CloudTrail Event history, whose terms filter the rows
+read; Resource Explorer queries and Logs Insights send the text as typed. Press `Space`, then `f` to find resources across services,
 or `Ctrl+L` on a resource to explore related resources where supported
 (the status bar shows `^l related` only there). `Ctrl+T` on a resource
 opens its CloudTrail Event history in a new tab.

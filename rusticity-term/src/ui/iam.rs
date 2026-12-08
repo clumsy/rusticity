@@ -1,4 +1,5 @@
 use crate::app::{App, ViewMode};
+use crate::column_filter;
 use crate::common::{
     filter_by_field, format_duration_seconds, render_pagination_text, CyclicEnum, InputFocus,
     SortDirection,
@@ -370,7 +371,10 @@ pub fn render_user_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, user)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.users.filter),
+        matches: column_filter::marks::<&IamUser, _>(
+            &app.iam_state.users.filter,
+            UserColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::FilterInput,
     };
@@ -544,7 +548,10 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.group_users.filter),
+        matches: column_filter::marks::<GroupUser, _>(
+            &app.iam_state.group_users.filter,
+            GroupUserColumn::ALL,
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|user: &GroupUser| {
@@ -659,7 +666,10 @@ pub fn render_group_list(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.groups.filter),
+        matches: column_filter::marks::<IamGroup, _>(
+            &app.iam_state.groups.filter,
+            GroupColumn::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|group: &IamGroup| {
@@ -752,7 +762,7 @@ pub fn render_role_list(frame: &mut Frame, app: &App, area: Rect) {
         title: format_title(&format!("Roles ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.roles.filter),
+        matches: column_filter::marks::<IamRole, _>(&app.iam_state.roles.filter, RoleColumn::all()),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|role: &IamRole| {
@@ -1055,7 +1065,10 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         title: format_title(&format!("Permissions policies ({})", filtered_count)),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.policies.filter),
+        matches: column_filter::marks::<Policy, _>(
+            &app.iam_state.policies.filter,
+            PolicyColumn::ALL,
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|policy: &Policy| {
@@ -1187,7 +1200,10 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.user_group_memberships.filter),
+        matches: column_filter::marks::<UserGroup, _>(
+            &app.iam_state.user_group_memberships.filter,
+            UserGroupColumn::ALL,
+        ),
         row_scroll: &app.row_scroll,
         is_active: true,
         get_expanded_content: Some(Box::new(|group: &UserGroup| {
@@ -1322,7 +1338,10 @@ pub fn render_last_accessed_table(frame: &mut Frame, app: &App, area: Rect) {
         )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.iam_state.last_accessed_filter),
+        matches: column_filter::marks::<LastAccessedService, _>(
+            &app.iam_state.last_accessed_filter,
+            LastAccessedServiceColumn::ALL,
+        ),
         row_scroll: &app.row_scroll,
         is_active: true,
         get_expanded_content: Some(Box::new(|service: &LastAccessedService| {
@@ -1369,7 +1388,9 @@ pub fn filtered_iam_users(app: &App) -> Vec<&IamUser> {
         .order(users_default_sort(), &app.iam_user_visible_column_ids);
     let table = &app.iam_state.users;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_field(items, &table.filter, |r| &r.user_name);
+        let filter = column_filter::of::<&IamUser, _>(&table.filter, UserColumn::all());
+        let mut rows = filter_by_field(items, filter.free(), |r| &r.user_name);
+        filter.retain(&mut rows, |row, column| column.render(&row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::iam::UserColumn::from_id(id), &row)
         });
@@ -1384,7 +1405,9 @@ pub fn filtered_iam_roles(app: &App) -> Vec<&IamRole> {
         .order(roles_default_sort(), &app.iam_role_visible_column_ids);
     let table = &app.iam_state.roles;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_field(items, &table.filter, |r| &r.role_name);
+        let filter = column_filter::of::<IamRole, _>(&table.filter, RoleColumn::all());
+        let mut rows = filter_by_field(items, filter.free(), |r| &r.role_name);
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::iam::RoleColumn::from_id(id), row)
         });
@@ -1403,7 +1426,9 @@ pub fn filtered_iam_groups(app: &App) -> Vec<&IamGroup> {
         .order(groups_default_sort(), &app.iam_group_visible_column_ids);
     let table = &app.iam_state.groups;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_field(items, &table.filter, |g| &g.group_name);
+        let filter = column_filter::of::<IamGroup, _>(&table.filter, GroupColumn::all());
+        let mut rows = filter_by_field(items, filter.free(), |g| &g.group_name);
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(GroupColumn::from_name(id), row)
         });
@@ -1422,12 +1447,14 @@ pub fn filtered_iam_policies(app: &App) -> Vec<&Policy> {
     let kind = &app.iam_state.policy_type_filter;
     let key = crate::table::order_key((&table.filter, kind, order));
     table.ordered(key, |items| {
-        let filter = table.filter.to_lowercase();
+        let terms = column_filter::of::<Policy, _>(&table.filter, PolicyColumn::ALL);
+        let filter = terms.free().to_lowercase();
         let mut rows: Vec<&Policy> = items
             .iter()
             .filter(|p| filter.is_empty() || p.policy_name.to_lowercase().contains(&filter))
             .filter(|p| kind == "All types" || p.policy_type == *kind)
             .collect();
+        terms.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(PolicyColumn::from_name(id), row)
         });
@@ -1444,7 +1471,9 @@ pub fn filtered_group_users(app: &App) -> Vec<&GroupUser> {
         .order(group_users_default_sort(), GROUP_USER_COLUMNS);
     let table = &app.iam_state.group_users;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_field(items, &table.filter, |u| &u.user_name);
+        let filter = column_filter::of::<GroupUser, _>(&table.filter, GroupUserColumn::ALL);
+        let mut rows = filter_by_field(items, filter.free(), |u| &u.user_name);
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(GroupUserColumn::from_name(id), row)
         });
@@ -1575,7 +1604,9 @@ pub fn filtered_memberships(app: &App) -> Vec<&UserGroup> {
         .order(memberships_default_sort(), MEMBERSHIP_COLUMNS);
     let table = &app.iam_state.user_group_memberships;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_field(items, &table.filter, |g| &g.group_name);
+        let filter = column_filter::of::<UserGroup, _>(&table.filter, UserGroupColumn::ALL);
+        let mut rows = filter_by_field(items, filter.free(), |g| &g.group_name);
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(UserGroupColumn::from_name(id), row)
         });
@@ -1600,14 +1631,18 @@ pub fn filtered_last_accessed(app: &App) -> Vec<&LastAccessedService> {
     let table = &state.last_accessed_services;
     let key = crate::table::order_key((filter, history as u8, order));
     table.ordered(key, |items| {
-        let mut rows: Vec<&LastAccessedService> = filter_by_field(items, filter, |s| &s.service)
-            .into_iter()
-            .filter(|s| match history {
-                AccessHistoryFilter::NoFilter => true,
-                AccessHistoryFilter::ServicesAccessed => accessed(s),
-                AccessHistoryFilter::ServicesNotAccessed => !accessed(s),
-            })
-            .collect();
+        let terms =
+            column_filter::of::<LastAccessedService, _>(filter, LastAccessedServiceColumn::ALL);
+        let mut rows: Vec<&LastAccessedService> =
+            filter_by_field(items, terms.free(), |s| &s.service)
+                .into_iter()
+                .filter(|s| match history {
+                    AccessHistoryFilter::NoFilter => true,
+                    AccessHistoryFilter::ServicesAccessed => accessed(s),
+                    AccessHistoryFilter::ServicesNotAccessed => !accessed(s),
+                })
+                .collect();
+        terms.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             let column = LastAccessedServiceColumn::from_name(id);
             if matches!(column, Some(LastAccessedServiceColumn::LastAccessed)) && !accessed(row) {

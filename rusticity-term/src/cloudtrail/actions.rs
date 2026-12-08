@@ -42,7 +42,7 @@ pub fn next_item(app: &mut App) {
         let page_size = app.cloudtrail_state.table.page_size.value();
         let current_page = app.cloudtrail_state.table.selected / page_size;
         let page_end = (current_page + 1) * page_size;
-        let filtered_count = app.cloudtrail_state.table.items.len();
+        let filtered_count = crate::ui::cloudtrail::filtered_events(app).len();
         if app.cloudtrail_state.table.selected < filtered_count.saturating_sub(1) {
             app.cloudtrail_state.table.selected = (app.cloudtrail_state.table.selected + 1)
                 .min(page_end - 1)
@@ -69,7 +69,7 @@ pub fn prev_item(app: &mut App) {
 
 pub fn page_down_filter_input(app: &mut App) {
     let page_size = app.cloudtrail_state.table.page_size.value();
-    let filtered_count = app.cloudtrail_state.table.items.len();
+    let filtered_count = crate::ui::cloudtrail::filtered_events(app).len();
     let current_page = app.cloudtrail_state.table.selected / page_size;
     let total_pages = filtered_count.div_ceil(page_size);
     if current_page + 1 < total_pages {
@@ -90,7 +90,7 @@ pub fn page_down_fast(app: &mut App) {
 }
 
 pub fn page_down_normal(app: &mut App) {
-    let filtered_count = app.cloudtrail_state.table.items.len();
+    let filtered_count = crate::ui::cloudtrail::filtered_events(app).len();
     if filtered_count > 0 {
         app.cloudtrail_state.table.page_down(filtered_count);
     }
@@ -118,7 +118,8 @@ pub fn page_up_normal(app: &mut App) {
 
 pub fn select_item(app: &mut App) {
     if app.cloudtrail_state.current_event.is_none() {
-        let filtered: Vec<_> = app.cloudtrail_state.table.items.iter().collect();
+        // The highlighted row of the rows on screen.
+        let filtered = crate::ui::cloudtrail::filtered_events(app);
         if let Some(event) = app.cloudtrail_state.table.get_selected(&filtered) {
             app.cloudtrail_state.current_event = Some((*event).clone());
             app.cloudtrail_state.event_json_scroll = 0;

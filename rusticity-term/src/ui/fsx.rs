@@ -142,9 +142,14 @@ pub fn filtered_fsx_file_systems(app: &App) -> Vec<&FsxFileSystem> {
         .order(default_sort(), &app.fsx_visible_column_ids);
     let table = &app.fsx_state.file_systems;
     table.ordered(crate::table::order_key((&table.filter, order)), |items| {
-        let mut rows = filter_by_fields(items, &table.filter, |fs| {
+        let filter = crate::column_filter::of::<FsxFileSystem, _>(
+            &table.filter,
+            crate::fsx::fs::Column::all(),
+        );
+        let mut rows = filter_by_fields(items, filter.free(), |fs| {
             [&fs.name, &fs.file_system_id, &fs.file_system_type]
         });
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::fsx::fs::Column::from_id(id), row)
         });
@@ -680,7 +685,10 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
             expanded_from_columns(&columns, fs)
         })),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.fsx_state.file_systems.filter),
+        matches: crate::column_filter::marks::<FsxFileSystem, _>(
+            &app.fsx_state.file_systems.filter,
+            crate::fsx::fs::Column::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

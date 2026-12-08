@@ -304,9 +304,14 @@ pub fn filtered_dynamodb_tables(app: &App) -> Vec<&DdbTable> {
     let tables = &app.dynamodb_state.tables;
     let order = (app.dynamodb_state.sort).order(default_sort(), &app.dynamodb_visible_column_ids);
     tables.ordered(crate::table::order_key((&tables.filter, order)), |items| {
-        let mut rows = filter_by_fields(items, &tables.filter, |t| {
+        let filter = crate::column_filter::of::<DdbTable, _>(
+            &tables.filter,
+            crate::dynamodb::table::Column::all(),
+        );
+        let mut rows = filter_by_fields(items, filter.free(), |t| {
             [&t.name, &t.status, &t.partition_key]
         });
+        filter.retain(&mut rows, |row, column| column.render(row).0);
         crate::sort::apply(&mut rows, order, |row, id| {
             crate::sort::cell(crate::dynamodb::table::Column::from_id(id), row)
         });
@@ -1067,15 +1072,45 @@ pub fn filtered_items(app: &App) -> Vec<&DdbItem> {
     if app.dynamodb_state.item_operation == ItemOperation::Query {
         return app.dynamodb_state.items.items.iter().collect();
     }
-    filter_by_fields(
-        &app.dynamodb_state.items.items,
-        &app.dynamodb_state.item_filter,
-        |i| {
-            i.attributes
-                .iter()
-                .flat_map(|(k, v)| [k.as_str(), v.as_str()])
-        },
-    )
+    // Each attribute is a column: `name:value` looks in that attribute.
+    let items = &app.dynamodb_state.items.items;
+    let text = &app.dynamodb_state.item_filter;
+    let names = attribute_names(items, text);
+    let filter = crate::column_filter::ColumnFilter::parse(text, names.iter().map(|n| (*n, *n)));
+    let mut rows = filter_by_fields(items, filter.free(), |i| {
+        i.attributes
+            .iter()
+            .flat_map(|(k, v)| [k.as_str(), v.as_str()])
+    });
+    filter.retain(&mut rows, |item, name| item.get(name).to_string());
+    rows
+}
+
+/// The attribute names of `items` in the order first read: each a column a
+/// Scan filter can name. None for a filter with no colon, which names none.
+fn attribute_names<'a>(items: &'a [DdbItem], filter: &str) -> Vec<&'a str> {
+    let mut names: Vec<&str> = Vec::new();
+    if filter.contains(':') {
+        for item in items {
+            for name in item.attributes.keys() {
+                if !names.contains(&name.as_str()) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
+}
+
+/// The marks of the items filter: a Scan filter reads every attribute as a
+/// column, as [`filtered_items`] does; a Query sends its text as typed.
+fn item_matches(app: &App) -> crate::ui::table::Matches {
+    let state = &app.dynamodb_state;
+    let matches = crate::ui::table::Matches::text(&state.item_filter);
+    if state.item_operation == ItemOperation::Query {
+        return matches;
+    }
+    matches.headed(attribute_names(&state.items.items, &state.item_filter))
 }
 
 /// One column per attribute, keys first then the remaining names alphabetically.
@@ -1246,7 +1281,7 @@ fn render_items_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         area: chunks[1],
         get_expanded_content: Some(Box::new(|i: &DdbItem| expanded_from_columns(&columns, i))),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&state.item_filter),
+        matches: item_matches(app),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };
@@ -1368,7 +1403,10 @@ pub fn render_tables_list(frame: &mut Frame, app: &App, area: Rect) {
         area: chunks[1],
         get_expanded_content: Some(Box::new(|t: &DdbTable| expanded_from_columns(&columns, t))),
         column_scroll: Some(&app.column_scroll),
-        matches: crate::ui::table::Matches::text(&app.dynamodb_state.tables.filter),
+        matches: crate::column_filter::marks::<DdbTable, _>(
+            &app.dynamodb_state.tables.filter,
+            crate::dynamodb::table::Column::all(),
+        ),
         row_scroll: &app.row_scroll,
         is_active: app.mode != crate::keymap::Mode::FilterInput,
     };

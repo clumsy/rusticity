@@ -225,6 +225,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "route53 list-hosted-zones",
     "route53 list-resource-record-sets",
     "route53 list-tags-for-resource",
+    "configservice get-resource-config-history",
     "ec2 describe-nat-gateways",
     "elbv2 describe-load-balancers",
     "elbv2 describe-listeners",

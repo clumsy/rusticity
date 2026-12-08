@@ -99,6 +99,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),
         Service::EksClusters => Ok(Some(eks_clusters(app))),
         Service::Route53HostedZones => Ok(Some(hosted_zones(app))),
+        Service::ConfigTimeline => config_timeline(app).map(Some),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
@@ -495,6 +496,46 @@ fn ecs_clusters(app: &App) -> Target {
         ),
     };
     view(operation, input, None, None)
+}
+
+/// The configuration items of the resource, as AWS Config records it once
+/// the timeline found it, in the tab's Region: back to the oldest one read,
+/// as the CLI otherwise pages through every week Config keeps.
+fn config_timeline(app: &App) -> Result<Target, String> {
+    use crate::config_timeline::Found;
+    let state = &app.config_timeline_state;
+    match &state.found {
+        Found::Recorded(resource) => {
+            let mut input = json!({
+                "resourceType": resource.resource_type,
+                "resourceId": resource.resource_id,
+            });
+            let oldest = state
+                .table
+                .rows
+                .items
+                .iter()
+                .filter_map(|event| event.item.capture_time)
+                .min();
+            if let Some(oldest) = oldest {
+                // A second before it, whole seconds: the oldest one is in.
+                let earlier =
+                    chrono::DateTime::from_timestamp(oldest.timestamp() - 1, 0).unwrap_or(oldest);
+                input["earlierTime"] =
+                    json!(earlier.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            }
+            Ok(view(
+                "configservice get-resource-config-history",
+                input,
+                None,
+                None,
+            ))
+        }
+        Found::NotRecorded => {
+            Err("AWS Config has no record of this resource in this Region".into())
+        }
+        Found::Unread => Err("The resource is not found in AWS Config yet".into()),
+    }
 }
 
 /// The zones, else the read behind the tab on screen of the entered zone.

@@ -188,6 +188,10 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::CloudTrailEvents => format!("https://{region}.console.aws.amazon.com/cloudtrail/home?region={region}#/events"),
         Service::KmsKeys => format!("https://{region}.console.aws.amazon.com/kms/home?region={region}#/kms/keys"),
         Service::CliOutput(_) => String::new(),
+        // A resource timeline before its resource is found: the Resources page.
+        Service::ConfigTimeline => format!(
+            "https://{region}.console.aws.amazon.com/config/home?region={region}#/resources"
+        ),
         // This isn't an inventory list; its query/source fragment has dedicated tests.
         Service::CloudWatchInsights => panic!("Insights uses the dedicated fragment tests"),
     }

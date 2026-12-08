@@ -392,6 +392,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-config"
+version = "1.136.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c488a3d012b8858b4fb95dd672295329f484e552f192b6edfab03b36f6c9b2b3"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-databasemigration"
 version = "1.137.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3770,6 +3793,7 @@ dependencies = [
  "aws-sdk-cloudtrail",
  "aws-sdk-cloudwatch",
  "aws-sdk-cloudwatchlogs",
+ "aws-sdk-config",
  "aws-sdk-databasemigration",
  "aws-sdk-dynamodb",
  "aws-sdk-ec2",

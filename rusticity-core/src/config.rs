@@ -400,6 +400,11 @@ impl AwsConfig {
         aws_sdk_route53::Client::new(&self.sdk_config)
     }
 
+    /// AWS Config of the Region.
+    pub fn configservice_client(&self) -> aws_sdk_config::Client {
+        aws_sdk_config::Client::new(&self.sdk_config)
+    }
+
     pub fn alarms_client(&self) -> aws_sdk_cloudwatch::Client {
         aws_sdk_cloudwatch::Client::new(&self.sdk_config)
     }

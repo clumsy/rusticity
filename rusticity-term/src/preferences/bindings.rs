@@ -56,6 +56,7 @@ enum Source {
     EcsClusters,
     EksClusters,
     Route53HostedZones,
+    ConfigTimeline,
     VpcNatGateways,
     VpcNetworkAcls,
     ResourceExplorerResources,
@@ -207,6 +208,7 @@ impl Source {
             Service::EcsClusters => Self::EcsClusters,
             Service::EksClusters => Self::EksClusters,
             Service::Route53HostedZones => Self::Route53HostedZones,
+            Service::ConfigTimeline => Self::ConfigTimeline,
             Service::VpcNatGateways => Self::VpcNatGateways,
             Service::VpcNetworkAcls => Self::VpcNetworkAcls,
             Service::ResourceExplorerResources => Self::ResourceExplorerResources,
@@ -417,6 +419,7 @@ impl Source {
             | Self::EcsClusters
             | Self::EksClusters
             | Self::Route53HostedZones
+            | Self::ConfigTimeline
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources
@@ -545,6 +548,7 @@ impl Source {
             Self::EcsClusters => crate::ecs::table(app).page_size(),
             Self::EksClusters => crate::eks::table(app).page_size(),
             Self::Route53HostedZones => crate::route53::table(app).page_size(),
+            Self::ConfigTimeline => crate::config_timeline::table(app).page_size(),
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
             Self::VpcNetworkAcls => crate::vpc::network_acls::table(app).page_size(),
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
@@ -619,6 +623,7 @@ impl Source {
             | Self::EcsClusters
             | Self::EksClusters
             | Self::Route53HostedZones
+            | Self::ConfigTimeline
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources
@@ -692,6 +697,7 @@ impl Source {
             | Self::EcsClusters
             | Self::EksClusters
             | Self::Route53HostedZones
+            | Self::ConfigTimeline
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources
@@ -720,6 +726,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::EcsClusters => Some(crate::ecs::table(app)),
         Source::EksClusters => Some(crate::eks::table(app)),
         Source::Route53HostedZones => Some(crate::route53::table(app)),
+        Source::ConfigTimeline => Some(crate::config_timeline::table(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table(app)),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
@@ -742,6 +749,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::EcsClusters => Some(crate::ecs::table_mut(app)),
         Source::EksClusters => Some(crate::eks::table_mut(app)),
         Source::Route53HostedZones => Some(crate::route53::table_mut(app)),
+        Source::ConfigTimeline => Some(crate::config_timeline::table_mut(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),

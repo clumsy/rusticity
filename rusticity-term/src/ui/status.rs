@@ -156,6 +156,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::EksClusters => "clusters",
         Service::Route53HostedZones if app.route53_state.view.is_some() => "hosted zone details",
         Service::Route53HostedZones => "hosted zones",
+        Service::ConfigTimeline => "configuration events",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
         Service::VpcNetworkAcls if app.network_acls_state.view.is_some() => "network ACL details",
@@ -538,6 +539,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::EcsClusters
                 | Service::EksClusters
                 | Service::Route53HostedZones
+                | Service::ConfigTimeline
                 | Service::VpcNatGateways
                 | Service::VpcNetworkAcls
         )
@@ -795,13 +797,24 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         help = columns;
     }
     let scan = crate::ecr::scan::active(app) && app.ecr_state.scan.view.is_some();
-    if !scan && crate::cloudtrail::history::available(app) {
+    // The CloudTrail Event history and the AWS Config timeline of the
+    // resource: one hint for both, so neither pushes the view keys off.
+    let history = match (
+        !scan && crate::cloudtrail::history::available(app),
+        !scan && crate::config_timeline::available(app),
+    ) {
+        (true, true) => Some(("^t/^g", "history")),
+        (true, false) => Some(("^t", "event history")),
+        (false, true) => Some(("^g", "config timeline")),
+        (false, false) => None,
+    };
+    if let Some((keys, label)) = history {
         // Do not displace the essential load-more/retry hint on narrow Items views.
         if app.current_service == Service::DynamoDbTables && is_items_tab(app) && can_load_more(app)
         {
-            help.extend(hint("^t", "event history"));
+            help.extend(hint(keys, label));
         } else {
-            let mut history = first_hint("^t", "event history");
+            let mut history = first_hint(keys, label);
             history.push(Span::raw(" "));
             history.extend(help);
             help = history;

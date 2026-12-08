@@ -817,6 +817,7 @@ fn render_service(frame: &mut Frame, app: &App, area: Rect) {
         Service::EcsClusters => crate::ecs::render(frame, app, area),
         Service::EksClusters => crate::eks::render(frame, app, area),
         Service::Route53HostedZones => crate::route53::render(frame, app, area),
+        Service::ConfigTimeline => crate::config_timeline::render(frame, app, area),
         Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
         Service::VpcNetworkAcls => crate::vpc::network_acls::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
@@ -1319,6 +1320,7 @@ fn render_service_preview(frame: &mut Frame, app: &App, service: Service, area: 
         Service::EcsClusters => crate::ecs::render(frame, app, area),
         Service::EksClusters => crate::eks::render(frame, app, area),
         Service::Route53HostedZones => crate::route53::render(frame, app, area),
+        Service::ConfigTimeline => crate::config_timeline::render(frame, app, area),
         Service::VpcNatGateways => crate::vpc::nat_gateways::render(frame, app, area),
         Service::VpcNetworkAcls => crate::vpc::network_acls::render(frame, app, area),
         Service::ResourceExplorerResources => crate::resource_explorer::render(frame, app, area),
@@ -1381,6 +1383,10 @@ fn render_help_modal(frame: &mut Frame, area: Rect) {
         Line::from(vec![
             Span::styled("^t ", red_text()),
             Span::raw("  Ctrl+t (CloudTrail event history of the resource)"),
+        ]),
+        Line::from(vec![
+            Span::styled("^g ", red_text()),
+            Span::raw("  Ctrl+g (AWS Config timeline of the resource)"),
         ]),
         Line::from(vec![
             Span::styled("^e ", red_text()),

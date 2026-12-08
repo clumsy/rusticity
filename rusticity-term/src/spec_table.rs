@@ -379,6 +379,39 @@ pub(crate) fn on_yank(action: &Action, arn: impl FnOnce() -> Option<String>) -> 
     (*action == Action::Yank).then(arn).flatten()
 }
 
+/// A table read a page at a time (its rows keep the token of the next page):
+/// Down on the last row, a page down from the last page or Right on the
+/// pagination control of the last page puts the cursor past the rows read,
+/// where the owner reads the next page (see
+/// `crate::inventory_read::PagedInventory::more`). Returns true when it did.
+pub(crate) fn step_past_end<T: 'static>(table: &mut Table<T>, mode: Mode, action: &Action) -> bool {
+    if table.rows.next_token.is_none() || table.query {
+        return false;
+    }
+    let shown = table.filtered_len();
+    let rows = &table.rows;
+    if rows.selected >= shown {
+        return false;
+    }
+    let page = rows.page_size.value();
+    let last_page = |selected: usize| selected / page + 1 >= shown.div_ceil(page);
+    let past = match (mode, action) {
+        (Mode::Normal, Action::NextItem) => rows.selected + 1 >= shown,
+        (Mode::Normal, Action::PageDown | Action::ScrollDown) => rows.selected + 10 >= shown,
+        (Mode::FilterInput, Action::PageDown) => {
+            table.focus == InputFocus::Pagination && last_page(rows.selected)
+        }
+        _ => false,
+    };
+    if past {
+        let rows = &mut table.rows;
+        rows.selected = shown;
+        rows.snap_to_page();
+        rows.collapse();
+    }
+    past
+}
+
 /// Filter focus, filter text, paging and row keys, as in every other table.
 pub(crate) fn input<T: 'static>(table: &mut Table<T>, keys: Keys<'_>, action: &Action) -> bool {
     let Keys {
@@ -491,7 +524,18 @@ pub(crate) fn render<T: 'static>(
     let prepared = table
         .rows
         .prepare_view(table.filtered(), TableWindow::SelectedPage);
-    let pagination = render_pagination_text(prepared.current_page, prepared.total_pages);
+    // A table read a page at a time: the pages read, the one the cursor
+    // moved on to while it reads, and `...` while the service has more.
+    let more = table.rows.next_token.is_some();
+    let pagination = if more {
+        let pages = prepared.total_pages.max(prepared.current_page + 1);
+        format!(
+            "{} ...",
+            render_pagination_text(prepared.current_page, pages)
+        )
+    } else {
+        render_pagination_text(prepared.current_page, prepared.total_pages)
+    };
     let mut controls: Vec<FilterControl> = table
         .dropdowns
         .iter()
@@ -552,7 +596,7 @@ pub(crate) fn render<T: 'static>(
                 "{} ({}{})",
                 texts.title,
                 prepared.total_items,
-                if table.partial { "+" } else { "" }
+                if table.partial || more { "+" } else { "" }
             )),
             area: parts[1],
             get_expanded_content: Some(Box::new(move |row: &T| {

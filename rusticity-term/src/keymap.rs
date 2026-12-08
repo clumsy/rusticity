@@ -33,6 +33,12 @@ fn is_text(key: &KeyEvent) -> bool {
     ctrl == alt
 }
 
+/// A plain `g` in Normal mode starts the `g n` / `g p` tab chord; Ctrl+G is
+/// a key of its own (the AWS Config timeline).
+pub fn starts_tab_chord(key: &KeyEvent, mode: Mode) -> bool {
+    mode == Mode::Normal && key.code == KeyCode::Char('g') && key.modifiers == KeyModifiers::NONE
+}
+
 pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
     if key.code == KeyCode::Char('b') && key.modifiers == KeyModifiers::CONTROL {
         return matches!(mode, Mode::Normal | Mode::ResourceFinder)
@@ -64,6 +70,9 @@ pub fn handle_key(key: KeyEvent, mode: Mode) -> Option<Action> {
             }
             KeyCode::Char('t') if key.modifiers == KeyModifiers::CONTROL => {
                 Some(Action::OpenEventHistory)
+            }
+            KeyCode::Char('g') if key.modifiers == KeyModifiers::CONTROL => {
+                Some(Action::OpenConfigTimeline)
             }
             KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => Some(Action::Refresh),
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -391,6 +400,8 @@ pub enum Action {
     OpenRelatedResources,
     /// The CloudTrail Event history of the selected resource, in a new tab.
     OpenEventHistory,
+    /// The AWS Config timeline of the selected resource, in a new tab.
+    OpenConfigTimeline,
     OpenCloudWatch,
     OpenCloudWatchSplit,
     OpenCloudWatchAlarms,

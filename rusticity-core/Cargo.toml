@@ -13,6 +13,7 @@ aws-config = { workspace = true }
 aws-sdk-acm = { workspace = true }
 aws-sdk-cloudwatchlogs = { workspace = true }
 aws-sdk-cloudwatch = { workspace = true }
+aws-sdk-config = { workspace = true }
 aws-sdk-apigateway = { workspace = true }
 aws-sdk-apigatewayv2 = { workspace = true }
 aws-sdk-bedrock = { workspace = true }

@@ -425,6 +425,7 @@ fn global(action: &Action) -> bool {
             | Action::OpenCliOutput
             | Action::OpenRelatedResources
             | Action::OpenEventHistory
+            | Action::OpenConfigTimeline
             | Action::OpenResourceFinder
             | Action::OpenInBrowser
             | Action::ToggleBookmark

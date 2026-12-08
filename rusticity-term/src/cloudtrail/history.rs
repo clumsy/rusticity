@@ -29,14 +29,12 @@ impl Clone for HistoryRead {
     }
 }
 
-/// The history Ctrl+T opens here: its label, the names it looks up and the
-/// Region that records it. None with no resource selected, or none whose
-/// names were read.
-pub(crate) fn target(app: &App) -> Option<(String, Vec<String>, String)> {
+/// The selected resource, a bucket in its own Region: an entered bucket
+/// stands in this tab's Region, and its own, once read, is where S3 records
+/// its events and AWS Config its configuration.
+pub(crate) fn selected(app: &App) -> Option<Resource> {
     let mut resource = crate::finder::related::selected(app)?;
     if resource.kind == ResourceKind::Bucket {
-        // An entered bucket stands in this tab's Region; its own, once read,
-        // is where S3 records its events.
         resource.region = app
             .s3_state
             .buckets
@@ -46,6 +44,14 @@ pub(crate) fn target(app: &App) -> Option<(String, Vec<String>, String)> {
             .map(|bucket| bucket.region.clone())
             .unwrap_or_default();
     }
+    Some(resource)
+}
+
+/// The history Ctrl+T opens here: its label, the names it looks up and the
+/// Region that records it. None with no resource selected, or none whose
+/// names were read.
+pub(crate) fn target(app: &App) -> Option<(String, Vec<String>, String)> {
+    let resource = selected(app)?;
     let names = history_names(&resource, &app.aws.config.account_id);
     if names.is_empty() {
         return None;
@@ -61,7 +67,7 @@ pub fn available(app: &App) -> bool {
 
 /// `Role Admin`, `Instance i-0abc (web)`: the kind and the name people know
 /// it by, with its Name tag or alias.
-fn label(resource: &Resource) -> String {
+pub(crate) fn label(resource: &Resource) -> String {
     let known = if resource.kind == ResourceKind::Function
         || (resource.id.starts_with("arn:") && !resource.name.is_empty())
     {

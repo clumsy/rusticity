@@ -198,7 +198,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         }
 
                         // Check if this is a 'g' prefix key
-                        if app.mode == rusticity_term::keymap::Mode::Normal && key.code == KeyCode::Char('g') {
+                        if rusticity_term::keymap::starts_tab_chord(&key, app.mode) {
                             app.pending_key = Some('g');
                             terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                             continue;
@@ -210,7 +210,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // not by the generic CloudWatch refresh/reconnect path.
                         let items_view = app.current_service == Service::DynamoDbTables
                             && is_items_tab(&app);
-                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcEndpoints | Service::VpcElasticIps | Service::BedrockFoundationModels | Service::EcsClusters | Service::EksClusters | Service::Route53HostedZones | Service::VpcNatGateways | Service::VpcNetworkAcls | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis | Service::IamUsers | Service::IamRoles | Service::IamUserGroups);
+                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcEndpoints | Service::VpcElasticIps | Service::BedrockFoundationModels | Service::EcsClusters | Service::EksClusters | Service::Route53HostedZones | Service::ConfigTimeline | Service::VpcNatGateways | Service::VpcNetworkAcls | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis | Service::IamUsers | Service::IamRoles | Service::IamUserGroups);
                         // This loader only refreshes CloudWatch Logs views. Every other
                         // service refreshes through its own handler; running this for
                         // them reloaded log groups (KMS Ctrl+R did that).

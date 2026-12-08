@@ -43,6 +43,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         // Certificates have no resource view, so they are never a bookmark,
         // finder or related-resource target.
         Service::CliOutput(_)
+        | Service::ConfigTimeline
         | Service::AcmCertificates
         | Service::EventBridgeEventBuses
         | Service::Ec2LoadBalancers

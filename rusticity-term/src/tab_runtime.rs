@@ -91,6 +91,7 @@ enum Snapshot {
     EcsClusters(Box<crate::ecs::State>, ViewMode),
     EksClusters(Box<crate::eks::State>, ViewMode),
     Route53HostedZones(Box<crate::route53::State>, ViewMode),
+    ConfigTimeline(Box<crate::config_timeline::State>, ViewMode),
     VpcNatGateways(Box<crate::vpc::nat_gateways::State>, ViewMode),
     VpcNetworkAcls(Box<crate::vpc::network_acls::State>, ViewMode),
     ResourceExplorerResources(Box<crate::resource_explorer::State>, ViewMode),
@@ -140,6 +141,7 @@ impl Snapshot {
             Snapshot::EcsClusters(..) => Service::EcsClusters,
             Snapshot::EksClusters(..) => Service::EksClusters,
             Snapshot::Route53HostedZones(..) => Service::Route53HostedZones,
+            Snapshot::ConfigTimeline(..) => Service::ConfigTimeline,
             Snapshot::VpcNatGateways(..) => Service::VpcNatGateways,
             Snapshot::VpcNetworkAcls(..) => Service::VpcNetworkAcls,
             Snapshot::ResourceExplorerResources(..) => Service::ResourceExplorerResources,
@@ -252,6 +254,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::Route53HostedZones => Snapshot::Route53HostedZones(
             Box::new(std::mem::take(&mut app.route53_state)),
+            view_mode,
+        ),
+        Service::ConfigTimeline => Snapshot::ConfigTimeline(
+            Box::new(std::mem::take(&mut app.config_timeline_state)),
             view_mode,
         ),
         Service::VpcNatGateways => Snapshot::VpcNatGateways(
@@ -411,6 +417,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::Route53HostedZones(s, vm) => {
             app.route53_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::ConfigTimeline(s, vm) => {
+            app.config_timeline_state = *s;
             app.view_mode = vm;
         }
         Snapshot::VpcNatGateways(s, vm) => {
@@ -735,6 +745,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::EcsClusters => crate::ecs::request(app),
         Service::EksClusters => crate::eks::request(app),
         Service::Route53HostedZones => crate::route53::request(app),
+        Service::ConfigTimeline => crate::config_timeline::request(app),
         Service::VpcNatGateways => crate::vpc::nat_gateways::request(app),
         Service::VpcNetworkAcls => crate::vpc::network_acls::request(app),
         Service::ResourceExplorerResources => crate::resource_explorer::request(app),
@@ -857,6 +868,7 @@ fn is_managed(service: Service) -> bool {
             | Service::EcsClusters
             | Service::EksClusters
             | Service::Route53HostedZones
+            | Service::ConfigTimeline
             | Service::VpcNatGateways
             | Service::VpcNetworkAcls
             | Service::ResourceExplorerResources
@@ -929,6 +941,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::EcsClusters => app.ecs_state.load_status(),
         Service::EksClusters => app.eks_state.load_status(),
         Service::Route53HostedZones => app.route53_state.load_status(),
+        Service::ConfigTimeline => app.config_timeline_state.load_status(),
         Service::VpcNatGateways => app.nat_gateways_state.load_status(),
         Service::VpcNetworkAcls => app.network_acls_state.load_status(),
         Service::ResourceExplorerResources => app.resource_explorer_state.load_status(),
@@ -979,6 +992,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::EcsClusters(s, _) => s.load_status(),
         Snapshot::EksClusters(s, _) => s.load_status(),
         Snapshot::Route53HostedZones(s, _) => s.load_status(),
+        Snapshot::ConfigTimeline(s, _) => s.load_status(),
         Snapshot::VpcNatGateways(s, _) => s.load_status(),
         Snapshot::VpcNetworkAcls(s, _) => s.load_status(),
         Snapshot::ResourceExplorerResources(s, _) => s.load_status(),
@@ -1230,6 +1244,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::EcsClusters => crate::ecs::poll(app).await,
         Service::EksClusters => crate::eks::poll(app).await,
         Service::Route53HostedZones => crate::route53::poll(app).await,
+        Service::ConfigTimeline => crate::config_timeline::poll(app).await,
         Service::VpcNatGateways => crate::vpc::nat_gateways::poll(app).await,
         Service::VpcNetworkAcls => crate::vpc::network_acls::poll(app).await,
         Service::ResourceExplorerResources => crate::resource_explorer::poll(app).await,

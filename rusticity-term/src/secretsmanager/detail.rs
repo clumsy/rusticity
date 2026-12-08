@@ -412,6 +412,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         | Action::OpenCliOutput
         | Action::OpenRelatedResources
         | Action::OpenEventHistory
+        | Action::OpenConfigTimeline
         | Action::OpenResourceFinder
         | Action::OpenInBrowser
         | Action::ToggleBookmark

@@ -165,6 +165,7 @@ pub struct App {
     pub ecs_state: crate::ecs::State,
     pub eks_state: crate::eks::State,
     pub route53_state: crate::route53::State,
+    pub config_timeline_state: crate::config_timeline::State,
     pub nat_gateways_state: crate::vpc::nat_gateways::State,
     pub network_acls_state: crate::vpc::network_acls::State,
     pub resource_explorer_state: crate::resource_explorer::State,
@@ -394,6 +395,9 @@ pub enum ViewMode {
 pub enum Service {
     /// Ephemeral output tab, not an AWS service picker entry.
     CliOutput(u64),
+    /// The AWS Config timeline of one resource, opened from it with Ctrl+G;
+    /// not a service picker entry.
+    ConfigTimeline,
     AcmCertificates,
     EventBridgeEventBuses,
     ApiGatewayApis,
@@ -441,6 +445,7 @@ impl Service {
     pub fn name(&self) -> &str {
         match self {
             Service::CliOutput(_) => "CLI output",
+            Service::ConfigTimeline => "Config › Resource timeline",
             Service::AcmCertificates => "ACM › Certificates",
             Service::EventBridgeEventBuses => "EventBridge › Event buses",
             Service::ApiGatewayApis => "API Gateway › APIs",
@@ -715,6 +720,7 @@ impl App {
             ecs_state: Default::default(),
             eks_state: Default::default(),
             route53_state: Default::default(),
+            config_timeline_state: Default::default(),
             nat_gateways_state: Default::default(),
             network_acls_state: Default::default(),
             resource_explorer_state: Default::default(),
@@ -1011,6 +1017,9 @@ impl App {
         if crate::cloudtrail::history::handle_action(self, &action) {
             return;
         }
+        if crate::config_timeline::handle_action(self, &action) {
+            return;
+        }
         if vpc_actions::handle_action(self, &action)
             || crate::rds::detail::handle_action(self, &action)
             || rds_actions::handle_action(self, &action)
@@ -1058,6 +1067,7 @@ impl App {
             | Action::OpenResourceFinder
             | Action::OpenRelatedResources
             | Action::OpenEventHistory
+            | Action::OpenConfigTimeline
             | Action::CopyCliCommand
             | Action::OpenCliOutput
             // Viewer keys outside a focused JSON/text viewer do nothing.
@@ -3014,6 +3024,7 @@ impl App {
             Service::EcsClusters => parts.extend(crate::ecs::breadcrumb(self)),
             Service::EksClusters => parts.extend(crate::eks::breadcrumb(self)),
             Service::Route53HostedZones => parts.extend(crate::route53::breadcrumb(self)),
+            Service::ConfigTimeline => parts.extend(crate::config_timeline::breadcrumb(self)),
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
             Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb(self)),
             Service::ResourceExplorerResources => {
@@ -3129,6 +3140,7 @@ impl App {
             Service::EcsClusters => crate::ecs::console_url(self),
             Service::EksClusters => crate::eks::console_url(self),
             Service::Route53HostedZones => crate::route53::console_url(self),
+            Service::ConfigTimeline => crate::config_timeline::console_url(self),
             Service::VpcNatGateways => crate::vpc::nat_gateways::console_url(self),
             Service::VpcNetworkAcls => crate::vpc::network_acls::console_url(self),
             Service::ResourceExplorerResources => crate::resource_explorer::console_url(self),
@@ -8000,7 +8012,8 @@ impl App {
     fn session_tabs(&self) -> Vec<SessionTab> {
         self.tabs
             .iter()
-            .filter(|t| !matches!(t.service, Service::CliOutput(_)))
+            // A CLI output or a resource timeline lives with its tab only.
+            .filter(|t| !matches!(t.service, Service::CliOutput(_) | Service::ConfigTimeline))
             .map(|t| SessionTab {
                 service: format!("{:?}", t.service),
                 title: t.title.clone(),

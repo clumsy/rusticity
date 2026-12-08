@@ -36,6 +36,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
 - 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM and Route 53, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
 - ☁️ **CloudFormation**: Stacks, resources, outputs, parameters, templates
+- 🧾 **Config**: `Ctrl+G` on any list or page with a selected resource AWS Config can record opens its configuration events in a new tab (capture time, event, and how many configuration and relationship changes since the event before; Enter on an event lists each change), newest first, a page at a time, in the Region whose Config records it (its own, US East (N. Virginia) for Route 53 and public ECR repositories, the Region in use for IAM); moving past the last event read reads more. A resource Config has no record of in that Region says so
 - 🖥️ **EC2**: Instances with read-only details (status and alarms, monitoring, security rules, networking, storage, tags); read-only load balancers (listeners, network mapping, resource map, security, monitoring, attributes, tags) and target groups (targets, monitoring, health checks, attributes, tags)
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
 - 📦 **ECR**: Elastic Container Registry (public and private repositories)
@@ -140,7 +141,8 @@ and the event name of CloudTrail Event history, whose terms filter the rows
 read; Resource Explorer queries and Logs Insights send the text as typed. Press `Space`, then `f` to find resources across services,
 or `Ctrl+L` on a resource to explore related resources where supported
 (the status bar shows `^l related` only there). `Ctrl+T` on a resource
-opens its CloudTrail Event history in a new tab.
+opens its CloudTrail Event history in a new tab, and `Ctrl+G` its AWS Config
+timeline (the status bar shows `^t/^g history` where both are there).
 Press `Ctrl+Y` in a service view or on a focused finder result to copy a read-only AWS CLI
 command for your active profile and Region; it is never executed automatically.
 Commands are quoted for POSIX shells (sh/bash/zsh). They contain no credentials;

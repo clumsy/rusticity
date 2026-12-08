@@ -91,7 +91,8 @@ async fn no_events(app: &mut App) {
 async fn a_role_opens_its_history_in_a_new_tab_of_us_east_1() {
     let mut app = roles();
     let roles_tab = app.tabs[0].id;
-    assert!(screen(&app).contains("^t event history"), "the hint shows");
+    // A role has a Config timeline too: one hint for both.
+    assert!(screen(&app).contains("^t/^g history"), "the hint shows");
     ctrl_t(&mut app);
 
     assert_eq!(app.tabs.len(), 2, "a new tab");
@@ -112,10 +113,7 @@ async fn a_role_opens_its_history_in_a_new_tab_of_us_east_1() {
     no_events(&mut app).await;
     let text = screen(&app);
     assert!(text.contains("CloudTrail Events of Role Admin"), "{text}");
-    assert!(
-        !text.contains("^t event history"),
-        "no history of the history"
-    );
+    assert!(!text.contains("^t"), "no history of the history");
     assert!(
         text.contains("No events of this resource in this Region in the last 90 days."),
         "{text}"

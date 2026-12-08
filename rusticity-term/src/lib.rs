@@ -13,6 +13,7 @@ pub mod clipboard;
 pub mod cloudtrail;
 mod column_filter;
 pub mod common;
+pub mod config_timeline;
 mod console;
 pub mod cw;
 pub mod dynamodb;

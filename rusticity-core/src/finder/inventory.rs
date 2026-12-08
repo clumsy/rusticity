@@ -401,7 +401,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::ElasticIp
         | ResourceKind::NatGateway
         | ResourceKind::NetworkAcl
-        | ResourceKind::EksCluster => {
+        | ResourceKind::EksCluster
+        | ResourceKind::EcsCluster => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

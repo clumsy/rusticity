@@ -44,7 +44,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         // finder or related-resource target.
         Service::CliOutput(_)
         | Service::AcmCertificates
-        | Service::EcsClusters
         | Service::EventBridgeEventBuses
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
@@ -111,6 +110,12 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::EksClusters => vpc_row(
             ResourceKind::EksCluster,
             page::selected::<crate::eks::Tables>(app),
+            |c| (&c.name, &c.name, &c.arn),
+            region,
+        ),
+        Service::EcsClusters => vpc_row(
+            ResourceKind::EcsCluster,
+            page::selected::<crate::ecs::Tables>(app),
             |c| (&c.name, &c.name, &c.arn),
             region,
         ),

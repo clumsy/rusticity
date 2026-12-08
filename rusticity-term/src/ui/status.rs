@@ -143,6 +143,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::BedrockFoundationModels if app.bedrock_state.view.is_some() => "model details",
         Service::BedrockFoundationModels => "foundation models",
         Service::EksClusters if app.eks_state.view.is_some() => "cluster details",
+        Service::EcsClusters if app.ecs_state.view.is_some() => "cluster details",
         Service::EcsClusters => "clusters",
         Service::EksClusters => "clusters",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
@@ -420,7 +421,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::network_acls::detail_active(app)
             || crate::vpc::subnets::detail_active(app)
             || crate::vpc::elastic_ips::detail_active(app)
-            || crate::eks::detail_active(app))
+            || crate::eks::detail_active(app)
+            || crate::ecs::detail_active(app))
     {
         // An Elastic IP address has one table and so no tabs.
         let mut hints = if crate::vpc::elastic_ips::detail_active(app) {
@@ -433,6 +435,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             .or_else(|| crate::vpc::route_tables::table_focus_hint(app))
             .or_else(|| crate::vpc::subnets::table_focus_hint(app))
             .or_else(|| crate::eks::table_focus_hint(app))
+            .or_else(|| crate::ecs::table_focus_hint(app))
         {
             hints.extend(hint("f/F", label));
         }

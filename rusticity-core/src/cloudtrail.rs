@@ -307,7 +307,8 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         Topic | StateMachine => vec![arn],
         // Secrets Manager calls take the name or the ARN.
         Secret => vec![Some(resource.name.clone()), arn],
-        Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster => {
+        Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
+        | EcsCluster => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

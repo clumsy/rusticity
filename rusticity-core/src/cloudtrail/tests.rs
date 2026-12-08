@@ -311,6 +311,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:cloudformation:us-east-2:123456789012:stack/app/1",
             ],
         ),
+        // ECS calls take the cluster name or its ARN.
+        (
+            resource(
+                EcsCluster,
+                "web",
+                "web",
+                "arn:aws:ecs:us-east-2:123456789012:cluster/web",
+                "us-east-2",
+            ),
+            vec!["web", "arn:aws:ecs:us-east-2:123456789012:cluster/web"],
+        ),
     ] {
         assert_eq!(
             history_names(&resource, account),

@@ -96,7 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
-        Service::EcsClusters => Ok(Some(view("ecs list-clusters", json!({}), None, None))),
+        Service::EcsClusters => Ok(Some(ecs_clusters(app))),
         Service::EksClusters => Ok(Some(eks_clusters(app))),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
@@ -454,6 +454,32 @@ fn nat_gateways(app: &App) -> Target {
 
 // Clusters table → list-clusters. Entered cluster: each tab table → the
 // list of its own collection; Tags → the cluster itself.
+/// The clusters, else the list behind the table on screen of the entered
+/// cluster.
+fn ecs_clusters(app: &App) -> Target {
+    use crate::ecs::{Infrastructure, Tab};
+    let Some(cluster) = app.ecs_state.view.as_ref() else {
+        return view("ecs list-clusters", json!({}), None, None);
+    };
+    let name = &cluster.source.name;
+    let (operation, input) = match (cluster.tab, cluster.infrastructure) {
+        (Tab::Services, _) => ("ecs list-services", json!({ "cluster": name })),
+        (Tab::Tasks, _) => ("ecs list-tasks", json!({ "cluster": name })),
+        // The providers of the cluster and its default strategy.
+        (Tab::Infrastructure, Infrastructure::CapacityProviders) => {
+            ("ecs describe-clusters", json!({ "clusters": [name] }))
+        }
+        (Tab::Infrastructure, Infrastructure::ContainerInstances) => {
+            ("ecs list-container-instances", json!({ "cluster": name }))
+        }
+        (Tab::Tags, _) => (
+            "ecs list-tags-for-resource",
+            json!({ "resourceArn": cluster.source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
+}
+
 fn eks_clusters(app: &App) -> Target {
     use crate::eks::{Compute, Tab};
     let Some(cluster) = app.eks_state.view.as_ref() else {

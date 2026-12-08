@@ -39,7 +39,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 🖥️ **EC2**: Instances with read-only details (status and alarms, monitoring, security rules, networking, storage, tags); read-only load balancers (listeners, network mapping, resource map, security, monitoring, attributes, tags) and target groups (targets, monitoring, health checks, attributes, tags)
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
 - 📦 **ECR**: Elastic Container Registry (public and private repositories)
-- 🚢 **ECS**: Clusters of the Region (services, pending and running tasks, container instances, CloudWatch monitoring and default capacity provider strategy)
+- 🚢 **ECS**: Clusters of the Region (services, pending and running tasks, container instances, CloudWatch monitoring and default capacity provider strategy); Enter opens a cluster page with its overview (status, monitoring, container instances, draining and active services, pending and running tasks) and the Services, Tasks (those with desired status Running), Infrastructure (capacity providers and container instances; `f`/`F` switches) and Tags tabs, each read on its own; clusters can be bookmarked
 - 📂 **EFS**: Elastic File System — file systems with detail view and tags
 - ☸ **EKS**: Clusters of the Region (ARN, API server endpoint, status, Kubernetes version, support period of that version, upgrade policy, created, certificate authority, provider, EKS Auto Mode, VPC, authentication mode, control plane scaling tier and location); Enter opens a cluster page with its cluster info (status, version and support period, endpoint and its access, OpenID Connect provider, IAM role, platform version, networking) and the Compute (node groups and Fargate profiles; `f`/`F` switches), Add-ons, Access, Update history and Tags tabs, each read on its own; clusters can be bookmarked
 - ⚡ **EventBridge**: Read-only event buses, rules per bus, and rule details (event pattern or schedule, targets, monitoring, tags)
@@ -185,7 +185,7 @@ filter, the log events filter or the Insights query either; AltGr characters
 Tab-owned asynchronous loading currently covers ACM, API Gateway (APIs and
 their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters and their pages, CloudTrail event history,
 CloudWatch alarms and their charts, EC2 (instances, load balancers, target
-groups and their details), ECR repositories, ECS clusters, EFS and FSx file systems and their
+groups and their details), ECR repositories, ECS clusters and their pages, EFS and FSx file systems and their
 detail tabs, EventBridge, the IAM users, roles and user groups lists and their pages, KMS, RDS, S3 buckets, Secrets Manager, SNS, Step
 Functions, VPC (VPCs, subnets, route tables, internet gateways, Elastic IPs,
 NAT gateways, network ACLs, security groups, endpoints), Resource Explorer, Lambda (functions with their versions,

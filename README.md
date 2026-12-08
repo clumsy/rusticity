@@ -34,7 +34,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 📊 **CloudWatch Logs**: Log groups, log streams, log events
 - 🔍 **CloudWatch Logs Insights**: Query and analyze logs
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
-- 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
+- 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM and Route 53, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
 - ☁️ **CloudFormation**: Stacks, resources, outputs, parameters, templates
 - 🖥️ **EC2**: Instances with read-only details (status and alarms, monitoring, security rules, networking, storage, tags); read-only load balancers (listeners, network mapping, resource map, security, monitoring, attributes, tags) and target groups (targets, monitoring, health checks, attributes, tags)
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
@@ -49,6 +49,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - λ **Lambda**: Functions, versions, aliases, layers, applications, and monitoring
 - 🛢️ **RDS**: Databases — read-only DB instance inventory with customizable metadata, maintenance, recommendations and monitoring columns
 - 🔎 **Resource Explorer**: Read-only resource search in a view of the Region (the default view, or one chosen from the View dropdown): the query (keywords and filters such as `service:ec2 tag:none`) and the console query templates, with identifier, service, resource type, Region, owner account, application and tags. A query of filters only lists up to 10,000 resources; one with keywords returns up to 1,000. `Enter` opens a result in its Rusticity view in a new tab (in the Region of the result), as a finder result opens; a resource type with no view only expands its row, which says so, and `→` expands any row. `Ctrl+O` opens the console search with the same query and view
+- 🧭 **Route 53**: Hosted zones of the account, the same from every Region (type, created by, record count, description, ID and tier); Enter opens a zone page with its details (description, type, name servers of a public zone, record count, tier, Change History, public DNS fallback of a private zone) and the Records (name, type, alias, value or alias target, TTL, health check, evaluate target health and record ID; routing policy and differentiator in preferences) and Hosted zone tags tabs, each read on its own; zones can be bookmarked, and their console links and CLI commands name no Region
 - 🪣 **S3**: Buckets and objects with navigation, and read-only bucket properties (tags, default encryption, server access logging, EventBridge, transfer acceleration, Object Lock, requester pays, static website hosting)
 - 🔐 **Secrets Manager**: Secret metadata inventory and secret details (configuration, rotation, replication, versions, tags), with no secret values
 - 🔀 **Step Functions**: State machines and Standard-workflow execution metadata (no execution input/output)
@@ -188,7 +189,7 @@ CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, ECS clusters and their pages, EFS and FSx file systems and their
 detail tabs, EventBridge, the IAM users, roles and user groups lists and their pages, KMS, RDS, S3 buckets, Secrets Manager, SNS topics and their pages, Step
 Functions, VPC (VPCs, subnets, route tables, internet gateways, Elastic IPs,
-NAT gateways, network ACLs, security groups, endpoints), Resource Explorer, Lambda (functions with their versions,
+NAT gateways, network ACLs, security groups, endpoints), Resource Explorer, Route 53 hosted zones and their pages, Lambda (functions with their versions,
 aliases and metrics, and applications), SQS queues and their detail tabs, the
 DynamoDB tables list, and CLI output. The indicator to the right of each tab is a spinner while loading, `✓`
 after a successful read (including an empty result), or `!` after a failure.

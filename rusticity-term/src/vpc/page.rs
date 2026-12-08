@@ -1,5 +1,6 @@
-//! A list that opens a detail page: the VPC lists with pages, and EKS
-//! clusters. Each describes its own columns, tabs and reads as a [`Page`];
+//! A list that opens a detail page: the VPC lists with pages, EKS and ECS
+//! clusters, and Route 53 hosted zones. Each describes its own columns, tabs
+//! and reads as a [`Page`];
 //! listing, opening, refresh, Esc, Tab and `f`/`F`, `y`, polling and the
 //! page frame (Details pane, tab ribbon, second ribbon) live here once. The
 //! breadcrumb root, read keys and console links are the VPC ones unless a
@@ -84,6 +85,11 @@ pub(crate) trait Page: Sized + 'static {
     fn list_table() -> Table<Self::Row>;
     fn id(row: &Self::Row) -> &str;
     fn arn(row: &Self::Row) -> &str;
+    /// The entered resource in the breadcrumb: its ID, unless the console
+    /// names it otherwise, such as a hosted zone by its domain name.
+    fn label(row: &Self::Row) -> String {
+        Self::id(row).to_string()
+    }
 
     fn read_list(
         config: AwsConfig,
@@ -448,7 +454,7 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
 pub(crate) fn breadcrumb<P: Page>(app: &App) -> Vec<String> {
     let mut parts = vec![P::ROOT.to_string(), P::TITLE.to_string()];
     if let Some(view) = &P::state(app).view {
-        parts.push(P::id(&view.source).to_string());
+        parts.push(P::label(&view.source));
     }
     parts
 }

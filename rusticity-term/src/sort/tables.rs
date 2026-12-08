@@ -430,6 +430,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::BedrockFoundationModels => spec_dyn(crate::bedrock::table(app)?),
         Service::EcsClusters => spec_dyn(crate::ecs::table(app)),
         Service::EksClusters => spec_dyn(crate::eks::table(app)),
+        Service::Route53HostedZones => spec_dyn(crate::route53::table(app)),
         Service::VpcNatGateways => spec_dyn(crate::vpc::nat_gateways::table(app)),
         Service::VpcNetworkAcls => spec_dyn(crate::vpc::network_acls::table(app)),
         Service::ResourceExplorerResources => spec_dyn(&app.resource_explorer_state.list),
@@ -636,6 +637,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::BedrockFoundationModels
         | Service::EcsClusters
         | Service::EksClusters
+        | Service::Route53HostedZones
         | Service::VpcNatGateways
         | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => {
@@ -652,6 +654,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::BedrockFoundationModels => crate::bedrock::table_mut(app),
                 Service::EcsClusters => Some(crate::ecs::table_mut(app)),
                 Service::EksClusters => Some(crate::eks::table_mut(app)),
+                Service::Route53HostedZones => Some(crate::route53::table_mut(app)),
                 Service::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
                 Service::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),
                 Service::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),

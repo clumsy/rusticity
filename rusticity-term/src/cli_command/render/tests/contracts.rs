@@ -29,6 +29,7 @@ fn targets() -> Vec<Target> {
             ResourceKind::Efs | ResourceKind::Fsx => "fs-0123456789abcdef0",
             ResourceKind::Key => "12345678-1234-1234-1234-123456789012",
             ResourceKind::LogGroup => "/aws/lambda/test",
+            ResourceKind::HostedZone => "Z0123456789ABCDEFGHIJ",
             _ => "selected-resource",
         };
         let mut resource = resource(kind);
@@ -331,6 +332,8 @@ fn view_targets() -> Vec<Target> {
             "ecs list-services" | "ecs list-tasks" | "ecs list-container-instances" => json!({"cluster":"web"}),
             "ecs describe-clusters" => json!({"clusters":["web"]}),
             "ecs list-tags-for-resource" => json!({"resourceArn":"arn:aws:ecs:us-east-1:123456789012:cluster/web"}),
+            "route53 list-resource-record-sets" => json!({"HostedZoneId":"Z0123456789ABCDEFGHIJ"}),
+            "route53 list-tags-for-resource" => json!({"ResourceType":"hostedzone","ResourceId":"Z0123456789ABCDEFGHIJ"}),
             "cloudtrail lookup-events" => json!({"LookupAttributes":[{"AttributeKey":"ResourceName","AttributeValue":"i-0123456789abcdef0"}]}),
             _ => json!({}),
         };

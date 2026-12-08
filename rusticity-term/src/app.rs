@@ -164,6 +164,7 @@ pub struct App {
     pub bedrock_state: crate::bedrock::State,
     pub ecs_state: crate::ecs::State,
     pub eks_state: crate::eks::State,
+    pub route53_state: crate::route53::State,
     pub nat_gateways_state: crate::vpc::nat_gateways::State,
     pub network_acls_state: crate::vpc::network_acls::State,
     pub resource_explorer_state: crate::resource_explorer::State,
@@ -416,6 +417,7 @@ pub enum Service {
     BedrockFoundationModels,
     EcsClusters,
     EksClusters,
+    Route53HostedZones,
     VpcNatGateways,
     VpcNetworkAcls,
     ResourceExplorerResources,
@@ -462,6 +464,7 @@ impl Service {
             Service::BedrockFoundationModels => "Bedrock › Foundation models",
             Service::EcsClusters => "ECS › Clusters",
             Service::EksClusters => "EKS › Clusters",
+            Service::Route53HostedZones => "Route 53 › Hosted zones",
             Service::VpcNatGateways => "VPC › NAT gateways",
             Service::VpcNetworkAcls => "VPC › Network ACLs",
             Service::ResourceExplorerResources => "Resource Explorer › Resources",
@@ -704,6 +707,7 @@ impl App {
             bedrock_state: Default::default(),
             ecs_state: Default::default(),
             eks_state: Default::default(),
+            route53_state: Default::default(),
             nat_gateways_state: Default::default(),
             network_acls_state: Default::default(),
             resource_explorer_state: Default::default(),
@@ -1032,6 +1036,7 @@ impl App {
             || crate::bedrock::handle_action(self, &action)
             || crate::ecs::handle_action(self, &action)
             || crate::eks::handle_action(self, &action)
+            || crate::route53::handle_action(self, &action)
             || crate::vpc::nat_gateways::handle_action(self, &action)
             || crate::vpc::network_acls::handle_action(self, &action)
             || crate::resource_explorer::handle_action(self, &action)
@@ -2991,6 +2996,7 @@ impl App {
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
             Service::EcsClusters => parts.extend(crate::ecs::breadcrumb(self)),
             Service::EksClusters => parts.extend(crate::eks::breadcrumb(self)),
+            Service::Route53HostedZones => parts.extend(crate::route53::breadcrumb(self)),
             Service::VpcNatGateways => parts.extend(crate::vpc::nat_gateways::breadcrumb(self)),
             Service::VpcNetworkAcls => parts.extend(crate::vpc::network_acls::breadcrumb(self)),
             Service::ResourceExplorerResources => {
@@ -3105,6 +3111,7 @@ impl App {
             Service::BedrockFoundationModels => crate::bedrock::console_url(self),
             Service::EcsClusters => crate::ecs::console_url(self),
             Service::EksClusters => crate::eks::console_url(self),
+            Service::Route53HostedZones => crate::route53::console_url(self),
             Service::VpcNatGateways => crate::vpc::nat_gateways::console_url(self),
             Service::VpcNetworkAcls => crate::vpc::network_acls::console_url(self),
             Service::ResourceExplorerResources => crate::resource_explorer::console_url(self),
@@ -4206,6 +4213,7 @@ impl App {
                     "Bedrock › Foundation models" => Service::BedrockFoundationModels,
                     "ECS › Clusters" => Service::EcsClusters,
                     "EKS › Clusters" => Service::EksClusters,
+                    "Route 53 › Hosted zones" => Service::Route53HostedZones,
                     "VPC › NAT gateways" => Service::VpcNatGateways,
                     "VPC › Network ACLs" => Service::VpcNetworkAcls,
                     "Resource Explorer › Resources" => Service::ResourceExplorerResources,
@@ -5165,6 +5173,7 @@ impl ServicePickerState {
                 "Lambda › Applications",
                 "RDS › Databases",
                 "Resource Explorer › Resources",
+                "Route 53 › Hosted zones",
                 "S3 › Buckets",
                 "Secrets Manager › Secrets",
                 "Step Functions › State machines",
@@ -5217,6 +5226,7 @@ fn session_service(name: &str) -> Option<Service> {
         "BedrockFoundationModels" => Some(Service::BedrockFoundationModels),
         "EcsClusters" => Some(Service::EcsClusters),
         "EksClusters" => Some(Service::EksClusters),
+        "Route53HostedZones" => Some(Service::Route53HostedZones),
         "VpcNatGateways" => Some(Service::VpcNatGateways),
         "VpcNetworkAcls" => Some(Service::VpcNetworkAcls),
         "ResourceExplorerResources" => Some(Service::ResourceExplorerResources),

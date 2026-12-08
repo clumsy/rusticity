@@ -69,6 +69,12 @@ fn every_supported_resource_kind_maps_to_one_read_only_operation() {
         (Role, "iam get-role", "RoleName", json!("selected")),
         (Group, "iam get-group", "GroupName", json!("selected")),
         (
+            HostedZone,
+            "route53 get-hosted-zone",
+            "Id",
+            json!("selected"),
+        ),
+        (
             Repository,
             "ecr describe-repositories",
             "repositoryNames",
@@ -140,13 +146,34 @@ fn every_supported_resource_kind_maps_to_one_read_only_operation() {
 
 #[test]
 fn regional_global_public_and_bucket_region_policies() {
-    for kind in [ResourceKind::User, ResourceKind::Role, ResourceKind::Group] {
+    for kind in [
+        ResourceKind::User,
+        ResourceKind::Role,
+        ResourceKind::Group,
+        ResourceKind::HostedZone,
+    ] {
         let mut r = resource(kind);
         r.region = "global".into();
         assert!(!command(&Target::Resource(r), context())
             .unwrap()
             .contains("--region"));
     }
+    // A zone opened from its ARN has no Region, and its ARN none either.
+    let mut zone = resource(ResourceKind::HostedZone);
+    zone.region.clear();
+    zone.arn = "arn:aws:route53:::hostedzone/selected".into();
+    let line = command(
+        &Target::Resource(zone),
+        Context {
+            region: "eu-west-1",
+            ..context()
+        },
+    )
+    .unwrap();
+    assert!(
+        line.starts_with("aws route53 get-hosted-zone ") && !line.contains("--region"),
+        "{line}"
+    );
     let cmd = command(
         &Target::Resource(resource(ResourceKind::PublicRepository)),
         Context {

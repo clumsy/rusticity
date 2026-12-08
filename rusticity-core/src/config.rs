@@ -395,6 +395,11 @@ impl AwsConfig {
         aws_sdk_eks::Client::new(&self.sdk_config)
     }
 
+    /// Route 53 is global: the SDK sends every Region to its global endpoint.
+    pub fn route53_client(&self) -> aws_sdk_route53::Client {
+        aws_sdk_route53::Client::new(&self.sdk_config)
+    }
+
     pub fn alarms_client(&self) -> aws_sdk_cloudwatch::Client {
         aws_sdk_cloudwatch::Client::new(&self.sdk_config)
     }

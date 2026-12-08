@@ -98,6 +98,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),
         Service::EksClusters => Ok(Some(eks_clusters(app))),
+        Service::Route53HostedZones => Ok(Some(hosted_zones(app))),
         Service::VpcNetworkAcls => Ok(Some(network_acls(app))),
         Service::VpcNatGateways => Ok(Some(nat_gateways(app))),
         Service::KmsKeys => kms(app),
@@ -491,6 +492,26 @@ fn ecs_clusters(app: &App) -> Target {
         (Tab::Tags, _) => (
             "ecs list-tags-for-resource",
             json!({ "resourceArn": cluster.source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
+}
+
+/// The zones, else the read behind the tab on screen of the entered zone.
+fn hosted_zones(app: &App) -> Target {
+    use crate::route53::Tab;
+    let Some(zone) = app.route53_state.view.as_ref() else {
+        return view("route53 list-hosted-zones", json!({}), None, None);
+    };
+    let id = &zone.source.id;
+    let (operation, input) = match zone.tab {
+        Tab::Records => (
+            "route53 list-resource-record-sets",
+            json!({ "HostedZoneId": id }),
+        ),
+        Tab::Tags => (
+            "route53 list-tags-for-resource",
+            json!({ "ResourceType": "hostedzone", "ResourceId": id }),
         ),
     };
     view(operation, input, None, None)

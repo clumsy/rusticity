@@ -62,13 +62,15 @@ pub(super) fn invocation(
             if let Some(parent) = scope {
                 resource_command(parent, context)?;
             }
-            let selected_region = if operation.starts_with("iam ") {
-                None
-            } else if operation.starts_with("ecr-public ") {
-                Some("us-east-1".into())
-            } else {
-                Some(regional(region.as_deref().unwrap_or(context.region))?)
-            };
+            // IAM and Route 53 are global: their calls name no Region.
+            let selected_region =
+                if operation.starts_with("iam ") || operation.starts_with("route53 ") {
+                    None
+                } else if operation.starts_with("ecr-public ") {
+                    Some("us-east-1".into())
+                } else {
+                    Some(regional(region.as_deref().unwrap_or(context.region))?)
+                };
             for key in [
                 "stateMachineArn",
                 "TopicArn",
@@ -220,6 +222,9 @@ const VIEW_OPERATIONS: &[&str] = &[
     "eks list-access-entries",
     "eks list-updates",
     "eks describe-cluster",
+    "route53 list-hosted-zones",
+    "route53 list-resource-record-sets",
+    "route53 list-tags-for-resource",
     "ec2 describe-nat-gateways",
     "elbv2 describe-load-balancers",
     "elbv2 describe-listeners",
@@ -327,7 +332,7 @@ fn resource_command(
     validate("Resource ID", &resource.id, true)?;
     validate("Resource ARN", &resource.arn, false)?;
     validate("Resource Region", &resource.region, false)?;
-    let global = matches!(resource.kind, User | Role | Group);
+    let global = matches!(resource.kind, User | Role | Group | HostedZone);
     let mut arn_region = "";
     let mut owner = "";
     if !resource.arn.is_empty() {
@@ -399,6 +404,7 @@ fn resource_command(
         ElasticIp => ("ec2 describe-addresses", json!({"AllocationIds":[id]})),
         EksCluster => ("eks describe-cluster", json!({"name":id})),
         EcsCluster => ("ecs describe-clusters", json!({"clusters":[id]})),
+        HostedZone => ("route53 get-hosted-zone", json!({"Id":id})),
         NatGateway => ("ec2 describe-nat-gateways", json!({"NatGatewayIds":[id]})),
         NetworkAcl => ("ec2 describe-network-acls", json!({"NetworkAclIds":[id]})),
         Table => ("dynamodb describe-table", json!({"TableName":id})),

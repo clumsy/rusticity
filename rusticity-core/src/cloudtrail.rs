@@ -307,8 +307,9 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         Topic | StateMachine => vec![arn],
         // Secrets Manager calls take the name or the ARN.
         Secret => vec![Some(resource.name.clone()), arn],
+        // Route 53 calls take the zone ID.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
-        | EcsCluster => {
+        | EcsCluster | HostedZone => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],
@@ -322,12 +323,15 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
 }
 
 /// The Region whose Event history records `resource`: its own, or US East
-/// (N. Virginia) for IAM, which records global service events there, and
-/// for ECR Public, which runs there only. None for a bucket whose Region
-/// was not read: S3 records its events in that Region, which may not be
-/// this one.
+/// (N. Virginia) for IAM and Route 53, which record global service events
+/// there, and for ECR Public, which runs there only. None for a bucket
+/// whose Region was not read: S3 records its events in that Region, which
+/// may not be this one.
 pub fn history_region<'a>(resource: &'a Resource, current: &'a str) -> Option<&'a str> {
-    if resource.kind == ResourceKind::PublicRepository {
+    if matches!(
+        resource.kind,
+        ResourceKind::PublicRepository | ResourceKind::HostedZone
+    ) {
         return Some("us-east-1");
     }
     match resource.region.as_str() {

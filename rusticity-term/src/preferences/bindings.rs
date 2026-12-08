@@ -55,6 +55,7 @@ enum Source {
     BedrockFoundationModels,
     EcsClusters,
     EksClusters,
+    Route53HostedZones,
     VpcNatGateways,
     VpcNetworkAcls,
     ResourceExplorerResources,
@@ -205,6 +206,7 @@ impl Source {
             Service::BedrockFoundationModels => Self::BedrockFoundationModels,
             Service::EcsClusters => Self::EcsClusters,
             Service::EksClusters => Self::EksClusters,
+            Service::Route53HostedZones => Self::Route53HostedZones,
             Service::VpcNatGateways => Self::VpcNatGateways,
             Service::VpcNetworkAcls => Self::VpcNetworkAcls,
             Service::ResourceExplorerResources => Self::ResourceExplorerResources,
@@ -414,6 +416,7 @@ impl Source {
             | Self::BedrockFoundationModels
             | Self::EcsClusters
             | Self::EksClusters
+            | Self::Route53HostedZones
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources
@@ -541,6 +544,7 @@ impl Source {
             Self::BedrockFoundationModels => app.bedrock_state.list.rows.page_size,
             Self::EcsClusters => crate::ecs::table(app).page_size(),
             Self::EksClusters => crate::eks::table(app).page_size(),
+            Self::Route53HostedZones => crate::route53::table(app).page_size(),
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
             Self::VpcNetworkAcls => crate::vpc::network_acls::table(app).page_size(),
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
@@ -614,6 +618,7 @@ impl Source {
             | Self::BedrockFoundationModels
             | Self::EcsClusters
             | Self::EksClusters
+            | Self::Route53HostedZones
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources
@@ -686,6 +691,7 @@ impl Source {
             | Self::BedrockFoundationModels
             | Self::EcsClusters
             | Self::EksClusters
+            | Self::Route53HostedZones
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
             | Self::ResourceExplorerResources
@@ -713,6 +719,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::BedrockFoundationModels => crate::bedrock::table(app),
         Source::EcsClusters => Some(crate::ecs::table(app)),
         Source::EksClusters => Some(crate::eks::table(app)),
+        Source::Route53HostedZones => Some(crate::route53::table(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table(app)),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
@@ -734,6 +741,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::BedrockFoundationModels => crate::bedrock::table_mut(app),
         Source::EcsClusters => Some(crate::ecs::table_mut(app)),
         Source::EksClusters => Some(crate::eks::table_mut(app)),
+        Source::Route53HostedZones => Some(crate::route53::table_mut(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),

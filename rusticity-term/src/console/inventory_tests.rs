@@ -180,6 +180,8 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::BedrockFoundationModels => format!("https://{region}.console.aws.amazon.com/bedrock/home?region={region}#/model-catalog"),
         Service::EcsClusters => format!("https://{region}.console.aws.amazon.com/ecs/v2/clusters?region={region}"),
         Service::EksClusters => format!("https://{region}.console.aws.amazon.com/eks/home?region={region}#/clusters"),
+        // Route 53 is global: the same page from every Region.
+        Service::Route53HostedZones => "https://console.aws.amazon.com/route53/v2/hostedzones".into(),
         Service::VpcNatGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#NatGateways:"),
         Service::VpcNetworkAcls => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#acls:"),
         Service::ResourceExplorerResources => format!("https://{region}.console.aws.amazon.com/resource-explorer/home?region={region}#/search"),
@@ -241,6 +243,7 @@ impl App {
             Service::BedrockFoundationModels => self.bedrock_state.list.rows.selected = selected,
             Service::EcsClusters => self.ecs_state.list.rows.selected = selected,
             Service::EksClusters => self.eks_state.list.rows.selected = selected,
+            Service::Route53HostedZones => self.route53_state.list.rows.selected = selected,
             Service::VpcNatGateways => self.nat_gateways_state.list.rows.selected = selected,
             Service::VpcNetworkAcls => self.network_acls_state.list.rows.selected = selected,
             _ => {}
@@ -602,6 +605,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::BedrockFoundationModels,
         Service::EcsClusters,
         Service::EksClusters,
+        Service::Route53HostedZones,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,
@@ -703,6 +707,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::BedrockFoundationModels,
         Service::EcsClusters,
         Service::EksClusters,
+        Service::Route53HostedZones,
         Service::VpcNatGateways,
         Service::VpcNetworkAcls,
         Service::ResourceExplorerResources,

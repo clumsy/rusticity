@@ -803,6 +803,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-route53"
+version = "1.139.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "891dd6699c7c7dd5888ca23613ac3ada42167a1f2aaf35fbbe99d6c0520713e8"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-smithy-xml",
+ "aws-types",
+ "fastrand",
+ "http 1.6.0",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-s3"
 version = "1.163.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3762,6 +3787,7 @@ dependencies = [
  "aws-sdk-pipes",
  "aws-sdk-rds",
  "aws-sdk-resourceexplorer2",
+ "aws-sdk-route53",
  "aws-sdk-s3",
  "aws-sdk-schemas",
  "aws-sdk-secretsmanager",

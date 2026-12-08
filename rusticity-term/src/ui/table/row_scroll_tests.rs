@@ -62,6 +62,7 @@ fn loaded(app: &mut App) {
     crate::bedrock::mark_loaded(app);
     crate::ecs::mark_loaded(app);
     crate::eks::mark_loaded(app);
+    crate::route53::mark_loaded(app);
     crate::vpc::inventory::mark_loaded(app);
     crate::vpc::subnets::mark_loaded(app);
     crate::vpc::route_tables::mark_loaded(app);

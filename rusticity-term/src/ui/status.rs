@@ -154,6 +154,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::EcsClusters if app.ecs_state.view.is_some() => "cluster details",
         Service::EcsClusters => "clusters",
         Service::EksClusters => "clusters",
+        Service::Route53HostedZones if app.route53_state.view.is_some() => "hosted zone details",
+        Service::Route53HostedZones => "hosted zones",
         Service::VpcNatGateways if app.nat_gateways_state.view.is_some() => "NAT gateway details",
         Service::VpcNatGateways => "NAT gateways",
         Service::VpcNetworkAcls if app.network_acls_state.view.is_some() => "network ACL details",
@@ -430,7 +432,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::subnets::detail_active(app)
             || crate::vpc::elastic_ips::detail_active(app)
             || crate::eks::detail_active(app)
-            || crate::ecs::detail_active(app))
+            || crate::ecs::detail_active(app)
+            || crate::route53::detail_active(app))
     {
         // An Elastic IP address has one table and so no tabs.
         let mut hints = if crate::vpc::elastic_ips::detail_active(app) {
@@ -534,6 +537,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::BedrockFoundationModels
                 | Service::EcsClusters
                 | Service::EksClusters
+                | Service::Route53HostedZones
                 | Service::VpcNatGateways
                 | Service::VpcNetworkAcls
         )

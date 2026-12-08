@@ -119,6 +119,17 @@ pub fn selected(app: &App) -> Option<Resource> {
             |c| (&c.name, &c.name, &c.arn),
             region,
         ),
+        // A global zone: its ID opens it, its name as the console shows it.
+        Service::Route53HostedZones => {
+            let zone = page::selected::<crate::route53::Tables>(app)?;
+            (!zone.id.is_empty()).then(|| Resource {
+                kind: ResourceKind::HostedZone,
+                id: zone.id.clone(),
+                name: crate::route53::zone_name(&zone.name),
+                arn: zone.arn.clone(),
+                region: "global".into(),
+            })
+        }
         // ── Services with explicit detail parent tracking ──
         Service::DynamoDbTables => {
             if let Some(name) = &app.dynamodb_state.current_table {

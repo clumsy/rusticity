@@ -218,6 +218,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Secret => "secretsmanager",
         ResourceKind::StateMachine => "states",
         ResourceKind::EksCluster => "eks",
+        ResourceKind::HostedZone => "route53",
         ResourceKind::EcsCluster => "ecs",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
@@ -258,6 +259,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::NetworkAcl => "network_acl",
         ResourceKind::ElasticIp => "elastic_ip",
         ResourceKind::EksCluster => "eks_cluster",
+        ResourceKind::HostedZone => "hosted_zone",
         ResourceKind::EcsCluster => "ecs_cluster",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
@@ -298,6 +300,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "network_acl" => ResourceKind::NetworkAcl,
         "elastic_ip" => ResourceKind::ElasticIp,
         "eks_cluster" => ResourceKind::EksCluster,
+        "hosted_zone" => ResourceKind::HostedZone,
         "ecs_cluster" => ResourceKind::EcsCluster,
         other => bail!("unknown resource kind `{other}`"),
     };
@@ -843,6 +846,13 @@ mod tests {
                 "arn:aws:ecs:us-east-2:123456789012:cluster/web",
                 "us-east-2",
             ),
+            // Global: no Region or account in the ARN.
+            ResourceKind::HostedZone => (
+                "Z0123456789ABCDEFGHIJ",
+                "example.com",
+                "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ",
+                "global",
+            ),
             ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
                 unreachable!("{kind:?} is not bookmarkable")
             }
@@ -876,9 +886,9 @@ mod tests {
             .filter(|kind| crate::finder::navigation::has_detail(*kind))
             .map(sample)
             .collect();
-        // 22 inventories, the 6 VPC lists with a page, and EKS and ECS
-        // clusters.
-        assert_eq!(all.len(), 30);
+        // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
+        // and Route 53 hosted zones.
+        assert_eq!(all.len(), 31);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

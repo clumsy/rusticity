@@ -36,6 +36,7 @@ pub mod picker;
 pub mod preferences;
 pub mod rds;
 pub mod resource_explorer;
+pub mod route53;
 pub mod s3;
 pub mod secretsmanager;
 pub mod session;

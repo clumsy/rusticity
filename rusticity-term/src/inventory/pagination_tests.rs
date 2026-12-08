@@ -229,6 +229,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.eks_state.list.rows.selected,
         ),
         (
+            Service::Route53HostedZones,
+            |a| fill(&mut a.route53_state.list.rows),
+            |a| a.route53_state.list.rows.selected,
+        ),
+        (
             Service::VpcNatGateways,
             |a| fill(&mut a.nat_gateways_state.list.rows),
             |a| a.nat_gateways_state.list.rows.selected,

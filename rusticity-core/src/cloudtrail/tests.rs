@@ -322,6 +322,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["web", "arn:aws:ecs:us-east-2:123456789012:cluster/web"],
         ),
+        // Route 53 calls take the zone ID; the ARN has no Region or account.
+        (
+            resource(
+                HostedZone,
+                "Z0123456789",
+                "example.com.",
+                "arn:aws:route53:::hostedzone/Z0123456789",
+                "global",
+            ),
+            vec!["Z0123456789", "arn:aws:route53:::hostedzone/Z0123456789"],
+        ),
     ] {
         assert_eq!(
             history_names(&resource, account),
@@ -347,6 +358,11 @@ fn global_and_public_resources_read_the_history_of_us_east_1() {
     assert_eq!(history_region(&role, "eu-west-1"), Some("us-east-1"));
     let public = resource(PublicRepository, "app", "app", "", "eu-west-1");
     assert_eq!(history_region(&public, "eu-west-1"), Some("us-east-1"));
+    // A zone opened from its ARN has no Region, and is global still.
+    for region in ["global", ""] {
+        let zone = resource(HostedZone, "Z1", "example.com.", "", region);
+        assert_eq!(history_region(&zone, "eu-west-1"), Some("us-east-1"));
+    }
     let bucket = resource(Bucket, "logs", "logs", "", "us-east-2");
     assert_eq!(history_region(&bucket, "eu-west-1"), Some("us-east-2"));
     // A bucket in a Region not read may be anywhere: no history to open.

@@ -1285,8 +1285,9 @@ async fn cfn_discover_lists_stack_resources_paginated() {
 
 #[tokio::test]
 async fn efs_discover_extracts_kms_key() {
+    // The SDK refuses a file system that lacks a member EFS always returns.
     let config = test_config(|_request| {
-        http::Response::builder().status(200).body(br#"{"FileSystems":[{"FileSystemId":"fs-1","KmsKeyId":"arn:aws:kms:us-east-1:123456789012:key/kms-efs"}]}"#.to_vec()).unwrap()
+        http::Response::builder().status(200).body(br#"{"FileSystems":[{"OwnerId":"123456789012","CreationToken":"token","FileSystemId":"fs-1","CreationTime":1700000000,"LifeCycleState":"available","NumberOfMountTargets":0,"SizeInBytes":{"Value":0},"PerformanceMode":"generalPurpose","KmsKeyId":"arn:aws:kms:us-east-1:123456789012:key/kms-efs","Tags":[]}]}"#.to_vec()).unwrap()
     });
 
     let source =

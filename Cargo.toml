@@ -20,42 +20,42 @@ documentation = "https://docs.rs/rusticity"
 tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "time", "fs", "io-util"] }
 
 # AWS SDK (requires Rust 1.94.1)
-aws-config = "=1.13.4"
-aws-sdk-acm = "=1.132.0"
-aws-sdk-apigateway = "=1.129.0"
-aws-sdk-apigatewayv2 = "=1.127.0"
-aws-sdk-bedrock = "=1.171.0"
-aws-sdk-cloudformation = "=1.144.0"
-aws-sdk-cloudtrail = "=1.134.0"
-aws-sdk-cloudwatch = "=1.146.0"
-aws-sdk-cloudwatchlogs = "=1.167.0"
-aws-sdk-config = "=1.136.0"
-aws-sdk-databasemigration = "=1.137.0"
-aws-sdk-dynamodb = "=1.141.0"
-aws-sdk-ec2 = "=1.286.0"
-aws-sdk-ecr = "=1.144.0"
-aws-sdk-ecrpublic = "=1.127.0"
-aws-sdk-ecs = "=1.162.0"
-aws-sdk-efs = "=1.129.0"
-aws-sdk-eks = "=1.165.0"
-aws-sdk-elasticloadbalancingv2 = "=1.139.0"
-aws-sdk-eventbridge = "=1.131.0"
-aws-sdk-fsx = "=1.139.0"
-aws-sdk-iam = "=1.142.0"
-aws-sdk-kms = "=1.134.0"
-aws-sdk-lambda = "=1.163.0"
-aws-sdk-pipes = "=1.126.0"
-aws-sdk-rds = "=1.167.0"
-aws-sdk-resourceexplorer2 = "=1.128.0"
-aws-sdk-route53 = "=1.139.0"
-aws-sdk-schemas = "=1.123.0"
-aws-sdk-s3 = "=1.163.0"
-aws-sdk-secretsmanager = "=1.130.0"
-aws-sdk-sfn = "=1.129.0"
-aws-sdk-sns = "=1.125.0"
-aws-sdk-sqs = "=1.123.0"
-aws-sdk-sts = "=1.131.0"
-aws-smithy-types = "=1.9.5"
+aws-config = "=1.14.0"
+aws-sdk-acm = "=1.134.0"
+aws-sdk-apigateway = "=1.131.0"
+aws-sdk-apigatewayv2 = "=1.129.0"
+aws-sdk-bedrock = "=1.173.0"
+aws-sdk-cloudformation = "=1.146.0"
+aws-sdk-cloudtrail = "=1.136.0"
+aws-sdk-cloudwatch = "=1.148.0"
+aws-sdk-cloudwatchlogs = "=1.169.0"
+aws-sdk-config = "=1.138.0"
+aws-sdk-databasemigration = "=1.139.0"
+aws-sdk-dynamodb = "=1.143.0"
+aws-sdk-ec2 = "=1.289.0"
+aws-sdk-ecr = "=1.146.0"
+aws-sdk-ecrpublic = "=1.129.0"
+aws-sdk-ecs = "=1.164.0"
+aws-sdk-efs = "=1.131.0"
+aws-sdk-eks = "=1.167.0"
+aws-sdk-elasticloadbalancingv2 = "=1.142.0"
+aws-sdk-eventbridge = "=1.133.0"
+aws-sdk-fsx = "=1.141.0"
+aws-sdk-iam = "=1.144.0"
+aws-sdk-kms = "=1.136.0"
+aws-sdk-lambda = "=1.165.0"
+aws-sdk-pipes = "=1.128.0"
+aws-sdk-rds = "=1.169.0"
+aws-sdk-resourceexplorer2 = "=1.130.0"
+aws-sdk-route53 = "=1.141.0"
+aws-sdk-schemas = "=1.125.0"
+aws-sdk-s3 = "=1.165.0"
+aws-sdk-secretsmanager = "=1.132.0"
+aws-sdk-sfn = "=1.131.0"
+aws-sdk-sns = "=1.127.0"
+aws-sdk-sqs = "=1.125.0"
+aws-sdk-sts = "=1.133.0"
+aws-smithy-types = "=1.10.0"
 
 # TUI: select the same Crossterm backend version used by the event handler.
 ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29", "layout-cache", "underline-color", "widget-calendar"] }
@@ -63,7 +63,7 @@ crossterm = "=0.29.0"
 
 # Error handling and serialization
 anyhow = "=1.0.105"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 
@@ -72,7 +72,7 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 
 # Utilities
-chrono = { version = "=0.4.45", features = ["serde"] }
+chrono = { version = "=0.4.46", features = ["serde"] }
 time = "=0.3.55"
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
 percent-encoding = "=2.3.2"
@@ -83,5 +83,5 @@ arboard = { version = "=3.7.0", default-features = false }
 webbrowser = "=1.2.8"
 
 # Test-only HTTP replay: exercise SDK pagination without sockets or AWS credentials.
-aws-smithy-http-client = { version = "=1.5.3", features = ["test-util"] }
+aws-smithy-http-client = { version = "=1.6.0", features = ["test-util"] }
 http = "=1.6.0"

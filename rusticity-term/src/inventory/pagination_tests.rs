@@ -209,6 +209,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.vpc_endpoints_state.list.rows.selected,
         ),
         (
+            Service::SsmParameters,
+            |a| fill(&mut a.ssm_state.list.rows),
+            |a| a.ssm_state.list.rows.selected,
+        ),
+        (
             Service::VpcElasticIps,
             |a| fill(&mut a.elastic_ips_state.list.rows),
             |a| a.elastic_ips_state.list.rows.selected,

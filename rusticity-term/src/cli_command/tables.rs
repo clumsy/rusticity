@@ -94,6 +94,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
+        Service::SsmParameters => Ok(Some(view("ssm describe-parameters", json!({}), None, None))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),

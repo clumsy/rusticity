@@ -157,6 +157,7 @@ pub struct App {
     pub route_tables_state: crate::vpc::route_tables::State,
     pub internet_gateways_state: crate::vpc::internet_gateways::State,
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
+    pub ssm_state: crate::ssm::State,
     pub elastic_ips_state: crate::vpc::elastic_ips::State,
     pub bedrock_state: crate::bedrock::State,
     pub ecs_state: crate::ecs::State,
@@ -414,6 +415,7 @@ pub enum Service {
     VpcRouteTables,
     VpcInternetGateways,
     VpcEndpoints,
+    SsmParameters,
     VpcElasticIps,
     BedrockFoundationModels,
     EcsClusters,
@@ -462,6 +464,7 @@ impl Service {
             Service::VpcRouteTables => "VPC › Route tables",
             Service::VpcInternetGateways => "VPC › Internet gateways",
             Service::VpcEndpoints => "VPC › Endpoints",
+            Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::VpcElasticIps => "VPC › Elastic IPs",
             Service::BedrockFoundationModels => "Bedrock › Foundation models",
             Service::EcsClusters => "ECS › Clusters",
@@ -711,6 +714,7 @@ impl App {
             route_tables_state: Default::default(),
             internet_gateways_state: Default::default(),
             vpc_endpoints_state: Default::default(),
+            ssm_state: Default::default(),
             elastic_ips_state: Default::default(),
             bedrock_state: Default::default(),
             ecs_state: Default::default(),
@@ -1044,6 +1048,7 @@ impl App {
             || crate::vpc::route_tables::handle_action(self, &action)
             || crate::vpc::internet_gateways::handle_action(self, &action)
             || crate::vpc::endpoints::handle_action(self, &action)
+            || crate::ssm::handle_action(self, &action)
             || crate::vpc::elastic_ips::handle_action(self, &action)
             || crate::bedrock::handle_action(self, &action)
             || crate::ecs::handle_action(self, &action)
@@ -3015,6 +3020,7 @@ impl App {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())
             }
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
+            Service::SsmParameters => parts.extend(crate::ssm::breadcrumb()),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
             Service::EcsClusters => parts.extend(crate::ecs::breadcrumb(self)),
@@ -3131,6 +3137,7 @@ impl App {
             Service::VpcRouteTables => crate::vpc::route_tables::console_url(self),
             Service::VpcInternetGateways => crate::vpc::internet_gateways::console_url(self),
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
+            Service::SsmParameters => crate::ssm::console_url(self),
             Service::VpcElasticIps => crate::vpc::elastic_ips::console_url(self),
             Service::BedrockFoundationModels => crate::bedrock::console_url(self),
             Service::EcsClusters => crate::ecs::console_url(self),
@@ -4234,6 +4241,7 @@ impl App {
                     "VPC › Route tables" => Service::VpcRouteTables,
                     "VPC › Internet gateways" => Service::VpcInternetGateways,
                     "VPC › Endpoints" => Service::VpcEndpoints,
+                    "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "VPC › Elastic IPs" => Service::VpcElasticIps,
                     "Bedrock › Foundation models" => Service::BedrockFoundationModels,
                     "ECS › Clusters" => Service::EcsClusters,
@@ -5206,6 +5214,7 @@ impl ServicePickerState {
                 "Step Functions › State machines",
                 "SNS › Topics",
                 "SQS › Queues",
+                "Systems Manager › Parameter Store",
                 "VPC › VPCs",
                 "VPC › Subnets",
                 "VPC › Route tables",
@@ -5249,6 +5258,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcRouteTables" => Some(Service::VpcRouteTables),
         "VpcInternetGateways" => Some(Service::VpcInternetGateways),
         "VpcEndpoints" => Some(Service::VpcEndpoints),
+        "SsmParameters" => Some(Service::SsmParameters),
         "VpcElasticIps" => Some(Service::VpcElasticIps),
         "BedrockFoundationModels" => Some(Service::BedrockFoundationModels),
         "EcsClusters" => Some(Service::EcsClusters),

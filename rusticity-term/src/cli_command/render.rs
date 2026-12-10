@@ -183,6 +183,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager list-secrets",
     "secretsmanager describe-secret",
     "secretsmanager list-secret-version-ids",
+    "ssm describe-parameters",
     "acm list-certificates",
     "events list-event-buses",
     "events list-rules",

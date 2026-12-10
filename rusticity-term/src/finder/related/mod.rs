@@ -49,6 +49,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
         | Service::BedrockFoundationModels
+        | Service::SsmParameters
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(

@@ -46,6 +46,7 @@ pub mod sns;
 pub mod sort;
 pub(crate) mod spec_table;
 pub mod sqs;
+pub mod ssm;
 pub mod stepfunctions;
 pub mod tab_runtime;
 pub mod table;

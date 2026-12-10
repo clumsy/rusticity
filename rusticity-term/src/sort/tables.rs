@@ -426,6 +426,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcRouteTables => spec_dyn(crate::vpc::route_tables::table(app)),
         Service::VpcInternetGateways => spec_dyn(&app.internet_gateways_state.list),
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
+        Service::SsmParameters => spec_dyn(&app.ssm_state.list),
         Service::VpcElasticIps => spec_dyn(crate::vpc::elastic_ips::table(app)),
         Service::BedrockFoundationModels => spec_dyn(crate::bedrock::table(app)?),
         Service::EcsClusters => spec_dyn(crate::ecs::table(app)),
@@ -634,6 +635,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcRouteTables
         | Service::VpcInternetGateways
         | Service::VpcEndpoints
+        | Service::SsmParameters
         | Service::VpcElasticIps
         | Service::BedrockFoundationModels
         | Service::EcsClusters
@@ -651,6 +653,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
                 Service::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
+                Service::SsmParameters => Some(&mut app.ssm_state.list),
                 Service::VpcElasticIps => Some(crate::vpc::elastic_ips::table_mut(app)),
                 Service::BedrockFoundationModels => crate::bedrock::table_mut(app),
                 Service::EcsClusters => Some(crate::ecs::table_mut(app)),

@@ -176,6 +176,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::VpcRouteTables => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#RouteTables:"),
         Service::VpcInternetGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#igws:"),
         Service::VpcEndpoints => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Endpoints:"),
+        Service::SsmParameters => format!("https://{region}.console.aws.amazon.com/systems-manager/parameters?region={region}"),
         Service::VpcElasticIps => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Addresses:"),
         Service::BedrockFoundationModels => format!("https://{region}.console.aws.amazon.com/bedrock/home?region={region}#/model-catalog"),
         Service::EcsClusters => format!("https://{region}.console.aws.amazon.com/ecs/v2/clusters?region={region}"),
@@ -243,6 +244,7 @@ impl App {
                 self.internet_gateways_state.list.rows.selected = selected
             }
             Service::VpcEndpoints => self.vpc_endpoints_state.list.rows.selected = selected,
+            Service::SsmParameters => self.ssm_state.list.rows.selected = selected,
             Service::VpcElasticIps => self.elastic_ips_state.list.rows.selected = selected,
             Service::BedrockFoundationModels => self.bedrock_state.list.rows.selected = selected,
             Service::EcsClusters => self.ecs_state.list.rows.selected = selected,
@@ -605,6 +607,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
+        Service::SsmParameters,
         Service::VpcElasticIps,
         Service::BedrockFoundationModels,
         Service::EcsClusters,
@@ -707,6 +710,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
+        Service::SsmParameters,
         Service::VpcElasticIps,
         Service::BedrockFoundationModels,
         Service::EcsClusters,

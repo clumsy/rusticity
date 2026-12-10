@@ -355,6 +355,10 @@ impl AwsConfig {
         aws_sdk_sns::Client::new(&self.sdk_config)
     }
 
+    pub fn ssm_client(&self) -> aws_sdk_ssm::Client {
+        aws_sdk_ssm::Client::new(&self.sdk_config)
+    }
+
     pub fn secretsmanager_client(&self) -> aws_sdk_secretsmanager::Client {
         aws_sdk_secretsmanager::Client::new(&self.sdk_config)
     }

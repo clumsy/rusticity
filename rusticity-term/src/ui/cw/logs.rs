@@ -21,6 +21,8 @@ pub struct CloudWatchLogGroupsState {
     /// Chosen in Preferences; see `crate::sort::Choice`.
     pub sort: crate::sort::Choice,
     pub log_groups: crate::table::TableState<LogGroup>,
+    /// The tab-owned list read; an entered group keeps its inline loaders.
+    pub(crate) inventory: crate::inventory_read::OwnedInventory<LogGroup>,
     pub log_streams: Vec<LogStream>,
     pub log_events: Vec<LogEvent>,
     pub tags: crate::table::TableState<(String, String)>,
@@ -58,6 +60,11 @@ impl CloudWatchLogGroupsState {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// The status of the list read.
+    pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
+        self.inventory.status(&self.log_groups)
+    }
 }
 
 impl Default for CloudWatchLogGroupsState {
@@ -65,6 +72,7 @@ impl Default for CloudWatchLogGroupsState {
         Self {
             sort: Default::default(),
             log_groups: crate::table::TableState::new(),
+            inventory: Default::default(),
             log_streams: Vec::new(),
             log_events: Vec::new(),
             tags: crate::table::TableState::new(),
@@ -367,7 +375,18 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
         is_active: app.mode != Mode::FilterInput,
     };
 
-    render_table(frame, config);
+    // The list read owns the rows, as in every other list.
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        app.log_groups_state.load_status(),
+        "Log groups",
+        crate::cw::log_group_inventory::error(app),
+        crate::ui::loading::EmptyState {
+            no_items: "No log groups in this Region.",
+            has_unfiltered_items: !app.log_groups_state.log_groups.items.is_empty(),
+        },
+    );
 }
 
 /// `STANDARD` -> `Standard`, `INFREQUENT_ACCESS` -> `Infrequent access`.

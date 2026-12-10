@@ -210,7 +210,8 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // not by the generic CloudWatch refresh/reconnect path.
                         let items_view = app.current_service == Service::DynamoDbTables
                             && is_items_tab(&app);
-                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcEndpoints | Service::VpcElasticIps | Service::BedrockFoundationModels | Service::EcsClusters | Service::EksClusters | Service::Route53HostedZones | Service::ConfigTimeline | Service::VpcNatGateways | Service::VpcNetworkAcls | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis | Service::IamUsers | Service::IamRoles | Service::IamUserGroups);
+                        let inventory_view = app.service_selected && matches!(app.current_service, Service::RdsInstances | Service::VpcVpcs | Service::SnsTopics | Service::SecretsManagerSecrets | Service::StepFunctionsStateMachines | Service::AcmCertificates | Service::EventBridgeEventBuses | Service::Ec2LoadBalancers | Service::Ec2TargetGroups | Service::VpcSubnets | Service::VpcSecurityGroups | Service::VpcRouteTables | Service::VpcInternetGateways | Service::VpcEndpoints | Service::VpcElasticIps | Service::BedrockFoundationModels | Service::EcsClusters | Service::EksClusters | Service::Route53HostedZones | Service::ConfigTimeline | Service::VpcNatGateways | Service::VpcNetworkAcls | Service::ResourceExplorerResources | Service::Ec2Instances | Service::SqsQueues | Service::LambdaFunctions | Service::LambdaApplications | Service::DynamoDbTables | Service::CloudWatchAlarms | Service::CloudTrailEvents | Service::ApiGatewayApis | Service::IamUsers | Service::IamRoles | Service::IamUserGroups)
+                            || (app.service_selected && app.current_service == Service::CloudWatchLogGroups && app.view_mode == ViewMode::List);
                         // This loader only refreshes CloudWatch Logs views. Every other
                         // service refreshes through its own handler; running this for
                         // them reloaded log groups (KMS Ctrl+R did that).
@@ -224,8 +225,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         let is_profile_refresh = should_refresh && app.mode == rusticity_term::keymap::Mode::ProfilePicker;
                         let prev_loading = app.log_groups_state.loading;
                         let prev_view_mode = app.view_mode;
-                        let mut prev_service_selected = app.service_selected;
-                        let prev_service = app.current_service;
                         // Save tabs before handle_action — region change clears them
                         let prev_tabs = app.tabs.clone();
                         let prev_current_tab = app.current_tab;
@@ -236,10 +235,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             let request = app.aws.request();
                             app.context_request.get_or_insert(request);
                         }
-                        if std::mem::take(&mut app.context_changed) {
-                            // The current tab moved Region: its legacy loaders below reload it.
-                            prev_service_selected = false;
-                        }
                         // A profile, offline Region or session pick connects off-screen
                         // and swaps the whole context; a failure leaves everything as is.
                         if let Some(request) = app.context_request.take() {
@@ -249,8 +244,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             match rusticity_term::aws_context::AwsContext::connect_bounded(request).await {
                                 Ok(aws) => {
                                     app.replace_context(aws);
-                                    // Every legacy loader below reloads the open service.
-                                    prev_service_selected = false;
                                 }
                                 Err(e) => {
                                     app.pending_profile = None;
@@ -262,7 +255,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             app.log_groups_state.loading = false;
                             app.log_groups_state.loading_message.clear();
                         }
-                        let opened_new_tab = rusticity_term::tab_runtime::opened_new_tab(&app, &prev_tabs);
                         if rusticity_term::tab_runtime::restored_existing_tab(&app, &prev_tabs, prev_current_tab) {
                             terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                             continue;
@@ -280,17 +272,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             app.log_groups_state.loading_message.clear();
                         }
 
-                        // Load log groups when service is switched to and empty
-                        if app.service_selected && app.current_service == Service::CloudWatchLogGroups
-                            && (!prev_service_selected || opened_new_tab || prev_service != Service::CloudWatchLogGroups)
-                            && app.log_groups_state.log_groups.items.is_empty() {
-                            app.log_groups_state.loading = true;
-                            app.log_groups_state.loading_message = "Loading log groups...".to_string();
-                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                            let _ = app.load_log_groups().await;
-                            app.log_groups_state.loading = false;
-                            app.log_groups_state.loading_message.clear();
-                        }
+                        // The log groups list reads in the background (tab runtime).
 
                         // S3 buckets load as a tab-owned background read
                         // (tab_runtime); the legacy inline sync pass below still
@@ -553,6 +535,12 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
 
                         if should_refresh {
                             match app.view_mode {
+                                // The log groups list reads in the background
+                                // (tab runtime); Insights reads the groups its
+                                // search offers here.
+                                ViewMode::List if app.current_service == Service::CloudWatchLogGroups => {
+                                    app.log_groups_state.loading = false;
+                                },
                                 ViewMode::List => {
                                     app.log_groups_state.loading_message = "Refreshing log groups...".to_string();
                                     terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
@@ -606,13 +594,6 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                                 app.log_groups_state.loading_message = "Loading log events...".to_string();
                                 terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                                 let _ = app.load_log_events().await;
-                                app.log_groups_state.loading = false;
-                                app.log_groups_state.loading_message.clear();
-                            } else if app.view_mode == ViewMode::List && app.log_groups_state.log_groups.items.is_empty() {
-                                app.log_groups_state.loading = true;
-                                app.log_groups_state.loading_message = "Loading log groups...".to_string();
-                                terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
-                                let _ = app.load_log_groups().await;
                                 app.log_groups_state.loading = false;
                                 app.log_groups_state.loading_message.clear();
                             }

@@ -408,3 +408,34 @@ inventory_contract!(
     empty: "No user groups in this account.",
     detail_refresh: true,
 );
+
+fn log_group(name: &str) -> rusticity_core::LogGroup {
+    rusticity_core::LogGroup {
+        name: name.into(),
+        creation_time: None,
+        stored_bytes: None,
+        retention_days: None,
+        log_class: None,
+        arn: None,
+        log_group_arn: None,
+        deletion_protection_enabled: None,
+        kms_key_id: None,
+        metric_filter_count: None,
+    }
+}
+
+inventory_contract!(
+    log_groups,
+    service: Service::CloudWatchLogGroups,
+    state: log_groups_state,
+    table: log_groups,
+    inventory: inventory,
+    mark_loaded: crate::cw::log_group_inventory::mark_loaded,
+    row_type: rusticity_core::LogGroup,
+    row: log_group,
+    enter: |app: &mut App| app.view_mode = crate::app::ViewMode::Detail,
+    entered: |app: &App| app.view_mode == crate::app::ViewMode::Detail,
+    loading_label: "Loading log groups",
+    empty: "No log groups in this Region.",
+    detail_refresh: false,
+);

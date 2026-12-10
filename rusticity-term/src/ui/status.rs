@@ -186,6 +186,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "metrics"
         }
         Service::CloudWatchAlarms => "CloudWatch alarms",
+        Service::CloudWatchLogGroups => "log groups",
         Service::ApiGatewayApis if app.apig_state.current_api.is_some() => {
             crate::apig::detail::label(&app.apig_state)
         }

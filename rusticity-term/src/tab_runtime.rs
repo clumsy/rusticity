@@ -715,7 +715,6 @@ pub(crate) fn open_next_tab_in(app: &mut App, aws: AwsContext) {
 /// tab starts over; every other tab keeps its context and rows.
 pub fn set_current_context(app: &mut App, aws: AwsContext) {
     app.aws = aws;
-    app.context_changed = true;
     sync_active(app);
 }
 
@@ -758,6 +757,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::EfsFileSystems => crate::efs::inventory::request(app),
         Service::FsxFileSystems => crate::fsx::inventory::request(app),
         Service::CloudFormationStacks => crate::cfn::inventory::request(app),
+        Service::CloudWatchLogGroups => crate::cw::log_group_inventory::request(app),
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::request(app),
         Service::CloudTrailEvents => crate::cloudtrail::inventory::request(app),
         Service::ApiGatewayApis => crate::apig::inventory::request(app),
@@ -884,6 +884,7 @@ fn is_managed(service: Service) -> bool {
             | Service::EfsFileSystems
             | Service::FsxFileSystems
             | Service::CloudFormationStacks
+            | Service::CloudWatchLogGroups
             | Service::CloudWatchAlarms
             | Service::CloudTrailEvents
             | Service::ApiGatewayApis
@@ -957,6 +958,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::EfsFileSystems => app.efs_state.load_status(),
         Service::FsxFileSystems => app.fsx_state.load_status(),
         Service::CloudFormationStacks => app.cfn_state.load_status(),
+        Service::CloudWatchLogGroups => app.log_groups_state.load_status(),
         Service::CloudWatchAlarms => app.alarms_state.load_status(),
         Service::ApiGatewayApis => app.apig_state.load_status(),
         Service::CloudTrailEvents => {
@@ -1008,6 +1010,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::EfsFileSystems(s, _) => s.load_status(),
         Snapshot::FsxFileSystems(s, _) => s.load_status(),
         Snapshot::CloudFormationStacks(s, _) => s.load_status(),
+        Snapshot::CloudWatchLogGroups(s, _) => s.load_status(),
         Snapshot::CloudWatchAlarms(s, _) => s.load_status(),
         Snapshot::ApiGatewayApis(s, _) => s.load_status(),
         Snapshot::CloudTrailEvents(s, _) => s.inventory.status(&s.table),
@@ -1074,6 +1077,7 @@ pub fn handle_action(app: &mut App, action: &crate::keymap::Action) -> bool {
                 || crate::fsx::inventory::handle_action(app, action)
         }
         Service::CloudFormationStacks => crate::cfn::inventory::handle_action(app, action),
+        Service::CloudWatchLogGroups => crate::cw::log_group_inventory::handle_action(app, action),
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::handle_action(app, action),
         Service::CloudTrailEvents => crate::cloudtrail::inventory::handle_action(app, action),
         Service::ApiGatewayApis => {
@@ -1277,6 +1281,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
             crate::fsx::backups::poll(app).await || inventory
         }
         Service::CloudFormationStacks => crate::cfn::inventory::poll(app).await,
+        Service::CloudWatchLogGroups => crate::cw::log_group_inventory::poll(app).await,
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::poll(app).await,
         Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,
         Service::ApiGatewayApis => crate::apig::inventory::poll(app).await,

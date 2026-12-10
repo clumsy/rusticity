@@ -408,7 +408,6 @@ async fn a_context_change_resets_only_its_own_tab() {
     let west = app.aws.in_region("eu-west-1");
     set_current_context(&mut app, west);
     assert_eq!(app.tabs[app.current_tab].id, b);
-    assert!(app.context_changed);
     assert!(matches!(status_for(&app, b), ReadStatus::Loading { .. }));
     assert!(status_for(&app, a).is_ready());
     assert_eq!(context_of(&app, a).config.region, "us-east-1");

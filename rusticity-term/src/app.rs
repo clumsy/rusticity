@@ -129,9 +129,6 @@ pub struct App {
     pub context_request: Option<crate::aws_context::ContextRequest>,
     /// A profile picked without a Region, waiting for the Region picker.
     pub pending_profile: Option<String>,
-    /// The current tab moved to another context in place; the event loop
-    /// reloads its legacy (not tab-owned) views.
-    pub context_changed: bool,
     pub current_service: Service,
     pub tabs: Vec<Tab>,
     pub current_tab: usize,
@@ -687,7 +684,6 @@ impl App {
             aws,
             context_request: None,
             pending_profile: None,
-            context_changed: false,
             running: true,
             mode: Mode::ServicePicker,
             current_service: Service::CloudWatchLogGroups,
@@ -4486,6 +4482,8 @@ impl App {
         }
     }
 
+    /// In-line read for the Logs Insights log group search; the log groups
+    /// list reads in `crate::cw::log_group_inventory`.
     pub async fn load_log_groups(&mut self) -> anyhow::Result<()> {
         self.log_groups_state.log_groups.items =
             self.aws.cloudwatch_client.list_log_groups().await?.into();
@@ -7990,7 +7988,6 @@ impl App {
             });
         } else if !first.is_empty() && first != self.aws.config.region {
             self.aws = self.aws.in_region(&first);
-            self.context_changed = true;
         }
         // The other tabs: the same sign-in in each saved Region. A connect
         // above keeps these Regions.
@@ -9203,7 +9200,6 @@ mod region_latency_tests {
         pick_region(&mut app, "eu-west-1");
         assert_eq!(app.mode, Mode::Normal);
         assert!(app.context_request.is_none(), "same sign-in, no connect");
-        assert!(app.context_changed, "the event loop reloads this tab");
         assert_eq!(app.aws.config.region, "eu-west-1");
         assert_eq!(app.aws.config.account_id, "111111111111");
         assert!(matches!(

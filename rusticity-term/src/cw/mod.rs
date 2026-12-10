@@ -2,6 +2,7 @@ pub mod actions;
 pub mod alarm_inventory;
 pub mod alarms;
 pub mod insights;
+pub mod log_group_inventory;
 pub mod logs;
 pub mod tag;
 

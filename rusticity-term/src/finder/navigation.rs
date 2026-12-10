@@ -248,6 +248,7 @@ fn open_log_group(
     state.exact_match = true;
     start_resource_view(app, ResourceKind::LogGroup, target);
     app.log_groups_state = state;
+    crate::cw::log_group_inventory::mark_loaded(app);
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(())
 }

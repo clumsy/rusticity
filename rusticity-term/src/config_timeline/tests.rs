@@ -390,6 +390,7 @@ fn a_kind_config_does_not_record_has_no_timeline_key() {
         metric_filter_count: None,
     }]
     .into();
+    crate::cw::log_group_inventory::mark_loaded(&mut app);
     assert!(crate::cloudtrail::history::available(&app), "Ctrl+T works");
     assert!(!available(&app));
     let text = screen(&app);

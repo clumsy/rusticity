@@ -780,3 +780,92 @@ async fn ctrl_l_reads_what_the_load_balancer_uses() {
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }
+
+/// The target groups list read finishes with `rows`, as the poll takes it.
+async fn target_groups_in(app: &mut App, rows: Vec<TargetGroup>) {
+    let scope = ReadScope::from_app(app, "elb:target-groups");
+    let state = &mut app.target_groups_state;
+    let what = "Target groups read failed";
+    let start = || async move { Ok(rows) };
+    assert!(
+        state
+            .inventory
+            .drive(&mut state.list.rows, &scope, what, start)
+            .await
+    );
+    tokio::task::yield_now().await;
+    let pending = std::future::pending;
+    state
+        .inventory
+        .drive(&mut state.list.rows, &scope, what, pending)
+        .await;
+    assert!(state.inventory.status().is_ready());
+}
+
+#[tokio::test]
+async fn a_target_group_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(IP_TG).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str(), target.name.as_str()),
+        (ResourceKind::TargetGroup, IP_TG, "ip-tg")
+    );
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::Ec2TargetGroups);
+    let rows = vec![tg("web-tg", TG, "instance"), tg("ip-tg", IP_TG, "ip")];
+    target_groups_in(&mut app, rows).await;
+    target_groups::open_pending(&mut app);
+    let view = app.target_groups_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.arn, IP_TG);
+    let rows = app.target_groups_state.list.rows.items.len();
+    assert_eq!(rows, 1, "only its row");
+    assert_eq!(app.breadcrumbs(), "EC2 > Target groups > ip-tg");
+}
+
+#[tokio::test]
+async fn a_target_group_that_is_gone_fails_the_list_and_says_so() {
+    let target = Resource::from_arn(IP_TG).unwrap();
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    target_groups_in(&mut app, vec![tg("web-tg", TG, "instance")]).await;
+    target_groups::open_pending(&mut app);
+    assert!(app.target_groups_state.view.is_none());
+    let status = app.target_groups_state.load_status();
+    assert_eq!(status, ReadStatus::Failed);
+    let text = screen(&app);
+    let gone = text.contains("Resource not found or not accessible");
+    assert!(gone, "{text}");
+}
+
+#[tokio::test]
+async fn target_groups_are_bookmarkable_targets_of_event_history_and_config() {
+    // Boxed: the app is large, and a test future holding two overflows the
+    // stack.
+    let list = Box::new(app(Service::Ec2TargetGroups));
+    let page = Box::new(Box::pin(entered_tg()).await);
+    for app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        let found = (
+            selected.kind,
+            selected.id.as_str(),
+            selected.name.as_str(),
+            selected.region.as_str(),
+        );
+        let expected = (ResourceKind::TargetGroup, TG, "web-tg", "us-east-2");
+        assert_eq!(found, expected, "the entered page, else the selected row");
+        assert!(crate::bookmarks::available(&app));
+        let (label, names, region) = crate::cloudtrail::history::target(&app).unwrap();
+        assert_eq!(label, "Target group web-tg");
+        assert_eq!(names, [TG], "ELB calls take the ARN");
+        assert_eq!(region, "us-east-2");
+        let recorded = crate::config_timeline::available(&app);
+        assert!(recorded, "Config records them");
+    }
+}

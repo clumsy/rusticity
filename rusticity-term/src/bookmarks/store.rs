@@ -222,7 +222,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::EcsCluster => "ecs",
         ResourceKind::Parameter => "ssm",
         ResourceKind::Certificate => "acm",
-        ResourceKind::LoadBalancer => "elasticloadbalancing",
+        ResourceKind::LoadBalancer | ResourceKind::TargetGroup => "elasticloadbalancing",
         ResourceKind::Distribution => "cloudfront",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
@@ -269,6 +269,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::Certificate => "acm_certificate",
         ResourceKind::LoadBalancer => "load_balancer",
         ResourceKind::Distribution => "cloudfront_distribution",
+        ResourceKind::TargetGroup => "target_group",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -314,6 +315,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "acm_certificate" => ResourceKind::Certificate,
         "load_balancer" => ResourceKind::LoadBalancer,
         "cloudfront_distribution" => ResourceKind::Distribution,
+        "target_group" => ResourceKind::TargetGroup,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -876,6 +878,12 @@ mod tests {
                 "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1",
                 "us-east-2",
             ),
+            ResourceKind::TargetGroup => (
+                "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/1",
+                "web-tg",
+                "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/1",
+                "us-east-2",
+            ),
             // Global: no Region in the ARN.
             ResourceKind::Distribution => (
                 "E1WEB",
@@ -925,8 +933,8 @@ mod tests {
             .collect();
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
-        // load balancers and CloudFront distributions.
-        assert_eq!(all.len(), 35);
+        // load balancers, CloudFront distributions and target groups.
+        assert_eq!(all.len(), 36);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

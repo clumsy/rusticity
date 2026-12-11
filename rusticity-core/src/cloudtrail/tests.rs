@@ -344,6 +344,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // Elastic Load Balancing calls take the target group ARN only.
+        (
+            resource(
+                TargetGroup,
+                "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/1",
+                "web-tg",
+                "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/1",
+                "us-east-2",
+            ),
+            vec!["arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/1"],
+        ),
         // Elastic Load Balancing calls take the load balancer ARN only.
         (
             resource(

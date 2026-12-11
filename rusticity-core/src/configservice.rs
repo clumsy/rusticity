@@ -66,6 +66,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         Certificate => &["AWS::ACM::Certificate"],
         LoadBalancer => &["AWS::ElasticLoadBalancingV2::LoadBalancer"],
         Distribution => &["AWS::CloudFront::Distribution"],
+        TargetGroup => &["AWS::ElasticLoadBalancingV2::TargetGroup"],
         // Not among the resource types AWS Config records.
         LogGroup | Fsx | Parameter | Reference => &[],
     }

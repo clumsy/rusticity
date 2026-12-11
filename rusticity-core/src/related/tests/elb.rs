@@ -105,12 +105,9 @@ async fn a_load_balancer_names_its_network_certificates_and_target_groups() {
             (ResourceKind::SecurityGroup, "sg-0web"),
             (ResourceKind::Certificate, "default"),
             (ResourceKind::Certificate, "sni"),
-            // No view for these: they show as references.
+            // No view for it: it shows as a reference.
             (ResourceKind::Reference, "server-certificate/legacy"),
-            (
-                ResourceKind::Reference,
-                "targetgroup/web-tg/73e2d6bc24d8a067"
-            ),
+            (ResourceKind::TargetGroup, TG),
         ],
         "each once, in that order"
     );

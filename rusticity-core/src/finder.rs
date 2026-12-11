@@ -59,6 +59,8 @@ pub enum ResourceKind {
     LoadBalancer,
     /// A CloudFront distribution: global, its ARN names no Region.
     Distribution,
+    /// An Elastic Load Balancing (ELBv2) target group.
+    TargetGroup,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -93,7 +95,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 15] = [
+    pub const LINKED: [Self; 16] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -109,6 +111,7 @@ impl ResourceKind {
         Self::Certificate,
         Self::LoadBalancer,
         Self::Distribution,
+        Self::TargetGroup,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -149,7 +152,7 @@ impl ResourceKind {
             Self::HostedZone => "route53",
             Self::Parameter => "ssm",
             Self::Certificate => "acm",
-            Self::LoadBalancer => "elb",
+            Self::LoadBalancer | Self::TargetGroup => "elb",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -190,6 +193,7 @@ impl ResourceKind {
             Self::Certificate => "Certificate",
             Self::LoadBalancer => "Load balancer",
             Self::Distribution => "Distribution",
+            Self::TargetGroup => "Target group",
             Self::Reference => "Reference",
         }
     }
@@ -235,6 +239,7 @@ impl ResourceKind {
                 "elasticloadbalancing:loadbalancer/app,elasticloadbalancing:loadbalancer/net,elasticloadbalancing:loadbalancer/gwy"
             }
             Self::Distribution => "cloudfront:distribution",
+            Self::TargetGroup => "elasticloadbalancing:targetgroup",
             Self::Reference => "",
         }
     }
@@ -327,6 +332,8 @@ impl Resource {
             }
             // `loadbalancer/app/<name>/<id>`: the name is the third segment.
             ResourceKind::LoadBalancer => tail.split('/').nth(2)?,
+            // `targetgroup/<name>/<id>`: the name is the second.
+            ResourceKind::TargetGroup => tail.split('/').nth(1)?,
             _ => tail.split_once('/')?.1,
         };
         if id.is_empty() {
@@ -340,10 +347,14 @@ impl Resource {
         // same-named secrets); the stripped tail is only the display name. A
         // state machine's id is likewise its full ARN so the row opens exactly
         // the machine the index returned.
-        // A load balancer's too: the ELB API and its page go by the ARN.
+        // A load balancer's and a target group's too: the ELB API and their
+        // pages go by the ARN.
         let row_id = if matches!(
             kind,
-            ResourceKind::Secret | ResourceKind::StateMachine | ResourceKind::LoadBalancer
+            ResourceKind::Secret
+                | ResourceKind::StateMachine
+                | ResourceKind::LoadBalancer
+                | ResourceKind::TargetGroup
         ) {
             arn
         } else {

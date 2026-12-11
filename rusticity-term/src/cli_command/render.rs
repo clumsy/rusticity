@@ -478,6 +478,16 @@ fn resource_command(
             )
         }
         // The ID is the ARN, which the ELB API takes.
+        TargetGroup => {
+            if Resource::from_arn(id).is_none_or(|r| r.kind != TargetGroup) {
+                return Err("A full target group ARN is required".into());
+            }
+            (
+                "elbv2 describe-target-groups",
+                json!({"TargetGroupArns":[id]}),
+            )
+        }
+        // The ID is the ARN, which the ELB API takes.
         LoadBalancer => {
             if Resource::from_arn(id).is_none_or(|r| r.kind != LoadBalancer) {
                 return Err("A full load balancer ARN is required".into());

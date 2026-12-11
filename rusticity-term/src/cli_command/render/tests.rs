@@ -49,6 +49,23 @@ fn input(command: &str) -> Value {
 }
 
 #[test]
+fn a_target_group_reads_by_its_arn_and_needs_one() {
+    let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web-tg/1";
+    let mut tg = resource(ResourceKind::TargetGroup);
+    tg.id = arn.into();
+    tg.arn = arn.into();
+    let line = command(&Target::Resource(tg.clone()), context()).unwrap();
+    let operation = "aws elbv2 describe-target-groups ";
+    assert!(line.starts_with(operation), "{line}");
+    assert_eq!(input(&line), json!({"TargetGroupArns":[arn]}));
+    let region = words(&line).contains(&"--region=us-east-1".into());
+    assert!(region, "{line}");
+    tg.id = "web-tg".into();
+    let error = command(&Target::Resource(tg), context()).unwrap_err();
+    assert!(error.contains("target group ARN"), "{error}");
+}
+
+#[test]
 fn a_load_balancer_reads_by_its_arn_and_needs_one() {
     let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1";
     let mut lb = resource(ResourceKind::LoadBalancer);

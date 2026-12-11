@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::Ec2TargetGroups
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -110,6 +109,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::EksCluster,
             page::selected::<crate::eks::Tables>(app),
             |c| (&c.name, &c.name, &c.arn),
+            region,
+        ),
+        // The entered target group, else the selected row; its ID is the ARN.
+        Service::Ec2TargetGroups => vpc_row(
+            ResourceKind::TargetGroup,
+            crate::elb::target_groups::selected(app),
+            |t| (&t.arn, &t.name, &t.arn),
             region,
         ),
         // The entered load balancer, else the selected row; its ID is the ARN.

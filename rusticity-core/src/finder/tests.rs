@@ -351,11 +351,10 @@ fn finder_load_balancer_arns_open_by_arn_with_their_name() {
         .unwrap();
         assert_eq!(indexed, lb, "a Resource Explorer row opens the same");
     }
-    // A Classic Load Balancer, a listener and a target group have no view.
+    // A Classic Load Balancer and a listener have no view.
     for arn in [
         "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/classic-web",
         "arn:aws:elasticloadbalancing:us-east-2:123456789012:listener/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2",
-        "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web/73e2d6bc24d8a067",
     ] {
         assert_eq!(
             Resource::from_arn(arn).unwrap().kind,
@@ -364,6 +363,28 @@ fn finder_load_balancer_arns_open_by_arn_with_their_name() {
         );
     }
     assert!(!ResourceKind::ALL.contains(&ResourceKind::LoadBalancer));
+}
+
+#[test]
+fn finder_target_group_arns_open_by_arn_with_their_name() {
+    let arn =
+        "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/73e2d6bc24d8a067";
+    let tg = Resource::from_arn(arn).unwrap();
+    assert_eq!(tg.kind, ResourceKind::TargetGroup);
+    assert_eq!(
+        (
+            tg.id.as_str(),
+            tg.name.as_str(),
+            tg.arn.as_str(),
+            tg.region.as_str()
+        ),
+        (arn, "web-tg", arn, "us-east-2"),
+        "the ARN is the ID: the ELB API and its page go by it"
+    );
+    let indexed =
+        Resource::from_index("elasticloadbalancing:targetgroup", arn, "us-east-2").unwrap();
+    assert_eq!(indexed, tg, "a Resource Explorer row opens the same");
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::TargetGroup));
 }
 
 #[test]

@@ -12,6 +12,11 @@ pub struct State {
     pub log_group_search: String,
     pub selected_log_groups: Vec<String>,
     pub log_group_matches: Vec<String>,
+    /// The read of the groups the search offers, see
+    /// `crate::cw::log_group_search`.
+    pub(crate) group_read: crate::async_read::AsyncRead<Vec<String>>,
+    /// Why that read failed, until the search text changes.
+    pub(crate) group_error: Option<String>,
     pub show_dropdown: bool,
     pub dropdown_selected: usize,
     pub insights_start_time: Option<i64>,
@@ -38,6 +43,8 @@ impl Default for State {
             log_group_search: String::new(),
             selected_log_groups: Vec::new(),
             log_group_matches: Vec::new(),
+            group_read: Default::default(),
+            group_error: None,
             show_dropdown: false,
             dropdown_selected: 0,
             insights_start_time: None,
@@ -241,10 +248,23 @@ fn render_input_pane(frame: &mut Frame, app: &App, area: Rect, query_height: u16
         Style::default()
     };
 
-    let search_block = Block::default()
+    let mut search_block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(search_style);
+    // The read of the groups the search offers, while it runs or once it failed.
+    let insights = &app.insights_state.insights;
+    if let Some(error) = &insights.group_error {
+        search_block = search_block.title(
+            Line::styled(
+                format!(" Log groups read failed: {error} "),
+                Style::default().fg(Color::Red),
+            )
+            .right_aligned(),
+        );
+    } else if insights.group_read.is_busy() {
+        search_block = search_block.title(Line::raw(" Reading log groups… ").right_aligned());
+    }
 
     let search_text = if !app.insights_state.insights.show_dropdown
         && !app.insights_state.insights.selected_log_groups.is_empty()

@@ -1461,30 +1461,7 @@ impl App {
                         }
                         InsightsFocus::LogGroupSearch => {
                             self.insights_state.insights.log_group_search.push(c);
-                            // Update matches
-                            if !self.insights_state.insights.log_group_search.is_empty() {
-                                self.insights_state.insights.log_group_matches = self
-                                    .log_groups_state
-                                    .log_groups
-                                    .items
-                                    .iter()
-                                    .filter(|g| {
-                                        g.name.to_lowercase().contains(
-                                            &self
-                                                .insights_state
-                                                .insights
-                                                .log_group_search
-                                                .to_lowercase(),
-                                        )
-                                    })
-                                    .take(50)
-                                    .map(|g| g.name.clone())
-                                    .collect();
-                                self.insights_state.insights.show_dropdown = true;
-                            } else {
-                                self.insights_state.insights.log_group_matches.clear();
-                                self.insights_state.insights.show_dropdown = false;
-                            }
+                            crate::cw::log_group_search::search_changed(self);
                         }
                         _ => {}
                     }
@@ -1647,30 +1624,7 @@ impl App {
                         }
                         InsightsFocus::LogGroupSearch => {
                             self.insights_state.insights.log_group_search.pop();
-                            // Update matches
-                            if !self.insights_state.insights.log_group_search.is_empty() {
-                                self.insights_state.insights.log_group_matches = self
-                                    .log_groups_state
-                                    .log_groups
-                                    .items
-                                    .iter()
-                                    .filter(|g| {
-                                        g.name.to_lowercase().contains(
-                                            &self
-                                                .insights_state
-                                                .insights
-                                                .log_group_search
-                                                .to_lowercase(),
-                                        )
-                                    })
-                                    .take(50)
-                                    .map(|g| g.name.clone())
-                                    .collect();
-                                self.insights_state.insights.show_dropdown = true;
-                            } else {
-                                self.insights_state.insights.log_group_matches.clear();
-                                self.insights_state.insights.show_dropdown = false;
-                            }
+                            crate::cw::log_group_search::search_changed(self);
                         }
                         _ => {}
                     }
@@ -4364,6 +4318,8 @@ impl App {
                                 .take(50)
                                 .map(|g| g.name.clone())
                                 .collect();
+                            // And the first groups of the account.
+                            crate::cw::log_group_search::opened(self);
                         }
                         self.insights_state.insights.dropdown_selected = 0;
                     }

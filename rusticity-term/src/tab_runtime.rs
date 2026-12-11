@@ -843,7 +843,7 @@ pub fn restored_existing_tab(
 }
 
 pub fn has_background_work(app: &App) -> bool {
-    if app.cli_output.busy() {
+    if app.cli_output.busy() || crate::cw::log_group_search::busy(app) {
         return true;
     }
     // Visible managed tab.
@@ -1197,8 +1197,10 @@ pub async fn poll(app: &mut App) -> bool {
     app.service_selected = saved_service_selected;
     app.mode = saved_mode;
 
-    // (5) CLI output, once, in the original visible context.
+    // (5) CLI output, once, in the original visible context, and the log
+    // groups a visible Insights search offers.
     changed |= crate::cli_output::poll(app).await;
+    changed |= crate::cw::log_group_search::poll(app).await;
 
     // Defensive: CLI poll must not have moved focus.
     app.current_tab = saved_tab;

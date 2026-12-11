@@ -45,15 +45,18 @@ impl CloudWatchClient {
 
     /// One DescribeLogGroups page of up to [`LOG_GROUPS_PAGE`] groups, in
     /// name order, from `token` (the first page with none), and the token of
-    /// the page after it.
+    /// the page after it. A `prefix` keeps the groups whose names start with
+    /// it, in its case; an empty one keeps every group.
     pub async fn list_log_groups_page(
         &self,
+        prefix: &str,
         token: Option<String>,
     ) -> Result<(Vec<LogGroup>, Option<String>)> {
         let resp = self
             .client
             .describe_log_groups()
             .limit(LOG_GROUPS_PAGE)
+            .set_log_group_name_prefix(Some(prefix.to_string()).filter(|p| !p.is_empty()))
             .set_next_token(token)
             .send()
             .await

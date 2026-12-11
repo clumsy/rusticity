@@ -140,8 +140,14 @@ fn log_event_time_range(app: &App) -> Result<(Option<i64>, Option<i64>), String>
 fn logs(app: &App) -> Result<Option<Target>, String> {
     let state = &app.log_groups_state;
     match app.view_mode {
-        // Top inventory: the log-groups list.
-        ViewMode::List => Ok(Some(view("logs describe-log-groups", json!({})))),
+        // Top inventory: the log-groups list, with the prefix it reads with.
+        ViewMode::List if state.name_prefix.is_empty() => {
+            Ok(Some(view("logs describe-log-groups", json!({}))))
+        }
+        ViewMode::List => Ok(Some(view(
+            "logs describe-log-groups",
+            json!({ "logGroupNamePrefix": state.name_prefix }),
+        ))),
         // Entered a group: the Log streams nested table.
         ViewMode::Detail if state.detail_tab == LogsDetailTab::LogStreams => {
             let Some(scope) = log_group_scope(app) else {

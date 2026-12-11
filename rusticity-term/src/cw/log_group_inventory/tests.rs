@@ -281,3 +281,69 @@ async fn a_failed_next_page_shows_its_error_and_no_rows() {
     let text = screen(&app);
     assert!(text.contains("ThrottlingException") && !text.contains("g000"));
 }
+
+fn cli(app: &App) -> String {
+    crate::cli_command::invocation(app).unwrap().display
+}
+
+#[tokio::test]
+async fn enter_in_the_filter_reads_again_with_the_prefix_and_ctrl_r_keeps_it() {
+    let mut app = opened();
+    let tx = start(&mut app);
+    tx.send(Ok(page(0..10, Some("t2")))).unwrap();
+    settle(&mut app).await;
+    // A finder open showed one exact name; a search of its own drops that.
+    app.log_groups_state.exact_match = true;
+
+    app.mode = Mode::FilterInput;
+    app.log_groups_state.input_focus = InputFocus::Filter;
+    app.log_groups_state.log_groups.filter = "/aws/lambda retention:never".into();
+    app.handle_action(Action::ApplyFilter);
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(
+        app.log_groups_state.name_prefix, "/aws/lambda",
+        "only the text outside the terms"
+    );
+    assert!(!app.log_groups_state.exact_match);
+    assert!(app.log_groups_state.log_groups.items.is_empty());
+    assert!(app.log_groups_state.log_groups.next_token.is_none());
+    assert!(matches!(
+        app.log_groups_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    let line = cli(&app);
+    assert!(
+        line.starts_with("aws logs describe-log-groups")
+            && line.contains(r#""logGroupNamePrefix":"/aws/lambda""#),
+        "{line}"
+    );
+
+    app.handle_action(Action::Refresh);
+    assert_eq!(
+        app.log_groups_state.name_prefix, "/aws/lambda",
+        "Ctrl+R keeps it"
+    );
+
+    app.mode = Mode::FilterInput;
+    app.log_groups_state.log_groups.filter.clear();
+    app.handle_action(Action::ApplyFilter);
+    assert!(
+        app.log_groups_state.name_prefix.is_empty(),
+        "every group again"
+    );
+    assert!(!cli(&app).contains("logGroupNamePrefix"));
+}
+
+#[tokio::test]
+async fn enter_on_the_page_control_reads_nothing_again() {
+    let mut app = opened();
+    let tx = start(&mut app);
+    tx.send(Ok(page(0..10, Some("t2")))).unwrap();
+    settle(&mut app).await;
+    app.mode = Mode::FilterInput;
+    app.log_groups_state.input_focus = InputFocus::Pagination;
+    app.log_groups_state.log_groups.filter = "/ecs".into();
+    app.handle_action(Action::ApplyFilter);
+    assert!(app.log_groups_state.name_prefix.is_empty());
+    assert_eq!(app.log_groups_state.log_groups.items.len(), 10);
+}

@@ -1,8 +1,8 @@
 //! The CloudWatch Logs log groups list as a tab-owned background read, one
 //! DescribeLogGroups page of up to 50 groups at a time (see
 //! `crate::inventory_read::PagedInventory`), each bounded by 30s. Moving past
-//! the last group read reads the next page; Ctrl+R reads again from the
-//! first. A read from the first page clears the list the moment it starts,
+//! the last group read reads the next page; Enter in the filter sends its
+//! name prefix, and it or Ctrl+R reads again from the first page. A read from the first page clears the list the moment it starts,
 //! Esc cancels a running read, and a result is accepted only for the tab and
 //! AWS context it was requested for. An entered log group keeps its inline
 //! loaders: its log streams, tags and log events.
@@ -37,6 +37,17 @@ pub fn request(app: &mut App) {
     close_group(app);
     let state = &mut app.log_groups_state;
     state.inventory.request(&mut state.log_groups, scope);
+}
+
+/// Enter in the filter: its text outside `column:value` terms goes to
+/// DescribeLogGroups as the name prefix and the list is read again from the
+/// first page; with no such text, every group is.
+pub(crate) fn apply_prefix(app: &mut App) {
+    let state = &mut app.log_groups_state;
+    state.name_prefix = crate::ui::cw::logs::name_prefix(&state.log_groups.filter);
+    // A search of its own, no longer the one group a finder opened.
+    state.exact_match = false;
+    request(app);
 }
 
 /// Back to the list, with nothing of an entered group left.
@@ -115,9 +126,10 @@ pub async fn poll(app: &mut App) -> bool {
     let changed = queue_more(app);
     let scope = scope(app);
     let config = app.aws.config.clone();
+    let prefix = app.log_groups_state.name_prefix.clone();
     let fetch = move |token: Option<String>| async move {
         let (rows, next) = CloudWatchClient::from_config(config)
-            .list_log_groups_page(token)
+            .list_log_groups_page(&prefix, token)
             .await?;
         Ok(Page { rows, next })
     };

@@ -2637,6 +2637,15 @@ impl App {
                     // The prefix goes to ListQueues: read again from page 1.
                     crate::sqs::inventory::apply_prefix(self);
                     self.mode = Mode::Normal;
+                } else if self.mode == Mode::FilterInput
+                    && self.current_service == Service::CloudWatchLogGroups
+                    && self.view_mode == ViewMode::List
+                    && self.log_groups_state.input_focus == InputFocus::Filter
+                {
+                    // The prefix goes to DescribeLogGroups: read again from page 1.
+                    crate::cw::log_group_inventory::apply_prefix(self);
+                    self.mode = Mode::Normal;
+                    self.log_groups_state.filter_mode = false;
                 } else if self.mode == Mode::InsightsInput {
                     use crate::app::InsightsFocus;
                     if self.insights_state.insights.insights_focus == InsightsFocus::LogGroupSearch

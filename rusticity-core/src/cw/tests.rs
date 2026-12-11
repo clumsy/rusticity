@@ -60,13 +60,13 @@ async fn log_groups_read_one_page_at_a_time_from_its_token() {
             (200, PAGE_1)
         }
     });
-    let (groups, next) = logs.list_log_groups_page(None).await.unwrap();
+    let (groups, next) = logs.list_log_groups_page("", None).await.unwrap();
     let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["/aws/lambda/a", "/aws/lambda/b"]);
     assert_eq!(groups[0].stored_bytes, Some(10));
     assert_eq!(next.as_deref(), Some("t2"));
 
-    let (groups, next) = logs.list_log_groups_page(next).await.unwrap();
+    let (groups, next) = logs.list_log_groups_page("", next).await.unwrap();
     assert_eq!(groups.len(), 1);
     assert_eq!(next, None, "no page after the last");
 
@@ -80,13 +80,41 @@ async fn log_groups_read_one_page_at_a_time_from_its_token() {
     );
     assert!(!seen[0].contains("nextToken"), "{seen:?}");
     assert!(seen[1].contains(r#""nextToken":"t2""#), "{seen:?}");
+    assert!(
+        seen.iter().all(|r| !r.contains("logGroupNamePrefix")),
+        "no prefix, every group: {seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_prefix_goes_to_every_page_it_reads() {
+    let (logs, seen) = client(|body| {
+        if body.contains("t2") {
+            (200, PAGE_2)
+        } else {
+            (200, PAGE_1)
+        }
+    });
+    let (_, next) = logs
+        .list_log_groups_page("/aws/lambda", None)
+        .await
+        .unwrap();
+    logs.list_log_groups_page("/aws/lambda", next)
+        .await
+        .unwrap();
+    let seen = seen.lock().unwrap().clone();
+    assert!(
+        seen.iter()
+            .all(|r| r.contains(r#""logGroupNamePrefix":"/aws/lambda""#)),
+        "{seen:?}"
+    );
 }
 
 #[tokio::test]
 async fn a_denied_page_says_which_call_failed() {
     let (logs, _) = client(|_| (400, DENIED));
     let error = logs
-        .list_log_groups_page(None)
+        .list_log_groups_page("", None)
         .await
         .unwrap_err()
         .to_string();

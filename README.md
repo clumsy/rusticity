@@ -31,7 +31,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 📜 **ACM**: Read-only certificate inventory (domain, status, type, in use, renewal eligibility, key algorithm, validity dates); no certificate bodies or private keys
 - 🌐 **API Gateway**: REST APIs, HTTP APIs, and WebSocket APIs, with the security policy and API status of each REST API
 - 🧠 **Bedrock**: Foundation models of the Region (name, ID, provider, input and output modalities, streaming, inference types, customizations, lifecycle) with a page per model (Details in console order, Pricing from the rate card of its public offer, and Access: authorization, entitlement, Region availability and agreement)
-- 📊 **CloudWatch Logs**: Log groups, log streams, log events; the log groups list reads 50 groups at a time (`Log groups (50+)` while more remain), and moving past the last group read reads the next 50
+- 📊 **CloudWatch Logs**: Log groups, log streams, log events; the log groups list reads 50 groups at a time (`Log groups (50+)` while more remain), and moving past the last group read reads the next 50; Enter in the filter lists log groups by name prefix (in its case), from the first page, and Enter on an empty filter lists every group again
 - 🔍 **CloudWatch Logs Insights**: Query and analyze logs
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
 - 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM and Route 53, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
@@ -138,7 +138,7 @@ the rows whose cell in that column holds its value, and marks it there only; a
 value runs to the next term, so it may hold spaces, and text that names no
 column is matched as typed, colons included. Where Enter sends the filter to
 AWS, it sends only the text outside the terms: the name prefix of SQS queues
-and the event name of CloudTrail Event history, whose terms filter the rows
+and of CloudWatch Logs log groups, and the event name of CloudTrail Event history, whose terms filter the rows
 read; Resource Explorer queries and Logs Insights send the text as typed. Press `Space`, then `f` to find resources across services,
 or `Ctrl+L` on a resource to explore related resources where supported
 (the status bar shows `^l related` only there). `Ctrl+T` on a resource

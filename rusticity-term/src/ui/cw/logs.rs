@@ -24,6 +24,8 @@ pub struct CloudWatchLogGroupsState {
     /// The tab-owned list read, a page at a time; an entered group keeps its
     /// inline loaders.
     pub(crate) inventory: crate::inventory_read::PagedInventory<LogGroup>,
+    /// The name prefix the list reads with, from Enter in its filter.
+    pub name_prefix: String,
     pub log_streams: Vec<LogStream>,
     pub log_events: Vec<LogEvent>,
     pub tags: crate::table::TableState<(String, String)>,
@@ -74,6 +76,7 @@ impl Default for CloudWatchLogGroupsState {
             sort: Default::default(),
             log_groups: crate::table::TableState::new(),
             inventory: Default::default(),
+            name_prefix: String::new(),
             log_streams: Vec::new(),
             log_events: Vec::new(),
             tags: crate::table::TableState::new(),
@@ -193,6 +196,15 @@ pub fn filtered_log_groups(app: &App) -> Vec<&LogGroup> {
         });
         rows
     })
+}
+
+/// The name prefix Enter sends: the filter text outside its `column:value`
+/// terms.
+pub(crate) fn name_prefix(filter: &str) -> String {
+    crate::column_filter::of::<LogGroup, _>(filter, LogGroupColumn::all())
+        .free()
+        .trim()
+        .to_string()
 }
 
 /// The groups whose name holds the free text (or is it, for an exact

@@ -1143,9 +1143,8 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                         // a term only the value under its own column.
                         let mut spans = vec![Span::raw(format!("{}{}", indent, indicator))];
                         if let Some(colon_pos) = line_content.find(": ") {
-                            let col_name = &line_content[..colon_pos + 2];
                             let rest = &line_content[colon_pos + 2..];
-                            spans.push(Span::styled(col_name.to_string(), styles::label()));
+                            spans.push(super::field::label(&line_content[..colon_pos]));
                             let labeled = marks.labeled(&line_content[..colon_pos]);
                             spans.extend(labeled.spans(rest, *line_style));
                         } else {

@@ -1,0 +1,94 @@
+//! The "Label: value" field every Details pane, summary and expanded row
+//! shows: the one place that styles a label, so all of them look the same.
+use super::{styles, Summary};
+use ratatui::prelude::*;
+
+/// `name` and its ": ", styled as every field label.
+pub fn label(name: &str) -> Span<'static> {
+    Span::styled(format!("{name}: "), styles::label())
+}
+
+/// "Label: value", the value in `style`, "-" when it is empty. A label that
+/// already ends in ":" or ": " gets no second colon.
+pub fn line(label: &str, value: impl Into<String>, style: Style) -> Line<'static> {
+    let value = value.into();
+    let value = if value.is_empty() { "-".into() } else { value };
+    let name = label.trim_end_matches(": ").trim_end_matches(':');
+    Line::from(vec![self::label(name), Span::styled(value, style)])
+}
+
+/// "Label: value", the value in the color `color` names for its text, or
+/// plain when it names none.
+pub fn colored(label: &str, text: String, color: impl Fn(&str) -> Option<Color>) -> Line<'static> {
+    let style = color(&text).map_or_else(Style::default, |c| Style::default().fg(c));
+    line(label, text, style)
+}
+
+/// A Details pane of `fields`, each one [`colored`] by `color`.
+pub fn summary<'a, L: AsRef<str>>(
+    title: &'a str,
+    fields: Vec<(L, String)>,
+    color: impl Fn(&str) -> Option<Color>,
+) -> Summary<'a> {
+    let lines = fields
+        .into_iter()
+        .map(|(name, text)| colored(name.as_ref(), text, &color))
+        .collect();
+    Summary::new(title, lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(line: &Line) -> String {
+        line.spans.iter().map(|s| s.content.as_ref()).collect()
+    }
+
+    #[test]
+    fn a_label_and_its_colon_are_dim_and_never_bold() {
+        let span = label("Name");
+        assert_eq!(span.content, "Name: ");
+        assert_eq!(span.style, styles::label());
+        assert!(span.style.add_modifier.contains(Modifier::DIM));
+        assert!(!span.style.add_modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn a_line_shows_the_label_then_the_value_in_its_style() {
+        let red = Style::default().fg(Color::Red);
+        let line = line("State", "failed", red);
+        assert_eq!(text(&line), "State: failed");
+        assert_eq!(line.spans[0].style, styles::label());
+        assert_eq!(line.spans[1].style, red);
+    }
+
+    #[test]
+    fn an_empty_value_shows_a_dash_and_a_colon_is_never_doubled() {
+        for name in ["Name", "Name:", "Name: "] {
+            assert_eq!(text(&line(name, "", Style::default())), "Name: -");
+        }
+    }
+
+    #[test]
+    fn a_summary_colors_only_the_values_its_rule_names() {
+        let fields = vec![("State", "Active".to_string()), ("Name", "web".to_string())];
+        let color = |t: &str| (t == "Active").then_some(Color::Green);
+        let backend = ratatui::backend::TestBackend::new(40, 4);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| {
+                summary("General", fields, color).render(f, f.area());
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let at = |x: u16| &buffer[(x, 1)];
+        // "│State: Active": the value starts after the border and the label.
+        assert_eq!(at(8).symbol(), "A");
+        assert_eq!(at(8).fg, Color::Green);
+        // The label and its colon dim, the value not.
+        assert!(at(1).modifier.contains(Modifier::DIM));
+        assert!(at(6).modifier.contains(Modifier::DIM));
+        assert!(!at(8).modifier.contains(Modifier::DIM));
+    }
+}

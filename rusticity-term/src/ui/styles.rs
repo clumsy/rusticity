@@ -96,6 +96,7 @@ pub fn filter_match() -> Style {
         .add_modifier(Modifier::REVERSED)
 }
 
+/// A field label and its colon: dim, so the value stands out without color.
 pub fn label() -> Style {
-    bold()
+    Style::default().add_modifier(Modifier::DIM)
 }

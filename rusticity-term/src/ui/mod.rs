@@ -9,6 +9,7 @@ pub mod ec2;
 pub mod ecr;
 pub mod efs;
 mod expanded_view;
+pub mod field;
 pub mod filter;
 pub mod finder;
 pub mod fsx;
@@ -68,32 +69,14 @@ use crate::lambda::ApplicationColumn;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
+/// "Label: value", "-" when empty: a plain [`field::line`].
 pub fn labeled_field(label: &str, value: impl Into<String>) -> Line<'static> {
-    let val = value.into();
-    let display = if val.is_empty() { "-".to_string() } else { val };
-    // Strip trailing ": " or ":" so callers that already include it don't double up
-    let clean_label = label.trim_end_matches(": ").trim_end_matches(':');
-    Line::from(vec![
-        Span::styled(
-            format!("{}: ", clean_label),
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(display),
-    ])
+    field::line(label, value, Style::default())
 }
 
 /// Like `labeled_field` but with a colored value span.
 pub fn labeled_field_colored(label: &str, value: impl Into<String>, color: Color) -> Line<'static> {
-    let val = value.into();
-    let display = if val.is_empty() { "-".to_string() } else { val };
-    let clean_label = label.trim_end_matches(": ").trim_end_matches(':');
-    Line::from(vec![
-        Span::styled(
-            format!("{}: ", clean_label),
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(display, Style::default().fg(color)),
-    ])
+    field::line(label, value, Style::default().fg(color))
 }
 
 /// Calculate the height needed for a block containing lines (lines + 2 for borders)

@@ -18,21 +18,9 @@ fn value(text: &str) -> String {
     spec_table::value(text)
 }
 
-fn field(label: &str, text: String) -> Line<'static> {
-    match style(&text).fg {
-        Some(color) => ui::labeled_field_colored(label, text, color),
-        None => ui::labeled_field(label, text),
-    }
-}
-
+/// A Details pane, each value in its state color.
 pub(crate) fn summary<'a, L: AsRef<str>>(title: &'a str, fields: Vec<(L, String)>) -> Summary<'a> {
-    Summary::new(
-        title,
-        fields
-            .into_iter()
-            .map(|(label, text)| field(label.as_ref(), text))
-            .collect(),
-    )
+    ui::field::summary(title, fields, |text| style(text).fg)
 }
 
 /// A field from the fresh read, with a placeholder until then.

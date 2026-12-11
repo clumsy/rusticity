@@ -134,22 +134,8 @@ pub(crate) fn summary_fields(
     ]
 }
 
-fn field(label: &str, text: String) -> Line<'static> {
-    let style = state_style(&text);
-    match style.fg {
-        Some(color) => ui::labeled_field_colored(label, text, color),
-        None => ui::labeled_field(label, text),
-    }
-}
-
 fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'a> {
-    Summary::new(
-        title,
-        fields
-            .into_iter()
-            .map(|(label, text)| field(label, text))
-            .collect(),
-    )
+    ui::field::summary(title, fields, |text| state_style(text).fg)
 }
 
 /// The pattern as the console shows it: pretty JSON, or the raw text when it

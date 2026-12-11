@@ -370,10 +370,11 @@ mod tests {
     }
 
     #[test]
-    fn test_labeled_field_bolds_label() {
+    fn test_labeled_field_dims_label() {
         let line = labeled_field("Test Label", "test value");
         assert_eq!(line.spans.len(), 2);
-        assert!(line.spans[0].style.add_modifier.contains(Modifier::BOLD));
+        assert!(line.spans[0].style.add_modifier.contains(Modifier::DIM));
+        assert!(!line.spans[1].style.add_modifier.contains(Modifier::DIM));
         assert_eq!(line.spans[0].content, "Test Label: ");
         assert_eq!(line.spans[1].content, "test value");
     }

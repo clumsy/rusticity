@@ -1056,22 +1056,19 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
                         "│ "
                     };
 
-                    // Bold column name only on first line of each field; the
+                    // The column name as a field label, only on the first line; the
                     // filter marks values, never the names, and a term only
                     // the values of its own column.
                     let field_marks = marks.labeled(&column.name());
                     let mut spans = vec![Span::raw(indicator)];
                     match line.find(": ").filter(|_| *is_first) {
                         Some(colon_pos) => {
-                            spans.push(Span::styled(
-                                line[..colon_pos + 2].to_string(),
-                                Style::default().add_modifier(Modifier::BOLD),
-                            ));
+                            spans.push(crate::ui::field::label(&line[..colon_pos]));
                             spans.extend(
                                 field_marks.spans(&line[colon_pos + 2..], Style::default()),
                             );
                         }
-                        // Continuation line - no bold
+                        // Continuation line - no label
                         None => spans.extend(field_marks.spans(line, Style::default())),
                     }
 

@@ -360,13 +360,7 @@ pub(crate) fn maintenance_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, St
 }
 
 fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'a> {
-    Summary::new(
-        title,
-        fields
-            .into_iter()
-            .map(|(label, text)| field(label, text))
-            .collect(),
-    )
+    ui::field::summary(title, fields, state_color)
 }
 
 /// Enabled values green, Disabled and Not enabled yellow, as elsewhere.
@@ -377,13 +371,6 @@ pub(crate) fn state_color(text: &str) -> Option<Color> {
         Some(Color::Yellow)
     } else {
         None
-    }
-}
-
-fn field(label: &str, text: String) -> Line<'static> {
-    match state_color(&text) {
-        Some(color) => ui::labeled_field_colored(label, text, color),
-        None => ui::labeled_field(label, text),
     }
 }
 

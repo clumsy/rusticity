@@ -446,7 +446,7 @@ fn resource_command(
         Bucket => ("s3api get-bucket-location", json!({"Bucket":id})),
         StateMachine => {
             if resource.arn.is_empty()
-                || !Resource::from_arn(&resource.arn).is_some_and(|r| r.kind == StateMachine)
+                || Resource::from_arn(&resource.arn).is_none_or(|r| r.kind != StateMachine)
             {
                 return Err("A full Step Functions state machine ARN is required".into());
             }
@@ -457,7 +457,7 @@ fn resource_command(
         }
         Secret => {
             if resource.arn.is_empty()
-                || !Resource::from_arn(&resource.arn).is_some_and(|r| r.kind == Secret)
+                || Resource::from_arn(&resource.arn).is_none_or(|r| r.kind != Secret)
             {
                 return Err(
                     "Secret metadata requires the full Secrets Manager ARN; refresh the inventory"

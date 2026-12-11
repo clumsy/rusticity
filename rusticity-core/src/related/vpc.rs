@@ -59,8 +59,8 @@ fn named(resource: Option<Resource>, tags: &[Tag]) -> Option<Resource> {
     Some(resource)
 }
 
-/// Push what each item of a paginated describe names, up to `RESULT_LIMIT`
-/// items; true when it stopped there.
+/// Push the resource each item of a paginated describe names, if any, up to
+/// `RESULT_LIMIT` items; true when it stopped there.
 macro_rules! each {
     ($tx:expr, $request:expr, |$item:ident| $found:expr) => {{
         let mut items = $request.into_paginator().items().send();
@@ -68,7 +68,8 @@ macro_rules! each {
         let mut limited = false;
         while let Some($item) = items.next().await {
             let $item = $item?;
-            for resource in $found {
+            let found: Option<Resource> = $found;
+            if let Some(resource) = found {
                 push($tx, resource).await;
             }
             count += 1;

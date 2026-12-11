@@ -1413,6 +1413,7 @@ async fn empty_source_id_rejected() {
     assert!(warnings.iter().any(|w| w.contains("empty id")));
 }
 
+mod elb;
 mod pagination;
 mod sqs;
 mod ssm;

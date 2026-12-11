@@ -18,7 +18,7 @@
 use crate::config::AwsConfig;
 use crate::finder::{Resource, ResourceKind, SearchUpdate, RESULT_LIMIT};
 use crate::pagination::{Pagination, StopReason};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use aws_sdk_sqs::types::QueueAttributeName;
 use futures::{stream, StreamExt};
 use serde_json::Value;
@@ -106,6 +106,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::Efs => efs_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Parameter => {
                             ssm_parameter_inner(config, source, tx.clone()).await
+                        }
+                        ResourceKind::LoadBalancer => {
+                            load_balancer_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
@@ -206,6 +209,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Fsx
             | ResourceKind::Database
             | ResourceKind::Parameter
+            | ResourceKind::LoadBalancer
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -796,6 +800,99 @@ async fn ec2_instance_inner(
                     }
                 }
             }
+        }
+    }
+    Ok(false)
+}
+
+// ── Elastic Load Balancing ─────────────────────────────────────────────────────
+
+/// What a load balancer uses: its VPC, subnets and security groups, the
+/// certificates of its listeners (each listener's full list, not only its
+/// default) and its target groups. The source ID is the ARN.
+async fn load_balancer_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let client = config.elbv2_client();
+    let arn = if source.arn.is_empty() {
+        source.id.clone()
+    } else {
+        source.arn.clone()
+    };
+    let found = client
+        .describe_load_balancers()
+        .load_balancer_arns(&arn)
+        .send()
+        .await
+        .context("ELB DescribeLoadBalancers")?;
+    let Some(lb) = found
+        .load_balancers()
+        .iter()
+        .find(|lb| lb.load_balancer_arn() == Some(arn.as_str()))
+    else {
+        anyhow::bail!("ELB DescribeLoadBalancers did not return {arn}");
+    };
+    if let Some(r) = lb.vpc_id().and_then(|id| vpc_arn(&config, id)) {
+        push(&tx, r).await;
+    }
+    for zone in lb.availability_zones() {
+        if let Some(r) = zone.subnet_id().and_then(|id| subnet_arn(&config, id)) {
+            push(&tx, r).await;
+        }
+    }
+    for group in lb.security_groups() {
+        if let Some(r) = security_group_arn(&config, group) {
+            push(&tx, r).await;
+        }
+    }
+    let listeners = client
+        .describe_listeners()
+        .load_balancer_arn(&arn)
+        .into_paginator()
+        .send()
+        .collect::<Result<Vec<_>, _>>()
+        .await
+        .context("ELB DescribeListeners")?;
+    let mut certificates = std::collections::BTreeSet::<String>::new();
+    for listener in listeners.iter().flat_map(|page| page.listeners()) {
+        // Only a listener with a default certificate holds any.
+        if listener.certificates().is_empty() {
+            continue;
+        }
+        let pages = client
+            .describe_listener_certificates()
+            .listener_arn(listener.listener_arn().unwrap_or_default())
+            .into_paginator()
+            .send()
+            .collect::<Result<Vec<_>, _>>()
+            .await
+            .context("ELB DescribeListenerCertificates")?;
+        certificates.extend(
+            pages
+                .iter()
+                .flat_map(|page| page.certificates())
+                .filter_map(|c| c.certificate_arn())
+                .map(str::to_string),
+        );
+    }
+    for certificate in &certificates {
+        if let Some(r) = reference(certificate) {
+            push(&tx, r).await;
+        }
+    }
+    let groups = client
+        .describe_target_groups()
+        .load_balancer_arn(&arn)
+        .into_paginator()
+        .send()
+        .collect::<Result<Vec<_>, _>>()
+        .await
+        .context("ELB DescribeTargetGroups")?;
+    for group in groups.iter().flat_map(|page| page.target_groups()) {
+        if let Some(r) = group.target_group_arn().and_then(reference) {
+            push(&tx, r).await;
         }
     }
     Ok(false)

@@ -760,3 +760,23 @@ async fn load_balancers_are_bookmarkable_targets_of_event_history_and_config() {
         );
     }
 }
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_load_balancer_uses() {
+    // Boxed: the app is large, and a test future holding two overflows the
+    // stack.
+    let list = Box::new(app(Service::Ec2LoadBalancers));
+    let page = Box::new(Box::pin(entered_lb()).await);
+    for mut app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, LB, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}

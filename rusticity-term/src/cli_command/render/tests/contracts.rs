@@ -86,6 +86,43 @@ fn every_command_uses_separate_global_json_argument_and_valid_json() {
     }
 }
 
+/// `input` as a JSON protocol request carries it: the CLI sends a time given
+/// as RFC 3339 text, such as the `earlierTime` of a Config history, as epoch
+/// seconds.
+fn on_the_wire(input: &Value) -> Value {
+    match input {
+        Value::String(text) => chrono::DateTime::parse_from_rfc3339(text)
+            .map_or_else(|_| input.clone(), |time| json!(time.timestamp())),
+        Value::Array(values) => Value::Array(values.iter().map(on_the_wire).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), on_the_wire(value)))
+                .collect(),
+        ),
+        _ => input.clone(),
+    }
+}
+
+#[test]
+fn a_time_goes_on_the_wire_as_epoch_seconds_and_nothing_else_changes() {
+    let input = json!({
+        "resourceType": "AWS::CloudFormation::Stack",
+        "earlierTime": "2026-09-20T01:05:00Z",
+        "limit": 10,
+        "ids": ["2026-09-20", "web"],
+    });
+    assert_eq!(
+        on_the_wire(&input),
+        json!({
+            "resourceType": "AWS::CloudFormation::Stack",
+            "earlierTime": 1789866300,
+            "limit": 10,
+            "ids": ["2026-09-20", "web"],
+        })
+    );
+}
+
 fn capture_request(command: &str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -204,7 +241,11 @@ fn installed_aws_cli_accepts_every_generated_command() {
         let expected = input(&command);
         // JSON protocol commands preserve the complete selected-resource input.
         if body.starts_with('{') {
-            assert_eq!(serde_json::from_str::<Value>(body).unwrap(), expected);
+            assert_eq!(
+                serde_json::from_str::<Value>(body).unwrap(),
+                on_the_wire(&expected),
+                "{command}"
+            );
         } else {
             // Query/REST protocols encode identifiers in form parameters or URI.
             let decoded = urlencoding::decode(&request).unwrap();

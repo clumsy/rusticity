@@ -18,6 +18,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
+    finder::navigation::{openable, service},
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
     vpc::{list, page},
@@ -25,7 +26,6 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     acm::{CertificateDetail, DomainValidation},
-    finder::{Resource, ResourceKind},
     AcmClient, AwsConfig, Certificate,
 };
 use std::collections::HashMap;
@@ -66,20 +66,10 @@ pub(crate) const RESOURCE_COLUMNS: Spec<String> = &[
     }),
     ("ARN", |arn| arn.clone()),
     ("Opens in", |arn| {
-        target(arn)
-            .map(|r| {
-                crate::finder::navigation::service(r.kind)
-                    .name()
-                    .to_string()
-            })
-            .unwrap_or_default()
+        let view = openable(arn).map(|r| service(r.kind).name().to_string());
+        view.unwrap_or_default()
     }),
 ];
-
-/// The resource an Associated resources ARN opens, when it has a view.
-fn target(arn: &str) -> Option<Resource> {
-    Resource::from_arn(arn).filter(|r| r.kind != ResourceKind::Reference)
-}
 
 /// Console tabs, in console order, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -407,16 +397,12 @@ fn open_resource(app: &mut App) -> bool {
         return false;
     };
     let rows = view.resources.filtered();
-    let Some(found) = rows
-        .get(view.resources.rows.selected)
-        .map(|arn| target(arn))
-    else {
+    let selected = view.resources.rows.selected;
+    let Some(found) = rows.get(selected).map(|arn| openable(arn)) else {
         return true;
     };
-    match found {
-        Some(resource) => app.resource_finder.pending_open = Some(resource),
-        None => view.resources.rows.toggle_expand(),
-    }
+    let pending = &mut app.resource_finder.pending_open;
+    crate::finder::navigation::open_row(pending, &mut view.resources.rows, found);
     true
 }
 

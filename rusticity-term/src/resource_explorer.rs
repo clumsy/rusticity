@@ -24,7 +24,7 @@ use crate::{
     spec_table::{Spec, Table, Texts},
 };
 use ratatui::prelude::*;
-use rusticity_core::finder::{Resource, ResourceKind};
+use rusticity_core::finder::Resource;
 use rusticity_core::resource_explorer::{self, ExplorerResource, ResourceSearch};
 
 /// The query template dropdown.
@@ -75,8 +75,7 @@ pub(crate) const TEMPLATE_QUERIES: &[&str] = &[
 /// The resource Enter opens, when its type has a Rusticity view. A bucket or
 /// an IAM ARN names no Region; the result does.
 fn target(r: &ExplorerResource) -> Option<Resource> {
-    let mut resource =
-        Resource::from_arn(&r.arn).filter(|found| found.kind != ResourceKind::Reference)?;
+    let mut resource = crate::finder::navigation::openable(&r.arn)?;
     if resource.region.is_empty() {
         resource.region = r.region.clone();
     }
@@ -268,10 +267,8 @@ fn open(app: &mut App) -> bool {
     let Some(found) = list.rows.get_selected(&rows).map(target) else {
         return true;
     };
-    match found {
-        Some(resource) => app.resource_finder.pending_open = Some(resource),
-        None => list.rows.toggle_expand(),
-    }
+    let pending = &mut app.resource_finder.pending_open;
+    crate::finder::navigation::open_row(pending, &mut list.rows, found);
     true
 }
 

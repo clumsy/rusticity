@@ -5,6 +5,7 @@ use crate::keymap::handle_key;
 use crate::preferences::{bindings, PreferenceRow};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::ResourceKind;
 
 fn resource(id: &str, tags: Option<&[(&str, &str)]>) -> ExplorerResource {
     ExplorerResource {
@@ -358,10 +359,10 @@ async fn enter_opens_the_result_in_a_new_tab_and_keeps_the_search() {
     let arn = "arn:aws:ec2:us-east-2:123456789012:instance/i-0a";
     let mut app = one(arn, "ec2:instance", "us-east-2").await;
     let explorer = app.tabs[0].id;
-    assert!(opens(
-        &app,
-        handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), app.mode)
-    ));
+    let enter = handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), app.mode);
+    assert!(opens(&app, enter.clone()));
+    // The event loop asks the shared open path, as for ACM.
+    assert!(crate::finder::navigation::opens(&app, enter));
     press(&mut app, KeyCode::Enter);
     let target = app.resource_finder.pending_open.clone().unwrap();
     assert_eq!(target.kind, ResourceKind::Instance);

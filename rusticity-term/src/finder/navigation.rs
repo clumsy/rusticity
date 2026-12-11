@@ -1,11 +1,40 @@
 //! Open finder results through existing service loaders and views.
 use crate::app::{App, Service, Tab, ViewMode};
 use crate::aws_context::AwsContext;
-use crate::keymap::Mode;
+use crate::keymap::{Action, Mode};
 use crate::{ui, vpc};
 use anyhow::{bail, Result};
 use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::LogGroup;
+
+/// Views whose Enter hands the resource of a row to the event loop, which
+/// opens it as it opens a finder result: Resource Explorer results and the
+/// resources that use an ACM certificate.
+const OPENERS: &[fn(&App, Option<Action>) -> bool] =
+    &[crate::resource_explorer::opens, crate::acm::opens];
+
+/// The key opens the resource of a row through the event loop.
+pub fn opens(app: &App, action: Option<Action>) -> bool {
+    OPENERS.iter().any(|opens| opens(app, action.clone()))
+}
+
+/// The resource `arn` opens, when its type has a Rusticity view.
+pub(crate) fn openable(arn: &str) -> Option<Resource> {
+    Resource::from_arn(arn).filter(|r| r.kind != ResourceKind::Reference)
+}
+
+/// Enter on a row: hand `target` to the event loop, which opens it in its
+/// view in a new tab. A row with no view expands instead, and says why.
+pub(crate) fn open_row<T>(
+    pending: &mut Option<Resource>,
+    rows: &mut crate::table::TableState<T>,
+    target: Option<Resource>,
+) {
+    match target {
+        Some(resource) => *pending = Some(resource),
+        None => rows.toggle_expand(),
+    }
+}
 
 /// Only kinds with a dedicated resource view can be bookmarked.
 pub fn has_detail(kind: ResourceKind) -> bool {
@@ -750,5 +779,44 @@ mod log_group_navigation_tests {
             assert_eq!(app.log_groups_state.log_groups.filter, "old-filter");
             assert_eq!(app.page_input, "2");
         }
+    }
+}
+
+#[cfg(test)]
+mod open_row_tests {
+    use super::*;
+
+    #[test]
+    fn an_arn_with_a_view_opens_and_one_without_expands_its_row() {
+        let lb = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1";
+        let classic = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web";
+        assert_eq!(
+            openable(lb).map(|r| r.kind),
+            Some(ResourceKind::LoadBalancer)
+        );
+        assert_eq!(openable(classic), None, "no view");
+        assert_eq!(openable("not an arn"), None);
+
+        let mut rows = crate::table::TableState::<String>::new();
+        rows.items = vec![lb.to_string(), classic.to_string()].into();
+        let mut pending = None;
+        open_row(&mut pending, &mut rows, openable(lb));
+        assert_eq!(pending.as_ref().map(|r| r.arn.as_str()), Some(lb));
+        assert_eq!(rows.expanded_item, None);
+        pending = None;
+        rows.selected = 1;
+        open_row(&mut pending, &mut rows, openable(classic));
+        assert!(pending.is_none(), "nothing to open");
+        assert_eq!(rows.expanded_item, Some(1), "it expands instead");
+    }
+
+    #[test]
+    fn a_plain_list_keeps_enter_for_itself() {
+        let mut app = App::new_without_client("beta".into(), Some("us-east-1".into()));
+        app.current_service = Service::CloudFrontDistributions;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        assert!(!opens(&app, Some(Action::Select)));
+        assert!(!opens(&app, None));
     }
 }

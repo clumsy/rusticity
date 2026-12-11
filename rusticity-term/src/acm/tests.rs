@@ -743,6 +743,8 @@ async fn enter_on_an_associated_resource_opens_it_in_a_new_tab() {
     let mut app = in_use().await;
     assert!(super::opens(&app, Some(Action::Select)));
     assert!(!super::opens(&app, Some(Action::NextItem)));
+    // The event loop asks the shared open path, as for Resource Explorer.
+    assert!(crate::finder::navigation::opens(&app, Some(Action::Select)));
     let tabs = app.tabs.len();
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     let target = app

@@ -110,6 +110,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::LoadBalancer => {
                             load_balancer_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::Distribution => {
+                            distribution_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -210,6 +213,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Database
             | ResourceKind::Parameter
             | ResourceKind::LoadBalancer
+            | ResourceKind::Distribution
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -893,6 +897,151 @@ async fn load_balancer_inner(
     for group in groups.iter().flat_map(|page| page.target_groups()) {
         if let Some(r) = group.target_group_arn().and_then(reference) {
             push(&tx, r).await;
+        }
+    }
+    Ok(false)
+}
+
+// ── CloudFront ─────────────────────────────────────────────────────────────────
+
+/// The bucket an S3 domain names: `{bucket}.s3.amazonaws.com`,
+/// `{bucket}.s3.{region}.amazonaws.com`, `{bucket}.s3-{region}...` or a
+/// website endpoint `{bucket}.s3-website[-.]{region}...`. None for any
+/// other domain.
+pub(crate) fn s3_bucket(domain: &str) -> Option<&str> {
+    let host = domain
+        .strip_suffix(".amazonaws.com")
+        .or_else(|| domain.strip_suffix(".amazonaws.com.cn"))?;
+    let labels: Vec<&str> = host.split('.').collect();
+    let at = labels
+        .iter()
+        .rposition(|l| *l == "s3" || l.starts_with("s3-"))?;
+    (at > 0).then(|| &host[..labels[..at].join(".").len()])
+}
+
+/// The Region of an Elastic Load Balancing domain:
+/// `{name}.{region}.elb.amazonaws.com` (Application and Classic) or
+/// `{name}.elb.{region}.amazonaws.com` (Network). None for any other.
+pub(crate) fn elb_region(domain: &str) -> Option<&str> {
+    let host = domain.strip_suffix(".amazonaws.com")?;
+    let labels: Vec<&str> = host.split('.').collect();
+    match labels.as_slice() {
+        [.., region, "elb"] if labels.len() > 2 => Some(region),
+        [.., "elb", region] if labels.len() > 2 => Some(region),
+        _ => None,
+    }
+}
+
+/// What a distribution uses: its certificate and web ACL, the buckets and
+/// load balancers of its origins, its logging bucket, and the Lambda@Edge
+/// and CloudFront functions of its behaviors, each once. A load balancer
+/// origin is found by its domain, in this Region only.
+async fn distribution_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let got = config
+        .cloudfront_client()
+        .get_distribution()
+        .id(&source.id)
+        .send()
+        .await
+        .context("CloudFront GetDistribution")?;
+    let Some(d) = got.distribution().and_then(|d| d.distribution_config()) else {
+        anyhow::bail!("CloudFront GetDistribution {}: no configuration", source.id);
+    };
+    let mut arns: Vec<String> = Vec::new();
+    let viewer = d.viewer_certificate();
+    arns.extend(
+        viewer
+            .and_then(|v| v.acm_certificate_arn())
+            .map(str::to_string),
+    );
+    // A WAF Classic web ACL is named by an ID, not an ARN.
+    arns.extend(
+        d.web_acl_id()
+            .filter(|id| id.starts_with("arn:"))
+            .map(str::to_string),
+    );
+    let bucket = |name: &str| format!("arn:{}:s3:::{name}", partition(&config));
+    let mut balancers = Vec::new();
+    for origin in d.origins().map(|o| o.items()).unwrap_or_default() {
+        let domain = origin.domain_name();
+        if let Some(name) = s3_bucket(domain) {
+            arns.push(bucket(name));
+        } else if let Some(region) = elb_region(domain) {
+            balancers.push((domain.to_ascii_lowercase(), region.to_string()));
+        }
+    }
+    let logging = d.logging().filter(|l| l.enabled());
+    arns.extend(logging.and_then(|l| s3_bucket(l.bucket())).map(bucket));
+    let default = d.default_cache_behavior();
+    let behaviors = d.cache_behaviors().map(|b| b.items()).unwrap_or_default();
+    let lambdas = default
+        .and_then(|b| b.lambda_function_associations())
+        .into_iter()
+        .chain(
+            behaviors
+                .iter()
+                .filter_map(|b| b.lambda_function_associations()),
+        )
+        .flat_map(|a| a.items())
+        .map(|a| a.lambda_function_arn().to_string());
+    let functions = default
+        .and_then(|b| b.function_associations())
+        .into_iter()
+        .chain(behaviors.iter().filter_map(|b| b.function_associations()))
+        .flat_map(|a| a.items())
+        .map(|a| a.function_arn().to_string());
+    let lambdas: Vec<String> = lambdas.chain(functions).collect();
+    if !balancers.is_empty() {
+        let here: Vec<&(String, String)> = balancers
+            .iter()
+            .filter(|(_, r)| *r == config.region)
+            .collect();
+        if !here.is_empty() {
+            let pages = config
+                .elbv2_client()
+                .describe_load_balancers()
+                .into_paginator()
+                .send()
+                .collect::<Result<Vec<_>, _>>()
+                .await
+                .context("ELB DescribeLoadBalancers")?;
+            let all: Vec<_> = pages.iter().flat_map(|p| p.load_balancers()).collect();
+            for (domain, _) in &here {
+                let name = domain.trim_start_matches("dualstack.");
+                match all.iter().find(|lb| {
+                    lb.dns_name()
+                        .is_some_and(|dns| dns.eq_ignore_ascii_case(name))
+                }) {
+                    Some(lb) => arns.extend(lb.load_balancer_arn().map(str::to_string)),
+                    None => {
+                        let _ = tx
+                            .send(SearchUpdate::Warning(format!(
+                                "No load balancer of this Region has the origin domain {domain}"
+                            )))
+                            .await;
+                    }
+                }
+            }
+        }
+        for (domain, region) in balancers.iter().filter(|(_, r)| *r != config.region) {
+            let _ = tx
+                .send(SearchUpdate::Warning(format!(
+                    "The load balancer of origin {domain} is in {region}: look it up there"
+                )))
+                .await;
+        }
+    }
+    arns.extend(lambdas);
+    let mut seen = std::collections::HashSet::new();
+    for arn in arns {
+        if seen.insert(arn.clone()) {
+            if let Some(r) = reference(&arn) {
+                push(&tx, r).await;
+            }
         }
     }
     Ok(false)

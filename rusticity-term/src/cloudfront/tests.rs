@@ -662,3 +662,21 @@ async fn a_distribution_arn_opens_its_page_once_the_list_is_in() {
         "only its row"
     );
 }
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_distribution_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, "E1STG"), (page, "E2WEB")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}

@@ -147,6 +147,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcEndpoints => "VPC endpoints",
         Service::SsmParameters if app.ssm_state.view.is_some() => "parameter details",
         Service::SsmParameters => "parameters",
+        Service::CloudFrontDistributions => "distributions",
         Service::VpcElasticIps if app.elastic_ips_state.view.is_some() => {
             "Elastic IP address details"
         }
@@ -542,6 +543,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcInternetGateways
                 | Service::VpcEndpoints
                 | Service::SsmParameters
+                | Service::CloudFrontDistributions
                 | Service::VpcElasticIps
                 | Service::BedrockFoundationModels
                 | Service::EcsClusters

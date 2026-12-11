@@ -214,6 +214,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.ssm_state.list.rows.selected,
         ),
         (
+            Service::CloudFrontDistributions,
+            |a| fill(&mut a.cloudfront_state.list.rows),
+            |a| a.cloudfront_state.list.rows.selected,
+        ),
+        (
             Service::VpcElasticIps,
             |a| fill(&mut a.elastic_ips_state.list.rows),
             |a| a.elastic_ips_state.list.rows.selected,

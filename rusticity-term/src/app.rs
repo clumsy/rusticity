@@ -158,6 +158,7 @@ pub struct App {
     pub internet_gateways_state: crate::vpc::internet_gateways::State,
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
+    pub cloudfront_state: crate::cloudfront::State,
     pub elastic_ips_state: crate::vpc::elastic_ips::State,
     pub bedrock_state: crate::bedrock::State,
     pub ecs_state: crate::ecs::State,
@@ -416,6 +417,7 @@ pub enum Service {
     VpcInternetGateways,
     VpcEndpoints,
     SsmParameters,
+    CloudFrontDistributions,
     VpcElasticIps,
     BedrockFoundationModels,
     EcsClusters,
@@ -465,6 +467,7 @@ impl Service {
             Service::VpcInternetGateways => "VPC › Internet gateways",
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
+            Service::CloudFrontDistributions => "CloudFront › Distributions",
             Service::VpcElasticIps => "VPC › Elastic IPs",
             Service::BedrockFoundationModels => "Bedrock › Foundation models",
             Service::EcsClusters => "ECS › Clusters",
@@ -715,6 +718,7 @@ impl App {
             internet_gateways_state: Default::default(),
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
+            cloudfront_state: Default::default(),
             elastic_ips_state: Default::default(),
             bedrock_state: Default::default(),
             ecs_state: Default::default(),
@@ -1049,6 +1053,7 @@ impl App {
             || crate::vpc::internet_gateways::handle_action(self, &action)
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
+            || crate::cloudfront::handle_action(self, &action)
             || crate::vpc::elastic_ips::handle_action(self, &action)
             || crate::bedrock::handle_action(self, &action)
             || crate::ecs::handle_action(self, &action)
@@ -2984,6 +2989,7 @@ impl App {
             }
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
+            Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb()),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
             Service::EcsClusters => parts.extend(crate::ecs::breadcrumb(self)),
@@ -3101,6 +3107,7 @@ impl App {
             Service::VpcInternetGateways => crate::vpc::internet_gateways::console_url(self),
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
+            Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
             Service::VpcElasticIps => crate::vpc::elastic_ips::console_url(self),
             Service::BedrockFoundationModels => crate::bedrock::console_url(self),
             Service::EcsClusters => crate::ecs::console_url(self),
@@ -4205,6 +4212,7 @@ impl App {
                     "VPC › Internet gateways" => Service::VpcInternetGateways,
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
+                    "CloudFront › Distributions" => Service::CloudFrontDistributions,
                     "VPC › Elastic IPs" => Service::VpcElasticIps,
                     "Bedrock › Foundation models" => Service::BedrockFoundationModels,
                     "ECS › Clusters" => Service::EcsClusters,
@@ -5156,6 +5164,7 @@ impl ServicePickerState {
                 "CloudWatch › Alarms",
                 "CloudTrail › Event History",
                 "CloudFormation › Stacks",
+                "CloudFront › Distributions",
                 "EC2 › Instances",
                 "EC2 › Load balancers",
                 "EC2 › Target groups",
@@ -5224,6 +5233,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcInternetGateways" => Some(Service::VpcInternetGateways),
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
+        "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
         "VpcElasticIps" => Some(Service::VpcElasticIps),
         "BedrockFoundationModels" => Some(Service::BedrockFoundationModels),
         "EcsClusters" => Some(Service::EcsClusters),

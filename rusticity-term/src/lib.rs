@@ -10,6 +10,7 @@ pub mod cfn;
 pub mod cli_command;
 pub mod cli_output;
 pub mod clipboard;
+pub mod cloudfront;
 pub mod cloudtrail;
 mod column_filter;
 pub mod common;

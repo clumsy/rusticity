@@ -71,6 +71,7 @@ fn loaded(app: &mut App) {
     crate::vpc::network_acls::mark_loaded(app);
     crate::vpc::endpoints::mark_loaded(app);
     crate::ssm::mark_loaded(app);
+    crate::cloudfront::mark_loaded(app);
     crate::vpc::elastic_ips::mark_loaded(app);
     crate::vpc::security_groups::mark_loaded(app);
 }

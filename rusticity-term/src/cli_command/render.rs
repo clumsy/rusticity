@@ -62,15 +62,18 @@ pub(super) fn invocation(
             if let Some(parent) = scope {
                 resource_command(parent, context)?;
             }
-            // IAM and Route 53 are global: their calls name no Region.
-            let selected_region =
-                if operation.starts_with("iam ") || operation.starts_with("route53 ") {
-                    None
-                } else if operation.starts_with("ecr-public ") {
-                    Some("us-east-1".into())
-                } else {
-                    Some(regional(region.as_deref().unwrap_or(context.region))?)
-                };
+            // IAM, Route 53 and CloudFront are global: their calls name no
+            // Region.
+            let selected_region = if ["iam ", "route53 ", "cloudfront "]
+                .iter()
+                .any(|service| operation.starts_with(service))
+            {
+                None
+            } else if operation.starts_with("ecr-public ") {
+                Some("us-east-1".into())
+            } else {
+                Some(regional(region.as_deref().unwrap_or(context.region))?)
+            };
             for key in [
                 "stateMachineArn",
                 "TopicArn",
@@ -184,6 +187,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager describe-secret",
     "secretsmanager list-secret-version-ids",
     "ssm describe-parameters",
+    "cloudfront list-distributions",
     "acm list-certificates",
     "acm describe-certificate",
     "acm list-tags-for-certificate",

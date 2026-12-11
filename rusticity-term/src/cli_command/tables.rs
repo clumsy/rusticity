@@ -95,6 +95,12 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
         ))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
+        Service::CloudFrontDistributions => Ok(Some(view(
+            "cloudfront list-distributions",
+            json!({}),
+            None,
+            None,
+        ))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),

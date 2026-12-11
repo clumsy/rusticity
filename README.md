@@ -36,6 +36,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
 - 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM and Route 53, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one
 - ☁️ **CloudFormation**: Stacks, resources, outputs, parameters, templates
+- 🌍 **CloudFront**: Distributions of the account (ID, description, domain name, alternate domain names, origins, status and last modified, Deploying while a change goes out; ARN, price class, HTTP version, IPv6, custom SSL certificate, web ACL and staging in preferences), by ID. CloudFront is global: every Region lists the same distributions, and console links and CLI commands name no Region
 - 🧾 **Config**: `Ctrl+G` on any list or page with a selected resource AWS Config can record opens its configuration events in a new tab (capture time, event, and how many configuration and relationship changes since the event before; Enter on an event lists each change), newest first, a page at a time, in the Region whose Config records it (its own, US East (N. Virginia) for Route 53 and public ECR repositories, the Region in use for IAM); moving past the last event read reads more. A resource Config has no record of in that Region says so
 - 🖥️ **EC2**: Instances with read-only details (status and alarms, monitoring, security rules, networking, storage, tags); read-only load balancers (listeners, network mapping, resource map, security, monitoring, attributes, tags) and target groups (targets, monitoring, health checks, attributes, tags)
 - 🗄️ **DynamoDB**: Tables with an item explorer (scan/query), indexes, global tables, backups, monitoring, settings and tags
@@ -197,7 +198,7 @@ filter, the log events filter or the Insights query either; AltGr characters
 ## Loading and freshness
 
 Tab-owned asynchronous loading currently covers ACM certificates and their pages, API Gateway (APIs and
-their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters and their pages, CloudTrail event history,
+their routes or resources), Bedrock foundation models, CloudFormation stacks, CloudFront distributions, EKS clusters and their pages, CloudTrail event history,
 CloudWatch Logs log groups, CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, ECS clusters and their pages, EFS and FSx file systems and their
 detail tabs, EventBridge, the IAM users, roles and user groups lists and their pages, KMS, RDS, S3 buckets, Secrets Manager, SNS topics and their pages, Step

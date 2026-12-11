@@ -87,6 +87,7 @@ enum Snapshot {
     VpcInternetGateways(Box<crate::vpc::internet_gateways::State>, ViewMode),
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
+    CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
     VpcElasticIps(Box<crate::vpc::elastic_ips::State>, ViewMode),
     BedrockFoundationModels(Box<crate::bedrock::State>, ViewMode),
     EcsClusters(Box<crate::ecs::State>, ViewMode),
@@ -138,6 +139,7 @@ impl Snapshot {
             Snapshot::VpcInternetGateways(..) => Service::VpcInternetGateways,
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
+            Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
             Snapshot::VpcElasticIps(..) => Service::VpcElasticIps,
             Snapshot::BedrockFoundationModels(..) => Service::BedrockFoundationModels,
             Snapshot::EcsClusters(..) => Service::EcsClusters,
@@ -243,6 +245,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         Service::SsmParameters => {
             Snapshot::SsmParameters(Box::new(std::mem::take(&mut app.ssm_state)), view_mode)
         }
+        Service::CloudFrontDistributions => Snapshot::CloudFrontDistributions(
+            Box::new(std::mem::take(&mut app.cloudfront_state)),
+            view_mode,
+        ),
         Service::VpcElasticIps => Snapshot::VpcElasticIps(
             Box::new(std::mem::take(&mut app.elastic_ips_state)),
             view_mode,
@@ -406,6 +412,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::SsmParameters(s, vm) => {
             app.ssm_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::CloudFrontDistributions(s, vm) => {
+            app.cloudfront_state = *s;
             app.view_mode = vm;
         }
         Snapshot::VpcElasticIps(s, vm) => {
@@ -749,6 +759,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcInternetGateways => crate::vpc::internet_gateways::request(app),
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::SsmParameters => crate::ssm::request(app),
+        Service::CloudFrontDistributions => crate::cloudfront::request(app),
         Service::VpcElasticIps => crate::vpc::elastic_ips::request(app),
         Service::BedrockFoundationModels => crate::bedrock::request(app),
         Service::EcsClusters => crate::ecs::request(app),
@@ -874,6 +885,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcInternetGateways
             | Service::VpcEndpoints
             | Service::SsmParameters
+            | Service::CloudFrontDistributions
             | Service::VpcElasticIps
             | Service::BedrockFoundationModels
             | Service::EcsClusters
@@ -949,6 +961,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcInternetGateways => app.internet_gateways_state.load_status(),
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
+        Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
         Service::VpcElasticIps => app.elastic_ips_state.load_status(),
         Service::BedrockFoundationModels => app.bedrock_state.load_status(),
         Service::EcsClusters => app.ecs_state.load_status(),
@@ -1002,6 +1015,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcInternetGateways(s, _) => s.load_status(),
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
+        Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
         Snapshot::VpcElasticIps(s, _) => s.load_status(),
         Snapshot::BedrockFoundationModels(s, _) => s.load_status(),
         Snapshot::EcsClusters(s, _) => s.load_status(),
@@ -1259,6 +1273,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcInternetGateways => crate::vpc::internet_gateways::poll(app).await,
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
+        Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
         Service::VpcElasticIps => crate::vpc::elastic_ips::poll(app).await,
         Service::BedrockFoundationModels => crate::bedrock::poll(app).await,
         Service::EcsClusters => crate::ecs::poll(app).await,

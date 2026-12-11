@@ -292,6 +292,11 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         ),
         (Service::VpcEndpoints, "ec2", "describe-vpc-endpoints"),
         (Service::SsmParameters, "ssm", "describe-parameters"),
+        (
+            Service::CloudFrontDistributions,
+            "cloudfront",
+            "list-distributions",
+        ),
         (Service::VpcElasticIps, "ec2", "describe-addresses"),
         (
             Service::BedrockFoundationModels,

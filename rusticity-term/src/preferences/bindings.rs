@@ -52,6 +52,7 @@ enum Source {
     VpcInternetGateways,
     VpcEndpoints,
     SsmParameters,
+    CloudFrontDistributions,
     VpcElasticIps,
     BedrockFoundationModels,
     EcsClusters,
@@ -205,6 +206,7 @@ impl Source {
             Service::VpcInternetGateways => Self::VpcInternetGateways,
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::SsmParameters => Self::SsmParameters,
+            Service::CloudFrontDistributions => Self::CloudFrontDistributions,
             Service::VpcElasticIps => Self::VpcElasticIps,
             Service::BedrockFoundationModels => Self::BedrockFoundationModels,
             Service::EcsClusters => Self::EcsClusters,
@@ -417,6 +419,7 @@ impl Source {
             | Self::VpcInternetGateways
             | Self::VpcEndpoints
             | Self::SsmParameters
+            | Self::CloudFrontDistributions
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
             | Self::EcsClusters
@@ -547,6 +550,7 @@ impl Source {
             Self::VpcInternetGateways => app.internet_gateways_state.list.rows.page_size,
             Self::VpcEndpoints => app.vpc_endpoints_state.list.rows.page_size,
             Self::SsmParameters => crate::ssm::table(app).page_size(),
+            Self::CloudFrontDistributions => app.cloudfront_state.list.rows.page_size,
             Self::VpcElasticIps => crate::vpc::elastic_ips::table(app).page_size(),
             Self::BedrockFoundationModels => app.bedrock_state.list.rows.page_size,
             Self::EcsClusters => crate::ecs::table(app).page_size(),
@@ -623,6 +627,7 @@ impl Source {
             | Self::VpcInternetGateways
             | Self::VpcEndpoints
             | Self::SsmParameters
+            | Self::CloudFrontDistributions
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
             | Self::EcsClusters
@@ -698,6 +703,7 @@ impl Source {
             | Self::VpcInternetGateways
             | Self::VpcEndpoints
             | Self::SsmParameters
+            | Self::CloudFrontDistributions
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
             | Self::EcsClusters
@@ -728,6 +734,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcInternetGateways => Some(&app.internet_gateways_state.list),
         Source::VpcEndpoints => Some(&app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table(app)),
+        Source::CloudFrontDistributions => Some(&app.cloudfront_state.list),
         Source::VpcElasticIps => Some(crate::vpc::elastic_ips::table(app)),
         Source::BedrockFoundationModels => crate::bedrock::table(app),
         Source::EcsClusters => Some(crate::ecs::table(app)),
@@ -752,6 +759,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcInternetGateways => Some(&mut app.internet_gateways_state.list),
         Source::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
+        Source::CloudFrontDistributions => Some(&mut app.cloudfront_state.list),
         Source::VpcElasticIps => Some(crate::vpc::elastic_ips::table_mut(app)),
         Source::BedrockFoundationModels => crate::bedrock::table_mut(app),
         Source::EcsClusters => Some(crate::ecs::table_mut(app)),

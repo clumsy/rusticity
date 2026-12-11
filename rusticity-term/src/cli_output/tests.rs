@@ -288,6 +288,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
         Service::SsmParameters,
+        Service::CloudFrontDistributions,
         Service::VpcElasticIps,
         Service::BedrockFoundationModels,
         Service::EcsClusters,

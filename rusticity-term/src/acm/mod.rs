@@ -1,6 +1,7 @@
 //! ACM › Certificates: the read-only certificate list on the shared spec
 //! table, then one certificate with its Details and its console tabs:
-//! Domains, Associated resources and Tags. Enter opens a certificate; one
+//! Domains, Associated resources and Tags. Enter opens a certificate, and on
+//! Associated resources the resource in its own view; one
 //! read fills the page, the tags failing on their own, see
 //! `rusticity_core::acm::CertificateDetail`. No certificate body, chain or
 //! private key is ever read. The list and page behavior is shared, see
@@ -24,6 +25,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     acm::{CertificateDetail, DomainValidation},
+    finder::{Resource, ResourceKind},
     AcmClient, AwsConfig, Certificate,
 };
 use std::collections::HashMap;
@@ -56,13 +58,28 @@ const DOMAINS_SHOWN: &[&str] = &[
     "CNAME value",
 ];
 
-/// The resources that use the certificate, by ARN.
+/// The resources that use the certificate, by ARN, and the view Enter
+/// opens each in.
 pub(crate) const RESOURCE_COLUMNS: Spec<String> = &[
     ("Service", |arn| {
         arn.split(':').nth(2).unwrap_or_default().to_string()
     }),
     ("ARN", |arn| arn.clone()),
+    ("Opens in", |arn| {
+        target(arn)
+            .map(|r| {
+                crate::finder::navigation::service(r.kind)
+                    .name()
+                    .to_string()
+            })
+            .unwrap_or_default()
+    }),
 ];
+
+/// The resource an Associated resources ARN opens, when it has a view.
+fn target(arn: &str) -> Option<Resource> {
+    Resource::from_arn(arn).filter(|r| r.kind != ResourceKind::Reference)
+}
 
 /// Console tabs, in console order, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -359,7 +376,48 @@ pub(crate) fn selected_arn(app: &App) -> Option<String> {
 }
 
 pub fn handle_action(app: &mut App, action: &Action) -> bool {
+    if opens_on(app, action) {
+        return open_resource(app);
+    }
     page::handle_action::<Tables>(app, action)
+}
+
+/// The key opens the highlighted associated resource, through the event
+/// loop, as a finder result opens.
+pub fn opens(app: &App, action: Option<Action>) -> bool {
+    action.is_some_and(|action| opens_on(app, &action))
+}
+
+/// Enter on the Associated resources tab.
+fn opens_on(app: &App, action: &Action) -> bool {
+    active(app)
+        && app.mode == crate::keymap::Mode::Normal
+        && *action == Action::Select
+        && app
+            .acm_state
+            .view
+            .as_ref()
+            .is_some_and(|view| view.tab == Tab::Resources)
+}
+
+/// Hand the highlighted resource to the event loop, which opens it in its
+/// view in a new tab. One with no view expands instead; its row says so.
+fn open_resource(app: &mut App) -> bool {
+    let Some(view) = app.acm_state.view.as_mut() else {
+        return false;
+    };
+    let rows = view.resources.filtered();
+    let Some(found) = rows
+        .get(view.resources.rows.selected)
+        .map(|arn| target(arn))
+    else {
+        return true;
+    };
+    match found {
+        Some(resource) => app.resource_finder.pending_open = Some(resource),
+        None => view.resources.rows.toggle_expand(),
+    }
+    true
 }
 
 /// Drive the read of the level on screen; called for the owning tab only.

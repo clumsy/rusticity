@@ -146,7 +146,8 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                         // loaders in the main action path. Only Enter opens a resource,
                         // a finder result or a Resource Explorer row alike.
                         if app.mode == Mode::ResourceFinder
-                            || rusticity_term::resource_explorer::opens(&app, handle_key(key, app.mode)) {
+                            || rusticity_term::resource_explorer::opens(&app, handle_key(key, app.mode))
+                            || rusticity_term::acm::opens(&app, handle_key(key, app.mode)) {
                             if let Some(action) = handle_key(key, app.mode) { app.handle_action(action); }
                             let frame = terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
                             if clipboard.flush(&mut app.clipboard, frame.buffer) {

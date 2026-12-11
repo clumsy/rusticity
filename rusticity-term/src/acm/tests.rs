@@ -688,3 +688,108 @@ async fn background_tab_finishes_without_stealing_focus() {
     app.handle_action(Action::PrevTab);
     assert_eq!(app.acm_state.list.rows.items.len(), 4);
 }
+
+const CLOUDFRONT: &str = "arn:aws:cloudfront::123456789012:distribution/E2WEB";
+const LB: &str = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1";
+/// A Classic Load Balancer: Rusticity has no view for it.
+const CLASSIC: &str = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/classic";
+
+/// The page of `cert-a1`, used by a distribution, a load balancer and a
+/// Classic Load Balancer, on its Associated resources tab.
+async fn in_use() -> Box<App> {
+    let mut app = entered(Ok(CertificateDetail {
+        in_use_by: vec![LB.into(), CLASSIC.into(), CLOUDFRONT.into()],
+        ..detail()
+    }))
+    .await;
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    assert_eq!(
+        app.acm_state.view.as_ref().unwrap().tab,
+        super::Tab::Resources
+    );
+    app
+}
+
+#[tokio::test]
+async fn each_associated_resource_says_where_it_opens() {
+    let app = in_use().await;
+    let view = app.acm_state.view.as_ref().unwrap();
+    let rows: Vec<String> = view
+        .resources
+        .filtered()
+        .iter()
+        .map(|a| a.to_string())
+        .collect();
+    assert_eq!(rows, [CLOUDFRONT, LB, CLASSIC], "by ARN");
+    let (_, opens_in) = RESOURCE_COLUMNS
+        .iter()
+        .find(|(id, _)| *id == "Opens in")
+        .unwrap();
+    let cells: Vec<String> = rows.iter().map(opens_in).collect();
+    assert_eq!(
+        cells,
+        ["CloudFront › Distributions", "EC2 › Load balancers", ""],
+        "none for a type with no view"
+    );
+    let text = screen(&app);
+    assert!(
+        text.contains("Opens in") && text.contains("EC2 › Load balancers"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn enter_on_an_associated_resource_opens_it_in_a_new_tab() {
+    let mut app = in_use().await;
+    assert!(super::opens(&app, Some(Action::Select)));
+    assert!(!super::opens(&app, Some(Action::NextItem)));
+    let tabs = app.tabs.len();
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let target = app
+        .resource_finder
+        .pending_open
+        .clone()
+        .expect("handed to the event loop");
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Distribution, "E2WEB")
+    );
+    assert!(!crate::finder::navigation::open_pending(&mut app).await);
+    assert_eq!(app.tabs.len(), tabs + 1, "its own tab");
+    assert_eq!(app.current_service, Service::CloudFrontDistributions);
+    assert_eq!(app.cloudfront_state.pending.as_deref(), Some("E2WEB"));
+}
+
+#[tokio::test]
+async fn a_load_balancer_opens_and_a_resource_with_no_view_expands() {
+    let mut app = in_use().await;
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let target = app.resource_finder.pending_open.take().unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str(), target.region.as_str()),
+        (ResourceKind::LoadBalancer, LB, "us-east-1")
+    );
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(
+        app.resource_finder.pending_open.is_none(),
+        "nothing to open"
+    );
+    let view = app.acm_state.view.as_ref().unwrap();
+    assert_eq!(
+        view.resources.rows.expanded_item,
+        Some(2),
+        "it expands instead"
+    );
+    assert_eq!(app.current_service, Service::AcmCertificates);
+}
+
+#[tokio::test]
+async fn enter_on_another_tab_keeps_its_table_keys() {
+    let mut app = entered(Ok(detail())).await;
+    assert!(!super::opens(&app, Some(Action::Select)), "Domains tab");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.resource_finder.pending_open.is_none());
+    assert_eq!(app.current_service, Service::AcmCertificates);
+}

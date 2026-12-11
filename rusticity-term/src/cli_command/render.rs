@@ -185,6 +185,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager list-secret-version-ids",
     "ssm describe-parameters",
     "acm list-certificates",
+    "acm describe-certificate",
+    "acm list-tags-for-certificate",
     "events list-event-buses",
     "events list-rules",
     "events describe-rule",
@@ -453,6 +455,16 @@ fn resource_command(
             (
                 "stepfunctions list-executions",
                 json!({"stateMachineArn":resource.arn}),
+            )
+        }
+        // The metadata of the one certificate; never its body or key.
+        Certificate => {
+            if resource.arn.is_empty() {
+                return Err("A full ACM certificate ARN is required".into());
+            }
+            (
+                "acm describe-certificate",
+                json!({"CertificateArn":resource.arn}),
             )
         }
         Secret => {

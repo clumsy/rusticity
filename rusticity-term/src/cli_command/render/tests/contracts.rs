@@ -9,6 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// An ACM certificate ID, as the CLI checks the ARN it goes in.
+const CERTIFICATE: &str = "12345678-1234-1234-1234-123456789012";
+
 fn targets() -> Vec<Target> {
     let mut targets = view_targets();
     for kind in ResourceKind::ALL.into_iter().chain(ResourceKind::LINKED) {
@@ -47,6 +50,10 @@ fn targets() -> Vec<Target> {
                 "arn:aws:secretsmanager:us-east-1:123456789012:secret:selected-resource-AbCdEf"
                     .into();
             resource.id = resource.arn.clone();
+        }
+        if kind == ResourceKind::Certificate {
+            resource.arn = format!("arn:aws:acm:us-east-1:123456789012:certificate/{CERTIFICATE}");
+            resource.id = CERTIFICATE.into();
         }
         targets.push(Target::Resource(resource));
     }
@@ -372,6 +379,7 @@ fn view_targets() -> Vec<Target> {
             "eks list-updates" | "eks describe-cluster" => json!({"name":"web"}),
             "ecs list-services" | "ecs list-tasks" | "ecs list-container-instances" => json!({"cluster":"web"}),
             "ecs describe-clusters" => json!({"clusters":["web"]}),
+            "acm describe-certificate" | "acm list-tags-for-certificate" => json!({"CertificateArn":format!("arn:aws:acm:us-east-1:123456789012:certificate/{CERTIFICATE}")}),
             "ecs list-tags-for-resource" => json!({"resourceArn":"arn:aws:ecs:us-east-1:123456789012:cluster/web"}),
             "route53 list-resource-record-sets" => json!({"HostedZoneId":"Z0123456789ABCDEFGHIJ"}),
             "route53 list-tags-for-resource" => json!({"ResourceType":"hostedzone","ResourceId":"Z0123456789ABCDEFGHIJ"}),

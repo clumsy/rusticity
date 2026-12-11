@@ -212,10 +212,10 @@ fn a_bucket_whose_region_was_not_read_has_no_history_key() {
 
 #[test]
 fn a_list_without_resources_has_no_history_key() {
-    let mut app = tab(Service::AcmCertificates);
-    app.acm_state.list.rows.items = vec![rusticity_core::Certificate {
-        arn: "arn:aws:acm:us-east-2:123456789012:certificate/1".into(),
-        domain_name: "example.com".into(),
+    let mut app = tab(Service::EventBridgeEventBuses);
+    app.eventbridge_state.buses.rows.items = vec![rusticity_core::EventBus {
+        name: "default".into(),
+        arn: "arn:aws:events:us-east-2:123456789012:event-bus/default".into(),
         ..Default::default()
     }]
     .into();
@@ -223,7 +223,7 @@ fn a_list_without_resources_has_no_history_key() {
     assert!(!screen(&app).contains("^t"));
     ctrl_t(&mut app);
     assert_eq!(app.tabs.len(), 1, "nothing opens");
-    assert_eq!(app.current_service, Service::AcmCertificates);
+    assert_eq!(app.current_service, Service::EventBridgeEventBuses);
 }
 
 #[test]

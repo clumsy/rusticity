@@ -28,7 +28,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 
 ## Supported Services
 
-- 📜 **ACM**: Read-only certificate inventory (domain, status, type, in use, renewal eligibility, key algorithm, validity dates); no certificate bodies or private keys
+- 📜 **ACM**: Read-only certificate inventory (domain, status, type, in use, renewal eligibility, key algorithm, validity dates); Enter opens a certificate page with its details (status, failure reason, additional names, renewal status, key and signature algorithms, serial number, issuer and dates) and the Domains (validation status, renewal status and CNAME record; validation method in preferences), Associated resources and Tags tabs, read at once; certificates can be bookmarked; no certificate bodies or private keys
 - 🌐 **API Gateway**: REST APIs, HTTP APIs, and WebSocket APIs, with the security policy and API status of each REST API
 - 🧠 **Bedrock**: Foundation models of the Region (name, ID, provider, input and output modalities, streaming, inference types, customizations, lifecycle) with a page per model (Details in console order, Pricing from the rate card of its public offer, and Access: authorization, entitlement, Region availability and agreement)
 - 📊 **CloudWatch Logs**: Log groups, log streams, log events; the log groups list reads 50 groups at a time (`Log groups (50+)` while more remain), and moving past the last group read reads the next 50; Enter in the filter lists log groups by name prefix (in its case), from the first page, and Enter on an empty filter lists every group again
@@ -196,7 +196,7 @@ filter, the log events filter or the Insights query either; AltGr characters
 
 ## Loading and freshness
 
-Tab-owned asynchronous loading currently covers ACM, API Gateway (APIs and
+Tab-owned asynchronous loading currently covers ACM certificates and their pages, API Gateway (APIs and
 their routes or resources), Bedrock foundation models, CloudFormation stacks, EKS clusters and their pages, CloudTrail event history,
 CloudWatch Logs log groups, CloudWatch alarms and their charts, EC2 (instances, load balancers, target
 groups and their details), ECR repositories, ECS clusters and their pages, EFS and FSx file systems and their

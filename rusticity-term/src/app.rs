@@ -2970,7 +2970,7 @@ impl App {
                     parts.push(machine.name.clone());
                 }
             }
-            Service::AcmCertificates => parts.extend(crate::acm::breadcrumb()),
+            Service::AcmCertificates => parts.extend(crate::acm::breadcrumb(self)),
             Service::EventBridgeEventBuses => parts.extend(crate::eventbridge::breadcrumb(self)),
             Service::Ec2LoadBalancers => parts.extend(crate::elb::load_balancers::breadcrumb(self)),
             Service::Ec2TargetGroups => parts.extend(crate::elb::target_groups::breadcrumb(self)),

@@ -118,6 +118,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::SecretsManagerSecrets if app.secretsmanager_state.detail.source.is_some() => {
             "secret details"
         }
+        Service::AcmCertificates if app.acm_state.view.is_some() => "certificate details",
         Service::AcmCertificates => "certificates",
         Service::EventBridgeEventBuses => match crate::eventbridge::level(app) {
             crate::eventbridge::Level::Buses => "event buses",
@@ -438,6 +439,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::eks::detail_active(app)
             || crate::ecs::detail_active(app)
             || crate::route53::detail_active(app)
+            || crate::acm::detail_active(app)
             || crate::ssm::detail_active(app))
     {
         // An Elastic IP address and a parameter have one table and so no tabs.

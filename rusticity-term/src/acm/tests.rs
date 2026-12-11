@@ -1,7 +1,10 @@
 //! App-level tests for the ACM list on the shared spec table: registration,
 //! tab-owned loading, fresh-only refresh and failure, cancellation, columns,
 //! custom column names, filter, console, CLI, preferences and background
-//! tabs. No test makes an AWS request.
+//! tabs; then the certificate page: Details from the fresh read only, the
+//! Domains, Associated resources and Tags tabs, a failed tags or page read,
+//! Esc, console, CLI, bookmarks, Event history, Config and an ARN open. No
+//! test makes an AWS request.
 use super::*;
 use crate::{
     app::{App, Service, Tab},
@@ -11,6 +14,7 @@ use crate::{
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::Certificate;
 
 fn cert(id: &str, domain: &str) -> Certificate {
@@ -363,11 +367,285 @@ async fn preferences_expose_every_column_and_hide_one() {
 }
 
 #[tokio::test]
-async fn certificates_are_not_bookmarkable_without_a_detail_view() {
+async fn certificates_are_bookmarkable_targets_of_event_history_and_config() {
     let (app, _) = loaded().await;
-    assert!(crate::finder::related::selected(&app).is_none());
-    assert!(!crate::bookmarks::available(&app));
-    assert!(!screen(&app).contains("bookmark"));
+    let selected = crate::finder::related::selected(&app).unwrap();
+    assert_eq!(
+        (
+            selected.kind,
+            selected.id.as_str(),
+            selected.name.as_str(),
+            selected.region.as_str()
+        ),
+        (
+            ResourceKind::Certificate,
+            "cert-a1",
+            "alpha.example",
+            "us-east-1"
+        )
+    );
+    assert!(crate::bookmarks::available(&app));
+    assert!(!crate::finder::State::related_available(&app));
+    let (label, names, region) = crate::cloudtrail::history::target(&app).unwrap();
+    assert_eq!(label, "Certificate cert-a1 (alpha.example)");
+    assert_eq!(
+        names,
+        ["arn:aws:acm:us-east-1:123456789012:certificate/cert-a1"],
+        "ACM calls take the ARN"
+    );
+    assert_eq!(region, "us-east-1");
+    assert!(
+        crate::config_timeline::available(&app),
+        "Config records them"
+    );
+    let text = screen(&app);
+    assert!(text.contains("^t/^g history"), "{text}");
+}
+
+/// The page read of `cert-a1`: two domains, one resource using it, tags.
+fn detail() -> CertificateDetail {
+    CertificateDetail {
+        certificate: Certificate {
+            managed_by: String::new(),
+            created_at: "2026-01-02T03:04:05Z".into(),
+            not_before: "2026-01-02T00:00:00Z".into(),
+            ..cert("cert-a1", "alpha.example")
+        },
+        serial: "0a:1b:2c".into(),
+        issuer: "Amazon".into(),
+        signature_algorithm: "SHA256WITHRSA".into(),
+        failure_reason: String::new(),
+        renewal_status: "PENDING_AUTO_RENEWAL".into(),
+        in_use_by: vec![
+            "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1".into(),
+        ],
+        domains: vec![
+            DomainValidation {
+                domain: "alpha.example".into(),
+                status: "SUCCESS".into(),
+                renewal_status: "SUCCESS".into(),
+                method: "DNS".into(),
+                record_name: "_a1.alpha.example.".into(),
+                record_type: "CNAME".into(),
+                record_value: "_b1.acm-validations.aws.".into(),
+            },
+            DomainValidation {
+                domain: "www.alpha.example".into(),
+                status: "PENDING_VALIDATION".into(),
+                method: "EMAIL".into(),
+                ..Default::default()
+            },
+        ],
+        tags: Ok(vec![("team".into(), "web".into())]),
+    }
+}
+
+/// The page of `cert-a1`, its read finished with `result`. Boxed: the app
+/// is large, and a test future holding several overflows the stack.
+async fn entered(result: Result<CertificateDetail, String>) -> Box<App> {
+    let (app, _) = Box::pin(loaded()).await;
+    let mut app = Box::new(app);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let scope = crate::async_read::ReadScope::from_app(&app, "acm:certificate:cert-a1");
+    let view = app.acm_state.view.as_mut().expect("Enter opens the page");
+    let (started, _) = view
+        .read
+        .drive(&scope, "ACM certificate read failed", || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(poll(&mut app).await);
+    app
+}
+
+#[tokio::test]
+async fn enter_opens_the_page_with_the_id_until_its_read_is_in() {
+    let (mut app, _) = loaded().await;
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.acm_state.view.as_ref().unwrap().source.id, "cert-a1");
+    assert_eq!(app.breadcrumbs(), "ACM > Certificates > alpha.example");
+    assert!(matches!(
+        app.acm_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    let text = screen(&app);
+    assert!(text.contains("Identifier: cert-a1"), "{text}");
+    assert!(
+        text.contains("Serial number: …"),
+        "nothing from the row: {text}"
+    );
+}
+
+#[tokio::test]
+async fn the_details_show_the_fresh_read_in_console_order() {
+    let app = entered(Ok(detail())).await;
+    let source = &app.acm_state.view.as_ref().unwrap().source;
+    let ready = ReadStatus::Ready { at: None };
+    let names: Vec<&str> = fields(source, Some(&detail()), ready)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Identifier",
+            "ARN",
+            "Type",
+            "Status",
+            "Failure reason",
+            "Domain name",
+            "Number of additional names",
+            "In use",
+            "Renewal eligibility",
+            "Renewal status",
+            "Key algorithm",
+            "Signature algorithm",
+            "Serial number",
+            "Issuer",
+            "Requested at",
+            "Issued at",
+            "Imported at",
+            "Not before",
+            "Not after",
+            "Managed by",
+        ]
+    );
+    let text = screen(&app);
+    for field in [
+        "Type: Amazon issued",
+        "Status: Issued",
+        "Failure reason: -",
+        "Number of additional names: 1",
+        "In use: Yes",
+        "Renewal status: Pending auto renewal",
+        "Key algorithm: RSA 2048",
+        "Serial number: 0a:1b:2c",
+        "Requested at: 2026-01-02 03:04:05 (UTC)",
+        "Imported at: -",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn each_tab_shows_its_table() {
+    let mut app = entered(Ok(detail())).await;
+    let text = screen(&app);
+    assert!(text.contains("Domains (2)"), "{text}");
+    assert!(text.contains("Success") && text.contains("Pending validation"));
+    assert!(text.contains("_b1.acm-validations.aws."));
+    assert!(!text.contains("Validation method"), "in Preferences only");
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    let text = screen(&app);
+    assert!(text.contains("Associated resources (1)"), "{text}");
+    assert!(text.contains("elasticloadbalancing") && text.contains("loadbalancer/app/web/1"));
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    let text = screen(&app);
+    assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
+}
+
+#[tokio::test]
+async fn failed_tags_leave_the_rest_of_the_page() {
+    let mut app = entered(Ok(CertificateDetail {
+        tags: Err("ACM ListTagsForCertificate: AccessDeniedException".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("Domains (2)"));
+    app.acm_state.view.as_mut().unwrap().tab = super::Tab::Tags;
+    let text = screen(&app);
+    assert!(text.contains("ListTagsForCertificate"), "{text}");
+    assert!(text.contains("Serial number: 0a:1b:2c"), "the details stay");
+}
+
+#[tokio::test]
+async fn a_failed_page_read_shows_its_error_and_no_rows() {
+    let app = entered(Err("AccessDeniedException: acm:DescribeCertificate".into())).await;
+    let text = screen(&app);
+    assert!(text.contains("acm:DescribeCertificate"), "{text}");
+    assert!(text.contains("Serial number: unavailable"), "{text}");
+    assert!(!text.contains("_b1.acm-validations"));
+}
+
+#[tokio::test]
+async fn ctrl_r_reads_the_page_again_and_esc_goes_back() {
+    let mut app = entered(Ok(detail())).await;
+    press(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let view = app.acm_state.view.as_ref().unwrap();
+    assert!(view.domains.rows.items.is_empty(), "nothing older shows");
+    assert!(matches!(
+        app.acm_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.acm_state.view.is_some(), "Esc cancels the read first");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.acm_state.view.is_none());
+    assert_eq!(ids(&app), ["cert-a1", "cert-a2", "cert-b", "cert-p"]);
+}
+
+#[tokio::test]
+async fn ctrl_o_y_and_ctrl_y_point_at_the_certificate_never_its_body() {
+    let mut app = entered(Ok(detail())).await;
+    assert_eq!(
+        app.get_console_url(),
+        "https://us-east-1.console.aws.amazon.com/acm/home?region=us-east-1#/certificates/cert-a1"
+    );
+    assert_eq!(
+        selected_arn(&app).as_deref(),
+        Some("arn:aws:acm:us-east-1:123456789012:certificate/cert-a1")
+    );
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    let arn = "arn:aws:acm:us-east-1:123456789012:certificate/cert-a1";
+    let domains = line(&app);
+    assert!(
+        domains.starts_with("aws acm describe-certificate") && domains.contains(arn),
+        "{domains}"
+    );
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    assert!(line(&app).starts_with("aws acm describe-certificate"));
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    let tags = line(&app);
+    assert!(
+        tags.starts_with("aws acm list-tags-for-certificate") && tags.contains(arn),
+        "{tags}"
+    );
+    for text in [domains, tags] {
+        assert!(!text.contains("get-certificate") && !text.contains("export-certificate"));
+    }
+}
+
+#[tokio::test]
+async fn a_certificate_arn_opens_its_page_once_the_list_is_in() {
+    let arn = "arn:aws:acm:us-east-1:123456789012:certificate/cert-b";
+    let target = Resource::from_arn(arn).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Certificate, "cert-b")
+    );
+    let mut app = App::new_without_client("beta".into(), Some("us-east-1".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::AcmCertificates);
+    assert_eq!(app.acm_state.pending.as_deref(), Some("cert-b"));
+    finish(&mut app, Ok(ordered(rows()))).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.acm_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, "cert-b");
+    assert_eq!(app.acm_state.list.rows.items.len(), 1, "only its row");
+}
+
+#[test]
+fn mark_loaded_makes_the_rows_fresh() {
+    let (mut app, id) = app();
+    app.acm_state.list.rows.items = rows().into();
+    mark_loaded(&mut app);
+    assert!(status_for(&app, id).is_ready());
 }
 
 #[tokio::test]

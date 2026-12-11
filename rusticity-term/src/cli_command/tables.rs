@@ -66,7 +66,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SnsTopics => sns(app),
         Service::SecretsManagerSecrets => secrets(app),
         // A flat inventory: always the Region's certificate list, never a row.
-        Service::AcmCertificates => Ok(Some(view("acm list-certificates", json!({}), None, None))),
+        Service::AcmCertificates => Ok(Some(acm_certificates(app))),
         Service::EventBridgeEventBuses => Ok(Some(eventbridge(app))),
         Service::RdsInstances => rds(app),
         Service::VpcVpcs => vpc(app),
@@ -537,6 +537,21 @@ fn config_timeline(app: &App) -> Result<Target, String> {
         }
         Found::Unread => Err("The resource is not found in AWS Config yet".into()),
     }
+}
+
+// Certificates table → list-certificates. Entered certificate: Tags → its
+// tags, every other tab → the certificate itself; never its body or key.
+fn acm_certificates(app: &App) -> Target {
+    use crate::acm::Tab;
+    let Some(certificate) = app.acm_state.view.as_ref() else {
+        return view("acm list-certificates", json!({}), None, None);
+    };
+    let arn = &certificate.source.arn;
+    let operation = match certificate.tab {
+        Tab::Tags => "acm list-tags-for-certificate",
+        Tab::Domains | Tab::Resources => "acm describe-certificate",
+    };
+    view(operation, json!({ "CertificateArn": arn }), None, None)
 }
 
 // Parameters table → describe-parameters. Entered parameter: the

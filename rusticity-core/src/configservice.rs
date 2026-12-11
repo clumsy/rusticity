@@ -63,6 +63,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         EksCluster => &["AWS::EKS::Cluster"],
         EcsCluster => &["AWS::ECS::Cluster"],
         HostedZone => &["AWS::Route53::HostedZone"],
+        Certificate => &["AWS::ACM::Certificate"],
         // Not among the resource types AWS Config records.
         LogGroup | Fsx | Parameter | Reference => &[],
     }

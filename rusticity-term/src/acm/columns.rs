@@ -61,7 +61,7 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
 ];
 
 /// `PENDING_VALIDATION` → `Pending validation`, `AMAZON_ISSUED` → `Amazon issued`.
-fn label(wire: &str) -> String {
+pub(crate) fn label(wire: &str) -> String {
     let lower = wire.replace('_', " ").to_lowercase();
     let mut chars = lower.chars();
     match chars.next() {

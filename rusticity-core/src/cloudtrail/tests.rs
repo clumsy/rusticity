@@ -333,6 +333,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["Z0123456789", "arn:aws:route53:::hostedzone/Z0123456789"],
         ),
+        // ACM calls take the certificate ARN only.
+        (
+            resource(
+                Certificate,
+                "1234-abcd",
+                "example.com",
+                "arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd",
+                "us-east-2",
+            ),
+            vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
+        ),
         // Systems Manager calls take the parameter name.
         (
             resource(

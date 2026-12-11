@@ -148,7 +148,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::secretsmanager::default_sort(),
             )
         }
-        Service::AcmCertificates => spec_dyn(&app.acm_state.list),
+        Service::AcmCertificates => spec_dyn(crate::acm::table(app)),
         Service::Ec2Instances if crate::ec2::detail::active(app) => {
             let slot = crate::ec2::detail::slot(&app.ec2_state)?;
             let table = app.ec2_state.detail.table(slot);
@@ -645,7 +645,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcNetworkAcls
         | Service::ResourceExplorerResources => {
             let table: Option<&mut dyn crate::spec_table::AnyTable> = match service {
-                Service::AcmCertificates => Some(&mut app.acm_state.list),
+                Service::AcmCertificates => Some(crate::acm::table_mut(app)),
                 Service::ApiGatewayApis => Some(&mut app.apig_state.list),
                 Service::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
                 Service::Ec2TargetGroups => crate::elb::target_groups::table_mut(app),

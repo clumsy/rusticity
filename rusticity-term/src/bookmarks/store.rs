@@ -221,6 +221,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::HostedZone => "route53",
         ResourceKind::EcsCluster => "ecs",
         ResourceKind::Parameter => "ssm",
+        ResourceKind::Certificate => "acm",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -263,6 +264,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::HostedZone => "hosted_zone",
         ResourceKind::EcsCluster => "ecs_cluster",
         ResourceKind::Parameter => "ssm_parameter",
+        ResourceKind::Certificate => "acm_certificate",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -305,6 +307,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "hosted_zone" => ResourceKind::HostedZone,
         "ecs_cluster" => ResourceKind::EcsCluster,
         "ssm_parameter" => ResourceKind::Parameter,
+        "acm_certificate" => ResourceKind::Certificate,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -855,6 +858,12 @@ mod tests {
                 "arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url",
                 "us-east-2",
             ),
+            ResourceKind::Certificate => (
+                "1234-abcd",
+                "example.com",
+                "arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd",
+                "us-east-2",
+            ),
             // Global: no Region or account in the ARN.
             ResourceKind::HostedZone => (
                 "Z0123456789ABCDEFGHIJ",
@@ -896,8 +905,9 @@ mod tests {
             .map(sample)
             .collect();
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
-        // Route 53 hosted zones and Systems Manager parameters.
-        assert_eq!(all.len(), 32);
+        // Route 53 hosted zones, Systems Manager parameters and ACM
+        // certificates.
+        assert_eq!(all.len(), 33);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

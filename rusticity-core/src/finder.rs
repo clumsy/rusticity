@@ -54,6 +54,7 @@ pub enum ResourceKind {
     EcsCluster,
     HostedZone,
     Parameter,
+    Certificate,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -88,7 +89,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 12] = [
+    pub const LINKED: [Self; 13] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -101,6 +102,7 @@ impl ResourceKind {
         Self::EcsCluster,
         Self::HostedZone,
         Self::Parameter,
+        Self::Certificate,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -140,6 +142,7 @@ impl ResourceKind {
             Self::EcsCluster => "ecs",
             Self::HostedZone => "route53",
             Self::Parameter => "ssm",
+            Self::Certificate => "acm",
             Self::Reference => "",
         }
     }
@@ -176,6 +179,7 @@ impl ResourceKind {
             Self::EksCluster | Self::EcsCluster => "Cluster",
             Self::HostedZone => "Hosted zone",
             Self::Parameter => "Parameter",
+            Self::Certificate => "Certificate",
             Self::Reference => "Reference",
         }
     }
@@ -215,6 +219,7 @@ impl ResourceKind {
             Self::EcsCluster => "ecs:cluster",
             Self::HostedZone => "route53:hostedzone",
             Self::Parameter => "ssm:parameter",
+            Self::Certificate => "acm:certificate",
             Self::Reference => "",
         }
     }

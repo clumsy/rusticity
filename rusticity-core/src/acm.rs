@@ -1,5 +1,7 @@
-//! Read-only ACM certificate inventory from ListCertificates alone: no
-//! per-certificate DescribeCertificate, GetCertificate or ExportCertificate.
+//! Read-only ACM certificate metadata. The inventory comes from
+//! ListCertificates alone; the page of one certificate from
+//! DescribeCertificate and ListTagsForCertificate. Never GetCertificate or
+//! ExportCertificate: no certificate body, chain or private key is read.
 //!
 //! ListCertificates returns only RSA_2048 certificates unless key types are
 //! requested explicitly, so every key algorithm the SDK knows is included.
@@ -46,6 +48,59 @@ pub struct Certificate {
     pub revoked_at: String,
 }
 
+/// One domain of a certificate, as its page lists it. Enum values keep
+/// their AWS wire form; empty strings are fields the API did not return.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DomainValidation {
+    pub domain: String,
+    /// `SUCCESS`, `PENDING_VALIDATION` or `FAILED`.
+    pub status: String,
+    /// Its status in the latest managed renewal; empty with none.
+    pub renewal_status: String,
+    /// `DNS`, `EMAIL` or `HTTP`.
+    pub method: String,
+    /// The DNS record ACM looks up to validate the domain.
+    pub record_name: String,
+    pub record_type: String,
+    pub record_value: String,
+}
+
+/// The page of one certificate: DescribeCertificate, then its tags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CertificateDetail {
+    /// The fresh metadata, in the list's shape.
+    pub certificate: Certificate,
+    pub serial: String,
+    pub issuer: String,
+    pub signature_algorithm: String,
+    /// Why a request failed, such as `CAA_ERROR`.
+    pub failure_reason: String,
+    /// `PENDING_AUTO_RENEWAL`, `PENDING_VALIDATION`, `SUCCESS` or `FAILED`.
+    pub renewal_status: String,
+    /// The ARNs of the resources that use it.
+    pub in_use_by: Vec<String>,
+    pub domains: Vec<DomainValidation>,
+    /// Sorted by key; the error alone when the tags read failed.
+    pub tags: std::result::Result<Vec<(String, String)>, String>,
+}
+
+/// Every tab read empty: a starting point for fixtures.
+impl Default for CertificateDetail {
+    fn default() -> Self {
+        Self {
+            certificate: Certificate::default(),
+            serial: String::new(),
+            issuer: String::new(),
+            signature_algorithm: String::new(),
+            failure_reason: String::new(),
+            renewal_status: String::new(),
+            in_use_by: Vec::new(),
+            domains: Vec::new(),
+            tags: Ok(Vec::new()),
+        }
+    }
+}
+
 fn rfc3339(ts: Option<&DateTime>) -> String {
     ts.and_then(|dt| dt.fmt(Format::DateTime).ok())
         .unwrap_or_default()
@@ -80,9 +135,135 @@ pub struct AcmClient {
     config: AwsConfig,
 }
 
+/// A page read bounded by [`LIST_TIMEOUT`], with the SDK error spelled out.
+async fn bounded<T, E>(
+    what: &str,
+    read: impl std::future::Future<Output = std::result::Result<T, E>>,
+) -> Result<T>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    match tokio::time::timeout(LIST_TIMEOUT, read).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(anyhow::anyhow!(
+            "{what}: {}",
+            aws_sdk_acm::error::DisplayErrorContext(error)
+        )),
+        Err(_) => Err(anyhow::anyhow!("{what} timed out after {LIST_TIMEOUT:?}")),
+    }
+}
+
+/// The domains of a certificate with their validation, and each one's
+/// status in the latest managed renewal.
+fn domains(detail: &aws_sdk_acm::types::CertificateDetail) -> Vec<DomainValidation> {
+    let renewal = detail
+        .renewal_summary()
+        .map(|r| r.domain_validation_options())
+        .unwrap_or_default();
+    detail
+        .domain_validation_options()
+        .iter()
+        .map(|d| {
+            let record = d.resource_record();
+            DomainValidation {
+                domain: d.domain_name().to_string(),
+                status: d
+                    .validation_status()
+                    .map(|s| s.as_str().to_string())
+                    .unwrap_or_default(),
+                renewal_status: renewal
+                    .iter()
+                    .find(|r| r.domain_name() == d.domain_name())
+                    .and_then(|r| r.validation_status())
+                    .map(|s| s.as_str().to_string())
+                    .unwrap_or_default(),
+                method: d
+                    .validation_method()
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_default(),
+                record_name: record.map(|r| r.name().to_string()).unwrap_or_default(),
+                record_type: record
+                    .map(|r| r.r#type().as_str().to_string())
+                    .unwrap_or_default(),
+                record_value: record.map(|r| r.value().to_string()).unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
 impl AcmClient {
     pub fn new(config: AwsConfig) -> Self {
         Self { config }
+    }
+
+    /// The page of certificate `arn`: DescribeCertificate, then its tags on
+    /// their own. Never its body, chain or private key.
+    pub async fn certificate_details(&self, arn: &str) -> Result<CertificateDetail> {
+        let id = certificate_id(arn)?.to_string();
+        let client = self.config.acm_client();
+        let described = bounded(
+            "ACM DescribeCertificate",
+            client.describe_certificate().certificate_arn(arn).send(),
+        )
+        .await?;
+        let detail = described
+            .certificate()
+            .with_context(|| format!("ACM DescribeCertificate {arn}: no certificate returned"))?;
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        let in_use_by = detail.in_use_by().to_vec();
+        let certificate = Certificate {
+            arn: arn.into(),
+            id,
+            domain_name: text(detail.domain_name()),
+            additional_names: detail.subject_alternative_names().to_vec(),
+            more_names: false,
+            cert_type: text(detail.r#type().map(|v| v.as_str())),
+            status: text(detail.status().map(|v| v.as_str())),
+            in_use: Some(!in_use_by.is_empty()),
+            exported: None,
+            renewal_eligibility: text(detail.renewal_eligibility().map(|v| v.as_str())),
+            key_algorithm: text(detail.key_algorithm().map(|v| v.as_str())),
+            managed_by: text(detail.managed_by().map(|v| v.as_str())),
+            not_before: rfc3339(detail.not_before()),
+            not_after: rfc3339(detail.not_after()),
+            created_at: rfc3339(detail.created_at()),
+            issued_at: rfc3339(detail.issued_at()),
+            imported_at: rfc3339(detail.imported_at()),
+            revoked_at: rfc3339(detail.revoked_at()),
+        };
+        let tags = bounded(
+            "ACM ListTagsForCertificate",
+            client
+                .list_tags_for_certificate()
+                .certificate_arn(arn)
+                .send(),
+        )
+        .await
+        .map(|out| {
+            let mut tags: Vec<(String, String)> = out
+                .tags()
+                .iter()
+                .map(|t| (t.key().to_string(), text(t.value())))
+                .collect();
+            tags.sort();
+            tags
+        })
+        .map_err(|e| format!("{e:#}"));
+        Ok(CertificateDetail {
+            certificate,
+            serial: text(detail.serial()),
+            issuer: text(detail.issuer()),
+            signature_algorithm: text(detail.signature_algorithm()),
+            failure_reason: text(detail.failure_reason().map(|v| v.as_str())),
+            renewal_status: text(
+                detail
+                    .renewal_summary()
+                    .map(|r| r.renewal_status().as_str()),
+            ),
+            in_use_by,
+            domains: domains(detail),
+            tags,
+        })
     }
 
     /// All certificates in the Region, sorted by domain name then ARN. The

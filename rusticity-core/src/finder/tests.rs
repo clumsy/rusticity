@@ -313,6 +313,23 @@ fn finder_parameter_arns_open_by_name_with_the_slash_the_path_drops() {
 }
 
 #[test]
+fn finder_certificate_arns_open_by_certificate_id() {
+    let arn = "arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd";
+    let certificate = Resource::from_arn(arn).unwrap();
+    assert_eq!(certificate.kind, ResourceKind::Certificate);
+    assert_eq!(
+        (certificate.id.as_str(), certificate.arn.as_str()),
+        ("1234-abcd", arn)
+    );
+    let indexed = Resource::from_index("acm:certificate", arn, "us-east-2").unwrap();
+    assert_eq!(
+        indexed, certificate,
+        "a Resource Explorer row opens the same"
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Certificate));
+}
+
+#[test]
 fn finder_secret_qualifiers_and_resource_type_are_supported() {
     for q in ["@secretsmanager", "@secrets", "@sm"] {
         let query = SearchQuery::parse(&format!("{q} db")).unwrap();

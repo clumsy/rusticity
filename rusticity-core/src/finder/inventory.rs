@@ -404,7 +404,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::EksCluster
         | ResourceKind::EcsCluster
         | ResourceKind::HostedZone
-        | ResourceKind::Parameter => {
+        | ResourceKind::Parameter
+        | ResourceKind::Certificate => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

@@ -124,6 +124,10 @@ pub(crate) trait Page: Sized + 'static {
     fn section_error<'a>(&self, _detail: &'a Self::Detail) -> Option<&'a str> {
         None
     }
+    /// The color of a list cell: the VPC state labels unless overridden.
+    fn list_style(text: &str) -> Style {
+        list::style(text)
+    }
     /// The Details pane: the ID from the entered row, the rest only from the
     /// fresh read.
     fn fields(
@@ -494,7 +498,7 @@ pub(crate) fn render<P: Page>(frame: &mut Frame, app: &App, area: Rect) {
             P::LIST_TEXTS,
             state.inventory.status(),
             state.inventory.error(),
-            list::style,
+            P::list_style,
             area,
         );
         return;

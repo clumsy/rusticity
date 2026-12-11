@@ -533,7 +533,7 @@ impl Source {
             Self::SfnStateMachines => app.stepfunctions_state.machines.page_size,
             Self::SecretsManagerSecrets => app.secretsmanager_state.secrets.page_size,
             Self::SecretsManagerSecretDetails => secret_detail(app).data().table.page_size,
-            Self::AcmCertificates => app.acm_state.list.rows.page_size,
+            Self::AcmCertificates => crate::acm::table(app).page_size(),
             Self::EventBridge => crate::eventbridge::page_size(app),
             Self::Ec2LoadBalancers => spec_table_of(app, self)
                 .map(|t| t.page_size())
@@ -720,7 +720,7 @@ impl Source {
 /// The spec table on screen for a spec table source; none on a pane tab.
 fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::AnyTable> {
     match source {
-        Source::AcmCertificates => Some(&app.acm_state.list),
+        Source::AcmCertificates => Some(crate::acm::table(app)),
         Source::Ec2LoadBalancers => crate::elb::load_balancers::table(app),
         Source::VpcSubnets => Some(crate::vpc::subnets::table(app)),
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table(app)),
@@ -744,7 +744,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
 
 fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_table::AnyTable> {
     match source {
-        Source::AcmCertificates => Some(&mut app.acm_state.list),
+        Source::AcmCertificates => Some(crate::acm::table_mut(app)),
         Source::Ec2LoadBalancers => crate::elb::load_balancers::table_mut(app),
         Source::VpcSubnets => Some(crate::vpc::subnets::table_mut(app)),
         Source::VpcSecurityGroups => Some(crate::vpc::security_groups::table_mut(app)),

@@ -57,6 +57,8 @@ pub enum ResourceKind {
     Certificate,
     /// An Application, Network or Gateway Load Balancer (ELBv2).
     LoadBalancer,
+    /// A CloudFront distribution: global, its ARN names no Region.
+    Distribution,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -91,7 +93,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 14] = [
+    pub const LINKED: [Self; 15] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -106,6 +108,7 @@ impl ResourceKind {
         Self::Parameter,
         Self::Certificate,
         Self::LoadBalancer,
+        Self::Distribution,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -147,6 +150,7 @@ impl ResourceKind {
             Self::Parameter => "ssm",
             Self::Certificate => "acm",
             Self::LoadBalancer => "elb",
+            Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
     }
@@ -185,6 +189,7 @@ impl ResourceKind {
             Self::Parameter => "Parameter",
             Self::Certificate => "Certificate",
             Self::LoadBalancer => "Load balancer",
+            Self::Distribution => "Distribution",
             Self::Reference => "Reference",
         }
     }
@@ -229,6 +234,7 @@ impl ResourceKind {
             Self::LoadBalancer => {
                 "elasticloadbalancing:loadbalancer/app,elasticloadbalancing:loadbalancer/net,elasticloadbalancing:loadbalancer/gwy"
             }
+            Self::Distribution => "cloudfront:distribution",
             Self::Reference => "",
         }
     }

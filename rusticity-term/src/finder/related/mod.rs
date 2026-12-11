@@ -47,7 +47,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::EventBridgeEventBuses
         | Service::Ec2TargetGroups
         | Service::BedrockFoundationModels
-        | Service::CloudFrontDistributions
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(
@@ -138,6 +137,17 @@ pub fn selected(app: &App) -> Option<Resource> {
             |c| (&c.name, &c.name, &c.arn),
             region,
         ),
+        // A global distribution: its ID opens it, its domain name beside it.
+        Service::CloudFrontDistributions => {
+            let d = page::selected::<crate::cloudfront::Tables>(app)?;
+            (!d.id.is_empty()).then(|| Resource {
+                kind: ResourceKind::Distribution,
+                id: d.id.clone(),
+                name: d.domain_name.clone(),
+                arn: d.arn.clone(),
+                region: "global".into(),
+            })
+        }
         // A global zone: its ID opens it, its name as the console shows it.
         Service::Route53HostedZones => {
             let zone = page::selected::<crate::route53::Tables>(app)?;

@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1"],
         ),
+        // CloudFront calls take the distribution ID.
+        (
+            resource(
+                Distribution,
+                "E1WEB",
+                "d1.cloudfront.net",
+                "arn:aws:cloudfront::123456789012:distribution/E1WEB",
+                "global",
+            ),
+            vec![
+                "E1WEB",
+                "arn:aws:cloudfront::123456789012:distribution/E1WEB",
+            ],
+        ),
         // Systems Manager calls take the parameter name.
         (
             resource(
@@ -398,6 +412,12 @@ fn global_and_public_resources_read_the_history_of_us_east_1() {
     for region in ["global", ""] {
         let zone = resource(HostedZone, "Z1", "example.com.", "", region);
         assert_eq!(history_region(&zone, "eu-west-1"), Some("us-east-1"));
+        // CloudFront records its events there too.
+        let distribution = resource(Distribution, "E1", "d1.cloudfront.net", "", region);
+        assert_eq!(
+            history_region(&distribution, "eu-west-1"),
+            Some("us-east-1")
+        );
     }
     let bucket = resource(Bucket, "logs", "logs", "", "us-east-2");
     assert_eq!(history_region(&bucket, "eu-west-1"), Some("us-east-2"));

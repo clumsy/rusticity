@@ -36,6 +36,7 @@ fn every_kind_config_records_has_its_types_and_the_rest_have_none() {
         Parameter,
         Certificate,
         LoadBalancer,
+        Distribution,
         Reference,
     ]);
     for kind in kinds {
@@ -130,6 +131,10 @@ fn each_resource_is_read_in_the_region_that_records_it() {
     );
     assert_eq!(
         at(ResourceKind::PublicRepository, "").as_deref(),
+        Some("us-east-1")
+    );
+    assert_eq!(
+        at(ResourceKind::Distribution, "").as_deref(),
         Some("us-east-1")
     );
     // IAM: the Region in use.

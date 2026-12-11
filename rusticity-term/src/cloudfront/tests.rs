@@ -1,12 +1,16 @@
 //! App-level tests for CloudFront › Distributions: registration, the
 //! console columns, filter, fresh-only refresh and failure, Esc, console, CLI
-//! and the row expansion. No test makes an AWS request.
+//! and the row expansion; then the distribution page: Details from the fresh
+//! read only, the Origins, Behaviors, Error pages and Tags tabs, a failed
+//! tags or page read, Esc, console, CLI, bookmarks, Event history, Config
+//! and an ARN open. No test makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::Distribution;
 
 fn distribution(id: &str) -> Distribution {
@@ -59,6 +63,12 @@ fn app() -> App {
 
 fn press(app: &mut App, key: KeyCode) {
     let action = handle_key(KeyEvent::new(key, KeyModifiers::NONE), app.mode).unwrap();
+    app.handle_action(action);
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
     app.handle_action(action);
 }
 
@@ -271,13 +281,16 @@ fn esc_cancels_a_running_read() {
 }
 
 #[test]
-fn right_expands_a_row_and_distributions_are_not_bookmarkable() {
+fn right_expands_a_row_and_enter_opens_its_page() {
     let mut app = app();
     press(&mut app, KeyCode::Right);
     assert_eq!(app.cloudfront_state.list.rows.expanded_item, Some(0));
     assert!(screen(&app).contains("Staging: Yes"));
-    assert!(crate::finder::related::selected(&app).is_none());
-    assert!(!crate::bookmarks::available(&app));
+    assert!(app.cloudfront_state.view.is_none());
+    press(&mut app, KeyCode::Enter);
+    let view = app.cloudfront_state.view.as_ref().expect("Enter opens it");
+    assert_eq!(view.source.id, "E1STG");
+    assert_eq!(app.breadcrumbs(), "CloudFront > Distributions > E1STG");
 }
 
 #[test]
@@ -299,4 +312,353 @@ fn ctrl_o_y_and_ctrl_y_follow_the_list_and_name_no_region() {
     );
     assert!(!line.contains("--region"), "global: {line}");
     assert!(!line.contains("E2WEB"), "never the highlighted row: {line}");
+}
+
+/// The page read of `E2WEB`: two origins, a behavior before the default
+/// one, a 404 page and tags.
+fn detail() -> DistributionDetail {
+    let web = app().cloudfront_state.list.rows.items[0].clone();
+    DistributionDetail {
+        distribution: Distribution {
+            status: "Deployed".into(),
+            last_modified: "2026-12-02 11:30:00 (UTC)".into(),
+            ..web
+        },
+        default_root_object: "index.html".into(),
+        security_policy: "TLSv1.2_2021".into(),
+        logging: "logs.s3.amazonaws.com/web/".into(),
+        origins: vec![
+            Origin {
+                name: "site".into(),
+                domain_name: "site.s3.us-east-1.amazonaws.com".into(),
+                kind: "S3".into(),
+                access_control: "E2OAC".into(),
+                ..Default::default()
+            },
+            Origin {
+                name: "api".into(),
+                domain_name: "api.example.com".into(),
+                path: "/v1".into(),
+                kind: "Custom".into(),
+                shield_region: "us-east-2".into(),
+                protocol: "https-only".into(),
+                ..Default::default()
+            },
+        ],
+        behaviors: (0..11)
+            .map(|precedence| Behavior {
+                precedence,
+                path_pattern: if precedence == 10 {
+                    String::new()
+                } else {
+                    format!("/p{precedence}/*")
+                },
+                origin: "site".into(),
+                viewer_protocol: "redirect-to-https".into(),
+                cache_policy: "658327ea".into(),
+                ..Default::default()
+            })
+            .collect(),
+        error_pages: vec![ErrorPage {
+            error_code: 404,
+            response_page_path: "/404.html".into(),
+            response_code: "404".into(),
+            min_ttl: Some(10),
+        }],
+        tags: Ok(vec![("team".into(), "web".into())]),
+    }
+}
+
+/// The page of `E2WEB`, its read finished with `result`. Boxed: the app is
+/// large, and a test future holding several overflows the stack.
+async fn entered(result: Result<DistributionDetail, String>) -> Box<App> {
+    let mut app = Box::new(app());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "cloudfront:distribution:E2WEB");
+    let view = app
+        .cloudfront_state
+        .view
+        .as_mut()
+        .expect("Enter opens the page");
+    let (started, _) = view
+        .read
+        .drive(
+            &scope,
+            "CloudFront distribution read failed",
+            || async move { result.map(Box::new) },
+        )
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(poll(&mut app).await);
+    app
+}
+
+#[tokio::test]
+async fn a_page_shows_only_the_id_until_its_read_is_in() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        app.cloudfront_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    let text = screen(&app);
+    assert!(text.contains("ID: E1STG"), "{text}");
+    assert!(
+        text.contains("Distribution domain name: …"),
+        "nothing from the row: {text}"
+    );
+}
+
+#[tokio::test]
+async fn the_details_show_the_fresh_read_in_console_order() {
+    let app = entered(Ok(detail())).await;
+    let source = &app.cloudfront_state.view.as_ref().unwrap().source;
+    let ready = ReadStatus::Ready { at: None };
+    let names: Vec<&str> = fields(source, Some(&detail()), ready)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "ID",
+            "Distribution domain name",
+            "ARN",
+            "Status",
+            "Last modified",
+            "Description",
+            "Price class",
+            "HTTP version",
+            "Alternate domain names",
+            "Custom SSL certificate",
+            "Security policy",
+            "Standard logging",
+            "IPv6",
+            "Default root object",
+            "Web ACL",
+            "Staging",
+        ]
+    );
+    let text = screen(&app);
+    for field in [
+        "Status: Enabled",
+        "Last modified: 2026-12-02 11:30:00 (UTC)",
+        "Price class: Use only North America and Europe",
+        "HTTP version: HTTP/2 and HTTP/3",
+        "Alternate domain names: www.example.com, example.com",
+        "Security policy: TLSv1.2_2021",
+        "Standard logging: logs.s3.amazonaws.com/web/",
+        "Default root object: index.html",
+        "Staging: No",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    let off = DistributionDetail {
+        logging: String::new(),
+        ..detail()
+    };
+    let logging = fields(source, Some(&off), ready)
+        .into_iter()
+        .find(|(name, _)| *name == "Standard logging")
+        .unwrap()
+        .1;
+    assert_eq!(logging, "Off");
+}
+
+#[tokio::test]
+async fn each_tab_shows_its_table() {
+    let mut app = entered(Ok(detail())).await;
+    let text = screen(&app);
+    assert!(text.contains("Origins (2)"), "{text}");
+    for cell in ["E2OAC", "/v1", "Custom", "us-east-2", "HTTPS only"] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Behaviors (11)"), "{text}");
+    assert!(text.contains("Redirect HTTP to HTTPS"));
+    let view = app.cloudfront_state.view.as_ref().unwrap();
+    let order: Vec<usize> = view
+        .behaviors
+        .filtered()
+        .iter()
+        .map(|b| b.precedence)
+        .collect();
+    assert_eq!(order, (0..11).collect::<Vec<_>>(), "10 after 9");
+    let default = view
+        .behaviors
+        .filtered()
+        .last()
+        .map(|b| (*b).clone())
+        .unwrap();
+    let (_, read) = BEHAVIOR_COLUMNS
+        .iter()
+        .find(|(id, _)| *id == "Path pattern")
+        .unwrap();
+    assert_eq!(read(&default), "Default (*)");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Error pages (1)") && text.contains("/404.html"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
+}
+
+#[tokio::test]
+async fn failed_tags_leave_the_rest_of_the_page() {
+    let mut app = entered(Ok(DistributionDetail {
+        tags: Err("CloudFront ListTagsForResource: AccessDenied".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("Origins (2)"));
+    app.cloudfront_state.view.as_mut().unwrap().tab = super::Tab::Tags;
+    let text = screen(&app);
+    assert!(text.contains("ListTagsForResource"), "{text}");
+    assert!(
+        text.contains("Default root object: index.html"),
+        "the details stay"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_page_read_shows_its_error_and_no_rows() {
+    let app = entered(Err("AccessDenied: cloudfront:GetDistribution".into())).await;
+    let text = screen(&app);
+    assert!(text.contains("cloudfront:GetDistribution"), "{text}");
+    assert!(text.contains("Default root object: unavailable"), "{text}");
+    assert!(!text.contains("E2OAC"));
+}
+
+#[tokio::test]
+async fn ctrl_r_reads_the_page_again_and_esc_goes_back() {
+    let mut app = entered(Ok(detail())).await;
+    press_ctrl(&mut app, 'r');
+    let view = app.cloudfront_state.view.as_ref().unwrap();
+    assert!(view.origins.rows.items.is_empty(), "nothing older shows");
+    assert!(matches!(
+        app.cloudfront_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        app.cloudfront_state.view.is_some(),
+        "Esc cancels the read first"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(app.cloudfront_state.view.is_none());
+    assert_eq!(ids(&app), ["E1STG", "E2WEB"]);
+}
+
+#[tokio::test]
+async fn ctrl_o_y_and_ctrl_y_point_at_the_distribution_and_name_no_region() {
+    let mut app = entered(Ok(detail())).await;
+    assert_eq!(
+        app.get_console_url(),
+        "https://console.aws.amazon.com/cloudfront/v4/home#/distributions/E2WEB"
+    );
+    assert_eq!(
+        selected_arn(&app).as_deref(),
+        Some("arn:aws:cloudfront::123456789012:distribution/E2WEB")
+    );
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    let origins = line(&app);
+    assert!(
+        origins.starts_with("aws cloudfront get-distribution ") && origins.contains("E2WEB"),
+        "{origins}"
+    );
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Tab);
+        assert!(line(&app).starts_with("aws cloudfront get-distribution "));
+    }
+    press(&mut app, KeyCode::Tab);
+    let tags = line(&app);
+    assert!(
+        tags.starts_with("aws cloudfront list-tags-for-resource ")
+            && tags.contains("arn:aws:cloudfront::123456789012:distribution/E2WEB"),
+        "{tags}"
+    );
+    for text in [origins, tags] {
+        assert!(!text.contains("--region"), "global: {text}");
+    }
+}
+
+#[tokio::test]
+async fn distributions_are_bookmarkable_targets_of_event_history_and_config() {
+    let list = app();
+    let page = entered(Ok(detail())).await;
+    for (app, id, name) in [
+        (&list, "E1STG", "e1stg.cloudfront.net"),
+        (&*page, "E2WEB", "e2web.cloudfront.net"),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::Distribution, id, name, "global"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (label, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(label, format!("Distribution {id} ({name})"));
+        assert_eq!(
+            names,
+            [
+                id.to_string(),
+                format!("arn:aws:cloudfront::123456789012:distribution/{id}")
+            ]
+        );
+        assert_eq!(region, "us-east-1", "CloudFront records its events there");
+        assert!(
+            crate::config_timeline::available(app),
+            "Config records them"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_distribution_arn_opens_its_page_once_the_list_is_in() {
+    let arn = "arn:aws:cloudfront::123456789012:distribution/E2WEB";
+    let target = Resource::from_arn(arn).unwrap();
+    let mut app = App::new_without_client("beta".into(), Some("eu-west-1".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::CloudFrontDistributions);
+    assert_eq!(app.aws.config.region, "eu-west-1", "any Region lists it");
+    assert_eq!(app.cloudfront_state.pending.as_deref(), Some("E2WEB"));
+    let scope = scope(&app);
+    let state = &mut app.cloudfront_state;
+    state
+        .drive(&scope, "CloudFront distributions read", async {
+            Ok(vec![distribution("E1STG"), distribution("E2WEB")])
+        })
+        .await;
+    tokio::task::yield_now().await;
+    state
+        .drive(
+            &scope,
+            "CloudFront distributions read",
+            std::future::pending(),
+        )
+        .await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.cloudfront_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, "E2WEB");
+    assert_eq!(
+        app.cloudfront_state.list.rows.items.len(),
+        1,
+        "only its row"
+    );
 }

@@ -21,6 +21,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::Parameter
         | ResourceKind::Certificate
         | ResourceKind::LoadBalancer
+        | ResourceKind::Distribution
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -115,6 +116,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::Parameter => Service::SsmParameters,
         ResourceKind::Certificate => Service::AcmCertificates,
         ResourceKind::LoadBalancer => Service::Ec2LoadBalancers,
+        ResourceKind::Distribution => Service::CloudFrontDistributions,
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
@@ -564,6 +566,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         }
         // The ID is the ARN.
         ResourceKind::LoadBalancer => crate::elb::load_balancers::request_focus(app, &resource.id),
+        ResourceKind::Distribution => {
+            vpc::page::request_focus::<crate::cloudfront::Tables>(app, &resource.id)
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -589,6 +594,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::Parameter
                 | ResourceKind::Certificate
                 | ResourceKind::LoadBalancer
+                | ResourceKind::Distribution
         ))
 }
 

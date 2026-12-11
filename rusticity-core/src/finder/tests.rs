@@ -367,6 +367,39 @@ fn finder_load_balancer_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_distribution_arns_open_by_id_with_no_region() {
+    let arn = "arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5";
+    let distribution = Resource::from_arn(arn).unwrap();
+    assert_eq!(distribution.kind, ResourceKind::Distribution);
+    assert_eq!(
+        (
+            distribution.id.as_str(),
+            distribution.arn.as_str(),
+            distribution.region.as_str()
+        ),
+        ("EDFDVBD632BHDS5", arn, ""),
+        "global: the ARN names no Region"
+    );
+    let indexed = Resource::from_index("cloudfront:distribution", arn, "").unwrap();
+    assert_eq!(
+        indexed, distribution,
+        "a Resource Explorer row opens the same"
+    );
+    // A streaming distribution or a function has no view.
+    for arn in [
+        "arn:aws:cloudfront::123456789012:streaming-distribution/EGTXBD79H29TRA8",
+        "arn:aws:cloudfront::123456789012:function/web",
+    ] {
+        assert_eq!(
+            Resource::from_arn(arn).unwrap().kind,
+            ResourceKind::Reference,
+            "{arn}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Distribution));
+}
+
+#[test]
 fn finder_secret_qualifiers_and_resource_type_are_supported() {
     for q in ["@secretsmanager", "@secrets", "@sm"] {
         let query = SearchQuery::parse(&format!("{q} db")).unwrap();

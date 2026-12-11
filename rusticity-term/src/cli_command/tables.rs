@@ -95,12 +95,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
         ))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
-        Service::CloudFrontDistributions => Ok(Some(view(
-            "cloudfront list-distributions",
-            json!({}),
-            None,
-            None,
-        ))),
+        Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),
@@ -558,6 +553,30 @@ fn acm_certificates(app: &App) -> Target {
         Tab::Domains | Tab::Resources => "acm describe-certificate",
     };
     view(operation, json!({ "CertificateArn": arn }), None, None)
+}
+
+// Distributions table → list-distributions. Entered distribution: Tags → its
+// tags, every other tab → the distribution itself.
+fn cloudfront_distributions(app: &App) -> Target {
+    use crate::cloudfront::Tab;
+    let Some(distribution) = app.cloudfront_state.view.as_ref() else {
+        return view("cloudfront list-distributions", json!({}), None, None);
+    };
+    let source = &distribution.source;
+    match distribution.tab {
+        Tab::Tags => view(
+            "cloudfront list-tags-for-resource",
+            json!({ "Resource": source.arn }),
+            None,
+            None,
+        ),
+        Tab::Origins | Tab::Behaviors | Tab::ErrorPages => view(
+            "cloudfront get-distribution",
+            json!({ "Id": source.id }),
+            None,
+            None,
+        ),
+    }
 }
 
 // Parameters table → describe-parameters. Entered parameter: the

@@ -387,6 +387,8 @@ fn view_targets() -> Vec<Target> {
             "ecs list-tags-for-resource" => json!({"resourceArn":"arn:aws:ecs:us-east-1:123456789012:cluster/web"}),
             "route53 list-resource-record-sets" => json!({"HostedZoneId":"Z0123456789ABCDEFGHIJ"}),
             "route53 list-tags-for-resource" => json!({"ResourceType":"hostedzone","ResourceId":"Z0123456789ABCDEFGHIJ"}),
+            "cloudfront get-distribution" => json!({"Id":"EDFDVBD632BHDS5"}),
+            "cloudfront list-tags-for-resource" => json!({"Resource":"arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5"}),
             "configservice get-resource-config-history" => json!({"resourceType":"AWS::CloudFormation::Stack","resourceId":"arn:aws:cloudformation:us-east-1:123456789012:stack/web/0a1b2c3d-4e5f-6789-abcd-ef0123456789","earlierTime":"2026-09-20T01:05:00Z"}),
             "cloudtrail lookup-events" => json!({"LookupAttributes":[{"AttributeKey":"ResourceName","AttributeValue":"i-0123456789abcdef0"}]}),
             _ => json!({}),

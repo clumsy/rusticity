@@ -223,6 +223,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Parameter => "ssm",
         ResourceKind::Certificate => "acm",
         ResourceKind::LoadBalancer => "elasticloadbalancing",
+        ResourceKind::Distribution => "cloudfront",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -267,6 +268,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::Parameter => "ssm_parameter",
         ResourceKind::Certificate => "acm_certificate",
         ResourceKind::LoadBalancer => "load_balancer",
+        ResourceKind::Distribution => "cloudfront_distribution",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -311,6 +313,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "ssm_parameter" => ResourceKind::Parameter,
         "acm_certificate" => ResourceKind::Certificate,
         "load_balancer" => ResourceKind::LoadBalancer,
+        "cloudfront_distribution" => ResourceKind::Distribution,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -873,6 +876,13 @@ mod tests {
                 "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1",
                 "us-east-2",
             ),
+            // Global: no Region in the ARN.
+            ResourceKind::Distribution => (
+                "E1WEB",
+                "d1.cloudfront.net",
+                "arn:aws:cloudfront::123456789012:distribution/E1WEB",
+                "global",
+            ),
             // Global: no Region or account in the ARN.
             ResourceKind::HostedZone => (
                 "Z0123456789ABCDEFGHIJ",
@@ -914,9 +924,9 @@ mod tests {
             .map(sample)
             .collect();
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
-        // Route 53 hosted zones, Systems Manager parameters, ACM certificates
-        // and load balancers.
-        assert_eq!(all.len(), 34);
+        // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
+        // load balancers and CloudFront distributions.
+        assert_eq!(all.len(), 35);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

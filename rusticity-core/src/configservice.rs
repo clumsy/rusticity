@@ -65,6 +65,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         HostedZone => &["AWS::Route53::HostedZone"],
         Certificate => &["AWS::ACM::Certificate"],
         LoadBalancer => &["AWS::ElasticLoadBalancingV2::LoadBalancer"],
+        Distribution => &["AWS::CloudFront::Distribution"],
         // Not among the resource types AWS Config records.
         LogGroup | Fsx | Parameter | Reference => &[],
     }
@@ -114,7 +115,7 @@ pub fn config_target(resource: &Resource, account: &str) -> Option<ConfigTarget>
 pub fn config_region<'a>(resource: &'a Resource, current: &'a str) -> Option<&'a str> {
     use ResourceKind::*;
     match resource.kind {
-        PublicRepository | HostedZone => Some("us-east-1"),
+        PublicRepository | HostedZone | Distribution => Some("us-east-1"),
         User | Role | Group => Some(current),
         _ => match resource.region.as_str() {
             "" if resource.kind == Bucket => None,

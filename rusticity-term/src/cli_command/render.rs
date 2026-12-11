@@ -188,6 +188,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager list-secret-version-ids",
     "ssm describe-parameters",
     "cloudfront list-distributions",
+    "cloudfront get-distribution",
+    "cloudfront list-tags-for-resource",
     "acm list-certificates",
     "acm describe-certificate",
     "acm list-tags-for-certificate",
@@ -340,7 +342,10 @@ fn resource_command(
     validate("Resource ID", &resource.id, true)?;
     validate("Resource ARN", &resource.arn, false)?;
     validate("Resource Region", &resource.region, false)?;
-    let global = matches!(resource.kind, User | Role | Group | HostedZone);
+    let global = matches!(
+        resource.kind,
+        User | Role | Group | HostedZone | Distribution
+    );
     let mut arn_region = "";
     let mut owner = "";
     if !resource.arn.is_empty() {
@@ -413,6 +418,7 @@ fn resource_command(
         EksCluster => ("eks describe-cluster", json!({"name":id})),
         EcsCluster => ("ecs describe-clusters", json!({"clusters":[id]})),
         HostedZone => ("route53 get-hosted-zone", json!({"Id":id})),
+        Distribution => ("cloudfront get-distribution", json!({"Id":id})),
         // The metadata of the one name; never a command that reads a value.
         Parameter => (
             "ssm describe-parameters",

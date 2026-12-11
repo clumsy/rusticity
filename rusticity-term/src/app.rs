@@ -2989,7 +2989,7 @@ impl App {
             }
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
-            Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb()),
+            Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
             Service::EcsClusters => parts.extend(crate::ecs::breadcrumb(self)),

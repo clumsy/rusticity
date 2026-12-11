@@ -86,3 +86,24 @@ jobs:
 
       - name: Run cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  cli-contracts:
+    name: AWS CLI contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The runner image ships AWS CLI v2. The test sends every command
+      # Rusticity can copy or run to a localhost mock with dummy credentials:
+      # no AWS service is contacted.
+      - name: Show AWS CLI version
+        run: aws --version
+
+      - name: Run the AWS CLI contract test
+        run: "cargo test -p rusticity-term --lib --locked contracts:: -- --include-ignored"

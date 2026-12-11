@@ -55,6 +55,10 @@ fn targets() -> Vec<Target> {
             resource.arn = format!("arn:aws:acm:us-east-1:123456789012:certificate/{CERTIFICATE}");
             resource.id = CERTIFICATE.into();
         }
+        if kind == ResourceKind::LoadBalancer {
+            resource.arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188".into();
+            resource.id = resource.arn.clone();
+        }
         targets.push(Target::Resource(resource));
     }
     let mut topic = resource(ResourceKind::Topic);

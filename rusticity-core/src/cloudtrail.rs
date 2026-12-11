@@ -303,8 +303,9 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
                 parts[..parts.len().min(7)].join(":")
             }),
         ],
-        // SNS, Step Functions and ACM calls take the ARN only.
-        Topic | StateMachine | Certificate => vec![arn],
+        // SNS, Step Functions, ACM and Elastic Load Balancing calls take the
+        // ARN only.
+        Topic | StateMachine | Certificate | LoadBalancer => vec![arn],
         // Secrets Manager calls take the name or the ARN.
         Secret => vec![Some(resource.name.clone()), arn],
         // Route 53 calls take the zone ID, Systems Manager calls the

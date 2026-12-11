@@ -344,6 +344,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // Elastic Load Balancing calls take the load balancer ARN only.
+        (
+            resource(
+                LoadBalancer,
+                "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1",
+                "web",
+                "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1",
+                "us-east-2",
+            ),
+            vec!["arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1"],
+        ),
         // Systems Manager calls take the parameter name.
         (
             resource(

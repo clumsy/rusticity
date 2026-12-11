@@ -55,6 +55,8 @@ pub enum ResourceKind {
     HostedZone,
     Parameter,
     Certificate,
+    /// An Application, Network or Gateway Load Balancer (ELBv2).
+    LoadBalancer,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -89,7 +91,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 13] = [
+    pub const LINKED: [Self; 14] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -103,6 +105,7 @@ impl ResourceKind {
         Self::HostedZone,
         Self::Parameter,
         Self::Certificate,
+        Self::LoadBalancer,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -143,6 +146,7 @@ impl ResourceKind {
             Self::HostedZone => "route53",
             Self::Parameter => "ssm",
             Self::Certificate => "acm",
+            Self::LoadBalancer => "elb",
             Self::Reference => "",
         }
     }
@@ -180,6 +184,7 @@ impl ResourceKind {
             Self::HostedZone => "Hosted zone",
             Self::Parameter => "Parameter",
             Self::Certificate => "Certificate",
+            Self::LoadBalancer => "Load balancer",
             Self::Reference => "Reference",
         }
     }
@@ -220,6 +225,10 @@ impl ResourceKind {
             Self::HostedZone => "route53:hostedzone",
             Self::Parameter => "ssm:parameter",
             Self::Certificate => "acm:certificate",
+            // Classic Load Balancers (`loadbalancer/<name>`) have no view.
+            Self::LoadBalancer => {
+                "elasticloadbalancing:loadbalancer/app,elasticloadbalancing:loadbalancer/net,elasticloadbalancing:loadbalancer/gwy"
+            }
             Self::Reference => "",
         }
     }
@@ -310,6 +319,8 @@ impl Resource {
             ResourceKind::User | ResourceKind::Role | ResourceKind::Group => {
                 tail.rsplit('/').next()?
             }
+            // `loadbalancer/app/<name>/<id>`: the name is the third segment.
+            ResourceKind::LoadBalancer => tail.split('/').nth(2)?,
             _ => tail.split_once('/')?.1,
         };
         if id.is_empty() {
@@ -323,7 +334,11 @@ impl Resource {
         // same-named secrets); the stripped tail is only the display name. A
         // state machine's id is likewise its full ARN so the row opens exactly
         // the machine the index returned.
-        let row_id = if matches!(kind, ResourceKind::Secret | ResourceKind::StateMachine) {
+        // A load balancer's too: the ELB API and its page go by the ARN.
+        let row_id = if matches!(
+            kind,
+            ResourceKind::Secret | ResourceKind::StateMachine | ResourceKind::LoadBalancer
+        ) {
             arn
         } else {
             id

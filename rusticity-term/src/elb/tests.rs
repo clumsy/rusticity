@@ -10,6 +10,7 @@ use rusticity_core::elb::{
     HealthCheck, Listener, LoadBalancer, LoadBalancerDetail, Metric, ResourceRoute, SecurityGroup,
     Target, TargetGroup, TargetGroupDetail, ZoneMapping,
 };
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const LB: &str =
     "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/50dc6c495c0c9188";
@@ -216,6 +217,43 @@ async fn entered_lb() -> App {
     let mut app = app(Service::Ec2LoadBalancers);
     press(&mut app, KeyCode::Enter);
     finish_lb(&mut app, Ok(lb_detail())).await;
+    app
+}
+
+/// The load balancers list read finishes with `rows`, as the poll takes it.
+async fn list_in(app: &mut App, rows: Vec<LoadBalancer>) {
+    let scope = ReadScope::from_app(app, "elb:load-balancers");
+    let state = &mut app.load_balancers_state;
+    let what = "Load balancers read failed";
+    assert!(
+        state
+            .inventory
+            .drive(
+                &mut state.list.rows,
+                &scope,
+                what,
+                || async move { Ok(rows) }
+            )
+            .await
+    );
+    tokio::task::yield_now().await;
+    state
+        .inventory
+        .drive(&mut state.list.rows, &scope, what, std::future::pending)
+        .await;
+    assert!(state.inventory.status().is_ready());
+}
+
+/// Open `arn` as the finder, a bookmark or Resource Explorer does.
+async fn open_arn(arn: &str) -> App {
+    let target = Resource::from_arn(arn).unwrap();
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::Ec2LoadBalancers);
     app
 }
 
@@ -650,4 +688,75 @@ async fn the_tab_shows_a_spinner_while_its_read_runs() {
         "{}",
         tabs.trim_end()
     );
+}
+
+#[tokio::test]
+async fn a_load_balancer_arn_opens_its_page_once_the_list_is_in() {
+    let mut app = open_arn(NLB).await;
+    assert!(
+        app.load_balancers_state.view.is_none(),
+        "not before the list"
+    );
+    list_in(
+        &mut app,
+        vec![lb("web", LB, "application"), lb("edge", NLB, "network")],
+    )
+    .await;
+    load_balancers::open_pending(&mut app);
+    let view = app.load_balancers_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.arn, NLB);
+    assert_eq!(
+        app.load_balancers_state.list.rows.items.len(),
+        1,
+        "only its row"
+    );
+    assert_eq!(app.breadcrumbs(), "EC2 > Load balancers > edge");
+    // Opened once: a later list read opens nothing on its own.
+    load_balancers::open_pending(&mut app);
+    assert_eq!(
+        app.load_balancers_state.view.as_ref().unwrap().source.arn,
+        NLB
+    );
+}
+
+#[tokio::test]
+async fn a_load_balancer_that_is_gone_fails_the_list_and_says_so() {
+    let mut app = open_arn(NLB).await;
+    list_in(&mut app, vec![lb("web", LB, "application")]).await;
+    load_balancers::open_pending(&mut app);
+    assert!(app.load_balancers_state.view.is_none());
+    assert_eq!(app.load_balancers_state.load_status(), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(
+        text.contains("Resource not found or not accessible") && !text.contains("list-snapshot"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn load_balancers_are_bookmarkable_targets_of_event_history_and_config() {
+    let list = app(Service::Ec2LoadBalancers);
+    let page = entered_lb().await;
+    for app in [&list, &page] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::LoadBalancer, LB, "web", "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (label, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(label, "Load balancer web");
+        assert_eq!(names, [LB], "ELB calls take the ARN");
+        assert_eq!(region, "us-east-2");
+        assert!(
+            crate::config_timeline::available(app),
+            "Config records them"
+        );
+    }
 }

@@ -40,12 +40,11 @@ pub fn selected(app: &App) -> Option<Resource> {
     let region = app.aws.config.region.as_str();
 
     match app.current_service {
-        // Certificates have no resource view, so they are never a bookmark,
-        // finder or related-resource target.
+        // These have no resource kind, so they are never a bookmark, finder
+        // or related-resource target.
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
         | Service::BedrockFoundationModels
         | Service::CloudFrontDistributions
@@ -112,6 +111,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::EksCluster,
             page::selected::<crate::eks::Tables>(app),
             |c| (&c.name, &c.name, &c.arn),
+            region,
+        ),
+        // The entered load balancer, else the selected row; its ID is the ARN.
+        Service::Ec2LoadBalancers => vpc_row(
+            ResourceKind::LoadBalancer,
+            crate::elb::load_balancers::selected(app),
+            |l| (&l.arn, &l.name, &l.arn),
             region,
         ),
         Service::AcmCertificates => vpc_row(

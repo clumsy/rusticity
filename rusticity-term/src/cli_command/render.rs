@@ -471,6 +471,16 @@ fn resource_command(
                 json!({"CertificateArn":resource.arn}),
             )
         }
+        // The ID is the ARN, which the ELB API takes.
+        LoadBalancer => {
+            if Resource::from_arn(id).is_none_or(|r| r.kind != LoadBalancer) {
+                return Err("A full load balancer ARN is required".into());
+            }
+            (
+                "elbv2 describe-load-balancers",
+                json!({"LoadBalancerArns":[id]}),
+            )
+        }
         Secret => {
             if resource.arn.is_empty()
                 || Resource::from_arn(&resource.arn).is_none_or(|r| r.kind != Secret)

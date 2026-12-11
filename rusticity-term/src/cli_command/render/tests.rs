@@ -49,6 +49,28 @@ fn input(command: &str) -> Value {
 }
 
 #[test]
+fn a_load_balancer_reads_by_its_arn_and_needs_one() {
+    let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1";
+    let mut lb = resource(ResourceKind::LoadBalancer);
+    lb.id = arn.into();
+    lb.arn = arn.into();
+    let line = command(&Target::Resource(lb.clone()), context()).unwrap();
+    assert!(
+        line.starts_with("aws elbv2 describe-load-balancers "),
+        "{line}"
+    );
+    assert_eq!(input(&line), json!({"LoadBalancerArns":[arn]}));
+    assert!(
+        words(&line).contains(&"--region=us-east-1".into()),
+        "{line}"
+    );
+    lb.id = "web".into();
+    assert!(command(&Target::Resource(lb), context())
+        .unwrap_err()
+        .contains("load balancer ARN"));
+}
+
+#[test]
 fn every_supported_resource_kind_maps_to_one_read_only_operation() {
     use ResourceKind::*;
     for (kind, op, key, value) in [

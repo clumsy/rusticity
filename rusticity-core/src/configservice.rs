@@ -64,6 +64,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         EcsCluster => &["AWS::ECS::Cluster"],
         HostedZone => &["AWS::Route53::HostedZone"],
         Certificate => &["AWS::ACM::Certificate"],
+        LoadBalancer => &["AWS::ElasticLoadBalancingV2::LoadBalancer"],
         // Not among the resource types AWS Config records.
         LogGroup | Fsx | Parameter | Reference => &[],
     }

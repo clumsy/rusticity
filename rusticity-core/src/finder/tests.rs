@@ -330,6 +330,43 @@ fn finder_certificate_arns_open_by_certificate_id() {
 }
 
 #[test]
+fn finder_load_balancer_arns_open_by_arn_with_their_name() {
+    for kind in ["app", "net", "gwy"] {
+        let arn = format!(
+            "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/{kind}/web/50dc6c495c0c9188"
+        );
+        let lb = Resource::from_arn(&arn).unwrap();
+        assert_eq!(lb.kind, ResourceKind::LoadBalancer, "{arn}");
+        assert_eq!(
+            (lb.id.as_str(), lb.name.as_str(), lb.arn.as_str()),
+            (arn.as_str(), "web", arn.as_str()),
+            "the ARN is the ID: the ELB API and its page go by it"
+        );
+        assert_eq!(lb.region, "us-east-2");
+        let indexed = Resource::from_index(
+            &format!("elasticloadbalancing:loadbalancer/{kind}"),
+            &arn,
+            "us-east-2",
+        )
+        .unwrap();
+        assert_eq!(indexed, lb, "a Resource Explorer row opens the same");
+    }
+    // A Classic Load Balancer, a listener and a target group have no view.
+    for arn in [
+        "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/classic-web",
+        "arn:aws:elasticloadbalancing:us-east-2:123456789012:listener/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2",
+        "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web/73e2d6bc24d8a067",
+    ] {
+        assert_eq!(
+            Resource::from_arn(arn).unwrap().kind,
+            ResourceKind::Reference,
+            "{arn}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::LoadBalancer));
+}
+
+#[test]
 fn finder_secret_qualifiers_and_resource_type_are_supported() {
     for q in ["@secretsmanager", "@secrets", "@sm"] {
         let query = SearchQuery::parse(&format!("{q} db")).unwrap();

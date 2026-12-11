@@ -223,6 +223,9 @@ pub struct State {
     pub(crate) list: Table<LoadBalancer>,
     pub(crate) inventory: ListRead<LoadBalancer>,
     pub view: Option<View>,
+    /// The ARN a finder, bookmark or Resource Explorer open asked for: its
+    /// page opens once the list is in.
+    pending: Option<String>,
 }
 
 impl Default for State {
@@ -231,6 +234,7 @@ impl Default for State {
             list: Table::new(LIST_COLUMNS),
             inventory: ListRead::default(),
             view: None,
+            pending: None,
         }
     }
 }
@@ -266,7 +270,29 @@ pub fn request(app: &mut App) {
     let scope = list_scope(app);
     let state = &mut app.load_balancers_state;
     state.view = None;
+    state.pending = None;
     state.inventory.request(&mut state.list.rows, scope);
+}
+
+/// Read the list, then open the page of the load balancer `arn`.
+pub(crate) fn request_focus(app: &mut App, arn: &str) {
+    request(app);
+    app.load_balancers_state.pending = Some(arn.to_string());
+}
+
+/// Once the list is in, open the page `request_focus` asked for: the list
+/// keeps only its row. A missing one fails the list read and says so.
+pub(crate) fn open_pending(app: &mut App) {
+    let state = &mut app.load_balancers_state;
+    if !state.inventory.status().is_ready() {
+        return;
+    }
+    let Some(arn) = state.pending.take() else {
+        return;
+    };
+    if crate::vpc::list::isolate(&mut state.inventory, &mut state.list, &arn, |lb| &lb.arn) {
+        open(app);
+    }
 }
 
 fn open(app: &mut App) {
@@ -288,16 +314,18 @@ fn close(app: &mut App) {
     app.update_current_tab_breadcrumb();
 }
 
-/// The ARN `y` copies: the entered load balancer, else the selected row.
-pub(crate) fn selected_arn(app: &App) -> Option<String> {
+/// The entered load balancer, else the selected row.
+pub(crate) fn selected(app: &App) -> Option<&LoadBalancer> {
     let state = &app.load_balancers_state;
     match &state.view {
-        Some(view) => Some(view.source.arn.clone()),
-        None => {
-            let rows = state.list.filtered();
-            state.list.rows.get_selected(&rows).map(|l| l.arn.clone())
-        }
+        Some(view) => Some(&view.source),
+        None => state.list.filtered().get(state.list.rows.selected).copied(),
     }
+}
+
+/// The ARN `y` copies: the entered load balancer, else the selected row.
+pub(crate) fn selected_arn(app: &App) -> Option<String> {
+    selected(app).map(|l| l.arn.clone())
 }
 
 fn refresh(app: &mut App) {
@@ -442,6 +470,9 @@ pub async fn poll(app: &mut App) -> bool {
             },
         )
         .await;
+    if changed {
+        open_pending(app);
+    }
     let Some(scope) = view_scope(app) else {
         return changed;
     };

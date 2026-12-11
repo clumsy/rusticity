@@ -676,9 +676,16 @@ async fn sqs_attributes_inner(
             }
         }
     }
+    // The key may be named by alias, such as `alias/aws/sqs`; a key that
+    // cannot be read leaves the other resources.
     if let Some(kms) = attrs.get(&QueueAttributeName::KmsMasterKeyId) {
-        if let Some(r) = reference(kms) {
-            push(&tx, r).await;
+        match kms_key(&config, kms).await {
+            Ok(Some(key)) => push(&tx, key).await,
+            Ok(None) => {}
+            Err(error) => {
+                partial = true;
+                let _ = tx.send(SearchUpdate::Warning(format!("{error:#}"))).await;
+            }
         }
     }
 
@@ -869,31 +876,24 @@ async fn cfn_stack_resources_inner(
     Ok(limited)
 }
 
-// ── Systems Manager ──────────────────────────────────────────────────────────
+// ── KMS ──────────────────────────────────────────────────────────────────────
 
-/// The KMS key that encrypts a SecureString parameter. Its metadata names
-/// the key by alias, ID or ARN; anything but a key ARN is resolved with KMS
-/// DescribeKey, and an alias names the key it opens. The value is never read.
-async fn ssm_parameter_inner(
-    config: AwsConfig,
-    source: Resource,
-    tx: mpsc::Sender<SearchUpdate>,
-) -> Result<bool> {
-    let parameter = crate::SsmClient::new(config.clone())
-        .parameter(&source.id)
-        .await?;
-    let key = parameter.key_id;
+/// The KMS key a resource names by alias, key ID or key ARN, as a Key
+/// resource; none for an empty name. Anything but a key ARN is resolved
+/// with KMS DescribeKey, and an alias, such as `alias/aws/sqs`, names the
+/// key it opens.
+async fn kms_key(config: &AwsConfig, key: &str) -> Result<Option<Resource>> {
     if key.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let is_key_arn = key.starts_with("arn:") && key.contains(":key/");
     let arn = if is_key_arn {
-        key.clone()
+        key.to_string()
     } else {
         let described = config
             .kms_client()
             .describe_key()
-            .key_id(&key)
+            .key_id(key)
             .send()
             .await
             .map_err(|error| {
@@ -908,12 +908,29 @@ async fn ssm_parameter_inner(
             .ok_or_else(|| anyhow!("KMS DescribeKey {key}: no key ARN returned"))?
             .to_string()
     };
-    if let Some(mut resource) = reference(&arn) {
+    Ok(reference(&arn).map(|mut resource| {
         // `alias/aws/ssm`, also from an alias ARN.
         if let Some(at) = key.find("alias/") {
             resource.name = key[at..].to_string();
         }
-        push(&tx, resource).await;
+        resource
+    }))
+}
+
+// ── Systems Manager ──────────────────────────────────────────────────────────
+
+/// The KMS key that encrypts a SecureString parameter (see [`kms_key`]).
+/// The value is never read.
+async fn ssm_parameter_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let parameter = crate::SsmClient::new(config.clone())
+        .parameter(&source.id)
+        .await?;
+    if let Some(key) = kms_key(&config, &parameter.key_id).await? {
+        push(&tx, key).await;
     }
     Ok(false)
 }

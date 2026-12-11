@@ -98,7 +98,7 @@ pub(crate) fn summary_fields(
             (ReadStatus::Failed, _) => "unavailable".into(),
             _ => "…".into(),
         };
-        ui::field::colored(label, text, state_color)
+        ui::field::colored(label, text, |_, text| state_color(text))
     };
     let state = match (status, detail) {
         (ReadStatus::Ready { .. }, Some(d)) => {
@@ -406,7 +406,7 @@ pub(crate) fn state_color(text: &str) -> Option<Color> {
 }
 
 fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'a> {
-    ui::field::summary(title, fields, state_color)
+    ui::field::summary(title, fields, |_, text| state_color(text))
 }
 
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {

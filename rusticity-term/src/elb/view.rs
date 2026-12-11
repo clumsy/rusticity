@@ -20,7 +20,7 @@ fn value(text: &str) -> String {
 
 /// A Details pane, each value in its state color.
 pub(crate) fn summary<'a, L: AsRef<str>>(title: &'a str, fields: Vec<(L, String)>) -> Summary<'a> {
-    ui::field::summary(title, fields, |text| style(text).fg)
+    ui::field::summary(title, fields, |_, text| style(text).fg)
 }
 
 /// A field from the fresh read, with a placeholder until then.

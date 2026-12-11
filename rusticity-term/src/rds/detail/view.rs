@@ -360,7 +360,7 @@ pub(crate) fn maintenance_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, St
 }
 
 fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'a> {
-    ui::field::summary(title, fields, state_color)
+    ui::field::summary(title, fields, |_, text| state_color(text))
 }
 
 /// Enabled values green, Disabled and Not enabled yellow, as elsewhere.

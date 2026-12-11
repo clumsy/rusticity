@@ -203,13 +203,11 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
                 return true;
             }
             let meta = view.metadata().expect("General Ready implies metadata");
-            render_summary_pane(
-                frame,
-                body,
-                "General configuration",
-                general_fields(meta),
-                Some(("Status", key_state_color(&meta.key_state))),
-            );
+            // Only the Status field takes the key state color.
+            ui::field::summary("General configuration", general_fields(meta), |label, _| {
+                (label == "Status").then(|| key_state_color(&meta.key_state))
+            })
+            .render(frame, body);
         }
         Tab::Rotation => {
             if ui::loading::render(
@@ -221,37 +219,15 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
             ) {
                 return true;
             }
-            render_summary_pane(
-                frame,
-                body,
-                "Key rotation",
-                rotation_fields(view.rotation()),
-                None,
-            );
+            ui::field::summary("Key rotation", rotation_fields(view.rotation()), |_, _| {
+                None
+            })
+            .render(frame, body);
         }
         Tab::Policy => render_policy(frame, app, view, loading, body),
         Tab::Aliases | Tab::Tags => render_results(frame, app, view, loading, body),
     }
     true
-}
-
-/// A labeled summary pane (General/Rotation). Rendered only when the section is
-/// Ready, so it never carries a stale-value notice.
-fn render_summary_pane(
-    frame: &mut Frame,
-    body: Rect,
-    title: &str,
-    fields: Vec<(&'static str, String)>,
-    colored: Option<(&str, Color)>,
-) {
-    let lines = fields
-        .iter()
-        .map(|(label, text)| match colored {
-            Some((name, color)) if *label == name => ui::labeled_field_colored(label, text, color),
-            _ => ui::labeled_field(label, text),
-        })
-        .collect();
-    Summary::new(title, lines).render(frame, body);
 }
 
 /// Read-only key policy: shared JSON renderer, plain fallback when the document

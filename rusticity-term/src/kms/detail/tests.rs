@@ -8,7 +8,7 @@
 use super::*;
 use crate::keymap::handle_key;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{backend::TestBackend, Terminal};
+use ratatui::{backend::TestBackend, style::Color, Terminal};
 use rusticity_core::kms::detail::{KmsAlias, KmsRotation, KmsTag};
 use rusticity_core::kms::KmsKey as CoreKey;
 
@@ -310,6 +310,52 @@ fn rotation_pane_shows_tristate_and_period() {
     let out = screen(&app, 160);
     assert!(out.contains("Enabled"));
     assert!(out.contains("365"));
+}
+
+/// The color of the value in each place `label: value` shows; `None` for
+/// the plain text color.
+fn value_colors(app: &App, label: &str, value: &str) -> Vec<Option<Color>> {
+    let mut terminal = Terminal::new(TestBackend::new(160, 45)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let needle: Vec<char> = format!("{label}: {value}").chars().collect();
+    let mut colors = vec![];
+    for y in 0..buffer.area.height {
+        // One char a cell, so a position is a column.
+        let row: Vec<char> = (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol().chars().next().unwrap_or(' '))
+            .collect();
+        for x in 0..=row.len().saturating_sub(needle.len()) {
+            if row[x..x + needle.len()] == needle[..] {
+                let fg = buffer[((x + label.len() + 2) as u16, y)].fg;
+                colors.push(Some(fg).filter(|c| *c != Color::Reset));
+            }
+        }
+    }
+    colors
+}
+
+#[test]
+fn only_the_status_field_takes_the_key_state_color() {
+    let mut app = app();
+    act(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let mut detail = detail(Ok(vec![]), Ok(vec![]));
+    detail.metadata.key_state = "Disabled".into();
+    detail.metadata.description = "Enabled".into();
+    apply(&mut app, detail);
+    assert_eq!(
+        value_colors(&app, "Status", "Disabled"),
+        [Some(Color::Yellow); 2],
+        "the Details header and the General configuration pane"
+    );
+    assert_eq!(
+        value_colors(&app, "Description", "Enabled"),
+        [None],
+        "the same word in another field stays plain"
+    );
+    act(&mut app, KeyCode::Tab, KeyModifiers::NONE); // Aliases
+    act(&mut app, KeyCode::Tab, KeyModifiers::NONE); // Rotation
+    assert_eq!(value_colors(&app, "Automatic rotation", "Enabled"), [None]);
 }
 
 #[tokio::test]

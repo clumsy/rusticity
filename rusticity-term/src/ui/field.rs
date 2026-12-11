@@ -17,10 +17,15 @@ pub fn line(label: &str, value: impl Into<String>, style: Style) -> Line<'static
     Line::from(vec![self::label(name), Span::styled(value, style)])
 }
 
-/// "Label: value", the value in the color `color` names for its text, or
-/// plain when it names none.
-pub fn colored(label: &str, text: String, color: impl Fn(&str) -> Option<Color>) -> Line<'static> {
-    let style = color(&text).map_or_else(Style::default, |c| Style::default().fg(c));
+/// "Label: value", the value in the color `color(label, text)` names, or
+/// plain when it names none. A rule may go by the text alone (a state color
+/// wherever it shows) or by the label too (only the Status field).
+pub fn colored(
+    label: &str,
+    text: String,
+    color: impl Fn(&str, &str) -> Option<Color>,
+) -> Line<'static> {
+    let style = color(label, &text).map_or_else(Style::default, |c| Style::default().fg(c));
     line(label, text, style)
 }
 
@@ -28,7 +33,7 @@ pub fn colored(label: &str, text: String, color: impl Fn(&str) -> Option<Color>)
 pub fn summary<'a, L: AsRef<str>>(
     title: &'a str,
     fields: Vec<(L, String)>,
-    color: impl Fn(&str) -> Option<Color>,
+    color: impl Fn(&str, &str) -> Option<Color>,
 ) -> Summary<'a> {
     let lines = fields
         .into_iter()
@@ -73,7 +78,7 @@ mod tests {
     #[test]
     fn a_summary_colors_only_the_values_its_rule_names() {
         let fields = vec![("State", "Active".to_string()), ("Name", "web".to_string())];
-        let color = |t: &str| (t == "Active").then_some(Color::Green);
+        let color = |_: &str, t: &str| (t == "Active").then_some(Color::Green);
         let backend = ratatui::backend::TestBackend::new(40, 4);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         terminal
@@ -90,5 +95,15 @@ mod tests {
         assert!(at(1).modifier.contains(Modifier::DIM));
         assert!(at(6).modifier.contains(Modifier::DIM));
         assert!(!at(8).modifier.contains(Modifier::DIM));
+    }
+
+    #[test]
+    fn a_rule_by_label_colors_that_field_only() {
+        let color =
+            |label: &str, t: &str| (label == "Status" && t == "Enabled").then_some(Color::Green);
+        let status = colored("Status", "Enabled".into(), color);
+        let note = colored("Description", "Enabled".into(), color);
+        assert_eq!(status.spans[1].style.fg, Some(Color::Green));
+        assert_eq!(note.spans[1].style.fg, None, "same text, other label");
     }
 }

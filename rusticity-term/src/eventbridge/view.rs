@@ -135,7 +135,7 @@ pub(crate) fn summary_fields(
 }
 
 fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'a> {
-    ui::field::summary(title, fields, |text| state_style(text).fg)
+    ui::field::summary(title, fields, |_, text| state_style(text).fg)
 }
 
 /// The pattern as the console shows it: pretty JSON, or the raw text when it

@@ -1414,4 +1414,5 @@ async fn empty_source_id_rejected() {
 }
 
 mod pagination;
+mod ssm;
 mod vpc;

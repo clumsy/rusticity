@@ -104,6 +104,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             cfn_stack_resources_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Efs => efs_filesystem_inner(config, source, tx.clone()).await,
+                        ResourceKind::Parameter => {
+                            ssm_parameter_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -202,6 +205,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Efs
             | ResourceKind::Fsx
             | ResourceKind::Database
+            | ResourceKind::Parameter
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -863,6 +867,55 @@ async fn cfn_stack_resources_inner(
         }
     }
     Ok(limited)
+}
+
+// ── Systems Manager ──────────────────────────────────────────────────────────
+
+/// The KMS key that encrypts a SecureString parameter. Its metadata names
+/// the key by alias, ID or ARN; anything but a key ARN is resolved with KMS
+/// DescribeKey, and an alias names the key it opens. The value is never read.
+async fn ssm_parameter_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let parameter = crate::SsmClient::new(config.clone())
+        .parameter(&source.id)
+        .await?;
+    let key = parameter.key_id;
+    if key.is_empty() {
+        return Ok(false);
+    }
+    let is_key_arn = key.starts_with("arn:") && key.contains(":key/");
+    let arn = if is_key_arn {
+        key.clone()
+    } else {
+        let described = config
+            .kms_client()
+            .describe_key()
+            .key_id(&key)
+            .send()
+            .await
+            .map_err(|error| {
+                anyhow!(
+                    "KMS DescribeKey {key}: {}",
+                    aws_sdk_kms::error::DisplayErrorContext(error)
+                )
+            })?;
+        described
+            .key_metadata()
+            .and_then(|meta| meta.arn())
+            .ok_or_else(|| anyhow!("KMS DescribeKey {key}: no key ARN returned"))?
+            .to_string()
+    };
+    if let Some(mut resource) = reference(&arn) {
+        // `alias/aws/ssm`, also from an alias ARN.
+        if let Some(at) = key.find("alias/") {
+            resource.name = key[at..].to_string();
+        }
+        push(&tx, resource).await;
+    }
+    Ok(false)
 }
 
 // ── EFS ──────────────────────────────────────────────────────────────────────

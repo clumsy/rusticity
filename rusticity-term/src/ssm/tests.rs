@@ -477,7 +477,6 @@ async fn parameters_are_bookmarkable_targets_of_event_history_not_config() {
         ),
         (ResourceKind::Parameter, "/app/api/key", "us-east-2")
     );
-    assert!(!crate::finder::State::related_available(&app));
     let (label, names, region) = crate::cloudtrail::history::target(&app).unwrap();
     assert_eq!(label, "Parameter /app/api/key");
     assert_eq!(
@@ -499,6 +498,31 @@ async fn parameters_are_bookmarkable_targets_of_event_history_not_config() {
         crate::finder::related::selected(&page).unwrap().id,
         "/app/db/url"
     );
+}
+
+/// Ctrl+L starts the related read from the parameter on screen.
+fn ctrl_l_reads_from(mut app: App, name: &str) {
+    let selected = crate::finder::related::selected(&app).unwrap();
+    assert_eq!(selected.id, name);
+    assert!(crate::finder::State::related_available(&app));
+    assert!(
+        screen(&app).contains("^l related"),
+        "the status bar says so"
+    );
+    let ctrl_l = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL);
+    app.handle_action(handle_key(ctrl_l, app.mode).unwrap());
+    assert_eq!(app.mode, Mode::ResourceFinder);
+    assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+}
+
+#[test]
+fn ctrl_l_reads_what_the_selected_parameter_names() {
+    ctrl_l_reads_from(app(), "/app/api/key");
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_entered_parameter_names() {
+    ctrl_l_reads_from(entered(Ok(detail())).await, "/app/db/url");
 }
 
 #[tokio::test]

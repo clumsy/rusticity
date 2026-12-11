@@ -122,19 +122,23 @@ impl SsmClient {
     /// The page of parameter `name`: its metadata, then its tags on their
     /// own. Never its value.
     pub async fn parameter_details(&self, name: &str) -> Result<SsmParameterDetail> {
+        let parameter = self.parameter(name).await?;
+        let tags = self.tags(name).await.map_err(|e| format!("{e:#}"));
+        Ok(SsmParameterDetail { parameter, tags })
+    }
+
+    /// The metadata of parameter `name` alone. Never its value.
+    pub async fn parameter(&self, name: &str) -> Result<SsmParameter> {
         let filter = ParameterStringFilter::builder()
             .key("Name")
             .option("Equals")
             .values(name)
             .build()?;
-        let parameter = self
-            .describe(Some(filter))
+        self.describe(Some(filter))
             .await?
             .into_iter()
             .find(|p| p.name == name)
-            .ok_or_else(|| anyhow!("Parameter not found or not accessible: {name}"))?;
-        let tags = self.tags(name).await.map_err(|e| format!("{e:#}"));
-        Ok(SsmParameterDetail { parameter, tags })
+            .ok_or_else(|| anyhow!("Parameter not found or not accessible: {name}"))
     }
 
     /// DescribeParameters page after page, with `filter` if given. A

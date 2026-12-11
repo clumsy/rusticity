@@ -1,13 +1,17 @@
 //! App-level tests for Systems Manager › Parameter Store: registration, the
 //! console columns, filter, fresh-only refresh and failure, Esc, console, CLI
-//! and the row expansion. No test makes an AWS request.
+//! and the row expansion, then the parameter page: the Overview from the
+//! fresh read only and never a value, the Tags, a failed tags or page read,
+//! Esc, console, CLI, bookmarks, Event history and an ARN open. No test
+//! makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::ssm::SsmParameter;
+use rusticity_core::finder::{Resource, ResourceKind};
+use rusticity_core::ssm::{SsmParameter, SsmParameterDetail};
 
 fn parameter(name: &str) -> SsmParameter {
     SsmParameter {
@@ -22,6 +26,15 @@ fn parameter(name: &str) -> SsmParameter {
     }
 }
 
+fn db_url() -> SsmParameter {
+    SsmParameter {
+        description: "Database URL".into(),
+        version: 10,
+        last_modified_user: "arn:aws:iam::123456789012:user/alice".into(),
+        ..parameter("/app/db/url")
+    }
+}
+
 fn app() -> App {
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
     app.aws.config.account_id = "123456789012".into();
@@ -29,12 +42,7 @@ fn app() -> App {
     app.service_selected = true;
     app.mode = Mode::Normal;
     app.ssm_state.list.rows.items = vec![
-        SsmParameter {
-            description: "Database URL".into(),
-            version: 10,
-            last_modified_user: "arn:aws:iam::123456789012:user/alice".into(),
-            ..parameter("/app/db/url")
-        },
+        db_url(),
         SsmParameter {
             parameter_type: "SecureString".into(),
             tier: "Advanced".into(),
@@ -259,13 +267,22 @@ fn esc_cancels_a_running_read() {
 }
 
 #[test]
-fn right_expands_a_row_and_parameters_are_not_bookmarkable() {
+fn right_expands_a_row_and_enter_opens_its_page() {
     let mut app = app();
     press(&mut app, KeyCode::Right);
     assert_eq!(app.ssm_state.list.rows.expanded_item, Some(0));
     assert!(screen(&app).contains("KMS key ID: alias/aws/ssm"));
-    assert!(crate::finder::related::selected(&app).is_none());
-    assert!(!crate::bookmarks::available(&app));
+    press(&mut app, KeyCode::Enter);
+    let view = app.ssm_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "/app/api/key");
+    assert!(matches!(
+        app.ssm_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    assert_eq!(
+        app.breadcrumbs(),
+        "Systems Manager > Parameter Store > /app/api/key"
+    );
 }
 
 #[test]
@@ -287,4 +304,232 @@ fn ctrl_o_y_and_ctrl_y_follow_the_list() {
         "never the highlighted row: {line}"
     );
     assert!(!line.contains("get-parameter"), "never a value: {line}");
+}
+
+/// The page read of `/app/db/url`, with its pattern, a policy and tags.
+fn detail() -> SsmParameterDetail {
+    SsmParameterDetail {
+        parameter: SsmParameter {
+            allowed_pattern: "^postgres://.*".into(),
+            policies: vec![
+                ("Expiration".into(), "Pending".into()),
+                ("NoChangeNotification".into(), String::new()),
+            ],
+            ..db_url()
+        },
+        tags: Ok(vec![
+            ("env".into(), "prod".into()),
+            ("team".into(), "web".into()),
+        ]),
+    }
+}
+
+/// The page of `/app/db/url`, its read finished with `result`.
+async fn entered(result: Result<SsmParameterDetail, String>) -> App {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "ssm:parameter:/app/db/url");
+    let view = app.ssm_state.view.as_mut().unwrap();
+    let (started, _) = view
+        .read
+        .drive(&scope, "SSM parameter read failed", || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(poll(&mut app).await);
+    app
+}
+
+#[tokio::test]
+async fn the_overview_shows_the_fresh_read_and_never_a_value() {
+    let app = entered(Ok(detail())).await;
+    let source = &app.ssm_state.view.as_ref().unwrap().source;
+    let ready = ReadStatus::Ready { at: None };
+    let fields = fields(source, Some(&detail()), ready);
+    let labels: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        labels,
+        [
+            "Name",
+            "Description",
+            "Tier",
+            "Type",
+            "Data type",
+            "KMS key ID",
+            "Version",
+            "Last modified",
+            "Last modified user",
+            "ARN",
+            "Allowed pattern",
+            "Policies",
+        ],
+        "no Value: it is never read"
+    );
+    let text = screen(&app);
+    for field in [
+        "Name: /app/db/url",
+        "Description: Database URL",
+        "Tier: Standard",
+        "Type: String",
+        "KMS key ID: -",
+        "Version: 10",
+        "Last modified user: arn:aws:iam::123456789012:user/alice",
+        "Allowed pattern: ^postgres://.*",
+        "Policies: Expiration (Pending), NoChangeNotification",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    // One table, so no ribbon: the tags fill it.
+    assert!(text.contains("Tags (2)") && text.contains("team") && text.contains("prod"));
+    assert!(!text.contains("History"), "History holds values: {text}");
+}
+
+#[tokio::test]
+async fn a_page_shows_only_the_name_until_its_read_is_in() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    let text = screen(&app);
+    assert!(text.contains("Name: /app/api/key"), "{text}");
+    assert!(
+        text.contains("Tier: …"),
+        "nothing from the list row: {text}"
+    );
+}
+
+#[tokio::test]
+async fn failed_tags_leave_the_overview() {
+    let app = entered(Ok(SsmParameterDetail {
+        tags: Err("SSM ListTagsForResource: AccessDeniedException".into()),
+        ..detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("ListTagsForResource"), "{text}");
+    assert!(text.contains("Version: 10"), "the overview stays: {text}");
+    assert!(!text.contains("team"));
+}
+
+#[tokio::test]
+async fn a_failed_page_read_shows_its_error_and_no_rows() {
+    let app = entered(Err("AccessDeniedException: ssm:DescribeParameters".into())).await;
+    let text = screen(&app);
+    assert!(text.contains("ssm:DescribeParameters"), "{text}");
+    assert!(text.contains("Tier: unavailable"), "{text}");
+    assert!(!text.contains("team"));
+}
+
+#[tokio::test]
+async fn ctrl_r_reads_the_page_again_and_esc_goes_back() {
+    let mut app = entered(Ok(detail())).await;
+    app.handle_action(Action::Refresh);
+    let view = app.ssm_state.view.as_ref().unwrap();
+    assert!(view.tags.rows.items.is_empty(), "nothing older shows");
+    assert!(matches!(
+        app.ssm_state.load_status(),
+        ReadStatus::Loading { .. }
+    ));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.ssm_state.view.is_some(), "Esc cancels the read first");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.ssm_state.view.is_none());
+    assert_eq!(
+        names(&app),
+        ["/app/api/key", "/app/db/url"],
+        "the list stays"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_o_y_and_ctrl_y_point_at_the_parameter() {
+    let app = entered(Ok(detail())).await;
+    assert_eq!(
+        app.get_console_url(),
+        "https://us-east-2.console.aws.amazon.com/systems-manager/parameters/%252Fapp%252Fdb%252Furl/description?region=us-east-2&tab=Table"
+    );
+    assert_eq!(
+        selected_arn(&app).as_deref(),
+        Some("arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url")
+    );
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws ssm describe-parameters ")
+            && line.contains(r#""Key":"Name""#)
+            && line.contains(r#""Option":"Equals""#)
+            && line.contains(r#""Values":["/app/db/url"]"#),
+        "{line}"
+    );
+    assert!(!line.contains("get-parameter"), "never a value: {line}");
+}
+
+#[tokio::test]
+async fn parameters_are_bookmarkable_targets_of_event_history_not_config() {
+    let app = self::app();
+    assert!(crate::bookmarks::available(&app), "a selected parameter");
+    let selected = crate::finder::related::selected(&app).unwrap();
+    assert_eq!(
+        (
+            selected.kind,
+            selected.id.as_str(),
+            selected.region.as_str()
+        ),
+        (ResourceKind::Parameter, "/app/api/key", "us-east-2")
+    );
+    assert!(!crate::finder::State::related_available(&app));
+    let (label, names, region) = crate::cloudtrail::history::target(&app).unwrap();
+    assert_eq!(label, "Parameter /app/api/key");
+    assert_eq!(
+        names,
+        [
+            "/app/api/key",
+            "arn:aws:ssm:us-east-2:123456789012:parameter/app/api/key"
+        ]
+    );
+    assert_eq!(region, "us-east-2");
+    // AWS Config does not record parameters.
+    assert!(!crate::config_timeline::available(&app));
+    let text = screen(&app);
+    assert!(text.contains("^t") && !text.contains("^g"), "{text}");
+
+    let page = entered(Ok(detail())).await;
+    assert!(crate::bookmarks::available(&page), "the entered parameter");
+    assert_eq!(
+        crate::finder::related::selected(&page).unwrap().id,
+        "/app/db/url"
+    );
+}
+
+#[tokio::test]
+async fn a_parameter_arn_opens_its_page_once_the_list_is_in() {
+    let arn = "arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url";
+    let target = Resource::from_arn(arn).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Parameter, "/app/db/url")
+    );
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::SsmParameters);
+    assert_eq!(app.ssm_state.pending.as_deref(), Some("/app/db/url"));
+    let scope = scope(&app);
+    let state = &mut app.ssm_state;
+    state
+        .drive(&scope, "SSM parameters read", async {
+            Ok(vec![parameter("/app/api/key"), parameter("/app/db/url")])
+        })
+        .await;
+    tokio::task::yield_now().await;
+    state
+        .drive(&scope, "SSM parameters read", std::future::pending())
+        .await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.ssm_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "/app/db/url");
+    assert_eq!(app.ssm_state.list.rows.items.len(), 1, "only its row");
 }

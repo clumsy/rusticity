@@ -220,6 +220,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::EksCluster => "eks",
         ResourceKind::HostedZone => "route53",
         ResourceKind::EcsCluster => "ecs",
+        ResourceKind::Parameter => "ssm",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -261,6 +262,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::EksCluster => "eks_cluster",
         ResourceKind::HostedZone => "hosted_zone",
         ResourceKind::EcsCluster => "ecs_cluster",
+        ResourceKind::Parameter => "ssm_parameter",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -302,6 +304,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "eks_cluster" => ResourceKind::EksCluster,
         "hosted_zone" => ResourceKind::HostedZone,
         "ecs_cluster" => ResourceKind::EcsCluster,
+        "ssm_parameter" => ResourceKind::Parameter,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -846,6 +849,12 @@ mod tests {
                 "arn:aws:ecs:us-east-2:123456789012:cluster/web",
                 "us-east-2",
             ),
+            ResourceKind::Parameter => (
+                "/app/db/url",
+                "/app/db/url",
+                "arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url",
+                "us-east-2",
+            ),
             // Global: no Region or account in the ARN.
             ResourceKind::HostedZone => (
                 "Z0123456789ABCDEFGHIJ",
@@ -887,8 +896,8 @@ mod tests {
             .map(sample)
             .collect();
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
-        // and Route 53 hosted zones.
-        assert_eq!(all.len(), 31);
+        // Route 53 hosted zones and Systems Manager parameters.
+        assert_eq!(all.len(), 32);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

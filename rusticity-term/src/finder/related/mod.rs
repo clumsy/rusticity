@@ -49,7 +49,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::Ec2LoadBalancers
         | Service::Ec2TargetGroups
         | Service::BedrockFoundationModels
-        | Service::SsmParameters
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(
@@ -113,6 +112,12 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::EksCluster,
             page::selected::<crate::eks::Tables>(app),
             |c| (&c.name, &c.name, &c.arn),
+            region,
+        ),
+        Service::SsmParameters => vpc_row(
+            ResourceKind::Parameter,
+            page::selected::<crate::ssm::Tables>(app),
+            |p| (&p.name, &p.name, &p.arn),
             region,
         ),
         Service::EcsClusters => vpc_row(

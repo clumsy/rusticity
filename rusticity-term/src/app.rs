@@ -3020,7 +3020,7 @@ impl App {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb())
             }
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
-            Service::SsmParameters => parts.extend(crate::ssm::breadcrumb()),
+            Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
             Service::EcsClusters => parts.extend(crate::ecs::breadcrumb(self)),

@@ -53,6 +53,7 @@ pub enum ResourceKind {
     EksCluster,
     EcsCluster,
     HostedZone,
+    Parameter,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -87,7 +88,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 11] = [
+    pub const LINKED: [Self; 12] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -99,6 +100,7 @@ impl ResourceKind {
         Self::EksCluster,
         Self::EcsCluster,
         Self::HostedZone,
+        Self::Parameter,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -137,6 +139,7 @@ impl ResourceKind {
             Self::EksCluster => "eks",
             Self::EcsCluster => "ecs",
             Self::HostedZone => "route53",
+            Self::Parameter => "ssm",
             Self::Reference => "",
         }
     }
@@ -172,6 +175,7 @@ impl ResourceKind {
             Self::NetworkAcl => "Network ACL",
             Self::EksCluster | Self::EcsCluster => "Cluster",
             Self::HostedZone => "Hosted zone",
+            Self::Parameter => "Parameter",
             Self::Reference => "Reference",
         }
     }
@@ -210,6 +214,7 @@ impl ResourceKind {
             Self::EksCluster => "eks:cluster",
             Self::EcsCluster => "ecs:cluster",
             Self::HostedZone => "route53:hostedzone",
+            Self::Parameter => "ssm:parameter",
             Self::Reference => "",
         }
     }
@@ -269,7 +274,19 @@ impl Resource {
         let kind = ResourceKind::resolvable()
             .find(|kind| kind.resource_types().split(',').any(|t| t == resource_type))?;
         let tail = arn.splitn(6, ':').nth(5)?;
+        // A name with a `/` starts with one, which its ARN path drops:
+        // `parameter/app/db` is `/app/db`, `parameter/db` is `db`.
+        let parameter: String;
         let id = match kind {
+            ResourceKind::Parameter => {
+                let path = tail.strip_prefix("parameter/")?;
+                parameter = if path.contains('/') {
+                    format!("/{path}")
+                } else {
+                    path.to_string()
+                };
+                parameter.as_str()
+            }
             ResourceKind::Bucket | ResourceKind::Queue | ResourceKind::Topic => tail,
             ResourceKind::Database | ResourceKind::Function | ResourceKind::Alarm => {
                 tail.split_once(':')?.1

@@ -33,11 +33,12 @@ fn every_kind_config_records_has_its_types_and_the_rest_have_none() {
         EksCluster,
         EcsCluster,
         HostedZone,
+        Parameter,
         Reference,
     ]);
     for kind in kinds {
         let types = config_types(kind);
-        if matches!(kind, LogGroup | Fsx | Reference) {
+        if matches!(kind, LogGroup | Fsx | Parameter | Reference) {
             assert!(types.is_empty(), "{kind:?} is not recorded: {types:?}");
         } else {
             assert!(!types.is_empty(), "{kind:?}");

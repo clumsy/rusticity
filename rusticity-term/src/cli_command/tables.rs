@@ -94,7 +94,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
             None,
             None,
         ))),
-        Service::SsmParameters => Ok(Some(view("ssm describe-parameters", json!({}), None, None))),
+        Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),
@@ -537,6 +537,18 @@ fn config_timeline(app: &App) -> Result<Target, String> {
         }
         Found::Unread => Err("The resource is not found in AWS Config yet".into()),
     }
+}
+
+// Parameters table → describe-parameters. Entered parameter: the
+// parameter itself, by its exact name; never a command that reads a value.
+fn ssm_parameters(app: &App) -> Target {
+    let input = match app.ssm_state.view.as_ref() {
+        Some(parameter) => json!({ "ParameterFilters": [
+            { "Key": "Name", "Option": "Equals", "Values": [parameter.source.name] }
+        ] }),
+        None => json!({}),
+    };
+    view("ssm describe-parameters", input, None, None)
 }
 
 /// The zones, else the read behind the tab on screen of the entered zone.

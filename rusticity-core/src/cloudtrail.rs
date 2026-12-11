@@ -307,9 +307,10 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         Topic | StateMachine => vec![arn],
         // Secrets Manager calls take the name or the ARN.
         Secret => vec![Some(resource.name.clone()), arn],
-        // Route 53 calls take the zone ID.
+        // Route 53 calls take the zone ID, Systems Manager calls the
+        // parameter name.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
-        | EcsCluster | HostedZone => {
+        | EcsCluster | HostedZone | Parameter => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

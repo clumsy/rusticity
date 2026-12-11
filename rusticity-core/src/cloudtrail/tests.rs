@@ -333,6 +333,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["Z0123456789", "arn:aws:route53:::hostedzone/Z0123456789"],
         ),
+        // Systems Manager calls take the parameter name.
+        (
+            resource(
+                Parameter,
+                "/app/db/url",
+                "/app/db/url",
+                "arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url",
+                "us-east-2",
+            ),
+            vec![
+                "/app/db/url",
+                "arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url",
+            ],
+        ),
     ] {
         assert_eq!(
             history_names(&resource, account),

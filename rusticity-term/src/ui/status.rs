@@ -144,6 +144,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcRouteTables => "route tables",
         Service::VpcInternetGateways => "internet gateways",
         Service::VpcEndpoints => "VPC endpoints",
+        Service::SsmParameters if app.ssm_state.view.is_some() => "parameter details",
         Service::SsmParameters => "parameters",
         Service::VpcElasticIps if app.elastic_ips_state.view.is_some() => {
             "Elastic IP address details"
@@ -436,14 +437,16 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::elastic_ips::detail_active(app)
             || crate::eks::detail_active(app)
             || crate::ecs::detail_active(app)
-            || crate::route53::detail_active(app))
+            || crate::route53::detail_active(app)
+            || crate::ssm::detail_active(app))
     {
-        // An Elastic IP address has one table and so no tabs.
-        let mut hints = if crate::vpc::elastic_ips::detail_active(app) {
-            Vec::new()
-        } else {
-            first_hint("⇤⇥", "tabs")
-        };
+        // An Elastic IP address and a parameter have one table and so no tabs.
+        let mut hints =
+            if crate::vpc::elastic_ips::detail_active(app) || crate::ssm::detail_active(app) {
+                Vec::new()
+            } else {
+                first_hint("⇤⇥", "tabs")
+            };
         if let Some(label) = crate::rds::detail::table_focus_hint(app)
             .or_else(|| crate::ec2::detail::table_focus_hint(app))
             .or_else(|| crate::vpc::route_tables::table_focus_hint(app))

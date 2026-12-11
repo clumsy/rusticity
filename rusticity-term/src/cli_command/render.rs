@@ -407,6 +407,11 @@ fn resource_command(
         EksCluster => ("eks describe-cluster", json!({"name":id})),
         EcsCluster => ("ecs describe-clusters", json!({"clusters":[id]})),
         HostedZone => ("route53 get-hosted-zone", json!({"Id":id})),
+        // The metadata of the one name; never a command that reads a value.
+        Parameter => (
+            "ssm describe-parameters",
+            json!({"ParameterFilters":[{"Key":"Name","Option":"Equals","Values":[id]}]}),
+        ),
         NatGateway => ("ec2 describe-nat-gateways", json!({"NatGatewayIds":[id]})),
         NetworkAcl => ("ec2 describe-network-acls", json!({"NetworkAclIds":[id]})),
         Table => ("dynamodb describe-table", json!({"TableName":id})),

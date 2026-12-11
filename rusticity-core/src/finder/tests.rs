@@ -288,6 +288,31 @@ fn finder_sns_topic_arns_are_openable_but_subscription_arns_remain_references() 
 }
 
 #[test]
+fn finder_parameter_arns_open_by_name_with_the_slash_the_path_drops() {
+    for (arn, name) in [
+        (
+            "arn:aws:ssm:us-east-2:123456789012:parameter/app/db/url",
+            "/app/db/url",
+        ),
+        ("arn:aws:ssm:us-east-2:123456789012:parameter/db", "db"),
+    ] {
+        let parameter = Resource::from_arn(arn).unwrap();
+        assert_eq!(parameter.kind, ResourceKind::Parameter, "{arn}");
+        assert_eq!(
+            (parameter.id.as_str(), parameter.name.as_str()),
+            (name, name)
+        );
+        assert_eq!(parameter.arn, arn);
+        let indexed = Resource::from_index("ssm:parameter", arn, "us-east-2").unwrap();
+        assert_eq!(indexed, parameter, "a Resource Explorer row opens the same");
+    }
+    // Opened, never searched as an inventory; other SSM ARNs stay references.
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Parameter));
+    let document = Resource::from_arn("arn:aws:ssm:us-east-2:123456789012:document/run").unwrap();
+    assert_eq!(document.kind, ResourceKind::Reference);
+}
+
+#[test]
 fn finder_secret_qualifiers_and_resource_type_are_supported() {
     for q in ["@secretsmanager", "@secrets", "@sm"] {
         let query = SearchQuery::parse(&format!("{q} db")).unwrap();

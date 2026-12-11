@@ -5,6 +5,9 @@ use chrono::DateTime;
 use crate::config::AwsConfig;
 use crate::types::{LogEvent, LogGroup, LogStream};
 
+/// The most log groups one DescribeLogGroups call returns.
+pub const LOG_GROUPS_PAGE: i32 = 50;
+
 pub struct CloudWatchClient {
     client: Client,
     config: AwsConfig,
@@ -38,6 +41,33 @@ impl CloudWatchClient {
         let resp = self.client.describe_log_groups().send().await?;
 
         Ok(resp.log_groups().iter().map(log_group).collect())
+    }
+
+    /// One DescribeLogGroups page of up to [`LOG_GROUPS_PAGE`] groups, in
+    /// name order, from `token` (the first page with none), and the token of
+    /// the page after it.
+    pub async fn list_log_groups_page(
+        &self,
+        token: Option<String>,
+    ) -> Result<(Vec<LogGroup>, Option<String>)> {
+        let resp = self
+            .client
+            .describe_log_groups()
+            .limit(LOG_GROUPS_PAGE)
+            .set_next_token(token)
+            .send()
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!(
+                    "CloudWatch Logs DescribeLogGroups: {}",
+                    aws_sdk_cloudwatchlogs::error::DisplayErrorContext(error)
+                )
+            })?;
+        let next = resp
+            .next_token()
+            .filter(|token| !token.is_empty())
+            .map(str::to_string);
+        Ok((resp.log_groups().iter().map(log_group).collect(), next))
     }
 
     /// Resolve a known name without depending on the first inventory page.
@@ -239,3 +269,6 @@ fn log_group(group: &aws_sdk_cloudwatchlogs::types::LogGroup) -> LogGroup {
         metric_filter_count: group.metric_filter_count(),
     }
 }
+
+#[cfg(test)]
+mod tests;

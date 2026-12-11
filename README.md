@@ -31,7 +31,7 @@ A snappy terminal UI for AWS written in 🦀 Rust, inspired by 🧬 Helix editor
 - 📜 **ACM**: Read-only certificate inventory (domain, status, type, in use, renewal eligibility, key algorithm, validity dates); no certificate bodies or private keys
 - 🌐 **API Gateway**: REST APIs, HTTP APIs, and WebSocket APIs, with the security policy and API status of each REST API
 - 🧠 **Bedrock**: Foundation models of the Region (name, ID, provider, input and output modalities, streaming, inference types, customizations, lifecycle) with a page per model (Details in console order, Pricing from the rate card of its public offer, and Access: authorization, entitlement, Region availability and agreement)
-- 📊 **CloudWatch Logs**: Log groups, log streams, log events
+- 📊 **CloudWatch Logs**: Log groups, log streams, log events; the log groups list reads 50 groups at a time (`Log groups (50+)` while more remain), and moving past the last group read reads the next 50
 - 🔍 **CloudWatch Logs Insights**: Query and analyze logs
 - 🚨 **CloudWatch Alarms**: View alarms with metrics graphs
 - 🛤️ **CloudTrail**: Event history with resource details; `Ctrl+T` on any list or page with a selected resource opens its Event history in a new tab, in the Region that records it (US East (N. Virginia) for IAM and Route 53, its own Region for a bucket). CloudTrail keeps whichever name a caller passed (an ID, a name, an ARN or a queue URL), so the history merges one lookup per name its service API takes, newest first, each event once; a Name tag or key alias is never one

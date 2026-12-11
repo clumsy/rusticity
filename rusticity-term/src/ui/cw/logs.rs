@@ -21,8 +21,9 @@ pub struct CloudWatchLogGroupsState {
     /// Chosen in Preferences; see `crate::sort::Choice`.
     pub sort: crate::sort::Choice,
     pub log_groups: crate::table::TableState<LogGroup>,
-    /// The tab-owned list read; an entered group keeps its inline loaders.
-    pub(crate) inventory: crate::inventory_read::OwnedInventory<LogGroup>,
+    /// The tab-owned list read, a page at a time; an entered group keeps its
+    /// inline loaders.
+    pub(crate) inventory: crate::inventory_read::PagedInventory<LogGroup>,
     pub log_streams: Vec<LogStream>,
     pub log_events: Vec<LogEvent>,
     pub tags: crate::table::TableState<(String, String)>,
@@ -330,7 +331,13 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
         .log_groups_state
         .log_groups
         .prepare_view(filtered_log_groups(app), TableWindow::ScrollOffset);
-    let pagination = render_pagination_text(view.current_page, view.total_pages);
+    // The pages read, and one more while DescribeLogGroups has another.
+    let more = app.log_groups_state.log_groups.next_token.is_some();
+    let mut pagination =
+        render_pagination_text(view.current_page, view.total_pages + usize::from(more));
+    if more {
+        pagination.push_str(" ...");
+    }
 
     crate::ui::filter::render_simple_filter(
         frame,
@@ -361,7 +368,11 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: &log_group_sort_header(app).0,
         sort_direction: log_group_sort_header(app).1,
-        title: format_title(&format!("Log groups ({})", view.total_items)),
+        title: format_title(&format!(
+            "Log groups ({}{})",
+            view.total_items,
+            if more { "+" } else { "" }
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|group: &LogGroup| {
             expanded_from_columns(&columns, group)

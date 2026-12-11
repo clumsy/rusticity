@@ -1,14 +1,18 @@
-//! The CloudWatch Logs log groups list as a tab-owned background read (see
-//! `crate::inventory_read`), bounded by 30s. A read clears the list the
-//! moment it starts, Esc cancels a running read, and a result is accepted
-//! only for the tab and AWS context it was requested for. An entered log
-//! group keeps its inline loaders: its log streams, tags and log events.
+//! The CloudWatch Logs log groups list as a tab-owned background read, one
+//! DescribeLogGroups page of up to 50 groups at a time (see
+//! `crate::inventory_read::PagedInventory`), each bounded by 30s. Moving past
+//! the last group read reads the next page; Ctrl+R reads again from the
+//! first. A read from the first page clears the list the moment it starts,
+//! Esc cancels a running read, and a result is accepted only for the tab and
+//! AWS context it was requested for. An entered log group keeps its inline
+//! loaders: its log streams, tags and log events.
 use crate::{
-    app::{App, Service, ViewMode},
+    app::{filtered_log_groups, App, Service, ViewMode},
     async_read::ReadScope,
+    inventory_read::Page,
     keymap::{Action, Mode},
 };
-use rusticity_core::{AwsConfig, CloudWatchClient, LogGroup};
+use rusticity_core::CloudWatchClient;
 use std::time::Duration;
 
 /// One DescribeLogGroups call; bounded so a hung read surfaces.
@@ -25,15 +29,9 @@ pub fn active(app: &App) -> bool {
         && app.view_mode == ViewMode::List
 }
 
-/// The groups of one DescribeLogGroups read, as the list shows them.
-pub(crate) async fn fetch(config: AwsConfig) -> anyhow::Result<Vec<LogGroup>> {
-    CloudWatchClient::from_config(config)
-        .list_log_groups()
-        .await
-}
-
-/// Clear the list and queue its read. No entered log group outlives the
-/// rows it was entered from. Input-handler safe: no request is sent here.
+/// Clear the list and queue a read of the first page. No entered log group
+/// outlives the rows it was entered from. Input-handler safe: no request is
+/// sent here.
 pub fn request(app: &mut App) {
     let scope = scope(app);
     close_group(app);
@@ -51,10 +49,11 @@ fn close_group(app: &mut App) {
     state.tags.reset();
 }
 
-/// The rows were read in-line by a finder open.
+/// The rows were read in-line by a finder open, with no page after them.
 pub(crate) fn mark_loaded(app: &mut App) {
     let scope = scope(app);
-    app.log_groups_state.inventory.mark_loaded(scope);
+    let state = &mut app.log_groups_state;
+    state.inventory.mark_loaded(&mut state.log_groups, scope);
 }
 
 /// Why the last list read failed.
@@ -81,23 +80,54 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     }
 }
 
-/// Drive the list read; called for the owning tab only, visible or parked.
+/// Queue the next page once the cursor is past the groups shown.
+fn queue_more(app: &mut App) -> bool {
+    if !active(app) {
+        return false;
+    }
+    let shown = filtered_log_groups(app).len();
+    let scope = scope(app);
+    let state = &mut app.log_groups_state;
+    state.log_groups.selected >= shown && state.inventory.more(&state.log_groups, scope)
+}
+
+/// Move the cursor onto the first row after the groups shown when
+/// DescribeLogGroups has another page: the next poll reads it. Returns false
+/// when there is no page to move to.
+pub(crate) fn step_past_end(app: &mut App) -> bool {
+    let shown = filtered_log_groups(app).len();
+    let state = &mut app.log_groups_state;
+    if app.view_mode != ViewMode::List
+        || state.log_groups.next_token.is_none()
+        || state.inventory.is_busy()
+    {
+        return false;
+    }
+    state.log_groups.selected = shown;
+    state.log_groups.expanded_item = None;
+    state.log_groups.snap_to_page();
+    true
+}
+
+/// Read the next page once the cursor moves past the groups read, then
+/// drive the read; called for the owning tab only, visible or parked.
 pub async fn poll(app: &mut App) -> bool {
+    let changed = queue_more(app);
     let scope = scope(app);
     let config = app.aws.config.clone();
+    let fetch = move |token: Option<String>| async move {
+        let (rows, next) = CloudWatchClient::from_config(config)
+            .list_log_groups_page(token)
+            .await?;
+        Ok(Page { rows, next })
+    };
     let state = &mut app.log_groups_state;
     match state
         .inventory
-        .poll(
-            &mut state.log_groups,
-            &scope,
-            "Log groups",
-            TIMEOUT,
-            move || fetch(config),
-        )
+        .poll(&mut state.log_groups, &scope, "Log groups", TIMEOUT, fetch)
         .await
     {
-        Some(changed) => changed,
+        Some(moved) => changed | moved,
         None => {
             // AWS context changed: nothing entered may outlive its rows.
             close_group(app);

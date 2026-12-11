@@ -251,8 +251,15 @@ pub fn logs_next_item(app: &mut App) {
     use crate::app::filtered_log_groups;
     use crate::app::filtered_log_streams;
     if app.view_mode == ViewMode::List {
-        let filtered = filtered_log_groups(app);
-        app.log_groups_state.log_groups.next_item(filtered.len());
+        let shown = filtered_log_groups(app).len();
+        let selected = app.log_groups_state.log_groups.selected;
+        if shown == 0 || selected >= shown {
+            // Nothing shown yet, or the next page is loading.
+        } else if selected + 1 == shown && crate::cw::log_group_inventory::step_past_end(app) {
+            // Down on the last group read moves onto the next page.
+        } else {
+            app.log_groups_state.log_groups.next_item(shown);
+        }
     } else if app.view_mode == ViewMode::Detail {
         let filtered = filtered_log_streams(app);
         if !filtered.is_empty() {
@@ -285,6 +292,14 @@ pub fn logs_page_down_filter_input(app: &mut App) {
         let filtered = filtered_log_groups(app);
         let page_size = app.log_groups_state.log_groups.page_size.value();
         let filtered_count = filtered.len();
+        let next_start = (app.log_groups_state.log_groups.selected / page_size + 1) * page_size;
+        // Past the pages read: the next DescribeLogGroups page.
+        if app.log_groups_state.input_focus == InputFocus::Pagination
+            && next_start >= filtered_count
+            && crate::cw::log_group_inventory::step_past_end(app)
+        {
+            return;
+        }
         app.log_groups_state.input_focus.handle_page_down(
             &mut app.log_groups_state.log_groups.selected,
             &mut app.log_groups_state.log_groups.scroll_offset,
@@ -309,8 +324,15 @@ pub fn logs_page_down_filter_input(app: &mut App) {
 
 pub fn logs_page_down_normal_list(app: &mut App) {
     use crate::app::filtered_log_groups;
-    let filtered = filtered_log_groups(app);
-    app.log_groups_state.log_groups.page_down(filtered.len());
+    let shown = filtered_log_groups(app).len();
+    let selected = app.log_groups_state.log_groups.selected;
+    if selected >= shown {
+        return; // the next page is loading
+    }
+    if selected + 10 >= shown && crate::cw::log_group_inventory::step_past_end(app) {
+        return;
+    }
+    app.log_groups_state.log_groups.page_down(shown);
 }
 
 pub fn logs_page_down_normal_detail(app: &mut App) {
@@ -433,6 +455,11 @@ pub fn logs_go_to_page(app: &mut App, page: usize) {
             app.log_groups_state.selected_stream = 0;
         }
         ViewMode::List => {
+            let shown = crate::app::filtered_log_groups(app).len();
+            let read_pages = shown.div_ceil(app.log_groups_state.log_groups.page_size.value());
+            if page == read_pages + 1 && crate::cw::log_group_inventory::step_past_end(app) {
+                return; // the page after the ones read
+            }
             let total = app.log_groups_state.log_groups.items.len();
             app.log_groups_state.log_groups.goto_page(page, total);
         }

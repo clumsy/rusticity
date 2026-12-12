@@ -243,6 +243,8 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
         "arn:aws:acm:us-east-1:123456789012:certificate/c1"
     );
     assert_eq!(detail.default_root_object, "index.html");
+    let buckets: Vec<_> = detail.origins.iter().map(|o| o.bucket()).collect();
+    assert_eq!(buckets, [Some("site"), None], "a custom origin has none");
     assert_eq!(detail.security_policy, "TLSv1.2_2021");
     assert_eq!(detail.logging, "logs.s3.amazonaws.com/web/");
     assert_eq!(

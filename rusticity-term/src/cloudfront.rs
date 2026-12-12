@@ -1,7 +1,8 @@
 //! CloudFront › Distributions: the distributions of the account on the
 //! shared spec table, then one distribution with its Details and its console
 //! tabs: Origins, Behaviors, Error pages and Tags. Enter opens a
-//! distribution; one read fills the page, the tags failing on their own, see
+//! distribution, and on Origins the bucket of an S3 or website origin; one
+//! read fills the page, the tags failing on their own, see
 //! `rusticity_core::cloudfront::DistributionDetail`. No origin custom header
 //! is ever shown. CloudFront is global: every Region lists the same
 //! distributions, and the console links and CLI commands name no Region.
@@ -16,6 +17,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
+    finder::navigation::{openable, service},
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
     vpc::{
@@ -26,6 +28,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     cloudfront::{Behavior, DistributionDetail, ErrorPage, Origin},
+    finder::Resource,
     AwsConfig, CloudFrontClient, Distribution,
 };
 
@@ -69,7 +72,17 @@ pub(crate) const ORIGIN_COLUMNS: Spec<Origin> = &[
     ("Origin access", |o| o.access_control.clone()),
     ("Origin Shield region", |o| o.shield_region.clone()),
     ("Protocol", |o| protocol(&o.protocol)),
+    ("Opens in", |o| {
+        let view = origin_target(o, "aws").map(|r| service(r.kind).name().to_string());
+        view.unwrap_or_default()
+    }),
 ];
+
+/// The bucket an S3 or website origin opens in, in `partition`.
+fn origin_target(origin: &Origin, partition: &str) -> Option<Resource> {
+    let bucket = origin.bucket()?;
+    openable(&format!("arn:{partition}:s3:::{bucket}"))
+}
 
 /// The Behaviors columns, in console order. The policies by ID: their names
 /// need reads of their own.
@@ -471,7 +484,50 @@ pub(crate) fn selected_arn(app: &App) -> Option<String> {
 }
 
 pub fn handle_action(app: &mut App, action: &Action) -> bool {
+    if opens_on(app, action) {
+        return open_origin(app);
+    }
     page::handle_action::<Tables>(app, action)
+}
+
+/// The key opens the bucket of the highlighted origin, through the event
+/// loop, as a finder result opens.
+pub fn opens(app: &App, action: Option<Action>) -> bool {
+    action.is_some_and(|action| opens_on(app, &action))
+}
+
+/// Enter on the Origins tab.
+fn opens_on(app: &App, action: &Action) -> bool {
+    active(app)
+        && app.mode == crate::keymap::Mode::Normal
+        && *action == Action::Select
+        && app
+            .cloudfront_state
+            .view
+            .as_ref()
+            .is_some_and(|view| view.tab == Tab::Origins)
+}
+
+/// Hand the bucket of the highlighted origin to the event loop, in the
+/// partition of the distribution. Any other origin expands instead.
+fn open_origin(app: &mut App) -> bool {
+    let Some(view) = app.cloudfront_state.view.as_mut() else {
+        return false;
+    };
+    let partition = view.source.arn.split(':').nth(1).unwrap_or("aws");
+    let partition = if partition.is_empty() {
+        "aws"
+    } else {
+        partition
+    };
+    let rows = view.origins.filtered();
+    let selected = view.origins.rows.selected;
+    let Some(found) = rows.get(selected).map(|o| origin_target(o, partition)) else {
+        return true;
+    };
+    let pending = &mut app.resource_finder.pending_open;
+    crate::finder::navigation::open_row(pending, &mut view.origins.rows, found);
+    true
 }
 
 /// Drive the read of the level on screen; called for the owning tab only.

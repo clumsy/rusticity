@@ -161,6 +161,11 @@ fn text(value: Option<&str>) -> String {
 }
 
 impl Origin {
+    /// The S3 bucket of an S3 or website origin, by its domain.
+    pub fn bucket(&self) -> Option<&str> {
+        crate::related::s3_bucket(&self.domain_name)
+    }
+
     fn from_sdk(o: &aws_sdk_cloudfront::types::Origin) -> Self {
         let custom = o.custom_origin_config();
         let kind = if o.vpc_origin_config().is_some() {

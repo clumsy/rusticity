@@ -680,3 +680,50 @@ async fn ctrl_l_reads_what_the_distribution_uses() {
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }
+
+#[tokio::test]
+async fn enter_on_an_s3_origin_opens_its_bucket_and_another_expands() {
+    let mut app = entered(Ok(detail())).await;
+    let view = app.cloudfront_state.view.as_ref().unwrap();
+    let names: Vec<&str> = view
+        .origins
+        .filtered()
+        .iter()
+        .map(|o| o.name.as_str())
+        .collect();
+    assert_eq!(names, ["api", "site"], "by name");
+    let (_, opens_in) = ORIGIN_COLUMNS
+        .iter()
+        .find(|(id, _)| *id == "Opens in")
+        .unwrap();
+    let cells: Vec<String> = view
+        .origins
+        .filtered()
+        .iter()
+        .map(|o| opens_in(o))
+        .collect();
+    assert_eq!(cells, ["", "S3 › Buckets"]);
+    assert!(crate::finder::navigation::opens(&app, Some(Action::Select)));
+
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.resource_finder.pending_open.is_none(),
+        "a custom origin"
+    );
+    let view = app.cloudfront_state.view.as_ref().unwrap();
+    assert_eq!(
+        view.origins.rows.expanded_item,
+        Some(0),
+        "it expands instead"
+    );
+
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let bucket = app.resource_finder.pending_open.take().unwrap();
+    let found = (bucket.kind, bucket.id.as_str(), bucket.arn.as_str());
+    assert_eq!(found, (ResourceKind::Bucket, "site", "arn:aws:s3:::site"));
+
+    press(&mut app, KeyCode::Tab);
+    let behaviors = crate::finder::navigation::opens(&app, Some(Action::Select));
+    assert!(!behaviors, "Behaviors keep Enter for their rows");
+}

@@ -8,10 +8,14 @@ use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::LogGroup;
 
 /// Views whose Enter hands the resource of a row to the event loop, which
-/// opens it as it opens a finder result: Resource Explorer results and the
-/// resources that use an ACM certificate.
-const OPENERS: &[fn(&App, Option<Action>) -> bool] =
-    &[crate::resource_explorer::opens, crate::acm::opens];
+/// opens it as it opens a finder result: Resource Explorer results, the
+/// resources that use an ACM certificate and the buckets of CloudFront
+/// origins.
+const OPENERS: &[fn(&App, Option<Action>) -> bool] = &[
+    crate::resource_explorer::opens,
+    crate::acm::opens,
+    crate::cloudfront::opens,
+];
 
 /// The key opens the resource of a row through the event loop.
 pub fn opens(app: &App, action: Option<Action>) -> bool {

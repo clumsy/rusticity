@@ -226,7 +226,7 @@ impl Column {
             Self::CurrentActivity => instance.current_activity.clone(),
             Self::Maintenance => instance.maintenance.clone(),
             Self::Vpc => instance.vpc.clone(),
-            Self::MultiAz => yes_no(instance.multi_az),
+            Self::MultiAz => crate::ui::flag::yes_no(instance.multi_az),
             Self::StorageType => instance.storage_type.clone(),
             Self::Storage => instance
                 .storage_gib
@@ -244,7 +244,7 @@ impl Column {
             Self::CharacterSet => instance.character_set.clone(),
             Self::OptionGroup => instance.option_group.clone(),
             Self::CreatedTime => format_iso_timestamp(&instance.created_time),
-            Self::Encrypted => yes_no(instance.encrypted),
+            Self::Encrypted => crate::ui::flag::yes_no(instance.encrypted),
             Self::PriorityTier => number(instance.priority_tier),
             Self::ReplicaLag => instance.replica_lag.clone(),
             Self::ReplicaState => instance.replica_state.clone(),
@@ -287,11 +287,6 @@ impl Column {
 
 fn number(value: Option<i32>) -> String {
     value.map(|v| v.to_string()).unwrap_or_default()
-}
-fn yes_no(value: Option<bool>) -> String {
-    value
-        .map(|v| if v { "Yes" } else { "No" }.into())
-        .unwrap_or_default()
 }
 
 struct InstanceColumn {

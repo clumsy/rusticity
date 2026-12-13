@@ -17,10 +17,7 @@ use crate::{
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
-    vpc::{
-        list::{self, yes_no},
-        page,
-    },
+    vpc::{list, page},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
@@ -46,8 +43,12 @@ pub(crate) const COLUMNS: Spec<Cache> = &[
     ("Description", |c| c.description.clone()),
     ("ARN", |c| c.arn.clone()),
     ("Endpoint", |c| c.endpoint.clone()),
-    ("Encryption in transit", |c| yes_no(c.transit_encryption)),
-    ("Encryption at rest", |c| yes_no(c.at_rest_encryption)),
+    ("Encryption in transit", |c| {
+        crate::ui::flag::yes_no(c.transit_encryption)
+    }),
+    ("Encryption at rest", |c| {
+        crate::ui::flag::yes_no(c.at_rest_encryption)
+    }),
     ("Date created", |c| c.created.clone()),
 ];
 
@@ -410,8 +411,14 @@ pub(crate) fn fields(
             f(|c| crate::ui::words::capitalize(&c.automatic_failover)),
         ),
         ("Endpoint", f(|c| c.endpoint.clone())),
-        ("Encryption in transit", f(|c| yes_no(c.transit_encryption))),
-        ("Encryption at rest", f(|c| yes_no(c.at_rest_encryption))),
+        (
+            "Encryption in transit",
+            f(|c| crate::ui::flag::yes_no(c.transit_encryption)),
+        ),
+        (
+            "Encryption at rest",
+            f(|c| crate::ui::flag::yes_no(c.at_rest_encryption)),
+        ),
         ("KMS key", f(|c| c.kms_key.clone())),
         ("Date created", f(|c| c.created.clone())),
     ]

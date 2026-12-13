@@ -12,6 +12,7 @@ mod expanded_view;
 pub mod field;
 pub mod filter;
 pub mod finder;
+pub mod flag;
 pub mod fsx;
 pub mod iam;
 pub mod kms;

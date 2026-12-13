@@ -9,7 +9,9 @@ pub(crate) const COLUMNS: Spec<Certificate> = &[
     ("Type", |c| crate::ui::words::sentence(&c.cert_type)),
     ("Status", |c| crate::ui::words::sentence(&c.status)),
     // The console shows No for a certificate that is not in use.
-    ("In use", |c| yes_no(c.in_use).into()),
+    ("In use", |c| {
+        crate::ui::flag::yes_no(Some(c.in_use == Some(true)))
+    }),
     ("Renewal eligibility", |c| {
         crate::ui::words::sentence(&c.renewal_eligibility)
     }),
@@ -21,7 +23,9 @@ pub(crate) const COLUMNS: Spec<Certificate> = &[
     ("Issued at", |c| timestamp(&c.issued_at)),
     ("Imported at", |c| timestamp(&c.imported_at)),
     ("Revoked at", |c| timestamp(&c.revoked_at)),
-    ("Exported", |c| yes_no(c.exported).into()),
+    ("Exported", |c| {
+        crate::ui::flag::yes_no(Some(c.exported == Some(true)))
+    }),
     ("Managed by", |c| crate::ui::words::sentence(&c.managed_by)),
 ];
 
@@ -61,14 +65,6 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("Exported", "column.acm.certificate.exported"),
     ("Managed by", "column.acm.certificate.managed_by"),
 ];
-
-fn yes_no(flag: Option<bool>) -> &'static str {
-    if flag == Some(true) {
-        "Yes"
-    } else {
-        "No"
-    }
-}
 
 fn timestamp(value: &str) -> String {
     if value.is_empty() {

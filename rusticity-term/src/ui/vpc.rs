@@ -75,10 +75,9 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
     // it and only the area under the ribbon changes per tab.
     let pane_fields: Vec<(&str, String)> = match &state.detail {
         Some(vpc) => {
-            let is_default = match vpc.is_default {
-                Some(true) => "Yes",
-                Some(false) => "No",
-                None => "-",
+            let is_default = match crate::ui::flag::yes_no(vpc.is_default) {
+                word if word.is_empty() => "-".to_string(),
+                word => word,
             };
             // Console order, limited to fields this read returns. DNS
             // hostnames and resolution, IPv6 pool, Network Address Usage

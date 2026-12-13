@@ -19,10 +19,7 @@ use crate::{
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
-    vpc::{
-        list::{self, yes_no},
-        page,
-    },
+    vpc::{list, page},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
@@ -55,12 +52,14 @@ pub(crate) const RECORD_COLUMNS: Spec<Record> = &[
     ("Type", |r| r.kind.clone()),
     ("Routing policy", routing_policy),
     ("Differentiator", differentiator),
-    ("Alias", |r| yes_no(Some(r.alias.is_some()))),
+    ("Alias", |r| {
+        crate::ui::flag::yes_no(Some(r.alias.is_some()))
+    }),
     ("Value/Route traffic to", route_traffic_to),
     ("TTL (seconds)", |r| count(r.ttl)),
     ("Health check", |r| r.health_check.clone()),
     ("Evaluate target health", |r| {
-        yes_no(r.alias.as_ref().map(|a| a.evaluate_target_health))
+        crate::ui::flag::yes_no(r.alias.as_ref().map(|a| a.evaluate_target_health))
     }),
     ("Record ID", |r| r.id.clone()),
 ];

@@ -41,7 +41,7 @@ pub(crate) const COLUMNS: Spec<RouteTable> = &[
         subnets(&r.explicit_subnets)
     }),
     ("Edge associations", |r| r.edge_gateways.join(", ")),
-    ("Main", |r| list::yes_no(Some(r.main))),
+    ("Main", |r| crate::ui::flag::yes_no(Some(r.main))),
     ("VPC", |r| r.vpc_id.clone()),
     ("Owner ID", |r| r.owner_id.clone()),
 ];
@@ -60,7 +60,9 @@ pub(crate) const ROUTE_COLUMNS: Spec<Route> = &[
     ("Destination", |r| r.destination.clone()),
     ("Target", |r| r.target.clone()),
     ("Status", |r| route_status(&r.status)),
-    ("Propagated", |r| list::yes_no(Some(r.propagated))),
+    ("Propagated", |r| {
+        crate::ui::flag::yes_no(Some(r.propagated))
+    }),
 ];
 
 /// Both tables of the Subnet associations tab.
@@ -472,7 +474,7 @@ pub(crate) fn fields(
     let f = |read: fn(&RouteTable) -> String| fresh(status, detail, |d| read(&d.table));
     vec![
         ("Route table ID", value(&source.route_table_id)),
-        ("Main", f(|t| list::yes_no(Some(t.main)))),
+        ("Main", f(|t| crate::ui::flag::yes_no(Some(t.main)))),
         (
             "Explicit subnet associations",
             f(|t| value(&subnets(&t.explicit_subnets))),

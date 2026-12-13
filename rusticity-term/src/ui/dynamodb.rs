@@ -349,15 +349,6 @@ pub fn render_tables(frame: &mut Frame, app: &App, area: Rect) {
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
 
-/// Green for "Enabled", yellow for "Disabled".
-pub fn enabled_disabled_color(value: &str) -> Color {
-    match value.to_uppercase().as_str() {
-        "ENABLED" => Color::Green,
-        "DISABLED" => Color::Yellow,
-        _ => Color::White,
-    }
-}
-
 /// "On-demand" or "Provisioned (5 RCU)"-style capacity description.
 pub fn format_capacity(mode: &str, units: i64, unit_label: &str) -> String {
     if mode == "Provisioned" && units > 0 {
@@ -401,7 +392,7 @@ fn build_summary_lines(t: &DdbTable) -> Vec<Line<'static>> {
         labeled_field_colored(
             "Deletion protection",
             t.deletion_protection.clone(),
-            enabled_disabled_color(&t.deletion_protection),
+            crate::ui::flag::color(&t.deletion_protection),
         ),
     ];
     if !t.creation_time.is_empty() {
@@ -505,13 +496,13 @@ fn render_settings(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         labeled_field_colored(
             "Time to Live (TTL)",
             ttl_status.clone(),
-            enabled_disabled_color(&ttl_status),
+            crate::ui::flag::color(&ttl_status),
         ),
         labeled_field("TTL attribute", or_dash(&s.ttl_attribute)),
         labeled_field_colored(
             "Deletion protection",
             t.deletion_protection.clone(),
-            enabled_disabled_color(&t.deletion_protection),
+            crate::ui::flag::color(&t.deletion_protection),
         ),
     ];
     let capacity: Vec<Line> = vec![
@@ -549,7 +540,7 @@ fn render_exports_streams(frame: &mut Frame, t: &DdbTable, area: Rect) {
         labeled_field_colored(
             "DynamoDB stream",
             t.stream_enabled.clone(),
-            enabled_disabled_color(&t.stream_enabled),
+            crate::ui::flag::color(&t.stream_enabled),
         ),
         labeled_field("View type", or_dash(&t.stream_view_type)),
         labeled_field("Latest stream ARN", or_dash(&t.latest_stream_arn)),
@@ -716,7 +707,7 @@ fn render_global_tables_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Re
     let repl_lines: Vec<Line> = vec![labeled_field_colored(
         "Settings replication status",
         status.to_string(),
-        enabled_disabled_color(status),
+        crate::ui::flag::color(status),
     )];
     let summary = Summary::new("Settings replication", repl_lines);
     let repl_height = summary.height(area.width).min(area.height);
@@ -1717,13 +1708,6 @@ mod tests {
         );
         // Provisioned with no units falls back to the bare mode.
         assert_eq!(format_capacity("Provisioned", 0, "WCU"), "Provisioned");
-    }
-
-    #[test]
-    fn test_enabled_disabled_color() {
-        assert_eq!(enabled_disabled_color("Enabled"), Color::Green);
-        assert_eq!(enabled_disabled_color("Disabled"), Color::Yellow);
-        assert_eq!(enabled_disabled_color(""), Color::White);
     }
 
     #[test]

@@ -50,10 +50,6 @@ fn inference_types(raw: &[String]) -> String {
         .join(", ")
 }
 
-fn yes_no(value: Option<bool>) -> String {
-    crate::vpc::list::yes_no(value)
-}
-
 /// The list columns. Model name, ID and provider first, as the catalog
 /// shows each model; the rest from the same read.
 pub(crate) const COLUMNS: Spec<FoundationModel> = &[
@@ -62,7 +58,7 @@ pub(crate) const COLUMNS: Spec<FoundationModel> = &[
     ("Provider", |m| m.provider.clone()),
     ("Input modalities", |m| labels(&m.input_modalities)),
     ("Output modalities", |m| labels(&m.output_modalities)),
-    ("Streaming", |m| yes_no(m.streaming)),
+    ("Streaming", |m| crate::ui::flag::yes_no(m.streaming)),
     ("Inference type", |m| inference_types(&m.inference_types)),
     ("Customizations", |m| labels(&m.customizations)),
     ("Lifecycle status", |m| label(&m.lifecycle)),
@@ -362,7 +358,7 @@ pub(crate) fn fields(
         ("Input modalities", f(|m| labels(&m.input_modalities))),
         ("Output modalities", f(|m| labels(&m.output_modalities))),
         ("Inference type", f(|m| inference_types(&m.inference_types))),
-        ("Streaming", f(|m| yes_no(m.streaming))),
+        ("Streaming", f(|m| crate::ui::flag::yes_no(m.streaming))),
         ("Customizations", f(|m| labels(&m.customizations))),
         ("Lifecycle status", f(|m| label(&m.lifecycle))),
         ("Legacy date", f(|m| m.legacy_time.clone())),

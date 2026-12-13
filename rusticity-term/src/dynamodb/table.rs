@@ -162,9 +162,7 @@ impl TableColumn<Table> for Column {
             }
             Column::DeletionProtection => (
                 item.deletion_protection.clone(),
-                Style::default().fg(crate::ui::dynamodb::enabled_disabled_color(
-                    &item.deletion_protection,
-                )),
+                Style::default().fg(crate::ui::flag::color(&item.deletion_protection)),
             ),
             // Favorites are not persisted yet — always render the empty star.
             Column::Favorite => (

@@ -1309,14 +1309,6 @@ fn encryption_type(algorithm: &str) -> String {
     }
 }
 
-fn enabled(on: bool) -> &'static str {
-    if on {
-        "Enabled"
-    } else {
-        "Disabled"
-    }
-}
-
 /// The lines of one section: its fields, or why it could not be read.
 fn section<T>(
     lines: &mut Vec<Line<'static>>,
@@ -1408,7 +1400,7 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
                 // The API leaves it out when it was never turned on.
                 rows.push(labeled_field(
                     "Bucket Key",
-                    enabled(e.bucket_key == Some(true)),
+                    crate::ui::flag::enabled(Some(e.bucket_key == Some(true))),
                 ));
                 rows
             }
@@ -1452,14 +1444,22 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
         },
     );
     section(&mut lines, "Object Lock", width, &p.object_lock, |on| {
-        vec![labeled_field("Object Lock", enabled(*on))]
+        vec![labeled_field(
+            "Object Lock",
+            crate::ui::flag::enabled(Some(*on)),
+        )]
     });
     section(
         &mut lines,
         "Requester pays",
         width,
         &p.requester_pays,
-        |on| vec![labeled_field("Requester pays", enabled(*on))],
+        |on| {
+            vec![labeled_field(
+                "Requester pays",
+                crate::ui::flag::enabled(Some(*on)),
+            )]
+        },
     );
     section(
         &mut lines,

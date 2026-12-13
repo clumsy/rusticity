@@ -172,14 +172,6 @@ pub(crate) fn handle_action<T: Send + 'static>(
     }
 }
 
-pub(crate) fn yes_no(value: Option<bool>) -> String {
-    match value {
-        Some(true) => "Yes".into(),
-        Some(false) => "No".into(),
-        None => String::new(),
-    }
-}
-
 /// Colors of the shared VPC labels: see `crate::vpc::state_label`.
 pub(crate) fn style(text: &str) -> Style {
     let color = if text.starts_with('✅') {

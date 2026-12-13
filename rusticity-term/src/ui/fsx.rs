@@ -215,15 +215,6 @@ pub fn format_weekly_maintenance(raw: &str) -> String {
     raw.to_string()
 }
 
-/// Green for "Enabled", yellow for "Disabled" (used for EFA / Root Squash).
-pub fn enabled_disabled_color(value: &str) -> Color {
-    match value {
-        "Enabled" | "ENABLED" | "enabled" => Color::Green,
-        "Disabled" | "DISABLED" | "disabled" => Color::Yellow,
-        _ => Color::White,
-    }
-}
-
 fn lifecycle_color(status: &str) -> Color {
     match status {
         "AVAILABLE" | "Available" | "available" => Color::Green,
@@ -283,14 +274,14 @@ fn build_summary_lines(fs: &FsxFileSystem) -> Vec<Line<'static>> {
         lines.push(labeled_field_colored(
             "EFA",
             fs.efa.clone(),
-            enabled_disabled_color(&fs.efa),
+            crate::ui::flag::color(&fs.efa),
         ));
     }
     if !fs.root_squash.is_empty() {
         lines.push(labeled_field_colored(
             "Root Squash",
             fs.root_squash.clone(),
-            enabled_disabled_color(&fs.root_squash),
+            crate::ui::flag::color(&fs.root_squash),
         ));
     }
     if !fs.lustre_version.is_empty() {
@@ -877,13 +868,6 @@ mod tests {
         // A non-Tags detail tab falls back to the list columns.
         app.fsx_state.detail_tab = DetailTab::NetworkSecurity;
         assert_eq!(crate::fsx::actions::column_count(&app), 13);
-    }
-
-    #[test]
-    fn test_enabled_disabled_color() {
-        assert_eq!(enabled_disabled_color("Enabled"), Color::Green);
-        assert_eq!(enabled_disabled_color("Disabled"), Color::Yellow);
-        assert_eq!(enabled_disabled_color("other"), Color::White);
     }
 
     #[test]

@@ -5,10 +5,7 @@
 //! ACL holds the inbound and the outbound rules, one table at a time:
 //! `f`/`F` move along its second ribbon. The list and page behavior is
 //! shared, see `super::page`.
-use super::{
-    list::{self, yes_no},
-    page,
-};
+use super::{list, page};
 use crate::{
     app::{App, Service},
     async_read::ReadStatus,
@@ -33,7 +30,7 @@ fn internet_access(s: &Subnet) -> String {
     if s.route_table == "Unavailable" {
         "Unavailable".into()
     } else {
-        yes_no(s.internet_access)
+        crate::ui::flag::yes_no(s.internet_access)
     }
 }
 
@@ -64,20 +61,24 @@ pub(crate) const COLUMNS: Spec<Subnet> = &[
     ("Route table", |s| s.route_table.clone()),
     ("Internet access", internet_access),
     ("Network ACL", |s| s.network_acl.clone()),
-    ("Default subnet", |s| yes_no(s.default_for_az)),
+    ("Default subnet", |s| {
+        crate::ui::flag::yes_no(s.default_for_az)
+    }),
     ("Auto-assign public IPv4 address", |s| {
-        yes_no(s.map_public_ip)
+        crate::ui::flag::yes_no(s.map_public_ip)
     }),
     ("Auto-assign customer-owned IPv4 address", |s| {
-        yes_no(s.map_customer_owned_ip)
+        crate::ui::flag::yes_no(s.map_customer_owned_ip)
     }),
     ("Customer-owned IPv4 pool", |s| {
         s.customer_owned_ipv4_pool.clone()
     }),
-    ("Auto-assign IPv6 address", |s| yes_no(s.assign_ipv6)),
+    ("Auto-assign IPv6 address", |s| {
+        crate::ui::flag::yes_no(s.assign_ipv6)
+    }),
     ("Owner ID", |s| s.owner_id.clone()),
     ("Subnet ARN", |s| s.arn.clone()),
-    ("Enable DNS64", |s| yes_no(s.dns64)),
+    ("Enable DNS64", |s| crate::ui::flag::yes_no(s.dns64)),
 ];
 
 /// Shown at first; the other columns are in preferences.

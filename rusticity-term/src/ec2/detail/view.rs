@@ -39,22 +39,6 @@ fn number(n: Option<i32>) -> String {
     n.map(|n| n.to_string()).unwrap_or_else(|| "-".into())
 }
 
-fn enabled(flag: Option<bool>) -> String {
-    match flag {
-        Some(true) => "Enabled".into(),
-        Some(false) => "Disabled".into(),
-        None => "-".into(),
-    }
-}
-
-fn yes_no(flag: Option<bool>) -> String {
-    match flag {
-        Some(true) => "Yes".into(),
-        Some(false) => "No".into(),
-        None => "-".into(),
-    }
-}
-
 /// The last path segment of an ARN: an instance profile or Outpost name.
 fn arn_name(arn: &str) -> String {
     value(arn.rsplit('/').next().unwrap_or_default())
@@ -72,7 +56,7 @@ fn hostname_type(d: &Ec2InstanceDetail) -> String {
 fn rbn_hostname(d: &Ec2InstanceDetail) -> String {
     match d.hostname_type.as_str() {
         "" => "-".into(),
-        kind => enabled(Some(kind == "resource-name")),
+        kind => value(&crate::ui::flag::enabled(Some(kind == "resource-name"))),
     }
 }
 
@@ -166,7 +150,10 @@ pub(crate) fn details_panes(
                         other => clean(other),
                     },
                 ),
-                ("Stop-hibernate behavior", enabled(d.hibernation)),
+                (
+                    "Stop-hibernate behavior",
+                    value(&crate::ui::flag::enabled(d.hibernation)),
+                ),
                 ("AMI Launch index", number(d.ami_launch_index)),
                 ("Key pair assigned at launch", value(&d.key_name)),
                 ("State transition reason", value(&d.state_transition_reason)),
@@ -179,7 +166,10 @@ pub(crate) fn details_panes(
                 ("Usage operation", value(&d.usage_operation)),
                 ("RAM disk ID", value(&d.ramdisk_id)),
                 ("Owner", value(&d.owner_id)),
-                ("Enclaves Support", enabled(d.enclaves)),
+                (
+                    "Enclaves Support",
+                    value(&crate::ui::flag::enabled(d.enclaves)),
+                ),
                 ("Boot mode", value(&d.boot_mode)),
                 ("Current instance boot mode", value(&d.current_boot_mode)),
                 (
@@ -189,7 +179,7 @@ pub(crate) fn details_panes(
                 ("Use RBN as guest OS hostname", rbn_hostname(d)),
                 (
                     "Answer RBN DNS hostname IPv4",
-                    enabled(d.resource_name_a_record),
+                    value(&crate::ui::flag::enabled(d.resource_name_a_record)),
                 ),
             ],
         ),
@@ -287,7 +277,7 @@ pub(crate) fn networking_fields(d: &Ec2InstanceDetail) -> Vec<(&'static str, Str
         ("Use RBN as guest OS hostname", rbn_hostname(d)),
         (
             "Answer RBN DNS hostname IPv4",
-            enabled(d.resource_name_a_record),
+            value(&crate::ui::flag::enabled(d.resource_name_a_record)),
         ),
         ("Hostname type", hostname_type(d)),
         ("Private IP DNS name (IPv4 only)", value(&d.private_dns)),
@@ -298,7 +288,10 @@ pub(crate) fn storage_fields(d: &Ec2InstanceDetail) -> Vec<(&'static str, String
     vec![
         ("Root device name", value(&d.root_device_name)),
         ("Root device type", value(&d.root_device_type)),
-        ("EBS optimization", enabled(d.ebs_optimized)),
+        (
+            "EBS optimization",
+            value(&crate::ui::flag::enabled(d.ebs_optimized)),
+        ),
     ]
 }
 
@@ -359,7 +352,7 @@ pub(super) fn rows(d: &Ec2InstanceDetail, slot: Slot) -> Vec<Vec<String>> {
                     crate::ui::words::capitalize(&n.attachment_status),
                     n.vpc_id.clone(),
                     n.subnet_id.clone(),
-                    yes_no(n.delete_on_termination),
+                    value(&crate::ui::flag::yes_no(n.delete_on_termination)),
                     n.security_groups.join(", "),
                     n.interface_type.clone(),
                 ]
@@ -376,9 +369,9 @@ pub(super) fn rows(d: &Ec2InstanceDetail, slot: Slot) -> Vec<Vec<String>> {
                     b.size_gib.map(|n| n.to_string()).unwrap_or_default(),
                     crate::ui::words::capitalize(&b.attachment_status),
                     b.attach_time.clone(),
-                    yes_no(b.encrypted),
+                    value(&crate::ui::flag::yes_no(b.encrypted)),
                     b.kms_key_id.clone(),
-                    yes_no(b.delete_on_termination),
+                    value(&crate::ui::flag::yes_no(b.delete_on_termination)),
                 ]
             })
             .collect(),

@@ -41,7 +41,7 @@ fn rules(count: usize, direction: &str) -> String {
 pub(crate) const COLUMNS: Spec<NetworkAcl> = &[
     ("Network ACL ID", |a| a.network_acl_id.clone()),
     ("Associated with", |a| associated(&a.subnets)),
-    ("Default", |a| list::yes_no(a.is_default)),
+    ("Default", |a| crate::ui::flag::yes_no(a.is_default)),
     ("VPC ID", |a| a.vpc_id.clone()),
     ("Inbound rules count", |a| rules(a.inbound_rules, "Inbound")),
     ("Outbound rules count", |a| {
@@ -379,7 +379,10 @@ pub(crate) fn fields(
     vec![
         ("Network ACL ID", value(&source.network_acl_id)),
         ("Associated with", f(|a| value(&associated(&a.subnets)))),
-        ("Default", f(|a| value(&list::yes_no(a.is_default)))),
+        (
+            "Default",
+            f(|a| value(&crate::ui::flag::yes_no(a.is_default))),
+        ),
         ("VPC ID", f(|a| value(&a.vpc_id))),
         ("Owner", f(|a| value(&a.owner_id))),
     ]

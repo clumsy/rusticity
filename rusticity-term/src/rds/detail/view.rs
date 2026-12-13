@@ -40,22 +40,6 @@ fn number(n: Option<i32>, unit: &str) -> String {
         .unwrap_or_else(|| "-".into())
 }
 
-fn yes_no(flag: Option<bool>) -> String {
-    match flag {
-        Some(true) => "Yes".into(),
-        Some(false) => "No".into(),
-        None => "-".into(),
-    }
-}
-
-fn enabled(flag: Option<bool>) -> String {
-    match flag {
-        Some(true) => "Enabled".into(),
-        Some(false) => "Disabled".into(),
-        None => "-".into(),
-    }
-}
-
 pub(crate) fn timestamp(text: &str) -> String {
     clean(&crate::common::format_iso_timestamp(text))
 }
@@ -122,7 +106,10 @@ pub(crate) fn connectivity_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, S
         ("Subnets", list(&d.subnets)),
         ("Network type", value(&d.network_type)),
         ("VPC security groups", list(&d.security_groups)),
-        ("Publicly accessible", yes_no(d.publicly_accessible)),
+        (
+            "Publicly accessible",
+            value(&crate::ui::flag::yes_no(d.publicly_accessible)),
+        ),
         ("Certificate authority", value(&d.certificate_authority)),
         (
             "Certificate authority date",
@@ -224,7 +211,10 @@ pub(crate) fn configuration_panes(
                 ("Resource ID", value(&d.resource_id)),
                 ("Created time", timestamp(&d.created_time)),
                 ("DB instance parameter group", groups(&d.parameter_groups)),
-                ("Deletion protection", enabled(d.deletion_protection)),
+                (
+                    "Deletion protection",
+                    value(&crate::ui::flag::enabled(d.deletion_protection)),
+                ),
                 (
                     "Architecture settings",
                     if d.multi_tenant == Some(true) {
@@ -244,7 +234,7 @@ pub(crate) fn configuration_panes(
                 ("RAM", value(&d.memory)),
                 ("Master username", value(&d.master_username)),
                 ("IAM DB authentication", not_enabled(d.iam_auth)),
-                ("Multi-AZ", yes_no(d.multi_az)),
+                ("Multi-AZ", value(&crate::ui::flag::yes_no(d.multi_az))),
                 ("Secondary Zone", value(&d.secondary_zone)),
                 (
                     "Master credentials ARN",
@@ -273,7 +263,10 @@ pub(crate) fn configuration_panes(
                         }
                     },
                 ),
-                ("Database counter metrics", enabled(d.performance_insights)),
+                (
+                    "Database counter metrics",
+                    value(&crate::ui::flag::enabled(d.performance_insights)),
+                ),
                 (
                     "Enhanced Monitoring",
                     match d.monitoring_interval {
@@ -336,7 +329,7 @@ pub(crate) fn maintenance_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, St
     vec![
         (
             "Auto minor version upgrade",
-            enabled(d.auto_minor_version_upgrade),
+            value(&crate::ui::flag::enabled(d.auto_minor_version_upgrade)),
         ),
         ("Maintenance window", value(&d.maintenance_window)),
         ("Pending modifications", value(&d.pending_changes)),
@@ -349,7 +342,10 @@ pub(crate) fn maintenance_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, St
             },
         ),
         ("Backup window", value(&d.backup_window)),
-        ("Copy tags to snapshots", enabled(d.copy_tags_to_snapshot)),
+        (
+            "Copy tags to snapshots",
+            value(&crate::ui::flag::enabled(d.copy_tags_to_snapshot)),
+        ),
         ("Latest restore time", timestamp(&d.latest_restorable_time)),
         ("Backup target", value(&d.backup_target)),
     ]

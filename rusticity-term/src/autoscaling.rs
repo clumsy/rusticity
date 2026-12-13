@@ -15,10 +15,7 @@ use crate::{
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
-    vpc::{
-        list::{self, yes_no},
-        page,
-    },
+    vpc::{list, page},
 };
 use ratatui::prelude::*;
 use rusticity_core::{autoscaling::GroupInstance, AutoScalingClient, AutoScalingGroup, AwsConfig};
@@ -59,7 +56,9 @@ pub(crate) const INSTANCE_COLUMNS: Spec<GroupInstance> = &[
     ("Launch template/configuration", |i| i.launch.clone()),
     ("Availability Zone", |i| i.zone.clone()),
     ("Health status", |i| i.health.clone()),
-    ("Protected from scale in", |i| yes_no(i.protected)),
+    ("Protected from scale in", |i| {
+        crate::ui::flag::yes_no(i.protected)
+    }),
 ];
 
 fn count(n: Option<i32>) -> String {
@@ -368,7 +367,10 @@ pub(crate) fn fields(
             "Termination policies",
             f(|d| d.termination_policies.join(", ")),
         ),
-        ("Capacity rebalance", f(|d| enabled(d.capacity_rebalance))),
+        (
+            "Capacity rebalance",
+            f(|d| crate::ui::flag::enabled(d.capacity_rebalance)),
+        ),
         (
             "Maximum instance lifetime",
             f(|d| seconds(d.max_instance_lifetime)),
@@ -392,14 +394,6 @@ fn target_groups(arns: &[String]) -> String {
 /// A role by its name, the last segment of its ARN.
 fn last_segment(arn: &str) -> String {
     arn.rsplit('/').next().unwrap_or_default().to_string()
-}
-
-fn enabled(on: Option<bool>) -> String {
-    match on {
-        Some(true) => "Enabled".into(),
-        Some(false) => "Disabled".into(),
-        None => String::new(),
-    }
 }
 
 #[cfg(test)]

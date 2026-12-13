@@ -20,10 +20,7 @@ use crate::{
     finder::navigation::{openable, service},
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
-    vpc::{
-        list::{self, yes_no},
-        page,
-    },
+    vpc::{list, page},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
@@ -48,7 +45,7 @@ pub(crate) const COLUMNS: Spec<Distribution> = &[
     ("Custom SSL certificate", |d| d.certificate.clone()),
     ("Web ACL", |d| d.web_acl.clone()),
     ("Staging", |d| {
-        yes_no((!d.id.is_empty()).then_some(d.staging))
+        crate::ui::flag::yes_no((!d.id.is_empty()).then_some(d.staging))
     }),
 ];
 
@@ -123,12 +120,9 @@ fn status(d: &Distribution) -> String {
     on_off(d.enabled, &d.id)
 }
 
+/// `Enabled` or `Disabled`; empty for a row that was not read.
 fn on_off(on: bool, id: &str) -> String {
-    match (id.is_empty(), on) {
-        (true, _) => String::new(),
-        (false, true) => "Enabled".into(),
-        (false, false) => "Disabled".into(),
-    }
+    crate::ui::flag::enabled((!id.is_empty()).then_some(on))
 }
 
 /// Deploying while a change goes out to the edge, as the console shows it.
@@ -609,7 +603,10 @@ pub(crate) fn fields(
         ),
         ("Default root object", f(|d| d.default_root_object.clone())),
         ("Web ACL", f(|d| d.distribution.web_acl.clone())),
-        ("Staging", f(|d| yes_no(Some(d.distribution.staging)))),
+        (
+            "Staging",
+            f(|d| crate::ui::flag::yes_no(Some(d.distribution.staging))),
+        ),
     ]
 }
 

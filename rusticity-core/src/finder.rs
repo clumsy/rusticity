@@ -72,6 +72,8 @@ pub enum ResourceKind {
     DataStream,
     /// A CodePipeline pipeline, by name.
     Pipeline,
+    /// An EBS volume, by ID.
+    Volume,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -106,7 +108,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 21] = [
+    pub const LINKED: [Self; 22] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -128,6 +130,7 @@ impl ResourceKind {
         Self::UserPool,
         Self::DataStream,
         Self::Pipeline,
+        Self::Volume,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -174,6 +177,7 @@ impl ResourceKind {
             Self::UserPool => "cognito-idp",
             Self::DataStream => "kinesis",
             Self::Pipeline => "codepipeline",
+            Self::Volume => "ec2",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -220,6 +224,7 @@ impl ResourceKind {
             Self::UserPool => "User pool",
             Self::DataStream => "Data stream",
             Self::Pipeline => "Pipeline",
+            Self::Volume => "Volume",
             Self::Reference => "Reference",
         }
     }
@@ -271,6 +276,7 @@ impl ResourceKind {
             Self::UserPool => "cognito-idp:userpool",
             Self::DataStream => "kinesis:stream",
             Self::Pipeline => "codepipeline:pipeline",
+            Self::Volume => "ec2:volume",
             Self::Reference => "",
         }
     }

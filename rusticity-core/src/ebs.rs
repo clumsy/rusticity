@@ -170,23 +170,31 @@ impl EbsClient {
         })
     }
 
-    /// The page of the volume `id`: the volume, read again, and its health
-    /// at once.
-    pub async fn volume_details(&self, id: &str) -> Result<VolumeDetail> {
+    /// The volume `id`, read fresh.
+    pub async fn volume(&self, id: &str) -> Result<Volume> {
         let call = self
             .config
             .ec2_client()
             .describe_volumes()
             .volume_ids(id)
             .send();
-        let (out, health) = tokio::join!(bounded("EC2 DescribeVolumes", call), self.health(id));
-        let volume = out?
+        bounded("EC2 DescribeVolumes", call)
+            .await?
             .volumes()
             .iter()
             .find(|v| v.volume_id() == Some(id))
             .map(|v| Volume::from_sdk(v, &self.config))
-            .ok_or_else(|| anyhow!("EBS volume not found or not accessible: {id}"))?;
-        Ok(VolumeDetail { volume, health })
+            .ok_or_else(|| anyhow!("EBS volume not found or not accessible: {id}"))
+    }
+
+    /// The page of the volume `id`: the volume, read again, and its health
+    /// at once.
+    pub async fn volume_details(&self, id: &str) -> Result<VolumeDetail> {
+        let (volume, health) = tokio::join!(self.volume(id), self.health(id));
+        Ok(VolumeDetail {
+            volume: volume?,
+            health,
+        })
     }
 }
 

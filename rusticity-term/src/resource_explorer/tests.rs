@@ -411,8 +411,8 @@ async fn a_bucket_opens_in_the_region_of_the_result() {
 
 #[tokio::test]
 async fn a_type_with_no_view_only_expands_and_says_so() {
-    let arn = "arn:aws:ec2:us-east-2:123456789012:volume/vol-1";
-    let mut app = one(arn, "ec2:volume", "us-east-2").await;
+    let arn = "arn:aws:ec2:us-east-2:123456789012:snapshot/snap-1";
+    let mut app = one(arn, "ec2:snapshot", "us-east-2").await;
     press(&mut app, KeyCode::Enter);
     assert!(app.resource_finder.pending_open.is_none());
     assert_eq!(app.resource_explorer_state.list.rows.expanded_item, Some(0));

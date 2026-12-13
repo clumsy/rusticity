@@ -33,6 +33,7 @@ fn targets() -> Vec<Target> {
             ResourceKind::Key => "12345678-1234-1234-1234-123456789012",
             ResourceKind::LogGroup => "/aws/lambda/test",
             ResourceKind::HostedZone => "Z0123456789ABCDEFGHIJ",
+            ResourceKind::Volume => "vol-0123456789abcdef0",
             _ => "selected-resource",
         };
         let mut resource = resource(kind);

@@ -344,6 +344,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // EC2 calls take the volume ID.
+        (
+            resource(
+                Volume,
+                "vol-0data",
+                "data",
+                "arn:aws:ec2:us-east-2:123456789012:volume/vol-0data",
+                "us-east-2",
+            ),
+            vec!["vol-0data"],
+        ),
         // CodePipeline calls take the pipeline name.
         (
             resource(

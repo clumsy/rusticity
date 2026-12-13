@@ -1,8 +1,8 @@
 //! App-level tests for EC2 › Volumes: registration, the console columns,
 //! filter, fresh-only refresh and failure, console and CLI; then the volume
 //! page: Details from the fresh read only, the Attachments, Status checks
-//! and Tags tabs, a failed status or page read. No test makes an AWS
-//! request.
+//! and Tags tabs, a failed status or page read, bookmarks, Event history,
+//! Config, related resources and an ARN open. No test makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
@@ -10,6 +10,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::ebs::VolumeHealth;
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const DATA: &str = "arn:aws:ec2:us-east-2:123456789012:volume/vol-0data";
 
@@ -322,5 +323,96 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_volume() {
             "{text}"
         );
         press(&mut app, KeyCode::Tab);
+    }
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn volumes_are_bookmarkable_targets_of_event_history_and_config() {
+    let mut list = Box::new(app());
+    press(&mut list, KeyCode::Down);
+    let page = Box::pin(entered(Ok(detail()))).await;
+    let spare = "arn:aws:ec2:us-east-2:123456789012:volume/vol-0spare";
+    for (app, id, name, arn) in [
+        (&list, "vol-0spare", "", spare),
+        (&page, "vol-0data", "data", DATA),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.arn.as_str()
+            ),
+            (ResourceKind::Volume, id, name, arn),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [id], "EC2 calls take the ID");
+        assert_eq!(region, "us-east-2");
+        assert!(
+            crate::config_timeline::available(app),
+            "Config records them"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_volume_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(DATA).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Volume, "vol-0data")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::Ec2Volumes);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.ebs_state.pending.as_deref(), Some("vol-0data"));
+    let scope = scope(&app);
+    let state = &mut app.ebs_state;
+    let what = "EBS volumes read";
+    let volumes = vec![volume("vol-0spare", "", 8, "available"), data()];
+    state.drive(&scope, what, async { Ok(volumes) }).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.ebs_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "data");
+    assert_eq!(app.ebs_state.list.rows.items.len(), 1, "only its row");
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_volume_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for mut app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(
+            selected.id, "vol-0data",
+            "the entered page, else the selected row"
+        );
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }

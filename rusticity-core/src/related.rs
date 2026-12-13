@@ -123,6 +123,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             data_stream_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Pipeline => pipeline_inner(config, source, tx.clone()).await,
+                        ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -230,6 +231,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::UserPool
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
+            | ResourceKind::Volume
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -795,6 +797,34 @@ async fn ec2_instance_inner(
                     }
                 }
             }
+        }
+    }
+    Ok(false)
+}
+
+/// What a volume uses and where it is attached: its KMS key and each
+/// instance it is attached to. The source ID is the volume ID.
+async fn volume_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let volume = crate::ebs::EbsClient::new(config.clone())
+        .volume(&source.id)
+        .await?;
+    if !volume.kms_key.is_empty() {
+        if let Some(r) = kms_key(&config, &volume.kms_key).await? {
+            push(&tx, r).await;
+        }
+    }
+    for attachment in &volume.attachments {
+        let instance = format!("instance/{}", attachment.instance);
+        let arn = arn_str(&config, "ec2", &config.region, &instance);
+        if let Some(r) = (!attachment.instance.is_empty())
+            .then(|| Resource::from_arn(&arn))
+            .flatten()
+        {
+            push(&tx, r).await;
         }
     }
     Ok(false)

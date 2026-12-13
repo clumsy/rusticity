@@ -918,9 +918,16 @@ fn from_arn_ec2_network_interface_stays_reference() {
 }
 
 #[test]
-fn from_arn_ec2_volume_stays_reference() {
-    let r = Resource::from_arn("arn:aws:ec2:us-east-1:123456789012:volume/vol-12345").unwrap();
-    assert_eq!(r.kind, ResourceKind::Reference);
+fn from_arn_ec2_volume_opens_by_id() {
+    let arn = "arn:aws:ec2:us-east-1:123456789012:volume/vol-12345";
+    let r = Resource::from_arn(arn).unwrap();
+    assert_eq!(
+        (r.kind, r.id.as_str(), r.arn.as_str()),
+        (ResourceKind::Volume, "vol-12345", arn)
+    );
+    let indexed = Resource::from_index("ec2:volume", arn, "us-east-1").unwrap();
+    assert_eq!(indexed, r, "a Resource Explorer row opens the same");
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Volume));
 }
 
 #[test]
@@ -1210,7 +1217,9 @@ async fn ec2_discover_extracts_vpc_subnet_sg_iam_volume() {
     assert!(resources
         .iter()
         .any(|r| r.arn.contains("network-interface/eni-1")));
-    assert!(resources.iter().any(|r| r.arn.contains("volume/vol-1")));
+    assert!(resources
+        .iter()
+        .any(|r| r.kind == ResourceKind::Volume && r.id == "vol-1"));
     assert_eq!(requests.lock().unwrap().len(), 1);
 }
 
@@ -1417,6 +1426,7 @@ mod autoscaling;
 mod cloudfront;
 mod codepipeline;
 mod cognito;
+mod ebs;
 mod elasticache;
 mod elb;
 mod kinesis;

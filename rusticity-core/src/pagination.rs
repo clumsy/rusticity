@@ -73,6 +73,44 @@ impl Pagination {
     }
 }
 
+/// Every page of a read paged by hand, in order. `page(token)` reads one
+/// page and returns its rows and the token of the next, None at the last.
+/// A token seen before, or a page past `max_pages`, stops the read: the
+/// error names `what` and says which, made by `fail` into the caller's
+/// error type (`anyhow::Error::msg` or `String::from`).
+pub(crate) async fn every_page<T, E, F, Fut>(
+    what: &str,
+    max_pages: usize,
+    fail: fn(String) -> E,
+    mut page: F,
+) -> Result<Vec<T>, E>
+where
+    F: FnMut(Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(Vec<T>, Option<String>), E>>,
+{
+    let mut pagination = Pagination::new(max_pages);
+    let mut token = None;
+    let mut rows = Vec::new();
+    loop {
+        let (mut more, next) = page(token.take()).await?;
+        rows.append(&mut more);
+        match pagination.advance(next) {
+            Ok(Some(next)) => token = Some(next),
+            Ok(None) => return Ok(rows),
+            Err(StopReason::RepeatedToken) => {
+                return Err(fail(format!(
+                    "{what} returned a repeated pagination token; aborting"
+                )))
+            }
+            Err(_) => {
+                return Err(fail(format!(
+                    "{what} exceeded {max_pages} pages; the list is incomplete"
+                )))
+            }
+        }
+    }
+}
+
 /// Cap accumulated rows, reporting whether data was omitted or more pages remain.
 /// Exactly `limit` rows on a final page are complete; `limit + 1` is not.
 /// Callers may collect one extra row to distinguish those cases cheaply.
@@ -125,6 +163,67 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Pages of `[n]` each, as `tokens` says: the token after each page.
+    async fn read(tokens: &[Option<&str>], max_pages: usize) -> Result<Vec<usize>, String> {
+        let tokens: Vec<Option<String>> = tokens.iter().map(|t| t.map(str::to_string)).collect();
+        let mut at = 0;
+        every_page("Test List", max_pages, String::from, |_token| {
+            let page = (vec![at], tokens[at].clone());
+            at += 1;
+            async move { Ok(page) }
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn every_page_reads_each_page_in_order_until_the_last() {
+        assert_eq!(
+            read(&[Some("a"), Some("b"), None], 10).await,
+            Ok(vec![0, 1, 2])
+        );
+        assert_eq!(read(&[None], 10).await, Ok(vec![0]));
+        assert_eq!(
+            read(&[Some("")], 10).await,
+            Ok(vec![0]),
+            "an empty token ends it"
+        );
+    }
+
+    #[tokio::test]
+    async fn every_page_stops_on_a_repeated_token_or_too_many_pages_and_says_why() {
+        let error = read(&[Some("a"), Some("a")], 10).await.unwrap_err();
+        assert_eq!(
+            error,
+            "Test List returned a repeated pagination token; aborting"
+        );
+        let error = read(&[Some("a"), Some("b"), Some("c")], 2)
+            .await
+            .unwrap_err();
+        assert_eq!(error, "Test List exceeded 2 pages; the list is incomplete");
+    }
+
+    #[tokio::test]
+    async fn every_page_passes_the_token_on_and_stops_on_a_failed_page() {
+        let mut seen = Vec::new();
+        let rows = every_page("Test List", 10, String::from, |token| {
+            seen.push(token.clone());
+            let next = match token.as_deref() {
+                None => Some("p2".to_string()),
+                _ => None,
+            };
+            async move { Ok((vec![1], next)) }
+        })
+        .await;
+        assert_eq!(rows, Ok(vec![1, 1]));
+        assert_eq!(seen, [None, Some("p2".to_string())]);
+        let failed: Result<Vec<u8>, String> =
+            every_page("Test List", 10, String::from, |_| async {
+                Err("Test List: AccessDenied".to_string())
+            })
+            .await;
+        assert_eq!(failed, Err("Test List: AccessDenied".into()));
     }
 
     #[test]

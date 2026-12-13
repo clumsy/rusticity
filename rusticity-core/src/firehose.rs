@@ -6,7 +6,7 @@
 //! endpoint key leaves the read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::Pagination;
+use crate::pagination::every_page;
 use anyhow::{anyhow, Result};
 use aws_sdk_firehose::types::{DeliveryStreamDescription, DestinationDescription};
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -209,27 +209,25 @@ impl FirehoseClient {
     /// Every stream of the Region, by name.
     pub async fn list_streams(&self) -> Result<Vec<FirehoseStream>> {
         let client = self.config.firehose_client();
-        let mut pagination = Pagination::new(PAGES);
-        let mut names: Vec<String> = Vec::new();
-        let mut after: Option<String> = None;
-        loop {
+        let what = "Firehose ListDeliveryStreams";
+        // A later page starts after the last name of the one before.
+        let names: Vec<String> = every_page(what, PAGES, anyhow::Error::msg, |after| {
             let call = client
                 .list_delivery_streams()
                 .limit(PAGE_SIZE)
-                .set_exclusive_start_delivery_stream_name(after.clone())
+                .set_exclusive_start_delivery_stream_name(after)
                 .send();
-            let page = bounded("Firehose ListDeliveryStreams", call).await?;
-            names.extend(page.delivery_stream_names().iter().cloned());
-            let next = page
-                .has_more_delivery_streams()
-                .then(|| names.last().cloned())
-                .flatten();
-            match pagination.advance(next) {
-                Ok(Some(next)) => after = Some(next),
-                Ok(None) => break,
-                Err(_) => anyhow::bail!("Firehose ListDeliveryStreams: the pages did not end"),
+            async move {
+                let page = bounded(what, call).await?;
+                let names = page.delivery_stream_names().to_vec();
+                let next = page
+                    .has_more_delivery_streams()
+                    .then(|| names.last().cloned())
+                    .flatten();
+                Ok((names, next))
             }
-        }
+        })
+        .await?;
         let mut streams: Vec<FirehoseStream> = stream::iter(names)
             .map(|name| async move { self.stream(&name).await })
             .buffer_unordered(CONCURRENCY)
@@ -241,34 +239,34 @@ impl FirehoseClient {
 
     async fn tags(&self, name: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.firehose_client();
-        let mut pagination = Pagination::new(PAGES);
-        let mut tags = Vec::new();
-        let mut after: Option<String> = None;
-        loop {
+        let what = "Firehose ListTagsForDeliveryStream";
+        // A later page starts after the last key of the one before.
+        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |after| {
             let call = client
                 .list_tags_for_delivery_stream()
                 .delivery_stream_name(name)
-                .set_exclusive_start_tag_key(after.clone())
+                .set_exclusive_start_tag_key(after)
                 .send();
-            let page = section("Firehose ListTagsForDeliveryStream", call).await?;
-            tags.extend(page.tags().iter().map(|t| {
-                (
-                    t.key().to_string(),
-                    t.value().unwrap_or_default().to_string(),
-                )
-            }));
-            let next = page
-                .has_more_tags()
-                .then(|| tags.last().map(|(key, _)| key.clone()))
-                .flatten();
-            match pagination.advance(next) {
-                Ok(Some(next)) => after = Some(next),
-                Ok(None) => break,
-                Err(_) => {
-                    return Err("Firehose ListTagsForDeliveryStream: the pages did not end".into())
-                }
+            async move {
+                let page = section(what, call).await?;
+                let tags: Vec<(String, String)> = page
+                    .tags()
+                    .iter()
+                    .map(|t| {
+                        (
+                            t.key().to_string(),
+                            t.value().unwrap_or_default().to_string(),
+                        )
+                    })
+                    .collect();
+                let next = page
+                    .has_more_tags()
+                    .then(|| tags.last().map(|(key, _)| key.clone()))
+                    .flatten();
+                Ok((tags, next))
             }
-        }
+        })
+        .await?;
         Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 

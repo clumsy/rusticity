@@ -7,7 +7,7 @@
 //! associated, changed or unblocked.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::Pagination;
+use crate::pagination::every_page;
 use anyhow::{anyhow, Result};
 use aws_sdk_wafv2::types::{ResourceType, Rule, Scope, Statement};
 
@@ -141,31 +141,31 @@ impl WafClient {
 
     async fn list_scope(&self, scope: &str) -> Result<Vec<WebAcl>> {
         let client = self.client(scope);
-        let mut pagination = Pagination::new(PAGES);
-        let mut marker: Option<String> = None;
-        let mut acls = Vec::new();
-        loop {
+        let what = "WAF ListWebACLs";
+        every_page(what, PAGES, anyhow::Error::msg, |marker| {
             let call = client
                 .list_web_acls()
                 .scope(Scope::from(scope))
                 .limit(PAGE_SIZE)
-                .set_next_marker(marker.clone())
+                .set_next_marker(marker)
                 .send();
-            let page = bounded("WAF ListWebACLs", call).await?;
-            acls.extend(page.web_acls().iter().map(|a| WebAcl {
-                name: text(a.name()),
-                id: text(a.id()),
-                arn: text(a.arn()),
-                description: text(a.description()),
-                scope: scope.to_string(),
-            }));
-            match pagination.advance(page.next_marker().map(str::to_string)) {
-                Ok(Some(next)) => marker = Some(next),
-                Ok(None) => break,
-                Err(_) => anyhow::bail!("WAF ListWebACLs: the pages did not end"),
+            async move {
+                let page = bounded(what, call).await?;
+                let acls = page
+                    .web_acls()
+                    .iter()
+                    .map(|a| WebAcl {
+                        name: text(a.name()),
+                        id: text(a.id()),
+                        arn: text(a.arn()),
+                        description: text(a.description()),
+                        scope: scope.to_string(),
+                    })
+                    .collect();
+                Ok((acls, page.next_marker().map(str::to_string)))
             }
-        }
-        Ok(acls)
+        })
+        .await
     }
 
     /// Every web ACL of the Region, then every CloudFront one, by name.
@@ -211,30 +211,27 @@ impl WafClient {
 
     async fn tags(&self, acl: &WebAcl) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.client(&acl.scope);
-        let mut pagination = Pagination::new(PAGES);
-        let mut marker: Option<String> = None;
-        let mut tags = Vec::new();
-        loop {
+        let what = "WAF ListTagsForResource";
+        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |marker| {
             let call = client
                 .list_tags_for_resource()
                 .resource_arn(&acl.arn)
-                .set_next_marker(marker.clone())
+                .set_next_marker(marker)
                 .send();
-            let page = section("WAF ListTagsForResource", call).await?;
-            let list = page
-                .tag_info_for_resource()
-                .map(|t| t.tag_list())
-                .unwrap_or_default();
-            tags.extend(
-                list.iter()
-                    .map(|t| (t.key().to_string(), t.value().to_string())),
-            );
-            match pagination.advance(page.next_marker().map(str::to_string)) {
-                Ok(Some(next)) => marker = Some(next),
-                Ok(None) => break,
-                Err(_) => return Err("WAF ListTagsForResource: the pages did not end".into()),
+            async move {
+                let page = section(what, call).await?;
+                let list = page
+                    .tag_info_for_resource()
+                    .map(|t| t.tag_list())
+                    .unwrap_or_default();
+                let tags = list
+                    .iter()
+                    .map(|t| (t.key().to_string(), t.value().to_string()))
+                    .collect();
+                Ok((tags, page.next_marker().map(str::to_string)))
             }
-        }
+        })
+        .await?;
         Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 

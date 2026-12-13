@@ -5,7 +5,7 @@
 //! (ListTagsForResource), each failing on its own. No record is ever read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::{Pagination, StopReason};
+use crate::pagination::every_page;
 use anyhow::{anyhow, Result};
 use aws_sdk_kinesis::types::{Shard as SdkShard, StreamDescriptionSummary, StreamSummary};
 
@@ -178,32 +178,23 @@ impl KinesisClient {
     /// alone, as ListShards requires.
     async fn shards(&self, arn: &str) -> std::result::Result<Vec<StreamShard>, String> {
         let client = self.config.kinesis_client();
-        let mut pagination = Pagination::new(SHARD_PAGES);
-        let mut token: Option<String> = None;
-        let mut shards = Vec::new();
-        loop {
-            let request = match &token {
+        let what = "Kinesis ListShards";
+        // A later page goes by its token alone, as ListShards requires.
+        let mut shards = every_page(what, SHARD_PAGES, String::from, |token| {
+            let request = match token {
                 Some(token) => client.list_shards().next_token(token),
                 None => client
                     .list_shards()
                     .stream_arn(arn)
                     .max_results(SHARD_PAGE_SIZE),
             };
-            let page = section("Kinesis ListShards", request.send()).await?;
-            shards.extend(page.shards().iter().map(StreamShard::from_sdk));
-            match pagination.advance(page.next_token().map(str::to_string)) {
-                Ok(Some(next)) => token = Some(next),
-                Ok(None) => break,
-                Err(StopReason::RepeatedToken) => {
-                    return Err("Kinesis ListShards: repeated pagination token".into())
-                }
-                Err(_) => {
-                    return Err(format!(
-                        "Kinesis ListShards: stopped after {SHARD_PAGES} pages"
-                    ))
-                }
+            async move {
+                let page = section(what, request.send()).await?;
+                let shards = page.shards().iter().map(StreamShard::from_sdk).collect();
+                Ok((shards, page.next_token().map(str::to_string)))
             }
-        }
+        })
+        .await?;
         shards.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(shards)
     }

@@ -114,6 +114,9 @@ pub struct DdbBackup {
     pub expiry_time: String,
 }
 
+/// The tag pages a table read stops after.
+const TAG_PAGES: usize = 100;
+
 pub struct DynamoDbClient {
     config: AwsConfig,
 }
@@ -228,26 +231,26 @@ impl DynamoDbClient {
     /// Tags on a table (Tags tab).
     pub async fn list_tags(&self, table_arn: &str) -> Result<Vec<(String, String)>> {
         let client = self.config.dynamodb_client();
-        let mut pages = Vec::new();
-        let mut next: Option<String> = None;
-        loop {
-            let mut req = client.list_tags_of_resource().resource_arn(table_arn);
-            if let Some(t) = next {
-                req = req.next_token(t);
-            }
-            let resp = req.send().await?;
-            next = resp.next_token().map(|s| s.to_string());
-            pages.push(resp);
-            if next.is_none() {
-                break;
-            }
-        }
-        Ok(crate::tags::sorted(
-            pages
-                .iter()
-                .flat_map(|page| page.tags())
-                .map(|t| (t.key(), t.value())),
-        ))
+        let what = "DynamoDB ListTagsOfResource";
+        let tags: Vec<(String, String)> =
+            crate::pagination::every_page(what, TAG_PAGES, anyhow::Error::msg, |next| {
+                let call = client
+                    .list_tags_of_resource()
+                    .resource_arn(table_arn)
+                    .set_next_token(next)
+                    .send();
+                async move {
+                    let page = call.await?;
+                    let tags = page
+                        .tags()
+                        .iter()
+                        .map(|t| (t.key().to_string(), t.value().to_string()))
+                        .collect();
+                    Ok((tags, page.next_token().map(str::to_string)))
+                }
+            })
+            .await?;
+        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 
     /// On-demand backups of a table, newest first (Backups tab).

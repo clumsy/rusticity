@@ -124,6 +124,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         }
                         ResourceKind::Pipeline => pipeline_inner(config, source, tx.clone()).await,
                         ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
+                        ResourceKind::BuildProject => {
+                            build_project_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -232,6 +235,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
             | ResourceKind::Volume
+            | ResourceKind::BuildProject
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -960,6 +964,95 @@ async fn auto_scaling_group_inner(
         }
     }
     if let Some(r) = reference(&group.service_linked_role) {
+        push(&tx, r).await;
+    }
+    Ok(false)
+}
+
+// ── CodeBuild ──────────────────────────────────────────────────────────────────
+
+/// The ECR repository of an image `{account}.dkr.ecr.{region}.amazonaws.com/
+/// {repository}[:tag | @digest]`, by ARN; None for any other image.
+pub(crate) fn ecr_image_repository(config: &AwsConfig, image: &str) -> Option<String> {
+    let (host, path) = image.split_once('/')?;
+    let mut parts = host.split('.');
+    let account = parts.next()?;
+    let (dkr, ecr, region) = (parts.next()?, parts.next()?, parts.next()?);
+    if dkr != "dkr" || ecr != "ecr" || account.len() != 12 {
+        return None;
+    }
+    let repository = path.split(['@', ':']).next().filter(|r| !r.is_empty())?;
+    Some(format!(
+        "arn:{}:ecr:{region}:{account}:repository/{repository}",
+        crate::arn::partition(config)
+    ))
+}
+
+/// What a build project uses: its service role, KMS key, VPC, subnets and
+/// security groups, its CloudWatch log group, its ECR image repository and
+/// its CodeCommit or S3 source. Never an environment variable or a
+/// buildspec.
+async fn build_project_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let call = config
+        .codebuild_client()
+        .batch_get_projects()
+        .names(&source.id)
+        .send();
+    let out = crate::call::bounded("CodeBuild BatchGetProjects", call).await?;
+    let Some(project) = out
+        .projects()
+        .iter()
+        .find(|p| p.name() == Some(source.id.as_str()))
+    else {
+        anyhow::bail!(
+            "CodeBuild project not found or not accessible: {}",
+            source.id
+        );
+    };
+    if let Some(key) = project.encryption_key() {
+        if let Some(r) = kms_key(&config, key).await? {
+            push(&tx, r).await;
+        }
+    }
+    let mut found: Vec<Option<Resource>> = vec![project.service_role().and_then(reference)];
+    if let Some(vpc) = project.vpc_config() {
+        found.push(vpc.vpc_id().and_then(|id| vpc_arn(&config, id)));
+        found.extend(vpc.subnets().iter().map(|id| subnet_arn(&config, id)));
+        let groups = vpc.security_group_ids().iter();
+        found.extend(groups.map(|id| security_group_arn(&config, id)));
+    }
+    let logs = project.logs_config().and_then(|l| l.cloud_watch_logs());
+    if logs.is_some_and(|l| l.status().as_str() == "ENABLED") {
+        let default = format!("/aws/codebuild/{}", source.id);
+        let group = logs.and_then(|l| l.group_name()).unwrap_or(&default);
+        found.push(reference(&log_group_arn(&config, group)));
+    }
+    let image = project.environment().map(|e| e.image()).unwrap_or_default();
+    found.push(ecr_image_repository(&config, image).and_then(|arn| reference(&arn)));
+    if let Some(code) = project.source() {
+        let location = code.location().unwrap_or_default();
+        match code.r#type().as_str() {
+            "CODECOMMIT" => {
+                let name = location
+                    .rsplit("/repos/")
+                    .next()
+                    .filter(|_| location.contains("/repos/"));
+                let arn = name.map(|n| arn_str(&config, "codecommit", &config.region, n));
+                found.push(arn.and_then(|a| reference(&a)));
+            }
+            "S3" => {
+                let bucket = location.split('/').next().filter(|b| !b.is_empty());
+                let partition = crate::arn::partition(&config);
+                found.push(bucket.and_then(|b| reference(&format!("arn:{partition}:s3:::{b}"))));
+            }
+            _ => {}
+        }
+    }
+    for r in found.into_iter().flatten() {
         push(&tx, r).await;
     }
     Ok(false)

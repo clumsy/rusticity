@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::CodeBuildProjects
         | Service::FirehoseStreams
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered project, else the selected row.
+        Service::CodeBuildProjects => vpc_row(
+            ResourceKind::BuildProject,
+            page::selected::<crate::codebuild::Tables>(app),
+            |p| (&p.name, &p.name, &p.arn),
             region,
         ),
         // The entered pipeline, else the selected row.

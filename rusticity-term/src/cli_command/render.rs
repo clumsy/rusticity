@@ -450,6 +450,7 @@ fn resource_command(
             json!({"AutoScalingGroupNames":[id]}),
         ),
         UserPool => ("cognito-idp describe-user-pool", json!({"UserPoolId":id})),
+        BuildProject => ("codebuild batch-get-projects", json!({"names":[id]})),
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),

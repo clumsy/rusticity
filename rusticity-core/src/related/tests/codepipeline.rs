@@ -95,7 +95,7 @@ async fn a_pipeline_names_its_role_store_key_and_what_its_actions_name_once_each
             (ResourceKind::Role, "pipeline"),
             (ResourceKind::Bucket, "web-artifacts"),
             (ResourceKind::Reference, "connection/c1"),
-            (ResourceKind::Reference, "project/web-build"),
+            (ResourceKind::BuildProject, "web-build"),
             (ResourceKind::Repository, "web"),
             (ResourceKind::Role, "deploy"),
             (ResourceKind::Stack, "web-prod"),

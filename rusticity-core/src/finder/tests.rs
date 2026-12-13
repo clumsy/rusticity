@@ -388,6 +388,32 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_build_project_arns_open_by_name() {
+    let arn = "arn:aws:codebuild:us-east-2:123456789012:project/web-build";
+    let project = Resource::from_arn(arn).unwrap();
+    assert_eq!(project.kind, ResourceKind::BuildProject);
+    let found = (
+        project.id.as_str(),
+        project.arn.as_str(),
+        project.region.as_str(),
+    );
+    assert_eq!(found, ("web-build", arn, "us-east-2"));
+    let indexed = Resource::from_index("codebuild:project", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        project,
+        "a Resource Explorer row opens the same"
+    );
+    // A build has no view.
+    let build = "arn:aws:codebuild:us-east-2:123456789012:build/web-build:1a2b";
+    assert_eq!(
+        Resource::from_arn(build).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::BuildProject));
+}
+
+#[test]
 fn finder_pipeline_arns_open_by_name() {
     let arn = "arn:aws:codepipeline:us-east-2:123456789012:web";
     let pipeline = Resource::from_arn(arn).unwrap();

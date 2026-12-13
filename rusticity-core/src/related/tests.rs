@@ -876,12 +876,12 @@ fn from_arn_efs_access_point_stays_reference() {
 
 #[test]
 fn from_arn_unsupported_service_returns_reference() {
-    // secretsmanager is now a supported inventory kind, so use CodeBuild —
-    // a genuinely unsupported service — to exercise the Reference fallback.
-    let r =
-        Resource::from_arn("arn:aws:codebuild:us-east-1:123456789012:project/my-project").unwrap();
+    // CodeBuild projects now open, so use CodeDeploy, a service with no
+    // view, to exercise the Reference fallback.
+    let arn = "arn:aws:codedeploy:us-east-1:123456789012:application:my-app";
+    let r = Resource::from_arn(arn).unwrap();
     assert_eq!(r.kind, ResourceKind::Reference);
-    assert_eq!(r.id, "project/my-project");
+    assert_eq!(r.id, "application:my-app");
 }
 
 #[test]
@@ -1424,6 +1424,7 @@ async fn empty_source_id_rejected() {
 
 mod autoscaling;
 mod cloudfront;
+mod codebuild;
 mod codepipeline;
 mod cognito;
 mod ebs;

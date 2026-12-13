@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // CodeBuild calls take the project name.
+        (
+            resource(
+                BuildProject,
+                "web-build",
+                "web-build",
+                "arn:aws:codebuild:us-east-2:123456789012:project/web-build",
+                "us-east-2",
+            ),
+            vec![
+                "web-build",
+                "arn:aws:codebuild:us-east-2:123456789012:project/web-build",
+            ],
+        ),
         // CodePipeline calls take the pipeline name.
         (
             resource(

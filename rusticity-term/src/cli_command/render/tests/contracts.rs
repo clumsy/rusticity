@@ -393,6 +393,7 @@ fn view_targets() -> Vec<Target> {
             "route53 list-tags-for-resource" => json!({"ResourceType":"hostedzone","ResourceId":"Z0123456789ABCDEFGHIJ"}),
             "cloudfront get-distribution" => json!({"Id":"EDFDVBD632BHDS5"}),
             "cognito-idp list-user-pools" => json!({"MaxResults":60}),
+            "ec2 describe-volume-status" => json!({"VolumeIds":["vol-0123456789abcdef0"]}),
             "codepipeline get-pipeline" | "codepipeline get-pipeline-state" => json!({"name":"web"}),
             "codepipeline list-pipeline-executions" => json!({"pipelineName":"web","maxResults":25}),
             "codepipeline list-tags-for-resource" => json!({"resourceArn":"arn:aws:codepipeline:us-east-1:123456789012:web"}),

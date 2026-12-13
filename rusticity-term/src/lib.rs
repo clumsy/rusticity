@@ -21,6 +21,7 @@ pub mod config_timeline;
 mod console;
 pub mod cw;
 pub mod dynamodb;
+pub mod ebs;
 pub mod ec2;
 pub mod ecr;
 pub mod ecs;

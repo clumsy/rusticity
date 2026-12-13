@@ -304,6 +304,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         ),
         (Service::CognitoUserPools, "cognito-idp", "list-user-pools"),
         (Service::KinesisDataStreams, "kinesis", "list-streams"),
+        (Service::Ec2Volumes, "ec2", "describe-volumes"),
         (
             Service::Ec2AutoScalingGroups,
             "autoscaling",

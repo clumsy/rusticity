@@ -151,6 +151,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::Ec2Volumes if app.ebs_state.view.is_some() => "volume details",
+        Service::Ec2Volumes => "volumes",
         Service::CodePipelinePipelines if app.codepipeline_state.view.is_some() => {
             "pipeline details"
         }
@@ -459,6 +461,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::ebs::detail_active(app)
             || crate::codepipeline::detail_active(app)
             || crate::kinesis::detail_active(app)
             || crate::cognito::detail_active(app)
@@ -567,6 +570,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::Ec2Volumes
                 | Service::CodePipelinePipelines
                 | Service::KinesisDataStreams
                 | Service::CognitoUserPools

@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub ebs_state: crate::ebs::State,
     pub codepipeline_state: crate::codepipeline::State,
     pub kinesis_state: crate::kinesis::State,
     pub cognito_state: crate::cognito::State,
@@ -423,6 +424,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    Ec2Volumes,
     CodePipelinePipelines,
     KinesisDataStreams,
     CognitoUserPools,
@@ -478,6 +480,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::Ec2Volumes => "EC2 › Volumes",
             Service::CodePipelinePipelines => "CodePipeline › Pipelines",
             Service::KinesisDataStreams => "Kinesis › Data streams",
             Service::CognitoUserPools => "Cognito › User pools",
@@ -734,6 +737,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            ebs_state: Default::default(),
             codepipeline_state: Default::default(),
             kinesis_state: Default::default(),
             cognito_state: Default::default(),
@@ -1074,6 +1078,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::ebs::handle_action(self, &action)
             || crate::codepipeline::handle_action(self, &action)
             || crate::kinesis::handle_action(self, &action)
             || crate::cognito::handle_action(self, &action)
@@ -3015,6 +3020,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::Ec2Volumes => parts.extend(crate::ebs::breadcrumb(self)),
             Service::CodePipelinePipelines => parts.extend(crate::codepipeline::breadcrumb(self)),
             Service::KinesisDataStreams => parts.extend(crate::kinesis::breadcrumb(self)),
             Service::CognitoUserPools => parts.extend(crate::cognito::breadcrumb(self)),
@@ -3138,6 +3144,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::Ec2Volumes => crate::ebs::console_url(self),
             Service::CodePipelinePipelines => crate::codepipeline::console_url(self),
             Service::KinesisDataStreams => crate::kinesis::console_url(self),
             Service::CognitoUserPools => crate::cognito::console_url(self),
@@ -4248,6 +4255,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "EC2 › Volumes" => Service::Ec2Volumes,
                     "CodePipeline › Pipelines" => Service::CodePipelinePipelines,
                     "Kinesis › Data streams" => Service::KinesisDataStreams,
                     "Cognito › User pools" => Service::CognitoUserPools,
@@ -5211,6 +5219,7 @@ impl ServicePickerState {
                 "EC2 › Load balancers",
                 "EC2 › Target groups",
                 "EC2 › Auto Scaling groups",
+                "EC2 › Volumes",
                 "ECR › Repositories",
                 "ECS › Clusters",
                 "EKS › Clusters",
@@ -5279,6 +5288,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "Ec2Volumes" => Some(Service::Ec2Volumes),
         "CodePipelinePipelines" => Some(Service::CodePipelinePipelines),
         "KinesisDataStreams" => Some(Service::KinesisDataStreams),
         "CognitoUserPools" => Some(Service::CognitoUserPools),

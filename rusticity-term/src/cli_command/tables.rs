@@ -100,6 +100,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
         Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
         Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
+        Service::Ec2Volumes => Ok(Some(ebs_volumes(app))),
         Service::ElastiCacheCaches => Ok(Some(elasticache_caches(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
@@ -622,6 +623,21 @@ fn cloudfront_distributions(app: &App) -> Target {
             None,
         ),
     }
+}
+
+// Volumes table → describe-volumes. Entered volume: Status checks → its
+// status; else the volume itself.
+fn ebs_volumes(app: &App) -> Target {
+    use crate::ebs::Tab;
+    let Some(volume) = app.ebs_state.view.as_ref() else {
+        return view("ec2 describe-volumes", json!({}), None, None);
+    };
+    let ids = json!({ "VolumeIds": [volume.source.id] });
+    let operation = match volume.tab {
+        Tab::Checks => "ec2 describe-volume-status",
+        Tab::Attachments | Tab::Tags => "ec2 describe-volumes",
+    };
+    view(operation, ids, None, None)
 }
 
 // Pipelines table → list-pipelines. Entered pipeline: Stages → its stage

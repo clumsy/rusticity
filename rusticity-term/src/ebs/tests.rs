@@ -1,0 +1,326 @@
+//! App-level tests for EC2 › Volumes: registration, the console columns,
+//! filter, fresh-only refresh and failure, console and CLI; then the volume
+//! page: Details from the fresh read only, the Attachments, Status checks
+//! and Tags tabs, a failed status or page read. No test makes an AWS
+//! request.
+use super::*;
+use crate::app::{App, Service};
+use crate::async_read::ReadStatus;
+use crate::keymap::{handle_key, Action, Mode};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::ebs::VolumeHealth;
+
+const DATA: &str = "arn:aws:ec2:us-east-2:123456789012:volume/vol-0data";
+
+fn volume(id: &str, name: &str, size: i32, state: &str) -> Volume {
+    Volume {
+        id: id.into(),
+        name: name.into(),
+        arn: format!("arn:aws:ec2:us-east-2:123456789012:volume/{id}"),
+        volume_type: "gp3".into(),
+        size: Some(size),
+        iops: Some(3000),
+        throughput: Some(125),
+        state: state.into(),
+        zone: "us-east-2a".into(),
+        created: "2026-12-01 10:00:00 (UTC)".into(),
+        encrypted: Some(true),
+        ..Default::default()
+    }
+}
+
+fn data() -> Volume {
+    Volume {
+        attachments: vec![VolumeAttachment {
+            instance: "i-0web".into(),
+            device: "/dev/xvdf".into(),
+            state: "attached".into(),
+            attached: "2026-12-01 11:00:00 (UTC)".into(),
+            delete_on_termination: Some(false),
+        }],
+        tags: vec![
+            ("Name".into(), "data".into()),
+            ("team".into(), "web".into()),
+        ],
+        ..volume("vol-0data", "data", 100, "in-use")
+    }
+}
+
+fn app() -> App {
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    app.current_service = Service::Ec2Volumes;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    app.ebs_state.list.rows.items = vec![
+        data(),
+        Volume {
+            encrypted: Some(false),
+            ..volume("vol-0spare", "", 8, "available")
+        },
+    ]
+    .into();
+    mark_loaded(&mut app);
+    app
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    let action = handle_key(KeyEvent::new(key, KeyModifiers::NONE), app.mode).unwrap();
+    app.handle_action(action);
+}
+
+fn screen(app: &App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(220, 45)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn ids(app: &App) -> Vec<String> {
+    let list = &app.ebs_state.list;
+    list.filtered().iter().map(|v| v.id.clone()).collect()
+}
+
+fn cell(column: &str, volume: &Volume) -> String {
+    let (_, read) = COLUMNS.iter().find(|(id, _)| *id == column).unwrap();
+    crate::spec_table::value(&read(volume))
+}
+
+#[test]
+fn the_list_follows_auto_scaling_in_the_picker_and_opens_a_reading_tab() {
+    let app = App::new_without_client("beta".into(), None);
+    let services = &app.service_picker.services;
+    let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
+    assert_eq!(at("EC2 › Volumes"), at("EC2 › Auto Scaling groups") + 1);
+    assert_eq!(Service::Ec2Volumes.name(), "EC2 › Volumes");
+
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.mode = Mode::ServicePicker;
+    app.service_picker.filter = "volumes".into();
+    app.handle_action(Action::Select);
+    assert_eq!(app.current_service, Service::Ec2Volumes);
+    crate::tab_runtime::sync_active(&mut app);
+    let id = app.tabs[app.current_tab].id;
+    let status = crate::tab_runtime::status_for(&app, id);
+    assert!(matches!(status, ReadStatus::Loading { .. }), "{status:?}");
+    assert_eq!(app.breadcrumbs(), "EC2 > Volumes");
+}
+
+#[test]
+fn volumes_show_the_console_columns_by_name() {
+    let app = app();
+    let model = crate::preferences::bindings::model_for(&app, Service::Ec2Volumes);
+    let columns: Vec<_> = model.columns().map(|c| c.id.to_string()).collect();
+    assert_eq!(columns.len(), COLUMNS.len(), "every column");
+    assert_eq!(app.ebs_state.list.visible, SHOWN);
+    assert_eq!(ids(&app), ["vol-0data", "vol-0spare"], "named first");
+    let text = screen(&app);
+    assert!(
+        text.contains("Volumes (2)") && text.contains("Name ↑"),
+        "{text}"
+    );
+    let (data, spare) = (data(), app.ebs_state.list.rows.items[1].clone());
+    for (column, volume, expected) in [
+        ("Size", &data, "100 GiB"),
+        ("Throughput", &data, "125 MiB/s"),
+        ("Volume state", &data, "In-use"),
+        ("Volume state", &spare, "Available"),
+        ("Attached resources", &data, "i-0web (/dev/xvdf): attached"),
+        ("Attached resources", &spare, "-"),
+        ("Encryption", &data, "Encrypted"),
+        ("Encryption", &spare, "Not encrypted"),
+    ] {
+        assert_eq!(cell(column, volume), expected, "{column} of {}", volume.id);
+    }
+    assert_eq!(style("In-use").fg, Some(Color::Green));
+    assert_eq!(style("Creating").fg, Some(Color::Yellow));
+    assert_eq!(style("Error").fg, Some(Color::Red));
+}
+
+#[test]
+fn the_filter_matches_every_column_and_sizes_sort_as_numbers() {
+    let mut app = app();
+    app.ebs_state.list.rows.filter = "i-0web".into();
+    assert_eq!(ids(&app), ["vol-0data"]);
+    app.ebs_state.list.rows.filter = "volume state:available".into();
+    assert_eq!(ids(&app), ["vol-0spare"]);
+    app.ebs_state.list.rows.filter.clear();
+    app.ebs_state.list.sort = crate::sort::Choice {
+        column: Some("Size"),
+        direction: crate::common::SortDirection::Asc,
+    };
+    assert_eq!(
+        ids(&app),
+        ["vol-0spare", "vol-0data"],
+        "8 GiB, then 100 GiB"
+    );
+}
+
+#[tokio::test]
+async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
+    let mut app = app();
+    app.handle_action(Action::Refresh);
+    assert!(app.ebs_state.list.rows.items.is_empty());
+    let scope = scope(&app);
+    let state = &mut app.ebs_state;
+    let what = "EBS volumes read";
+    let denied = async {
+        Err(anyhow::anyhow!(
+            "UnauthorizedOperation: ec2:DescribeVolumes"
+        ))
+    };
+    state.drive(&scope, what, denied).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    assert_eq!(state.load_status(), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(
+        text.contains("ec2:DescribeVolumes") && !text.contains("vol-0spare"),
+        "{text}"
+    );
+}
+
+#[test]
+fn ctrl_o_y_and_ctrl_y_follow_the_list() {
+    let app = app();
+    let url = "https://us-east-2.console.aws.amazon.com/ec2/home?region=us-east-2#Volumes:";
+    assert_eq!(app.get_console_url(), url);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(line.starts_with("aws ec2 describe-volumes "), "{line}");
+}
+
+/// The page read of `vol-0data`: fresh values the row does not have.
+fn detail() -> VolumeDetail {
+    VolumeDetail {
+        volume: Volume {
+            size: Some(200),
+            kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
+            snapshot: "snap-0base".into(),
+            multi_attach: Some(false),
+            ..data()
+        },
+        health: Ok(VolumeHealth {
+            status: "ok".into(),
+            checks: vec![
+                ("io-enabled".into(), "passed".into()),
+                ("io-performance".into(), "not-applicable".into()),
+            ],
+        }),
+    }
+}
+
+/// The page of `vol-0data`, its read finished with `result`. Boxed: the
+/// app is large, and a test future holding several overflows the stack.
+async fn entered(result: Result<VolumeDetail, String>) -> Box<App> {
+    let mut app = Box::new(app());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "ebs:volume:vol-0data");
+    let view = app.ebs_state.view.as_mut().expect("Enter opens it");
+    let what = "EBS volume read failed";
+    let read = || async move { result.map(Box::new) };
+    let (started, _) = view.read.drive(&scope, what, read).await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(Box::pin(poll(&mut app)).await);
+    app
+}
+
+#[tokio::test]
+async fn the_details_and_tabs_show_the_fresh_read() {
+    let mut app = entered(Ok(detail())).await;
+    assert_eq!(app.breadcrumbs(), "EC2 > Volumes > data", "by its name");
+    let text = screen(&app);
+    for field in [
+        "Volume ID: vol-0data",
+        "Size: 200 GiB",
+        "Volume state: In-use",
+        "Volume status: Ok",
+        "Encryption: Encrypted",
+        "KMS key ID: arn:aws:kms:us-east-2:123456789012:key/k1",
+        "Snapshot ID: snap-0base",
+        "Multi-Attach enabled: No",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    assert!(
+        text.contains("Attachments ⋮ Status checks ⋮ Tags") && text.contains("Attachments (1)"),
+        "{text}"
+    );
+    assert!(text.contains("/dev/xvdf"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Status checks (2)") && text.contains("I/O enabled"),
+        "{text}"
+    );
+    assert!(text.contains("Not applicable"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Tags (2)") && text.contains("team"), "{text}");
+}
+
+#[tokio::test]
+async fn a_page_shows_only_the_id_and_name_until_its_read_is_in() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    let text = screen(&app);
+    assert!(
+        text.contains("Volume ID: vol-0data") && text.contains("Name: data"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Size: …"),
+        "nothing else from the row: {text}"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_status_leaves_the_page_and_a_failed_read_fails_it() {
+    let mut app = entered(Ok(VolumeDetail {
+        health: Err("EC2 DescribeVolumeStatus: UnauthorizedOperation".into()),
+        ..detail()
+    }))
+    .await;
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("DescribeVolumeStatus"), "{text}");
+    assert!(text.contains("Size: 200 GiB"), "the details stay");
+
+    let denied = "UnauthorizedOperation: ec2:DescribeVolumes";
+    let app = entered(Err(denied.into())).await;
+    let text = screen(&app);
+    assert!(text.contains("Size: unavailable"), "{text}");
+    assert!(!text.contains("/dev/xvdf"));
+}
+
+#[tokio::test]
+async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_volume() {
+    let mut app = entered(Ok(detail())).await;
+    let url = "https://us-east-2.console.aws.amazon.com/ec2/home?region=us-east-2#VolumeDetails:volumeId=vol-0data";
+    assert_eq!(app.get_console_url(), url);
+    assert_eq!(selected_arn(&app).as_deref(), Some(DATA));
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    for operation in [
+        "describe-volumes",
+        "describe-volume-status",
+        "describe-volumes",
+    ] {
+        let text = line(&app);
+        let start = format!("aws ec2 {operation} ");
+        assert!(
+            text.starts_with(&start) && text.contains("vol-0data"),
+            "{text}"
+        );
+        press(&mut app, KeyCode::Tab);
+    }
+}

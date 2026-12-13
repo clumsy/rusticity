@@ -227,6 +227,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-security-group-rules",
     "ec2 describe-network-interfaces",
     "ec2 describe-volumes",
+    "ec2 describe-volume-status",
     "ec2 describe-tags",
     "ec2 describe-security-groups",
     "ec2 describe-route-tables",

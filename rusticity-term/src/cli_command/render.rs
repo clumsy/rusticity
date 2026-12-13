@@ -187,6 +187,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager describe-secret",
     "secretsmanager list-secret-version-ids",
     "ssm describe-parameters",
+    "autoscaling describe-auto-scaling-groups",
     "cloudfront list-distributions",
     "cloudfront get-distribution",
     "cloudfront list-tags-for-resource",

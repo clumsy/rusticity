@@ -1,6 +1,7 @@
 pub mod acm;
 pub mod alarms;
 pub mod apig;
+pub mod autoscaling;
 pub mod bedrock;
 pub mod call;
 pub mod cfn;
@@ -40,6 +41,7 @@ pub mod vpc;
 pub use acm::{AcmClient, Certificate};
 pub use alarms::{AlarmData, AlarmsClient, MetricStatsRequest, SubMetric};
 pub use apig::ApiGatewayClient;
+pub use autoscaling::{AutoScalingClient, AutoScalingGroup};
 pub use bedrock::BedrockClient;
 pub use cfn::CloudFormationClient;
 pub use cloudfront::{CloudFrontClient, Distribution};

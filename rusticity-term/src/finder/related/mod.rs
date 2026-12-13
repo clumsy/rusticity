@@ -45,6 +45,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
+        | Service::Ec2AutoScalingGroups
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──

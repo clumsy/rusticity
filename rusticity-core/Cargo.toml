@@ -16,6 +16,7 @@ aws-sdk-cloudwatch = { workspace = true }
 aws-sdk-config = { workspace = true }
 aws-sdk-apigateway = { workspace = true }
 aws-sdk-apigatewayv2 = { workspace = true }
+aws-sdk-autoscaling = { workspace = true }
 aws-sdk-bedrock = { workspace = true }
 aws-sdk-cloudformation = { workspace = true }
 aws-sdk-cloudfront = { workspace = true }

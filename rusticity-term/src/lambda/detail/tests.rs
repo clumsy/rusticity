@@ -377,7 +377,8 @@ async fn version_pages_read_their_own_metrics_and_aliases() {
 
 #[tokio::test]
 async fn a_background_tab_keeps_reading_and_finishes_on_its_own() {
-    let mut app = entered().await;
+    // Boxed: the app is large, and this future holds it across the poll.
+    let mut app = Box::new(Box::pin(entered()).await);
     let owner = app.tabs[0].id;
     tab_to(&mut app, DetailTab::Aliases);
     let tx = start_aliases(&mut app);
@@ -393,7 +394,7 @@ async fn a_background_tab_keeps_reading_and_finishes_on_its_own() {
     ));
     tx.send(Ok(vec![alias("live", "1")])).unwrap();
     tokio::time::sleep(Duration::from_millis(10)).await;
-    assert!(tab_runtime::poll(&mut app).await);
+    assert!(Box::pin(tab_runtime::poll(&mut app)).await);
     assert!(tab_runtime::status_for(&app, owner).is_ready());
     assert!(
         app.lambda_state.current_function.is_none(),

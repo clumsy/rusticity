@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::Ec2AutoScalingGroups,
+            |a| fill(&mut a.autoscaling_state.list.rows),
+            |a| a.autoscaling_state.list.rows.selected,
+        ),
+        (
             Service::VpcElasticIps,
             |a| fill(&mut a.elastic_ips_state.list.rows),
             |a| a.elastic_ips_state.list.rows.selected,

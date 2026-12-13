@@ -151,6 +151,10 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::Ec2AutoScalingGroups if app.autoscaling_state.view.is_some() => {
+            "Auto Scaling group details"
+        }
+        Service::Ec2AutoScalingGroups => "Auto Scaling groups",
         Service::VpcElasticIps if app.elastic_ips_state.view.is_some() => {
             "Elastic IP address details"
         }
@@ -445,6 +449,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::autoscaling::detail_active(app)
             || crate::ssm::detail_active(app))
     {
         // An Elastic IP address and a parameter have one table and so no tabs.
@@ -548,6 +553,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::Ec2AutoScalingGroups
                 | Service::VpcElasticIps
                 | Service::BedrockFoundationModels
                 | Service::EcsClusters

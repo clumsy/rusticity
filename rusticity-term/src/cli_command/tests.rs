@@ -297,6 +297,11 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "cloudfront",
             "list-distributions",
         ),
+        (
+            Service::Ec2AutoScalingGroups,
+            "autoscaling",
+            "describe-auto-scaling-groups",
+        ),
         (Service::VpcElasticIps, "ec2", "describe-addresses"),
         (
             Service::BedrockFoundationModels,

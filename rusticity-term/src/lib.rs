@@ -2,6 +2,7 @@ pub mod acm;
 pub mod apig;
 pub mod app;
 mod async_read;
+pub mod autoscaling;
 pub mod aws;
 pub mod aws_context;
 pub mod bedrock;

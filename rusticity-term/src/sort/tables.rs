@@ -428,6 +428,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
+        Service::Ec2AutoScalingGroups => spec_dyn(crate::autoscaling::table(app)),
         Service::VpcElasticIps => spec_dyn(crate::vpc::elastic_ips::table(app)),
         Service::BedrockFoundationModels => spec_dyn(crate::bedrock::table(app)?),
         Service::EcsClusters => spec_dyn(crate::ecs::table(app)),
@@ -638,6 +639,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcEndpoints
         | Service::SsmParameters
         | Service::CloudFrontDistributions
+        | Service::Ec2AutoScalingGroups
         | Service::VpcElasticIps
         | Service::BedrockFoundationModels
         | Service::EcsClusters
@@ -657,6 +659,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+                Service::Ec2AutoScalingGroups => Some(crate::autoscaling::table_mut(app)),
                 Service::VpcElasticIps => Some(crate::vpc::elastic_ips::table_mut(app)),
                 Service::BedrockFoundationModels => crate::bedrock::table_mut(app),
                 Service::EcsClusters => Some(crate::ecs::table_mut(app)),

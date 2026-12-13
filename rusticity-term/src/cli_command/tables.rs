@@ -96,6 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
+        Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),
@@ -553,6 +554,20 @@ fn acm_certificates(app: &App) -> Target {
         Tab::Domains | Tab::Resources => "acm describe-certificate",
     };
     view(operation, json!({ "CertificateArn": arn }), None, None)
+}
+
+// Groups table → every group. Entered group: that group, by name.
+fn autoscaling_groups(app: &App) -> Target {
+    let input = match app.autoscaling_state.view.as_ref() {
+        Some(group) => json!({ "AutoScalingGroupNames": [group.source.name] }),
+        None => json!({}),
+    };
+    view(
+        "autoscaling describe-auto-scaling-groups",
+        input,
+        None,
+        None,
+    )
 }
 
 // Distributions table → list-distributions. Entered distribution: Tags → its

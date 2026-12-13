@@ -322,15 +322,8 @@ impl CloudFrontClient {
             .ok_or_else(|| anyhow!("CloudFront GetDistribution {id}: no distribution returned"))?;
         let tags = tags
             .map(|out| {
-                let mut tags: Vec<(String, String)> = out
-                    .tags()
-                    .map(|t| t.items())
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|t| (t.key().to_string(), text(t.value())))
-                    .collect();
-                tags.sort();
-                tags
+                let items = out.tags().map(|t| t.items()).unwrap_or_default();
+                crate::tags::sorted(items.iter().map(|t| (t.key(), t.value())))
             })
             .map_err(|e| format!("{e:#}"));
         Ok(DistributionDetail::from_sdk(distribution, tags))

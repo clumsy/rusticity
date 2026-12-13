@@ -149,17 +149,7 @@ impl VpcClient {
                 .to_string(),
             _ => "Unavailable".into(),
         };
-        let mut tags: Vec<(String, String)> = sdk
-            .tags()
-            .iter()
-            .map(|t| {
-                (
-                    t.key().unwrap_or_default().to_string(),
-                    t.value().unwrap_or_default().to_string(),
-                )
-            })
-            .collect();
-        tags.sort();
+        let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
         Ok(ElasticIpDetail { address, tags })
     }
 }

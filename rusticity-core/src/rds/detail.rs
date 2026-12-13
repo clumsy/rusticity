@@ -298,12 +298,7 @@ fn map(i: &DbInstance, region: &str) -> RdsInstanceDetail {
     let row = super::RdsInstance::from_sdk(i, region);
     let text = |v: Option<&str>| v.unwrap_or_default().to_string();
     let group = i.db_subnet_group();
-    let mut tags: Vec<(String, String)> = i
-        .tag_list()
-        .iter()
-        .map(|t| (text(t.key()), text(t.value())))
-        .collect();
-    tags.sort();
+    let tags = crate::tags::sorted(i.tag_list().iter().map(|t| (t.key(), t.value())));
     RdsInstanceDetail {
         identifier: row.identifier,
         arn: row.arn,

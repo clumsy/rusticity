@@ -221,15 +221,7 @@ impl AcmClient {
                 .send(),
         )
         .await
-        .map(|out| {
-            let mut tags: Vec<(String, String)> = out
-                .tags()
-                .iter()
-                .map(|t| (t.key().to_string(), text(t.value())))
-                .collect();
-            tags.sort();
-            tags
-        })
+        .map(|out| crate::tags::sorted(out.tags().iter().map(|t| (t.key(), t.value()))))
         .map_err(|e| format!("{e:#}"));
         Ok(CertificateDetail {
             certificate,

@@ -181,17 +181,7 @@ impl VpcClient {
         if let Ok(Ok(zones)) = zones {
             apply_network_border_groups(&mut subnet, zones.availability_zones());
         }
-        let mut tags: Vec<(String, String)> = sdk
-            .tags()
-            .iter()
-            .map(|t| {
-                (
-                    t.key().unwrap_or_default().to_string(),
-                    t.value().unwrap_or_default().to_string(),
-                )
-            })
-            .collect();
-        tags.sort();
+        let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
         let [subnet] = subnet;
         Ok(SubnetDetail {
             subnet,

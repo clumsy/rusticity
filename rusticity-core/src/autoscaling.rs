@@ -84,12 +84,7 @@ impl AutoScalingGroup {
             .or(mixed)
             .map(template)
             .unwrap_or_else(|| text(g.launch_configuration_name()));
-        let mut tags: Vec<(String, String)> = g
-            .tags()
-            .iter()
-            .map(|t| (text(t.key()), text(t.value())))
-            .collect();
-        tags.sort();
+        let tags = crate::tags::sorted(g.tags().iter().map(|t| (t.key(), t.value())));
         Self {
             name: text(g.auto_scaling_group_name()),
             arn: text(g.auto_scaling_group_arn()),

@@ -89,17 +89,7 @@ impl VpcClient {
             .map(address)
             .collect();
         secondary.sort_by(|a, b| a.private_ip.cmp(&b.private_ip));
-        let mut tags: Vec<(String, String)> = sdk
-            .tags()
-            .iter()
-            .map(|t| {
-                (
-                    t.key().unwrap_or_default().to_string(),
-                    t.value().unwrap_or_default().to_string(),
-                )
-            })
-            .collect();
-        tags.sort();
+        let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
         Ok(NatGatewayDetail {
             gateway,
             secondary,

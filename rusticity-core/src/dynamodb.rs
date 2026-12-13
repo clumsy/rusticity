@@ -228,7 +228,7 @@ impl DynamoDbClient {
     /// Tags on a table (Tags tab).
     pub async fn list_tags(&self, table_arn: &str) -> Result<Vec<(String, String)>> {
         let client = self.config.dynamodb_client();
-        let mut out: Vec<(String, String)> = Vec::new();
+        let mut pages = Vec::new();
         let mut next: Option<String> = None;
         loop {
             let mut req = client.list_tags_of_resource().resource_arn(table_arn);
@@ -236,16 +236,18 @@ impl DynamoDbClient {
                 req = req.next_token(t);
             }
             let resp = req.send().await?;
-            for tag in resp.tags() {
-                out.push((tag.key().to_string(), tag.value().to_string()));
-            }
             next = resp.next_token().map(|s| s.to_string());
+            pages.push(resp);
             if next.is_none() {
                 break;
             }
         }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        Ok(out)
+        Ok(crate::tags::sorted(
+            pages
+                .iter()
+                .flat_map(|page| page.tags())
+                .map(|t| (t.key(), t.value())),
+        ))
     }
 
     /// On-demand backups of a table, newest first (Backups tab).

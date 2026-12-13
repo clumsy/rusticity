@@ -75,15 +75,7 @@ impl S3Client {
             &["NoSuchTagSet"],
             Vec::new,
             client.get_bucket_tagging().bucket(bucket).send(),
-            |out| {
-                let mut tags: Vec<(String, String)> = out
-                    .tag_set()
-                    .iter()
-                    .map(|t| (t.key().to_string(), t.value().to_string()))
-                    .collect();
-                tags.sort();
-                tags
-            },
+            |out| crate::tags::sorted(out.tag_set().iter().map(|t| (t.key(), t.value()))),
         );
         let encryption = part(
             &["ServerSideEncryptionConfigurationNotFoundError"],

@@ -257,15 +257,7 @@ impl ElastiCacheClient {
             .send();
         let tags = section("ElastiCache ListTagsForResource", call)
             .await
-            .map(|out| {
-                let mut tags: Vec<(String, String)> = out
-                    .tag_list()
-                    .iter()
-                    .map(|t| (text(t.key()), text(t.value())))
-                    .collect();
-                tags.sort();
-                tags
-            });
+            .map(|out| crate::tags::sorted(out.tag_list().iter().map(|t| (t.key(), t.value()))));
         Ok(CacheDetail { cache, tags })
     }
 }

@@ -202,12 +202,13 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let mut tags = Vec::new();
+        let mut found = Vec::new();
         while let Some(tag) = stream.next().await {
-            tags.push(tag_from_sdk(&tag?));
+            found.push(tag?);
         }
-        tags.sort_by(|a, b| a.0.cmp(&b.0));
-        Ok(tags)
+        Ok(crate::tags::sorted(
+            found.iter().map(|t| (t.key(), t.value())),
+        ))
     }
 
     /// Every subnet in the Region with its route table, network ACL and
@@ -477,13 +478,6 @@ impl SecurityGroup {
     }
 }
 
-fn tag_from_sdk(tag: &aws_sdk_ec2::types::TagDescription) -> (String, String) {
-    (
-        tag.key().unwrap_or_default().to_string(),
-        tag.value().unwrap_or_default().to_string(),
-    )
-}
-
 fn apply_main_route_tables(vpcs: &mut [Vpc], routes: &[SdkRouteTable]) {
     for vpc in vpcs {
         vpc.main_route_table = routes
@@ -673,15 +667,6 @@ mod tests {
         assert_eq!(vpc.tenancy, "default");
         assert_eq!(vpc.dhcp_options_id, "dopt-test");
         assert_eq!(vpc.arn, "arn:aws:ec2:us-east-2:123456789012:vpc/vpc-test");
-    }
-
-    #[test]
-    fn vpc_tag_mapping_keeps_key_and_value_verbatim() {
-        let tag = aws_sdk_ec2::types::TagDescription::builder()
-            .key("Team")
-            .value("platform")
-            .build();
-        assert_eq!(tag_from_sdk(&tag), ("Team".into(), "platform".into()));
     }
 
     #[test]

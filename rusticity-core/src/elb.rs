@@ -684,14 +684,13 @@ impl ElbClient {
             .resource_arns(arn)
             .send()
             .await?;
-        let mut tags: Vec<_> = out
-            .tag_descriptions()
-            .iter()
-            .filter(|d| d.resource_arn() == Some(arn))
-            .flat_map(|d| pairs(d.tags().iter().map(|t| (t.key(), t.value()))))
-            .collect();
-        tags.sort();
-        Ok(tags)
+        Ok(crate::tags::sorted(
+            out.tag_descriptions()
+                .iter()
+                .filter(|d| d.resource_arn() == Some(arn))
+                .flat_map(|d| d.tags())
+                .map(|t| (t.key(), t.value())),
+        ))
     }
 
     async fn security_groups(&self, ids: &[String]) -> Result<Vec<SecurityGroup>> {

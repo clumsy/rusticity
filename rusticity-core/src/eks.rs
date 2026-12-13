@@ -336,11 +336,7 @@ impl EksClusterDetail {
         let text = |value: Option<&str>| value.unwrap_or_default().to_string();
         let vpc = cluster.resources_vpc_config();
         let network = cluster.kubernetes_network_config();
-        let mut tags: Vec<(String, String)> = cluster
-            .tags()
-            .map(|t| t.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-            .unwrap_or_default();
-        tags.sort();
+        let tags = crate::tags::sorted(cluster.tags().into_iter().flatten());
         Self {
             cluster: EksCluster::from_sdk(cluster),
             role_arn: text(cluster.role_arn()),

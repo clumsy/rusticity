@@ -162,19 +162,13 @@ fn tags_from(data: &Document) -> Vec<(String, String)> {
     let Document::Array(items) = data else {
         return Vec::new();
     };
-    let mut tags: Vec<(String, String)> = items
-        .iter()
-        .filter_map(|item| {
-            let Document::Object(map) = item else {
-                return None;
-            };
-            let key = map.get("Key").and_then(text)?;
-            let value = map.get("Value").and_then(text).unwrap_or_default();
-            Some((key.to_string(), value.to_string()))
-        })
-        .collect();
-    tags.sort();
-    tags
+    crate::tags::sorted(items.iter().filter_map(|item| {
+        let Document::Object(map) = item else {
+            return None;
+        };
+        let key = map.get("Key").and_then(text)?;
+        Some((key, map.get("Value").and_then(text)))
+    }))
 }
 
 impl ExplorerResource {

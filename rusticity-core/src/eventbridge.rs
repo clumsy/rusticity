@@ -436,13 +436,9 @@ impl EventBridgeClient {
             .resource_arn(arn)
             .send()
             .await?;
-        let mut tags: Vec<_> = out
-            .tags()
-            .iter()
-            .map(|t| (t.key().to_string(), t.value().to_string()))
-            .collect();
-        tags.sort();
-        Ok(tags)
+        Ok(crate::tags::sorted(
+            out.tags().iter().map(|t| (t.key(), t.value())),
+        ))
     }
 
     async fn metrics(&self, bus: &str, name: &str) -> Result<Vec<RuleMetric>> {

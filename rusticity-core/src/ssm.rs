@@ -166,13 +166,9 @@ impl SsmClient {
                 .send(),
         )
         .await?;
-        let mut tags: Vec<(String, String)> = out
-            .tag_list()
-            .iter()
-            .map(|t| (t.key().to_string(), t.value().to_string()))
-            .collect();
-        tags.sort();
-        Ok(tags)
+        Ok(crate::tags::sorted(
+            out.tag_list().iter().map(|t| (t.key(), t.value())),
+        ))
     }
 }
 

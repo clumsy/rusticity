@@ -36,6 +36,7 @@ pub mod sns;
 pub mod sqs;
 pub mod ssm;
 pub mod stepfunctions;
+pub mod tags;
 pub mod types;
 pub mod vpc;
 

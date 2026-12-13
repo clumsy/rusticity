@@ -12,7 +12,7 @@ use crate::{
     elb::{
         keys,
         view::{fresh, tab_table},
-        words, TagRow, TAG_COLUMNS,
+        TagRow, TAG_COLUMNS,
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
@@ -75,7 +75,7 @@ fn authentication_mode(mode: &str) -> String {
         "API" => "EKS API".into(),
         "API_AND_CONFIG_MAP" => "EKS API and ConfigMap".into(),
         "CONFIG_MAP" => "ConfigMap".into(),
-        other => words(&other.to_lowercase()),
+        other => crate::ui::words::sentence(other),
     }
 }
 
@@ -83,7 +83,7 @@ fn authentication_mode(mode: &str) -> String {
 fn scaling_tier(tier: &str) -> String {
     match tier.strip_prefix("tier-") {
         Some(size) => size.to_uppercase(),
-        None => words(tier),
+        None => crate::ui::words::spaced(tier),
     }
 }
 
@@ -93,7 +93,7 @@ fn status_label(status: &str) -> String {
         "" => String::new(),
         "ACTIVE" => "✅ Active".into(),
         "FAILED" => "Failed".into(),
-        other => format!("⏳ {}", words(&other.to_lowercase())),
+        other => format!("⏳ {}", crate::ui::words::sentence(other)),
     }
 }
 
@@ -124,7 +124,7 @@ fn upgrade_policy(support_type: &str) -> String {
     match support_type {
         "STANDARD" => "Standard Support".into(),
         "EXTENDED" => "Extended Support".into(),
-        other => words(&other.to_lowercase()),
+        other => crate::ui::words::sentence(other),
     }
 }
 
@@ -135,7 +135,7 @@ fn provider(connector: &str) -> String {
         "EKS_ANYWHERE" => "EKS Anywhere".into(),
         "OPENSHIFT" => "OpenShift".into(),
         "GKE" | "AKS" | "EC2" => connector.into(),
-        other => words(&other.to_lowercase()),
+        other => crate::ui::words::sentence(other),
     }
 }
 
@@ -146,9 +146,9 @@ fn state(raw: &str) -> String {
         "" => String::new(),
         "ACTIVE" => "✅ Active".into(),
         failed if failed.contains("FAILED") || failed == "DEGRADED" => {
-            words(&failed.to_lowercase())
+            crate::ui::words::sentence(failed)
         }
-        other => format!("⏳ {}", words(&other.to_lowercase())),
+        other => format!("⏳ {}", crate::ui::words::sentence(other)),
     }
 }
 
@@ -176,7 +176,7 @@ fn entry_type(raw: &str) -> String {
         "HYBRID_LINUX" => "Hybrid Linux".into(),
         "HYPERPOD_LINUX" => "HyperPod Linux".into(),
         "EC2" => "EC2".into(),
-        other => words(&other.to_lowercase()),
+        other => crate::ui::words::sentence(other),
     }
 }
 

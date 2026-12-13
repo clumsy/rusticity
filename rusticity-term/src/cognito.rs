@@ -60,16 +60,6 @@ pub(crate) const GROUP_COLUMNS: Spec<PoolGroup> = &[
     ("Last updated time", |g| g.last_modified.clone()),
 ];
 
-/// `ESSENTIALS` as `Essentials`.
-fn word(raw: &str) -> String {
-    let lower = raw.to_lowercase();
-    let mut chars = lower.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 /// The console name of an MFA setting.
 fn mfa(raw: &str) -> String {
     match raw {
@@ -416,7 +406,7 @@ pub(crate) fn fields(
         ("User pool name", value(&source.name)),
         ("User pool ID", value(&source.id)),
         ("ARN", f(|d| d.pool.arn.clone())),
-        ("Feature plan", f(|d| word(&d.tier))),
+        ("Feature plan", f(|d| crate::ui::words::sentence(&d.tier))),
         (
             "Estimated number of users",
             f(|d| d.estimated_users.to_string()),
@@ -432,7 +422,10 @@ pub(crate) fn fields(
                     .unwrap_or_default()
             }),
         ),
-        ("Deletion protection", f(|d| word(&d.deletion_protection))),
+        (
+            "Deletion protection",
+            f(|d| crate::ui::words::sentence(&d.deletion_protection)),
+        ),
         ("Domain", f(|d| domain(&d.pool.id, &d.domain))),
         ("Custom domain", f(|d| d.custom_domain.clone())),
         ("Created time", f(|d| d.pool.created.clone())),

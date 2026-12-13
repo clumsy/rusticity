@@ -41,8 +41,10 @@ pub fn init(i18n: &mut HashMap<String, String>) {
 /// once chosen in Preferences.
 pub(crate) const DOMAIN_COLUMNS: Spec<DomainValidation> = &[
     ("Domain", |d| d.domain.clone()),
-    ("Status", |d| columns::label(&d.status)),
-    ("Renewal status", |d| columns::label(&d.renewal_status)),
+    ("Status", |d| crate::ui::words::sentence(&d.status)),
+    ("Renewal status", |d| {
+        crate::ui::words::sentence(&d.renewal_status)
+    }),
     ("Type", |d| d.record_type.clone()),
     ("CNAME name", |d| d.record_name.clone()),
     ("CNAME value", |d| d.record_value.clone()),
@@ -453,9 +455,18 @@ pub(crate) fn fields(
     vec![
         ("Identifier", value(&source.id)),
         ("ARN", f(|d| d.certificate.arn.clone())),
-        ("Type", f(|d| columns::label(&d.certificate.cert_type))),
-        ("Status", f(|d| columns::label(&d.certificate.status))),
-        ("Failure reason", f(|d| columns::label(&d.failure_reason))),
+        (
+            "Type",
+            f(|d| crate::ui::words::sentence(&d.certificate.cert_type)),
+        ),
+        (
+            "Status",
+            f(|d| crate::ui::words::sentence(&d.certificate.status)),
+        ),
+        (
+            "Failure reason",
+            f(|d| crate::ui::words::sentence(&d.failure_reason)),
+        ),
         ("Domain name", f(|d| d.certificate.domain_name.clone())),
         (
             "Number of additional names",
@@ -471,9 +482,12 @@ pub(crate) fn fields(
         ),
         (
             "Renewal eligibility",
-            f(|d| columns::label(&d.certificate.renewal_eligibility)),
+            f(|d| crate::ui::words::sentence(&d.certificate.renewal_eligibility)),
         ),
-        ("Renewal status", f(|d| columns::label(&d.renewal_status))),
+        (
+            "Renewal status",
+            f(|d| crate::ui::words::sentence(&d.renewal_status)),
+        ),
         (
             "Key algorithm",
             f(|d| d.certificate.key_algorithm.replace('_', " ")),
@@ -488,7 +502,7 @@ pub(crate) fn fields(
         ("Not after", f(|d| time(&d.certificate.not_after))),
         (
             "Managed by",
-            f(|d| columns::label(&d.certificate.managed_by)),
+            f(|d| crate::ui::words::sentence(&d.certificate.managed_by)),
         ),
     ]
 }

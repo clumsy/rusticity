@@ -51,7 +51,7 @@ fn route_status(raw: &str) -> String {
     match raw {
         "active" => "Active".into(),
         "blackhole" => "Blackhole".into(),
-        other => crate::elb::words(other),
+        other => crate::ui::words::spaced(other),
     }
 }
 
@@ -75,7 +75,7 @@ pub(crate) const SUBNET_COLUMNS: Spec<AssociatedSubnet> = &[
 pub(crate) const EDGE_COLUMNS: Spec<EdgeAssociation> = &[
     ("Gateway ID", |e| e.gateway_id.clone()),
     ("Association ID", |e| e.association_id.clone()),
-    ("State", |e| crate::elb::words(&e.state)),
+    ("State", |e| crate::ui::words::spaced(&e.state)),
 ];
 
 /// Console tabs, in console order, below the fixed Details pane. Route

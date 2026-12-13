@@ -412,16 +412,6 @@ pub fn render_groups_list(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// `STANDARD` -> `Standard`, `INFREQUENT_ACCESS` -> `Infrequent access`.
-fn log_class_name(raw: &str) -> String {
-    let text = raw.replace('_', " ").to_lowercase();
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 /// The Log group details pane, every field from the DescribeLogGroups read.
 /// A field the read did not return shows `-`.
 pub(crate) fn group_detail_lines(app: &App, group: &LogGroup) -> Vec<Line<'static>> {
@@ -446,7 +436,10 @@ pub(crate) fn group_detail_lines(app: &App, group: &LogGroup) -> Vec<Line<'stati
     vec![
         labeled_field(
             "Log class",
-            group.log_class.as_deref().map_or_else(dash, log_class_name),
+            group
+                .log_class
+                .as_deref()
+                .map_or_else(dash, crate::ui::words::sentence),
         ),
         labeled_field("Retention", retention),
         labeled_field(

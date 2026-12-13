@@ -31,7 +31,7 @@ use rusticity_core::{
 /// The console columns: those it shows first, then more from the cache.
 pub(crate) const COLUMNS: Spec<Cache> = &[
     ("Name", |c| c.name.clone()),
-    ("Status", |c| status(&c.status)),
+    ("Status", |c| crate::ui::words::spaced(&c.status)),
     ("Engine", |c| engine(&c.engine).into()),
     ("Engine version", |c| c.engine_version.clone()),
     ("Node type", |c| c.node_type.clone()),
@@ -39,8 +39,10 @@ pub(crate) const COLUMNS: Spec<Cache> = &[
         c.shards.map(|n| n.to_string()).unwrap_or_default()
     }),
     ("Nodes", |c| nodes(c)),
-    ("Cluster mode", |c| word(&c.cluster_mode)),
-    ("Multi-AZ", |c| word(&c.multi_az)),
+    ("Cluster mode", |c| {
+        crate::ui::words::capitalize(&c.cluster_mode)
+    }),
+    ("Multi-AZ", |c| crate::ui::words::capitalize(&c.multi_az)),
     ("Description", |c| c.description.clone()),
     ("ARN", |c| c.arn.clone()),
     ("Endpoint", |c| c.endpoint.clone()),
@@ -66,8 +68,8 @@ const SHOWN: &[&str] = &[
 pub(crate) const NODE_COLUMNS: Spec<CacheNode> = &[
     ("Node name", |n| n.name.clone()),
     ("Shard", |n| n.shard.clone()),
-    ("Role", |n| word(&n.role)),
-    ("Status", |n| status(&n.status)),
+    ("Role", |n| crate::ui::words::capitalize(&n.role)),
+    ("Status", |n| crate::ui::words::spaced(&n.status)),
     ("Availability Zone", |n| n.zone.clone()),
     ("Endpoint", |n| n.endpoint.clone()),
 ];
@@ -88,20 +90,6 @@ fn nodes(cache: &Cache) -> String {
     } else {
         cache.nodes.len().to_string()
     }
-}
-
-/// `enabled` as `Enabled`.
-fn word(raw: &str) -> String {
-    let mut chars = raw.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-/// `create-failed` as `Create failed`.
-fn status(raw: &str) -> String {
-    word(&raw.replace('-', " "))
 }
 
 /// Available green; changing yellow; failed red.
@@ -402,7 +390,7 @@ pub(crate) fn fields(
     vec![
         ("Name", value(&source.name)),
         ("ARN", f(|c| c.arn.clone())),
-        ("Status", f(|c| self::status(&c.status))),
+        ("Status", f(|c| crate::ui::words::spaced(&c.status))),
         ("Description", f(|c| c.description.clone())),
         ("Engine", f(|c| engine(&c.engine).into())),
         ("Engine version", f(|c| c.engine_version.clone())),
@@ -412,9 +400,15 @@ pub(crate) fn fields(
             f(|c| c.shards.map(|n| n.to_string()).unwrap_or_default()),
         ),
         ("Nodes", f(nodes)),
-        ("Cluster mode", f(|c| word(&c.cluster_mode))),
-        ("Multi-AZ", f(|c| word(&c.multi_az))),
-        ("Automatic failover", f(|c| word(&c.automatic_failover))),
+        (
+            "Cluster mode",
+            f(|c| crate::ui::words::capitalize(&c.cluster_mode)),
+        ),
+        ("Multi-AZ", f(|c| crate::ui::words::capitalize(&c.multi_az))),
+        (
+            "Automatic failover",
+            f(|c| crate::ui::words::capitalize(&c.automatic_failover)),
+        ),
         ("Endpoint", f(|c| c.endpoint.clone())),
         ("Encryption in transit", f(|c| yes_no(c.transit_encryption))),
         ("Encryption at rest", f(|c| yes_no(c.at_rest_encryption))),

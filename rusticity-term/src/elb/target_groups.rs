@@ -57,11 +57,11 @@ fn health(t: &Target) -> String {
 }
 
 fn overridden(t: &Target) -> String {
-    super::words(&t.administrative_override)
+    crate::ui::words::spaced(&t.administrative_override)
 }
 
 fn anomaly(t: &Target) -> String {
-    super::words(&t.anomaly)
+    crate::ui::words::spaced(&t.anomaly)
 }
 
 /// Targets columns by target type, as the console heads them.

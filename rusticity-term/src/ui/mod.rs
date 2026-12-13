@@ -35,6 +35,7 @@ pub use summary::{render_summary, Summary};
 pub mod table;
 pub mod tree;
 pub mod vpc;
+pub mod words;
 
 pub use cw::insights::{DateRangeType, TimeUnit};
 pub use cw::{

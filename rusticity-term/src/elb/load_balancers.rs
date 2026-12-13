@@ -20,7 +20,7 @@ use rusticity_core::elb::{
 pub(crate) const LIST_COLUMNS: Spec<LoadBalancer> = &[
     ("Name", |l| l.name.clone()),
     ("DNS name", |l| l.dns_name.clone()),
-    ("State", |l| super::words(&l.state)),
+    ("State", |l| crate::ui::words::spaced(&l.state)),
     ("VPC ID", |l| l.vpc_id.clone()),
     ("Availability Zones", |l| match l.zones.len() {
         0 => String::new(),
@@ -54,7 +54,7 @@ pub(crate) const LISTENER_COLUMNS: Spec<Listener> = &[
             .unwrap_or_default()
             .to_string()
     }),
-    ("mTLS", |l| super::words(&l.mtls_mode)),
+    ("mTLS", |l| crate::ui::words::spaced(&l.mtls_mode)),
     ("Trust store", |l| {
         rusticity_core::elb::name_from_arn(&l.trust_store_arn)
     }),

@@ -55,15 +55,6 @@ fn yes_no(flag: Option<bool>) -> String {
     }
 }
 
-/// `enabled` -> `Enabled`.
-fn capitalize(raw: &str) -> String {
-    let mut chars = raw.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 /// The last path segment of an ARN: an instance profile or Outpost name.
 fn arn_name(arn: &str) -> String {
     value(arn.rsplit('/').next().unwrap_or_default())
@@ -131,7 +122,9 @@ pub(crate) fn summary_fields(
         fresh("VPC ID", &|d| value(&d.vpc_id)),
         fresh("IAM Role", &|d| arn_name(&d.iam_instance_profile_arn)),
         fresh("Subnet ID", &|d| value(&d.subnet_id)),
-        fresh("IMDSv2", &|d| value(&capitalize(&d.http_tokens))),
+        fresh("IMDSv2", &|d| {
+            value(&crate::ui::words::capitalize(&d.http_tokens))
+        }),
         fresh("Availability Zone", &|d| value(&d.availability_zone)),
         fresh("Managed", &|d| match d.managed {
             Some(managed) => managed.to_string(),
@@ -160,11 +153,11 @@ pub(crate) fn details_panes(
                 ("AMI location", value(&d.ami_location)),
                 (
                     "Instance reboot migration",
-                    value(&capitalize(&d.reboot_migration)),
+                    value(&crate::ui::words::capitalize(&d.reboot_migration)),
                 ),
                 (
                     "Instance auto-recovery",
-                    value(&capitalize(&d.auto_recovery)),
+                    value(&crate::ui::words::capitalize(&d.auto_recovery)),
                 ),
                 (
                     "Lifecycle",
@@ -191,7 +184,7 @@ pub(crate) fn details_panes(
                 ("Current instance boot mode", value(&d.current_boot_mode)),
                 (
                     "Allow tags in instance metadata",
-                    value(&capitalize(&d.metadata_tags)),
+                    value(&crate::ui::words::capitalize(&d.metadata_tags)),
                 ),
                 ("Use RBN as guest OS hostname", rbn_hostname(d)),
                 (
@@ -235,7 +228,7 @@ fn check(kind: &str, raw: &str) -> String {
         "impaired" => format!("{kind} reachability check failed"),
         "insufficient-data" => "Insufficient data".into(),
         "not-applicable" => "Not applicable".into(),
-        other => value(&capitalize(other)),
+        other => value(&crate::ui::words::capitalize(other)),
     }
 }
 
@@ -363,7 +356,7 @@ pub(super) fn rows(d: &Ec2InstanceDetail, slot: Slot) -> Vec<Vec<String>> {
                     n.private_dns.clone(),
                     n.ipv6_addresses.join(", "),
                     n.attach_time.clone(),
-                    capitalize(&n.attachment_status),
+                    crate::ui::words::capitalize(&n.attachment_status),
                     n.vpc_id.clone(),
                     n.subnet_id.clone(),
                     yes_no(n.delete_on_termination),
@@ -381,7 +374,7 @@ pub(super) fn rows(d: &Ec2InstanceDetail, slot: Slot) -> Vec<Vec<String>> {
                     b.volume_id.clone(),
                     b.device_name.clone(),
                     b.size_gib.map(|n| n.to_string()).unwrap_or_default(),
-                    capitalize(&b.attachment_status),
+                    crate::ui::words::capitalize(&b.attachment_status),
                     b.attach_time.clone(),
                     yes_no(b.encrypted),
                     b.kms_key_id.clone(),

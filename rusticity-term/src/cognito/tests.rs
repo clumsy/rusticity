@@ -333,5 +333,4 @@ fn a_domain_is_the_cognito_url_in_the_region_of_its_pool() {
     );
     assert_eq!(domain(WEB_ID, ""), "");
     assert_eq!(mfa("OFF"), "No MFA");
-    assert_eq!(word("PLUS"), "Plus");
 }

@@ -2,7 +2,7 @@
 //! Details pane of an entered resource, its tab ribbon and each tab.
 use super::{
     clean, ip_type_name, lb_type_name, load_balancers as lbs, scheme_name, style,
-    target_groups as tgs, target_type_name, words,
+    target_groups as tgs, target_type_name,
 };
 use crate::{
     app::App,
@@ -49,7 +49,7 @@ pub(crate) fn load_balancer_fields(
             "Load balancer type",
             f(|l| value(&lb_type_name(&l.lb_type))),
         ),
-        ("Status", f(|l| value(&words(&l.state)))),
+        ("Status", f(|l| value(&crate::ui::words::spaced(&l.state)))),
         ("VPC", f(|l| value(&l.vpc_id))),
         (
             "Load balancer IP address type",

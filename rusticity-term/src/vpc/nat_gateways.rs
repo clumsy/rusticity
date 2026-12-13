@@ -11,7 +11,7 @@ use crate::{
     elb::{
         keys,
         view::{fresh, tab_table},
-        words, TagRow, TAG_COLUMNS,
+        TagRow, TAG_COLUMNS,
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
@@ -26,8 +26,12 @@ use rusticity_core::{
 /// matches it, as in the VPC list.
 pub(crate) const COLUMNS: Spec<NatGateway> = &[
     ("NAT gateway ID", |n| n.nat_gateway_id.clone()),
-    ("Connectivity type", |n| words(&n.connectivity_type)),
-    ("Availability mode", |n| words(&n.availability_mode)),
+    ("Connectivity type", |n| {
+        crate::ui::words::spaced(&n.connectivity_type)
+    }),
+    ("Availability mode", |n| {
+        crate::ui::words::spaced(&n.availability_mode)
+    }),
     ("State", |n| super::state_label(&n.state).0),
     ("State message", |n| n.state_message.clone()),
     ("Primary public IPv4 address", |n| {
@@ -50,7 +54,7 @@ fn address_status(a: &NatAddress) -> String {
     match (a.status.as_str(), a.failure_message.as_str()) {
         ("failed", "") => "Failed".into(),
         ("failed", why) => format!("Failed: {why}"),
-        (status, _) => words(status),
+        (status, _) => crate::ui::words::spaced(status),
     }
 }
 
@@ -335,11 +339,11 @@ pub(crate) fn fields(
         ("NAT gateway ID", value(&source.nat_gateway_id)),
         (
             "Connectivity type",
-            f(|n| value(&words(&n.connectivity_type))),
+            f(|n| value(&crate::ui::words::spaced(&n.connectivity_type))),
         ),
         (
             "Availability mode",
-            f(|n| value(&words(&n.availability_mode))),
+            f(|n| value(&crate::ui::words::spaced(&n.availability_mode))),
         ),
         ("State", f(|n| value(&super::state_label(&n.state).0))),
         ("State message", f(|n| value(&n.state_message))),

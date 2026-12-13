@@ -161,16 +161,6 @@ pub(crate) fn timestamp(text: &str) -> String {
     clean(&crate::common::format_iso_timestamp(text))
 }
 
-/// `active_impaired` -> `Active impaired`, `round_robin` -> `Round robin`.
-pub(crate) fn words(raw: &str) -> String {
-    let text = raw.replace(['_', '-', '.'], " ");
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 pub(crate) fn lb_type_name(raw: &str) -> String {
     match raw {
         "application" => "Application".into(),
@@ -211,7 +201,7 @@ pub(crate) fn target_type_name(raw: &str) -> String {
 pub(crate) fn health_name(raw: &str) -> String {
     match raw {
         "unhealthy.draining" => "Unhealthy (draining)".into(),
-        other => words(other),
+        other => crate::ui::words::spaced(other),
     }
 }
 
@@ -350,7 +340,7 @@ pub(crate) fn attribute_fields(attributes: &[(String, String)]) -> Vec<(String, 
         (Kind::Flag, "true") => "On".into(),
         (Kind::Flag, "false") => "Off".into(),
         (Kind::Seconds, n) => format!("{} seconds", clean(n)),
-        (Kind::Words, w) => words(&clean(w)),
+        (Kind::Words, w) => crate::ui::words::spaced(&clean(w)),
         (Kind::Flag, other) => clean(other),
     };
     let mut fields: Vec<(String, String)> = ATTRIBUTES

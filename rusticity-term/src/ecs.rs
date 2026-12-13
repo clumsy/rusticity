@@ -12,7 +12,7 @@ use crate::{
     elb::{
         keys,
         view::{fresh, tab_table},
-        words, TagRow, TAG_COLUMNS,
+        TagRow, TAG_COLUMNS,
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
@@ -60,7 +60,7 @@ fn monitoring(setting: &str) -> String {
 
 /// `IN_PROGRESS` -> `In progress`.
 fn named(raw: &str) -> String {
-    words(&raw.to_lowercase())
+    crate::ui::words::sentence(raw)
 }
 
 /// The last part of an ARN, such as the ID of a task.

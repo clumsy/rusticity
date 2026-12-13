@@ -30,7 +30,7 @@ use rusticity_core::bedrock::{
 
 /// `ON_DEMAND` -> `On demand`, `TEXT` -> `Text`.
 fn label(raw: &str) -> String {
-    crate::elb::words(&raw.to_lowercase())
+    crate::ui::words::sentence(raw)
 }
 
 fn labels(raw: &[String]) -> String {

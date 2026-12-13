@@ -10,7 +10,7 @@ use crate::{
     elb::{
         keys,
         view::{fresh, tab_table},
-        words, TagRow, TAG_COLUMNS,
+        TagRow, TAG_COLUMNS,
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
@@ -238,7 +238,7 @@ fn scope_label(scope: &str) -> String {
     if scope == "vpc" {
         "VPC".into()
     } else {
-        words(scope)
+        crate::ui::words::spaced(scope)
     }
 }
 

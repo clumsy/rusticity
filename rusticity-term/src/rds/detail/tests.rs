@@ -577,8 +577,8 @@ mod console_tabs {
         assert_eq!(view::engine_name("postgres"), "PostgreSQL");
         assert_eq!(view::engine_name("aurora-mysql"), "Aurora MySQL");
         assert_eq!(view::engine_name("custom-new"), "custom-new");
-        assert_eq!(view::capitalize("available"), "Available");
-        assert_eq!(view::capitalize(""), "");
+        assert_eq!(crate::ui::words::capitalize("available"), "Available");
+        assert_eq!(crate::ui::words::capitalize(""), "");
     }
 
     #[tokio::test]

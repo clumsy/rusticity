@@ -76,7 +76,10 @@ pub(crate) fn summary_fields(
     vec![
         ("DB identifier", value(&source.identifier)),
         ("CPU", fresh(|d| value(&d.cpu))),
-        ("Status", fresh(|d| value(&capitalize(&d.status)))),
+        (
+            "Status",
+            fresh(|d| value(&crate::ui::words::capitalize(&d.status))),
+        ),
         ("Class", fresh(|d| value(&d.instance_class))),
         ("Role", fresh(|d| value(&d.role))),
         ("Current activity", fresh(|d| value(&d.current_activity))),
@@ -84,15 +87,6 @@ pub(crate) fn summary_fields(
         ("Region & AZ", fresh(|d| value(&d.availability_zone))),
         ("Recommendations", fresh(|d| value(&d.recommendations))),
     ]
-}
-
-/// Console style: `configuring-enhanced-monitoring` → `Configuring-enhanced-monitoring`.
-pub(crate) fn capitalize(status: &str) -> String {
-    let mut chars = status.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 /// The console's engine names; an unknown engine keeps its API name.
@@ -139,13 +133,13 @@ pub(crate) fn connectivity_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, S
 
 /// `in-sync` -> `In sync`.
 fn state(text: &str) -> String {
-    capitalize(&text.replace('-', " "))
+    crate::ui::words::capitalize(&text.replace('-', " "))
 }
 
 /// `postgresql-license` -> `Postgresql License`.
 fn title_words(text: &str) -> String {
     text.split('-')
-        .map(capitalize)
+        .map(crate::ui::words::capitalize)
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -274,7 +268,9 @@ pub(crate) fn configuration_panes(
                     "Monitoring type",
                     match d.database_insights_mode.as_str() {
                         "" => "-".into(),
-                        mode => format!("Database Insights - {}", capitalize(mode)),
+                        mode => {
+                            format!("Database Insights - {}", crate::ui::words::capitalize(mode))
+                        }
                     },
                 ),
                 ("Database counter metrics", enabled(d.performance_insights)),
@@ -298,7 +294,7 @@ pub(crate) fn migration_cells(
     let count = |n: Option<i32>| n.map(|n| n.to_string()).unwrap_or_default();
     vec![
         m.name.clone(),
-        capitalize(&m.status.to_lowercase()),
+        crate::ui::words::capitalize(&m.status.to_lowercase()),
         m.progress.clone(),
         match m.migration_type.as_str() {
             "full-load" => "Full load".into(),

@@ -15,7 +15,7 @@ use crate::{
     elb::{
         keys,
         view::{fresh, tab_table},
-        words, TagRow, TAG_COLUMNS,
+        TagRow, TAG_COLUMNS,
     },
     keymap::Action,
     spec_table::{AnyTable, Keys, Spec, Table, Texts},
@@ -161,7 +161,7 @@ fn differentiator(r: &Record) -> String {
 
 /// `STANDARD` -> `Standard`.
 fn named(raw: &str) -> String {
-    words(&raw.to_lowercase())
+    crate::ui::words::sentence(raw)
 }
 
 fn count(value: Option<i64>) -> String {

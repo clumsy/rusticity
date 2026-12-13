@@ -6,11 +6,13 @@ use rusticity_core::Certificate;
 pub(crate) const COLUMNS: Spec<Certificate> = &[
     ("Certificate ID", |c| c.id.clone()),
     ("Domain name", |c| c.domain_name.clone()),
-    ("Type", |c| label(&c.cert_type)),
-    ("Status", |c| label(&c.status)),
+    ("Type", |c| crate::ui::words::sentence(&c.cert_type)),
+    ("Status", |c| crate::ui::words::sentence(&c.status)),
     // The console shows No for a certificate that is not in use.
     ("In use", |c| yes_no(c.in_use).into()),
-    ("Renewal eligibility", |c| label(&c.renewal_eligibility)),
+    ("Renewal eligibility", |c| {
+        crate::ui::words::sentence(&c.renewal_eligibility)
+    }),
     ("Key algorithm", |c| c.key_algorithm.replace('_', " ")),
     ("Additional names", additional_names),
     ("Not before", |c| timestamp(&c.not_before)),
@@ -20,7 +22,7 @@ pub(crate) const COLUMNS: Spec<Certificate> = &[
     ("Imported at", |c| timestamp(&c.imported_at)),
     ("Revoked at", |c| timestamp(&c.revoked_at)),
     ("Exported", |c| yes_no(c.exported).into()),
-    ("Managed by", |c| label(&c.managed_by)),
+    ("Managed by", |c| crate::ui::words::sentence(&c.managed_by)),
 ];
 
 /// The columns a new tab shows; the rest are in preferences.
@@ -59,16 +61,6 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("Exported", "column.acm.certificate.exported"),
     ("Managed by", "column.acm.certificate.managed_by"),
 ];
-
-/// `PENDING_VALIDATION` → `Pending validation`, `AMAZON_ISSUED` → `Amazon issued`.
-pub(crate) fn label(wire: &str) -> String {
-    let lower = wire.replace('_', " ").to_lowercase();
-    let mut chars = lower.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
 
 fn yes_no(flag: Option<bool>) -> &'static str {
     if flag == Some(true) {

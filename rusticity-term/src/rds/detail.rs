@@ -416,7 +416,7 @@ impl View {
                             i.name.clone(),
                             view::timestamp(&i.created_time),
                             i.arn.clone(),
-                            view::capitalize(&i.status),
+                            crate::ui::words::capitalize(&i.status),
                             i.source.clone(),
                             i.source_arn.clone(),
                             i.destination_account.clone(),
@@ -437,12 +437,12 @@ impl View {
                     .flatten()
                     .map(|r| {
                         vec![
-                            view::capitalize(&r.severity),
+                            crate::ui::words::capitalize(&r.severity),
                             r.detection.clone(),
                             r.recommendation.clone(),
                             r.impact.clone(),
                             r.category.clone(),
-                            view::capitalize(&r.status),
+                            crate::ui::words::capitalize(&r.status),
                             view::timestamp(&r.created_time),
                             view::timestamp(&r.updated_time),
                             view::timestamp(&r.end_time),
@@ -499,7 +499,7 @@ impl View {
                             r.role.clone(),
                             r.availability_zone.clone(),
                             r.source.clone(),
-                            view::capitalize(&r.state),
+                            crate::ui::words::capitalize(&r.state),
                             r.lag.clone(),
                         ]
                     })
@@ -511,7 +511,7 @@ impl View {
                         vec![
                             r.role_arn.clone(),
                             r.feature.clone(),
-                            view::capitalize(&r.status.to_lowercase()),
+                            crate::ui::words::capitalize(&r.status.to_lowercase()),
                         ]
                     })
                     .collect(),

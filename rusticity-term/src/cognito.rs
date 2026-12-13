@@ -327,67 +327,7 @@ impl page::Page for Tables {
     }
 }
 
-pub fn active(app: &App) -> bool {
-    page::active::<Tables>(app)
-}
-
-/// True on an entered pool.
-pub(crate) fn detail_active(app: &App) -> bool {
-    page::detail_active::<Tables>(app)
-}
-
-#[cfg(test)]
-pub(crate) fn scope(app: &App) -> crate::async_read::ReadScope {
-    page::scope::<Tables>(app)
-}
-
-/// Input-handler safe: clears the rows at once and queues the read.
-pub fn request(app: &mut App) {
-    page::request::<Tables>(app)
-}
-
-/// Tests: the rows in the table count as a fresh list read.
-#[cfg(test)]
-pub(crate) fn mark_loaded(app: &mut App) {
-    page::mark_loaded::<Tables>(app)
-}
-
-/// Tests: the ARN `y` copies, the entered pool, else the selected row.
-#[cfg(test)]
-pub(crate) fn selected_arn(app: &App) -> Option<String> {
-    page::selected_arn::<Tables>(app)
-}
-
-pub fn handle_action(app: &mut App, action: &Action) -> bool {
-    page::handle_action::<Tables>(app, action)
-}
-
-/// Drive the read of the level on screen; called for the owning tab only.
-pub async fn poll(app: &mut App) -> bool {
-    page::poll::<Tables>(app).await
-}
-
-pub fn breadcrumb(app: &App) -> Vec<String> {
-    page::breadcrumb::<Tables>(app)
-}
-
-/// The console page of the level on screen.
-pub fn console_url(app: &App) -> String {
-    page::console_url::<Tables>(app)
-}
-
-/// The table on screen, for preferences and sort.
-pub(crate) fn table(app: &App) -> &dyn AnyTable {
-    page::table::<Tables>(app)
-}
-
-pub(crate) fn table_mut(app: &mut App) -> &mut dyn AnyTable {
-    page::table_mut::<Tables>(app)
-}
-
-pub fn render(frame: &mut Frame, app: &App, area: Rect) {
-    page::render::<Tables>(frame, app, area)
-}
+crate::vpc::page::surface!(Tables, scope, handle_action);
 
 /// The Details pane, in console order. The name and ID come from the
 /// entered row; every other field only from the fresh read.

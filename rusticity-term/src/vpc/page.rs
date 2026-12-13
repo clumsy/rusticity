@@ -208,6 +208,94 @@ impl<P: Page> State<P> {
     }
 }
 
+/// The functions every page module offers, each the shared one of this
+/// module for the page `$page`: `active`, `detail_active`, `request`,
+/// `poll`, `breadcrumb`, `console_url`, `table`, `table_mut` and `render`,
+/// and for tests `mark_loaded` and `selected_arn`; then each of `scope`,
+/// `handle_action` and `table_focus_hint` named after it. A page module
+/// names its page once instead of writing each.
+macro_rules! surface {
+    ($page:ty $(, $extra:ident)* $(,)?) => {
+        pub fn active(app: &$crate::app::App) -> bool {
+            $crate::vpc::page::active::<$page>(app)
+        }
+
+        /// True on an entered page.
+        pub(crate) fn detail_active(app: &$crate::app::App) -> bool {
+            $crate::vpc::page::detail_active::<$page>(app)
+        }
+
+        /// Input-handler safe: clears the rows at once and queues the read.
+        pub fn request(app: &mut $crate::app::App) {
+            $crate::vpc::page::request::<$page>(app)
+        }
+
+        /// Tests: the rows in the table count as a fresh list read.
+        #[cfg(test)]
+        pub(crate) fn mark_loaded(app: &mut $crate::app::App) {
+            $crate::vpc::page::mark_loaded::<$page>(app)
+        }
+
+        /// Tests: the ARN `y` copies, the entered page, else the selected row.
+        #[cfg(test)]
+        pub(crate) fn selected_arn(app: &$crate::app::App) -> Option<String> {
+            $crate::vpc::page::selected_arn::<$page>(app)
+        }
+
+        /// Drive the read of the level on screen; called for the owning tab only.
+        pub async fn poll(app: &mut $crate::app::App) -> bool {
+            $crate::vpc::page::poll::<$page>(app).await
+        }
+
+        pub fn breadcrumb(app: &$crate::app::App) -> Vec<String> {
+            $crate::vpc::page::breadcrumb::<$page>(app)
+        }
+
+        /// The console page of the level on screen.
+        pub fn console_url(app: &$crate::app::App) -> String {
+            $crate::vpc::page::console_url::<$page>(app)
+        }
+
+        /// The table on screen, for preferences and sort.
+        pub(crate) fn table(app: &$crate::app::App) -> &dyn $crate::spec_table::AnyTable {
+            $crate::vpc::page::table::<$page>(app)
+        }
+
+        pub(crate) fn table_mut(
+            app: &mut $crate::app::App,
+        ) -> &mut dyn $crate::spec_table::AnyTable {
+            $crate::vpc::page::table_mut::<$page>(app)
+        }
+
+        pub fn render(
+            frame: &mut ratatui::Frame,
+            app: &$crate::app::App,
+            area: ratatui::layout::Rect,
+        ) {
+            $crate::vpc::page::render::<$page>(frame, app, area)
+        }
+
+        $($crate::vpc::page::surface!(@extra $page, $extra);)*
+    };
+    (@extra $page:ty, scope) => {
+        #[cfg(test)]
+        pub(crate) fn scope(app: &$crate::app::App) -> $crate::async_read::ReadScope {
+            $crate::vpc::page::scope::<$page>(app)
+        }
+    };
+    (@extra $page:ty, handle_action) => {
+        pub fn handle_action(app: &mut $crate::app::App, action: &$crate::keymap::Action) -> bool {
+            $crate::vpc::page::handle_action::<$page>(app, action)
+        }
+    };
+    (@extra $page:ty, table_focus_hint) => {
+        pub(crate) fn table_focus_hint(app: &$crate::app::App) -> Option<&'static str> {
+            $crate::vpc::page::table_focus_hint::<$page>(app)
+        }
+    };
+}
+pub(crate) use surface;
+
 pub(crate) fn active<P: Page>(app: &App) -> bool {
     app.service_selected && app.current_service == P::SERVICE
 }

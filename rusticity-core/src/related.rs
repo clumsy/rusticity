@@ -117,6 +117,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::AutoScalingGroup => {
                             auto_scaling_group_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::Cache => cache_inner(config, source, tx.clone()).await,
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -220,6 +221,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::LoadBalancer
             | ResourceKind::Distribution
             | ResourceKind::AutoScalingGroup
+            | ResourceKind::Cache
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -946,6 +948,129 @@ async fn auto_scaling_group_inner(
     }
     if let Some(r) = reference(&group.service_linked_role) {
         push(&tx, r).await;
+    }
+    Ok(false)
+}
+
+// ── ElastiCache ────────────────────────────────────────────────────────────────
+
+/// What a cache uses: its KMS key, VPC, subnets and security groups, its
+/// notification topic and the log groups or Firehose streams it delivers
+/// logs to. A replication group (the source ID is its name) is read with
+/// its first member cluster; a cluster ARN names a cluster outside one.
+async fn cache_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    use aws_sdk_elasticache::types::{CacheCluster, LogDeliveryConfiguration};
+    let client = config.elasticache_client();
+    let cluster_id = |id: &str| {
+        let call = client.describe_cache_clusters().cache_cluster_id(id).send();
+        async move {
+            let out = crate::call::bounded("ElastiCache DescribeCacheClusters", call).await?;
+            Ok::<_, anyhow::Error>(out.cache_clusters().first().cloned())
+        }
+    };
+    let (key, logs, cluster): (Option<String>, Vec<LogDeliveryConfiguration>, _) =
+        if source.arn.contains(":cluster:") {
+            let cluster = cluster_id(&source.id).await?;
+            let Some(cluster) = cluster else {
+                anyhow::bail!(
+                    "ElastiCache cache not found or not accessible: {}",
+                    source.id
+                );
+            };
+            (
+                None,
+                cluster.log_delivery_configurations().to_vec(),
+                cluster,
+            )
+        } else {
+            let call = client
+                .describe_replication_groups()
+                .replication_group_id(&source.id)
+                .send();
+            let out = crate::call::bounded("ElastiCache DescribeReplicationGroups", call).await?;
+            let Some(group) = out
+                .replication_groups()
+                .iter()
+                .find(|g| g.replication_group_id() == Some(source.id.as_str()))
+            else {
+                anyhow::bail!(
+                    "ElastiCache cache not found or not accessible: {}",
+                    source.id
+                );
+            };
+            let member = match group.member_clusters().first() {
+                Some(id) => cluster_id(id).await?,
+                None => None,
+            };
+            let key = group.kms_key_id().map(str::to_string);
+            let logs = group.log_delivery_configurations().to_vec();
+            let member = member.unwrap_or_else(|| CacheCluster::builder().build());
+            (key, logs, member)
+        };
+    if let Some(key) = key.as_deref() {
+        if let Some(r) = kms_key(&config, key).await? {
+            push(&tx, r).await;
+        }
+    }
+    if let Some(name) = cluster.cache_subnet_group_name() {
+        let call = client
+            .describe_cache_subnet_groups()
+            .cache_subnet_group_name(name)
+            .send();
+        let out = crate::call::bounded("ElastiCache DescribeCacheSubnetGroups", call).await?;
+        for group in out.cache_subnet_groups() {
+            if let Some(r) = group.vpc_id().and_then(|id| vpc_arn(&config, id)) {
+                push(&tx, r).await;
+            }
+            for subnet in group.subnets() {
+                if let Some(r) = subnet
+                    .subnet_identifier()
+                    .and_then(|id| subnet_arn(&config, id))
+                {
+                    push(&tx, r).await;
+                }
+            }
+        }
+    }
+    for group in cluster.security_groups() {
+        if let Some(r) = group
+            .security_group_id()
+            .and_then(|id| security_group_arn(&config, id))
+        {
+            push(&tx, r).await;
+        }
+    }
+    if let Some(r) = cluster
+        .notification_configuration()
+        .and_then(|n| n.topic_arn())
+        .and_then(reference)
+    {
+        push(&tx, r).await;
+    }
+    for log in &logs {
+        let Some(details) = log.destination_details() else {
+            continue;
+        };
+        let group = details
+            .cloud_watch_logs_details()
+            .and_then(|d| d.log_group())
+            .map(|name| log_group_arn(&config, name));
+        let stream = details
+            .kinesis_firehose_details()
+            .and_then(|d| d.delivery_stream())
+            .map(|name| {
+                let resource = format!("deliverystream/{name}");
+                arn_str(&config, "firehose", &config.region, &resource)
+            });
+        for arn in group.into_iter().chain(stream) {
+            if let Some(r) = reference(&arn) {
+                push(&tx, r).await;
+            }
+        }
     }
     Ok(false)
 }

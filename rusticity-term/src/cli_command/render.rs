@@ -431,6 +431,15 @@ fn resource_command(
             "autoscaling describe-auto-scaling-groups",
             json!({"AutoScalingGroupNames":[id]}),
         ),
+        // A cluster ARN names a cluster outside a replication group.
+        Cache if resource.arn.contains(":cluster:") => (
+            "elasticache describe-cache-clusters",
+            json!({"CacheClusterId":id,"ShowCacheNodeInfo":true}),
+        ),
+        Cache => (
+            "elasticache describe-replication-groups",
+            json!({"ReplicationGroupId":id}),
+        ),
         // The metadata of the one name; never a command that reads a value.
         Parameter => (
             "ssm describe-parameters",

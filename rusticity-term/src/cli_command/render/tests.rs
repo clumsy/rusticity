@@ -66,6 +66,29 @@ fn a_target_group_reads_by_its_arn_and_needs_one() {
 }
 
 #[test]
+fn a_cache_reads_as_a_replication_group_unless_its_arn_names_a_cluster() {
+    let mut cache = resource(ResourceKind::Cache);
+    cache.id = "web".into();
+    cache.arn = "arn:aws:elasticache:us-east-1:123456789012:replicationgroup:web".into();
+    let line = command(&Target::Resource(cache.clone()), context()).unwrap();
+    assert!(
+        line.starts_with("aws elasticache describe-replication-groups "),
+        "{line}"
+    );
+    assert_eq!(input(&line), json!({"ReplicationGroupId":"web"}));
+    cache.arn = "arn:aws:elasticache:us-east-1:123456789012:cluster:web".into();
+    let line = command(&Target::Resource(cache), context()).unwrap();
+    assert!(
+        line.starts_with("aws elasticache describe-cache-clusters "),
+        "{line}"
+    );
+    assert_eq!(
+        input(&line),
+        json!({"CacheClusterId":"web","ShowCacheNodeInfo":true})
+    );
+}
+
+#[test]
 fn a_load_balancer_reads_by_its_arn_and_needs_one() {
     let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1";
     let mut lb = resource(ResourceKind::LoadBalancer);

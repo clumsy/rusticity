@@ -409,7 +409,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::LoadBalancer
         | ResourceKind::Distribution
         | ResourceKind::TargetGroup
-        | ResourceKind::AutoScalingGroup => {
+        | ResourceKind::AutoScalingGroup
+        | ResourceKind::Cache => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

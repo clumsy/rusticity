@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::ElastiCacheCaches
         | Service::CognitoUserPools
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -118,6 +117,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::TargetGroup,
             crate::elb::target_groups::selected(app),
             |t| (&t.arn, &t.name, &t.arn),
+            region,
+        ),
+        // The entered cache, else the selected row.
+        Service::ElastiCacheCaches => vpc_row(
+            ResourceKind::Cache,
+            page::selected::<crate::elasticache::Tables>(app),
+            |c| (&c.name, &c.name, &c.arn),
             region,
         ),
         // The entered group, else the selected row.

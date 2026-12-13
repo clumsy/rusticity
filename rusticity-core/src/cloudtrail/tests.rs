@@ -344,6 +344,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // ElastiCache calls take the replication group or cluster ID.
+        (
+            resource(
+                Cache,
+                "web",
+                "web",
+                "arn:aws:elasticache:us-east-2:123456789012:replicationgroup:web",
+                "us-east-2",
+            ),
+            vec![
+                "web",
+                "arn:aws:elasticache:us-east-2:123456789012:replicationgroup:web",
+            ],
+        ),
         // Auto Scaling calls take the group name.
         (
             resource(

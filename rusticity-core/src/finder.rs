@@ -63,6 +63,9 @@ pub enum ResourceKind {
     TargetGroup,
     /// An EC2 Auto Scaling group, by name.
     AutoScalingGroup,
+    /// An ElastiCache cache, by name: a replication group or a cluster
+    /// outside one.
+    Cache,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -97,7 +100,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 17] = [
+    pub const LINKED: [Self; 18] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -115,6 +118,7 @@ impl ResourceKind {
         Self::Distribution,
         Self::TargetGroup,
         Self::AutoScalingGroup,
+        Self::Cache,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -157,6 +161,7 @@ impl ResourceKind {
             Self::Certificate => "acm",
             Self::LoadBalancer | Self::TargetGroup => "elb",
             Self::AutoScalingGroup => "autoscaling",
+            Self::Cache => "elasticache",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -199,6 +204,7 @@ impl ResourceKind {
             Self::Distribution => "Distribution",
             Self::TargetGroup => "Target group",
             Self::AutoScalingGroup => "Auto Scaling group",
+            Self::Cache => "Cache",
             Self::Reference => "Reference",
         }
     }
@@ -246,6 +252,7 @@ impl ResourceKind {
             Self::Distribution => "cloudfront:distribution",
             Self::TargetGroup => "elasticloadbalancing:targetgroup",
             Self::AutoScalingGroup => "autoscaling:autoScalingGroup",
+            Self::Cache => "elasticache:replicationgroup,elasticache:cluster",
             Self::Reference => "",
         }
     }
@@ -319,9 +326,11 @@ impl Resource {
                 parameter.as_str()
             }
             ResourceKind::Bucket | ResourceKind::Queue | ResourceKind::Topic => tail,
-            ResourceKind::Database | ResourceKind::Function | ResourceKind::Alarm => {
-                tail.split_once(':')?.1
-            }
+            // `replicationgroup:<name>` or `cluster:<name>`.
+            ResourceKind::Database
+            | ResourceKind::Function
+            | ResourceKind::Alarm
+            | ResourceKind::Cache => tail.split_once(':')?.1,
             // The random suffix makes same-named secrets distinct, so display the
             // full `Name-AbCdEf` (strip only the `secret:` prefix, never the suffix).
             ResourceKind::Secret => tail.strip_prefix("secret:")?,

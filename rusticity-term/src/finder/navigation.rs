@@ -57,6 +57,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::Distribution
         | ResourceKind::TargetGroup
         | ResourceKind::AutoScalingGroup
+        | ResourceKind::Cache
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -154,6 +155,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::Distribution => Service::CloudFrontDistributions,
         ResourceKind::TargetGroup => Service::Ec2TargetGroups,
         ResourceKind::AutoScalingGroup => Service::Ec2AutoScalingGroups,
+        ResourceKind::Cache => Service::ElastiCacheCaches,
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
@@ -611,6 +613,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::AutoScalingGroup => {
             vpc::page::request_focus::<crate::autoscaling::Tables>(app, &resource.id)
         }
+        ResourceKind::Cache => {
+            vpc::page::request_focus::<crate::elasticache::Tables>(app, &resource.id)
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -639,6 +644,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::Distribution
                 | ResourceKind::TargetGroup
                 | ResourceKind::AutoScalingGroup
+                | ResourceKind::Cache
         ))
 }
 

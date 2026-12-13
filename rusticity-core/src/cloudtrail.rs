@@ -312,9 +312,10 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         Secret => vec![Some(resource.name.clone()), arn],
         // Route 53 calls take the zone ID, Systems Manager calls the
         // parameter name.
-        // Auto Scaling calls take the group name.
+        // Auto Scaling calls take the group name, ElastiCache calls the
+        // replication group or cluster ID.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
-        | EcsCluster | HostedZone | Parameter | AutoScalingGroup => {
+        | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

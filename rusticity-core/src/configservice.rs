@@ -67,6 +67,11 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         Distribution => &["AWS::CloudFront::Distribution"],
         TargetGroup => &["AWS::ElasticLoadBalancingV2::TargetGroup"],
         AutoScalingGroup => &["AWS::AutoScaling::AutoScalingGroup"],
+        // A replication group, else a cluster outside one.
+        Cache => &[
+            "AWS::ElastiCache::ReplicationGroup",
+            "AWS::ElastiCache::CacheCluster",
+        ],
         // Not among the resource types AWS Config records.
         LogGroup | Fsx | Parameter | Reference => &[],
     }

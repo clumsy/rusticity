@@ -388,6 +388,38 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_cache_arns_open_by_name() {
+    for (arn, resource_type) in [
+        (
+            "arn:aws:elasticache:us-east-2:123456789012:replicationgroup:web",
+            "elasticache:replicationgroup",
+        ),
+        (
+            "arn:aws:elasticache:us-east-2:123456789012:cluster:web",
+            "elasticache:cluster",
+        ),
+    ] {
+        let cache = Resource::from_arn(arn).unwrap();
+        assert_eq!(cache.kind, ResourceKind::Cache, "{arn}");
+        let found = (cache.id.as_str(), cache.arn.as_str(), cache.region.as_str());
+        assert_eq!(found, ("web", arn, "us-east-2"));
+        let indexed = Resource::from_index(resource_type, arn, "us-east-2");
+        assert_eq!(
+            indexed.unwrap(),
+            cache,
+            "a Resource Explorer row opens the same"
+        );
+    }
+    // A snapshot has no view.
+    let snapshot = "arn:aws:elasticache:us-east-2:123456789012:snapshot:web-backup";
+    assert_eq!(
+        Resource::from_arn(snapshot).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Cache));
+}
+
+#[test]
 fn finder_auto_scaling_group_arns_open_by_name() {
     let arn = "arn:aws:autoscaling:us-east-2:123456789012:autoScalingGroup:1a2b-3c4d:autoScalingGroupName/web/blue";
     let group = Resource::from_arn(arn).unwrap();

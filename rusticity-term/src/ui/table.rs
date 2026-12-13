@@ -423,12 +423,35 @@ pub fn expansion_glyph(last: bool, field_start: bool) -> Span<'static> {
     Span::styled(glyph, styles::separator())
 }
 
-/// A header cell: its separator dim, its name as it is.
+/// The sort arrows a header ends its name with.
+const SORT_ARROWS: [&str; 2] = [" ↑", " ↓"];
+
+/// A header cell: its separator and sort arrow dim, as the column
+/// separators; its name as it is.
 pub fn header_line(text: String) -> Line<'static> {
-    match text.strip_prefix(SEPARATOR) {
-        Some(name) => Line::from(vec![separator(), Span::raw(name.to_string())]),
-        None => Line::raw(text),
+    let mut spans = Vec::new();
+    let name = match text.strip_prefix(SEPARATOR) {
+        Some(name) => {
+            spans.push(separator());
+            name
+        }
+        None => text.as_str(),
+    };
+    let arrow = SORT_ARROWS
+        .iter()
+        .find_map(|arrow| name.find(arrow).map(|at| (at, arrow.len())));
+    match arrow {
+        Some((at, len)) => {
+            spans.push(Span::raw(name[..at].to_string()));
+            spans.push(Span::styled(
+                name[at..at + len].to_string(),
+                styles::separator(),
+            ));
+            spans.push(Span::raw(name[at + len..].to_string()));
+        }
+        None => spans.push(Span::raw(name.to_string())),
     }
+    Line::from(spans)
 }
 
 pub trait Column<T> {
@@ -1633,6 +1656,53 @@ mod separator_tests {
             buffer[(3, 1)].modifier.contains(Modifier::BOLD),
             "headers stay bold"
         );
+    }
+
+    #[test]
+    fn the_sort_arrow_is_dim_and_never_bold_and_the_name_is_bold() {
+        let columns: Vec<Box<dyn Column<String>>> =
+            vec![Box::new(Named("a")), Box::new(Named("b"))];
+        let items = ["one".to_string()];
+        for (direction, glyph) in [(SortDirection::Asc, "↑"), (SortDirection::Desc, "↓")] {
+            let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+            terminal
+                .draw(|f| {
+                    let config = TableConfig {
+                        items: items.iter().collect(),
+                        selected_index: 0,
+                        expanded_index: None,
+                        columns: &columns,
+                        sort_column: "b",
+                        sort_direction: direction,
+                        title: "Test".to_string(),
+                        area: f.area(),
+                        get_expanded_content: None,
+                        column_scroll: None,
+                        matches: Matches::none(),
+                        row_scroll: &RowScroll::default(),
+                        is_active: true,
+                    };
+                    render_table(f, config);
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let header: String = (0..40).map(|x| buffer[(x, 1)].symbol()).collect();
+            let symbols: Vec<char> = header.chars().collect();
+            let at = symbols
+                .iter()
+                .position(|&c| c.to_string() == glyph)
+                .expect(&header) as u16;
+            let arrow = &buffer[(at, 1)];
+            assert!(arrow.modifier.contains(Modifier::DIM), "{header}");
+            assert!(!arrow.modifier.contains(Modifier::BOLD), "{header}");
+            let name = &buffer[(at - 2, 1)];
+            assert_eq!(name.symbol(), "b", "{header}");
+            assert!(name.modifier.contains(Modifier::BOLD), "{header}");
+            assert!(!name.modifier.contains(Modifier::DIM), "{header}");
+        }
+        let line = header_line("⋮ « Size ↓ »".to_string());
+        let parts: Vec<&str> = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(parts, ["⋮ ", "« Size", " ↓", " »"]);
     }
 
     /// `a` holds its item, `b` a dash for every item but `full`.

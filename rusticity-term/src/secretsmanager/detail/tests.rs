@@ -615,7 +615,7 @@ async fn background_tab_keeps_loading_and_completes_without_focus() {
 
     tx.send(Ok(Box::new(detail(Ok(versions()))))).unwrap();
     tokio::task::yield_now().await;
-    assert!(tab_runtime::poll(&mut app).await);
+    assert!(Box::pin(tab_runtime::poll(&mut app)).await);
     assert_eq!(app.current_tab, 1, "completion never steals focus");
     assert!(!active(&app));
     assert!(status_for(&app, first).is_ready());

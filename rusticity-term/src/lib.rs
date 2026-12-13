@@ -13,6 +13,7 @@ pub mod cli_output;
 pub mod clipboard;
 pub mod cloudfront;
 pub mod cloudtrail;
+pub mod cognito;
 mod column_filter;
 pub mod common;
 pub mod config_timeline;

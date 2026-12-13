@@ -196,7 +196,7 @@ macro_rules! inventory_contract {
 
                 tx.send(Ok(rows())).unwrap();
                 tokio::task::yield_now().await;
-                assert!(tab_runtime::poll(&mut app).await);
+                assert!(Box::pin(tab_runtime::poll(&mut app)).await);
                 assert_eq!(app.current_tab, 1);
                 assert!(status_for(&app, first).is_ready());
                 assert!(
@@ -235,7 +235,7 @@ macro_rules! inventory_contract {
                 finish(&mut app, Ok(rows())).await;
                 enter(&mut app);
                 app.aws.config.region = "eu-west-1".into();
-                tab_runtime::poll(&mut app).await;
+                Box::pin(tab_runtime::poll(&mut app)).await;
                 assert!(app.$state.$table.items.is_empty());
                 assert!(!entered(&app));
             }
@@ -247,7 +247,7 @@ macro_rules! inventory_contract {
                 app.$state.$table.items = vec![$row("only")].into();
                 ($mark_loaded)(&mut app);
                 assert!(
-                    !tab_runtime::poll(&mut app).await,
+                    !Box::pin(tab_runtime::poll(&mut app)).await,
                     "queued read was dropped"
                 );
                 assert!(status_for(&app, id).is_ready());

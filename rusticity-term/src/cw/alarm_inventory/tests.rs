@@ -274,7 +274,7 @@ async fn a_read_keeps_going_on_a_tab_left_for_another_service() {
     tokio::time::sleep(Duration::from_millis(10)).await;
     // Driving every tab: CloudTrail starts its own (unanswered) read here.
     app.cloudtrail_state.inventory = Default::default();
-    tab_runtime::poll(&mut app).await;
+    Box::pin(tab_runtime::poll(&mut app)).await;
     let alarms_tab = app.tabs[0].id;
     assert!(tab_runtime::status_for(&app, alarms_tab).is_ready());
 }

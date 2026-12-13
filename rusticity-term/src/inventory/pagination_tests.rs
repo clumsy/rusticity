@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::CognitoUserPools,
+            |a| fill(&mut a.cognito_state.list.rows),
+            |a| a.cognito_state.list.rows.selected,
+        ),
+        (
             Service::ElastiCacheCaches,
             |a| fill(&mut a.elasticache_state.list.rows),
             |a| a.elasticache_state.list.rows.selected,

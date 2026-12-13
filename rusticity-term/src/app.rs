@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub cognito_state: crate::cognito::State,
     pub elasticache_state: crate::elasticache::State,
     pub autoscaling_state: crate::autoscaling::State,
     pub elastic_ips_state: crate::vpc::elastic_ips::State,
@@ -420,6 +421,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    CognitoUserPools,
     ElastiCacheCaches,
     Ec2AutoScalingGroups,
     VpcElasticIps,
@@ -472,6 +474,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::CognitoUserPools => "Cognito › User pools",
             Service::ElastiCacheCaches => "ElastiCache › Caches",
             Service::Ec2AutoScalingGroups => "EC2 › Auto Scaling groups",
             Service::VpcElasticIps => "VPC › Elastic IPs",
@@ -725,6 +728,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            cognito_state: Default::default(),
             elasticache_state: Default::default(),
             autoscaling_state: Default::default(),
             elastic_ips_state: Default::default(),
@@ -1062,6 +1066,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::cognito::handle_action(self, &action)
             || crate::elasticache::handle_action(self, &action)
             || crate::autoscaling::handle_action(self, &action)
             || crate::vpc::elastic_ips::handle_action(self, &action)
@@ -3000,6 +3005,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::CognitoUserPools => parts.extend(crate::cognito::breadcrumb(self)),
             Service::ElastiCacheCaches => parts.extend(crate::elasticache::breadcrumb(self)),
             Service::Ec2AutoScalingGroups => parts.extend(crate::autoscaling::breadcrumb(self)),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
@@ -3120,6 +3126,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::CognitoUserPools => crate::cognito::console_url(self),
             Service::ElastiCacheCaches => crate::elasticache::console_url(self),
             Service::Ec2AutoScalingGroups => crate::autoscaling::console_url(self),
             Service::VpcElasticIps => crate::vpc::elastic_ips::console_url(self),
@@ -4227,6 +4234,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "Cognito › User pools" => Service::CognitoUserPools,
                     "ElastiCache › Caches" => Service::ElastiCacheCaches,
                     "EC2 › Auto Scaling groups" => Service::Ec2AutoScalingGroups,
                     "VPC › Elastic IPs" => Service::VpcElasticIps,
@@ -5181,6 +5189,7 @@ impl ServicePickerState {
                 "CloudTrail › Event History",
                 "CloudFormation › Stacks",
                 "CloudFront › Distributions",
+                "Cognito › User pools",
                 "EC2 › Instances",
                 "EC2 › Load balancers",
                 "EC2 › Target groups",
@@ -5252,6 +5261,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "CognitoUserPools" => Some(Service::CognitoUserPools),
         "ElastiCacheCaches" => Some(Service::ElastiCacheCaches),
         "Ec2AutoScalingGroups" => Some(Service::Ec2AutoScalingGroups),
         "VpcElasticIps" => Some(Service::VpcElasticIps),

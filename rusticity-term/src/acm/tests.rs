@@ -650,7 +650,8 @@ fn mark_loaded_makes_the_rows_fresh() {
 
 #[tokio::test]
 async fn background_tab_finishes_without_stealing_focus() {
-    let (mut app, first) = app();
+    let (app, first) = app();
+    let mut app = Box::new(app);
     let (tx, rx) = tokio::sync::oneshot::channel::<Vec<Certificate>>();
     let scope = scope(&app);
     app.acm_state
@@ -678,7 +679,7 @@ async fn background_tab_finishes_without_stealing_focus() {
 
     tx.send(ordered(rows())).unwrap();
     tokio::task::yield_now().await;
-    assert!(tab_runtime::poll(&mut app).await);
+    assert!(Box::pin(tab_runtime::poll(&mut app)).await);
     assert_eq!(app.current_tab, 1);
     assert!(status_for(&app, first).is_ready());
     assert!(

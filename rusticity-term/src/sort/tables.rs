@@ -428,6 +428,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
+        Service::CognitoUserPools => spec_dyn(crate::cognito::table(app)),
         Service::ElastiCacheCaches => spec_dyn(crate::elasticache::table(app)),
         Service::Ec2AutoScalingGroups => spec_dyn(crate::autoscaling::table(app)),
         Service::VpcElasticIps => spec_dyn(crate::vpc::elastic_ips::table(app)),
@@ -640,6 +641,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcEndpoints
         | Service::SsmParameters
         | Service::CloudFrontDistributions
+        | Service::CognitoUserPools
         | Service::ElastiCacheCaches
         | Service::Ec2AutoScalingGroups
         | Service::VpcElasticIps
@@ -661,6 +663,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+                Service::CognitoUserPools => Some(crate::cognito::table_mut(app)),
                 Service::ElastiCacheCaches => Some(crate::elasticache::table_mut(app)),
                 Service::Ec2AutoScalingGroups => Some(crate::autoscaling::table_mut(app)),
                 Service::VpcElasticIps => Some(crate::vpc::elastic_ips::table_mut(app)),

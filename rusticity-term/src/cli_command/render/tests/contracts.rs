@@ -392,6 +392,8 @@ fn view_targets() -> Vec<Target> {
             "route53 list-resource-record-sets" => json!({"HostedZoneId":"Z0123456789ABCDEFGHIJ"}),
             "route53 list-tags-for-resource" => json!({"ResourceType":"hostedzone","ResourceId":"Z0123456789ABCDEFGHIJ"}),
             "cloudfront get-distribution" => json!({"Id":"EDFDVBD632BHDS5"}),
+            "cognito-idp list-user-pools" => json!({"MaxResults":60}),
+            "cognito-idp describe-user-pool" | "cognito-idp list-user-pool-clients" | "cognito-idp list-groups" => json!({"UserPoolId":"us-east-1_Web123"}),
             "elasticache describe-cache-clusters" => json!({"CacheClusterId":"sessions","ShowCacheNodeInfo":true}),
             "elasticache list-tags-for-resource" => json!({"ResourceName":"arn:aws:elasticache:us-east-1:123456789012:replicationgroup:web"}),
             "cloudfront list-tags-for-resource" => json!({"Resource":"arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5"}),

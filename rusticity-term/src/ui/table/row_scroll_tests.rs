@@ -72,6 +72,7 @@ fn loaded(app: &mut App) {
     crate::vpc::endpoints::mark_loaded(app);
     crate::ssm::mark_loaded(app);
     crate::cloudfront::mark_loaded(app);
+    crate::cognito::mark_loaded(app);
     crate::elasticache::mark_loaded(app);
     crate::autoscaling::mark_loaded(app);
     crate::vpc::elastic_ips::mark_loaded(app);

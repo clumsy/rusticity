@@ -96,6 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
+        Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
         Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
         Service::ElastiCacheCaches => Ok(Some(elasticache_caches(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
@@ -619,6 +620,29 @@ fn cloudfront_distributions(app: &App) -> Target {
             None,
         ),
     }
+}
+
+// User pools table → list-user-pools. Entered pool: App clients → its
+// clients (never a secret), Groups → its groups, Tags → the pool itself.
+fn cognito_user_pools(app: &App) -> Target {
+    use crate::cognito::Tab;
+    let Some(pool) = app.cognito_state.view.as_ref() else {
+        let input = json!({ "MaxResults": 60 });
+        return view("cognito-idp list-user-pools", input, None, None);
+    };
+    let id = &pool.source.id;
+    let (operation, input) = match pool.tab {
+        Tab::AppClients => (
+            "cognito-idp list-user-pool-clients",
+            json!({ "UserPoolId": id }),
+        ),
+        Tab::Groups => ("cognito-idp list-groups", json!({ "UserPoolId": id })),
+        Tab::Tags => (
+            "cognito-idp describe-user-pool",
+            json!({ "UserPoolId": id }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Parameters table → describe-parameters. Entered parameter: the

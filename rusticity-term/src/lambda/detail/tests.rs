@@ -273,20 +273,21 @@ async fn leaving_a_tab_drops_its_read_so_a_late_result_never_shows() {
 
 #[tokio::test]
 async fn a_result_for_another_function_or_aws_context_is_rejected() {
-    let mut app = entered().await;
+    // Boxed: two apps and their reads overflow a test thread's stack.
+    let mut app = Box::new(Box::pin(entered()).await);
     tab_to(&mut app, DetailTab::Versions);
     let tx = start_versions(&mut app);
     app.lambda_state.current_function = Some("fn-b".into());
     tx.send(Ok(vec![version("1")])).unwrap();
-    settle(&mut app).await;
+    Box::pin(settle(&mut app)).await;
     assert!(app.lambda_state.version_table.items.is_empty());
 
-    let mut app = entered().await;
+    let mut app = Box::new(Box::pin(entered()).await);
     tab_to(&mut app, DetailTab::Aliases);
     let tx = start_aliases(&mut app);
     app.aws.config.region = "eu-west-1".into();
     tx.send(Ok(vec![alias("live", "1")])).unwrap();
-    settle(&mut app).await;
+    Box::pin(settle(&mut app)).await;
     assert!(app.lambda_state.alias_table.items.is_empty());
 }
 

@@ -64,7 +64,7 @@ to know:
 ## Supported Services
 
 ACM · API Gateway · Bedrock · CloudFormation · CloudFront · CloudTrail ·
-CloudWatch (alarms, Logs, Logs Insights) · Config · DynamoDB · EC2 (instances, load
+CloudWatch (alarms, Logs, Logs Insights) · Cognito · Config · DynamoDB · EC2 (instances, load
 balancers, target groups, Auto Scaling groups) · ECR · ECS · EFS · EKS · ElastiCache · EventBridge · FSx · IAM · KMS ·
 Lambda · RDS · Resource Explorer · Route 53 · S3 · Secrets Manager · SNS · SQS ·
 Step Functions · Systems Manager Parameter Store · VPC

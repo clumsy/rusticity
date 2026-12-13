@@ -416,7 +416,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::Pipeline
         | ResourceKind::Volume
         | ResourceKind::BuildProject
-        | ResourceKind::DeliveryStream => {
+        | ResourceKind::DeliveryStream
+        | ResourceKind::WebAcl => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

@@ -1437,3 +1437,4 @@ mod secretsmanager;
 mod sqs;
 mod ssm;
 mod vpc;
+mod waf;

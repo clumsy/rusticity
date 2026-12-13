@@ -1,7 +1,8 @@
 //! App-level tests for WAF › Web ACLs: registration, the console columns,
 //! filter, fresh-only refresh and failure, console and CLI; then the web
 //! ACL page: Details from the fresh read only, the Rules, Associated
-//! resources and Tags tabs, a failed section or page read. No test makes
+//! resources and Tags tabs, a failed section or page read, bookmarks,
+//! Event history, Config, related resources and an ARN open. No test makes
 //! an AWS request.
 use super::*;
 use crate::app::{App, Service};
@@ -9,6 +10,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::waf::REGIONAL;
 
 const API: &str = "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/a1";
@@ -154,6 +156,7 @@ fn rule(priority: i32, name: &str, action: &str, kind: &str) -> WafRule {
         name: name.into(),
         action: action.into(),
         kind: kind.into(),
+        ..Default::default()
     }
 }
 
@@ -307,4 +310,129 @@ async fn a_cloudfront_web_acl_reads_in_us_east_1_and_lists_its_distributions() {
             && resources.contains(SITE),
         "{resources}"
     );
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn web_acls_are_bookmarkable_targets_of_event_history_and_config() {
+    let mut cloudfront = Box::new(app());
+    press(&mut cloudfront, KeyCode::Down);
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, id, name, arn, region, history) in [
+        (
+            &cloudfront,
+            "s1",
+            "site-acl",
+            SITE,
+            "us-east-1",
+            "us-east-1",
+        ),
+        (&page, "a1", "api-acl", API, "us-east-2", "us-east-2"),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.arn.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::WebAcl, id, name, arn, region),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (label, names, found) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [id, arn]);
+        assert_eq!(found, history, "CloudFront ones are recorded in us-east-1");
+        assert!(label.starts_with("Web ACL "), "{label}");
+        assert!(
+            crate::config_timeline::available(app),
+            "Config records them"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_web_acl_arn_opens_its_page_in_its_region_once_the_list_is_in() {
+    for (arn, region, id) in [(API, "us-east-2", "a1"), (SITE, "us-east-1", "s1")] {
+        let target = Resource::from_arn(arn).unwrap();
+        assert_eq!(
+            (target.kind, target.id.as_str()),
+            (ResourceKind::WebAcl, id)
+        );
+        let mut app = Box::new(App::new_without_client(
+            "beta".into(),
+            Some("eu-west-1".into()),
+        ));
+        app.aws.config.account_id = "123456789012".into();
+        let enter = crate::finder::navigation::open_resource(&mut app, target)
+            .await
+            .unwrap();
+        assert!(!enter, "the page opens on its own once the list is in");
+        assert_eq!(app.current_service, Service::WafWebAcls);
+        assert_eq!(app.aws.config.region, region, "the Region of its ARN");
+        assert_eq!(app.waf_state.pending.as_deref(), Some(id));
+        let scope = scope(&app);
+        let state = &mut app.waf_state;
+        let what = "WAF web ACLs read";
+        let rows = vec![
+            acl("api-acl", "a1", API, REGIONAL),
+            acl("site-acl", "s1", SITE, CLOUDFRONT),
+        ];
+        state.drive(&scope, what, async { Ok(rows) }).await;
+        tokio::task::yield_now().await;
+        state.drive(&scope, what, std::future::pending()).await;
+        crate::vpc::page::open_pending::<Tables>(&mut app);
+        let view = app.waf_state.view.as_ref().expect("its page");
+        assert_eq!(view.source.id, id, "by its ID");
+        assert_eq!(app.waf_state.list.rows.items.len(), 1, "only its row");
+    }
+}
+
+#[test]
+fn a_web_acl_found_by_its_arn_copies_get_web_acl_in_its_scope() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    for (arn, scope, region) in [
+        (API, "REGIONAL", "us-east-2"),
+        (SITE, "CLOUDFRONT", "us-east-1"),
+    ] {
+        let resource = Resource::from_arn(arn).unwrap();
+        app.resource_finder.rows = vec![resource.clone()];
+        let line = crate::cli_command::invocation(&app).unwrap().display;
+        assert!(line.starts_with("aws wafv2 get-web-acl "), "{line}");
+        for input in [
+            format!(r#""Id":"{}""#, resource.id),
+            format!(r#""Name":"{}""#, resource.name),
+            format!(r#""Scope":"{scope}""#),
+        ] {
+            assert!(line.contains(&input), "{input}: {line}");
+        }
+        assert!(line.contains(&format!("--region='{region}'")), "{line}");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_web_acl_protects_and_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for mut app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, "a1", "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
 }

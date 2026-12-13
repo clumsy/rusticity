@@ -154,7 +154,7 @@ async fn a_distribution_names_what_it_uses_each_once() {
         found,
         [
             (ResourceKind::Certificate, "c1"),
-            (ResourceKind::Reference, "global/webacl/web/1"),
+            (ResourceKind::WebAcl, "1"),
             (ResourceKind::Bucket, "site"),
             (ResourceKind::Bucket, "old.bucket"),
             (ResourceKind::Bucket, "web"),

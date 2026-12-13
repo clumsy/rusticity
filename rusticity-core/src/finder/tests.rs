@@ -388,6 +388,48 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_web_acl_arns_open_by_id_with_their_name() {
+    for (arn, region, resource_type) in [
+        (
+            "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/a1b2",
+            "us-east-2",
+            "wafv2:regional/webacl",
+        ),
+        (
+            "arn:aws:wafv2:us-east-1:123456789012:global/webacl/site-acl/s1",
+            "us-east-1",
+            "wafv2:global/webacl",
+        ),
+    ] {
+        let acl = Resource::from_arn(arn).unwrap();
+        assert_eq!(acl.kind, ResourceKind::WebAcl, "{arn}");
+        let id = arn.rsplit('/').next().unwrap();
+        let name = arn.split('/').nth(2).unwrap();
+        let found = (
+            acl.id.as_str(),
+            acl.name.as_str(),
+            acl.arn.as_str(),
+            acl.region.as_str(),
+        );
+        assert_eq!(found, (id, name, arn, region));
+        let indexed = Resource::from_index(resource_type, arn, region);
+        assert_eq!(
+            indexed.unwrap(),
+            acl,
+            "a Resource Explorer row opens the same"
+        );
+    }
+    let ip_set = "arn:aws:wafv2:us-east-2:123456789012:regional/ipset/office/i1";
+    assert_eq!(
+        Resource::from_arn(ip_set).unwrap().kind,
+        ResourceKind::Reference
+    );
+    let no_id = "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl";
+    assert_eq!(Resource::from_arn(no_id), None, "no ID, no web ACL");
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::WebAcl));
+}
+
+#[test]
 fn finder_firehose_stream_arns_open_by_name() {
     let arn = "arn:aws:firehose:us-east-2:123456789012:deliverystream/orders-to-s3";
     let stream = Resource::from_arn(arn).unwrap();

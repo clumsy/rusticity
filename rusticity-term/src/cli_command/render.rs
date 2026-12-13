@@ -1,5 +1,6 @@
 //! Pure command formatting. No process execution, AWS calls, or credential reads.
 use rusticity_core::finder::{Resource, ResourceKind};
+use rusticity_core::waf::scope_of;
 use serde_json::{json, Value};
 
 #[derive(Debug)]
@@ -402,9 +403,11 @@ fn resource_command(
             );
         }
     }
+    let cloudfront_acl =
+        resource.kind == WebAcl && scope_of(&resource.arn) == rusticity_core::waf::CLOUDFRONT;
     let region = if global {
         None
-    } else if resource.kind == PublicRepository {
+    } else if resource.kind == PublicRepository || cloudfront_acl {
         Some("us-east-1".into())
     } else if resource.kind == Bucket {
         Some(regional(
@@ -462,6 +465,10 @@ fn resource_command(
         DeliveryStream => (
             "firehose describe-delivery-stream",
             json!({"DeliveryStreamName":id}),
+        ),
+        WebAcl => (
+            "wafv2 get-web-acl",
+            json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),
         ),
         BuildProject => ("codebuild batch-get-projects", json!({"names":[id]})),
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),

@@ -130,6 +130,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::DeliveryStream => {
                             delivery_stream_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::WebAcl => web_acl_inner(config, source, tx.clone()).await,
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -196,10 +197,14 @@ async fn guard_source(
             .await;
         return false;
     }
-    if (!source.arn.is_empty() && !region_matches(config, &source.arn, service))
-        || (!source.region.is_empty()
-            && source.region != "global"
-            && source.region != config.region)
+    // A CloudFront web ACL is read in us-east-1 from any Region.
+    let anywhere =
+        service == "wafv2" && crate::waf::scope_of(&source.arn) == crate::waf::CLOUDFRONT;
+    if !anywhere
+        && ((!source.arn.is_empty() && !region_matches(config, &source.arn, service))
+            || (!source.region.is_empty()
+                && source.region != "global"
+                && source.region != config.region))
     {
         let _ = tx
             .send(SearchUpdate::Warning(format!(
@@ -240,6 +245,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Volume
             | ResourceKind::BuildProject
             | ResourceKind::DeliveryStream
+            | ResourceKind::WebAcl
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1194,6 +1200,50 @@ async fn delivery_stream_inner(
         }
     }
     Ok(false)
+}
+
+// ── WAF ────────────────────────────────────────────────────────────────────────
+
+/// What a web ACL protects and uses: each resource it protects, the IP
+/// sets, rule groups and regex pattern sets its rules reference, and where
+/// it logs. A list that cannot be read warns and leaves the rest. Never a
+/// rule's match values or a sampled request.
+async fn web_acl_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let acl = crate::waf::WebAcl {
+        name: source.name.clone(),
+        id: source.id.clone(),
+        arn: source.arn.clone(),
+        description: String::new(),
+        scope: crate::waf::scope_of(&source.arn).into(),
+    };
+    let client = crate::waf::WafClient::new(config);
+    let (detail, logging) = tokio::join!(client.web_acl_details(&acl), client.logging(&acl));
+    let detail = detail?;
+    let mut partial = false;
+    let mut arns: Vec<String> = Vec::new();
+    for read in [detail.resources, logging] {
+        match read {
+            Ok(found) => arns.extend(found),
+            Err(warning) => {
+                partial = true;
+                let _ = tx.send(SearchUpdate::Warning(warning)).await;
+            }
+        }
+    }
+    arns.extend(detail.rules.into_iter().map(|r| r.reference));
+    let mut seen = std::collections::HashSet::new();
+    for arn in arns {
+        if !arn.is_empty() && seen.insert(arn.clone()) {
+            if let Some(r) = reference(&arn) {
+                push(&tx, r).await;
+            }
+        }
+    }
+    Ok(partial)
 }
 
 // ── Kinesis ────────────────────────────────────────────────────────────────────

@@ -78,6 +78,8 @@ pub enum ResourceKind {
     BuildProject,
     /// An Amazon Data Firehose stream, by name.
     DeliveryStream,
+    /// An AWS WAF web ACL, by ID; regional or for CloudFront.
+    WebAcl,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -112,7 +114,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 24] = [
+    pub const LINKED: [Self; 25] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -137,6 +139,7 @@ impl ResourceKind {
         Self::Volume,
         Self::BuildProject,
         Self::DeliveryStream,
+        Self::WebAcl,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -186,6 +189,7 @@ impl ResourceKind {
             Self::Volume => "ec2",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
+            Self::WebAcl => "wafv2",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -235,6 +239,7 @@ impl ResourceKind {
             Self::Volume => "Volume",
             Self::BuildProject => "Build project",
             Self::DeliveryStream => "Firehose stream",
+            Self::WebAcl => "Web ACL",
             Self::Reference => "Reference",
         }
     }
@@ -289,6 +294,7 @@ impl ResourceKind {
             Self::Volume => "ec2:volume",
             Self::BuildProject => "codebuild:project",
             Self::DeliveryStream => "firehose:deliverystream",
+            Self::WebAcl => "wafv2:regional/webacl,wafv2:global/webacl",
             Self::Reference => "",
         }
     }
@@ -389,6 +395,8 @@ impl Resource {
             ResourceKind::LoadBalancer => tail.split('/').nth(2)?,
             // `targetgroup/<name>/<id>`: the name is the second.
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
+            // `regional/webacl/<name>/<id>`: the name is the third.
+            ResourceKind::WebAcl => tail.split('/').nth(2)?,
             // `autoScalingGroup:<uuid>:autoScalingGroupName/<name>`.
             ResourceKind::AutoScalingGroup => tail.split_once("autoScalingGroupName/")?.1,
             _ => tail.split_once('/')?.1,
@@ -406,16 +414,15 @@ impl Resource {
         // the machine the index returned.
         // A load balancer's and a target group's too: the ELB API and their
         // pages go by the ARN.
-        let row_id = if matches!(
-            kind,
+        // A web ACL's is its ID, the last segment: a name repeats across
+        // scopes.
+        let row_id = match kind {
             ResourceKind::Secret
-                | ResourceKind::StateMachine
-                | ResourceKind::LoadBalancer
-                | ResourceKind::TargetGroup
-        ) {
-            arn
-        } else {
-            id
+            | ResourceKind::StateMachine
+            | ResourceKind::LoadBalancer
+            | ResourceKind::TargetGroup => arn,
+            ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
+            _ => id,
         };
         Some(Self {
             kind,

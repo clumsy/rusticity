@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // WAF calls take the web ACL ID.
+        (
+            resource(
+                WebAcl,
+                "a1",
+                "api-acl",
+                "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/a1",
+                "us-east-2",
+            ),
+            vec![
+                "a1",
+                "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/a1",
+            ],
+        ),
         // Firehose calls take the stream name.
         (
             resource(

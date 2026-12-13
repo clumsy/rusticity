@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::WafWebAcls
         | Service::OpenSearchDomains
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -127,6 +126,22 @@ pub fn selected(app: &App) -> Option<Resource> {
             |v| (&v.id, &v.name, &v.arn),
             region,
         ),
+        // The entered web ACL, else the selected row; a CloudFront one lives
+        // in us-east-1.
+        Service::WafWebAcls => {
+            let acl = page::selected::<crate::waf::Tables>(app)?;
+            let region = if acl.scope == rusticity_core::waf::CLOUDFRONT {
+                "us-east-1"
+            } else {
+                region
+            };
+            vpc_row(
+                ResourceKind::WebAcl,
+                Some(acl),
+                |a| (&a.id, &a.name, &a.arn),
+                region,
+            )
+        }
         // The entered stream, else the selected row.
         Service::FirehoseStreams => vpc_row(
             ResourceKind::DeliveryStream,

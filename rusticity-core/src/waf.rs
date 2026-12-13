@@ -3,7 +3,8 @@
 //! for CloudFront (CLOUDFRONT, in us-east-1); then GetWebACL for one, with
 //! the resources it protects (ListResourcesForWebACL for each regional
 //! resource type, or CloudFront ListDistributionsByWebACLId) and its tags
-//! (ListTagsForResource), each failing on its own. Nothing is ever
+//! (ListTagsForResource), each failing on its own; related resources also
+//! read where it logs (GetLoggingConfiguration). Nothing is ever
 //! associated, changed or unblocked.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
@@ -52,6 +53,8 @@ pub struct WafRule {
     /// What it matches: `AWS AWSManagedRulesCommonRuleSet`, `Rate-based`,
     /// `IP set`, ...
     pub kind: String,
+    /// The IP set, rule group or regex pattern set it references, by ARN.
+    pub reference: String,
 }
 
 /// The page of one web ACL.
@@ -74,6 +77,29 @@ pub struct WebAclDetail {
 
 fn text(value: Option<&str>) -> String {
     value.unwrap_or_default().to_string()
+}
+
+/// The scope of the web ACL `arn`: [`CLOUDFRONT`] for a `global/webacl`.
+pub fn scope_of(arn: &str) -> &'static str {
+    let tail = arn.splitn(6, ':').nth(5).unwrap_or_default();
+    if tail.starts_with("global/") {
+        CLOUDFRONT
+    } else {
+        REGIONAL
+    }
+}
+
+/// The set a rule references, by ARN.
+fn reference(statement: Option<&Statement>) -> String {
+    let Some(s) = statement else {
+        return String::new();
+    };
+    let arn = s
+        .ip_set_reference_statement()
+        .map(|r| r.arn())
+        .or_else(|| s.rule_group_reference_statement().map(|r| r.arn()))
+        .or_else(|| s.regex_pattern_set_reference_statement().map(|r| r.arn()));
+    text(arn)
 }
 
 /// What a rule matches, as the console's Type column names it.
@@ -235,6 +261,32 @@ impl WafClient {
         Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 
+    /// Where the web ACL `acl` logs, by ARN: none when it does not.
+    pub async fn logging(&self, acl: &WebAcl) -> std::result::Result<Vec<String>, String> {
+        let client = self.client(&acl.scope);
+        let call = async move {
+            let read = client
+                .get_logging_configuration()
+                .resource_arn(&acl.arn)
+                .send()
+                .await;
+            match read {
+                Err(e)
+                    if e.as_service_error()
+                        .is_some_and(|e| e.is_waf_nonexistent_item_exception()) =>
+                {
+                    Ok(None)
+                }
+                read => read.map(Some),
+            }
+        };
+        let out = section("WAF GetLoggingConfiguration", call).await?;
+        let logging = out.as_ref().and_then(|o| o.logging_configuration());
+        Ok(logging
+            .map(|l| l.log_destination_configs().to_vec())
+            .unwrap_or_default())
+    }
+
     /// The page of the web ACL `acl`: the web ACL, what it protects and its
     /// tags at once.
     pub async fn web_acl_details(&self, acl: &WebAcl) -> Result<WebAclDetail> {
@@ -265,6 +317,7 @@ impl WafClient {
                 name: r.name().to_string(),
                 action: action(r),
                 kind: kind(r.statement()),
+                reference: reference(r.statement()),
             })
             .collect();
         rules.sort_by_key(|r| r.priority);

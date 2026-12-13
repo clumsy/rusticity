@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::waf::{WafRule, WebAcl, CLOUDFRONT, REGIONAL};
+use crate::waf::{scope_of, WafRule, WebAcl, CLOUDFRONT, REGIONAL};
 use crate::WafClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -8,6 +8,7 @@ const API: &str = "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/
 const SITE: &str = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/site-acl/s1";
 const ALB: &str = "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1";
 const POOL: &str = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123";
+const IP_SET: &str = "arn:aws:wafv2:us-east-2:123456789012:regional/ipset/office/i1";
 
 fn acls(body: &str) -> String {
     if body.contains(r#""Scope":"CLOUDFRONT""#) {
@@ -34,7 +35,7 @@ fn web_acl() -> String {
  {{"Name":"common","Priority":0,"OverrideAction":{{"None":{{}}}},
   "Statement":{{"ManagedRuleGroupStatement":{{"VendorName":"AWS","Name":"AWSManagedRulesCommonRuleSet"}}}},
   "VisibilityConfig":{{"SampledRequestsEnabled":true,"CloudWatchMetricsEnabled":true,"MetricName":"common"}}}},
- {{"Name":"office","Priority":1,"Action":{{"Allow":{{}}}},"Statement":{{"IPSetReferenceStatement":{{"ARN":"arn:aws:wafv2:us-east-2:123456789012:regional/ipset/office/i1"}}}},
+ {{"Name":"office","Priority":1,"Action":{{"Allow":{{}}}},"Statement":{{"IPSetReferenceStatement":{{"ARN":"{IP_SET}"}}}},
   "VisibilityConfig":{{"SampledRequestsEnabled":false,"CloudWatchMetricsEnabled":true,"MetricName":"office"}}}}
 ]}},"LockToken":"t1"}}"#
     )
@@ -187,18 +188,21 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
                 name: "common".into(),
                 action: "Use rule actions".into(),
                 kind: "AWS AWSManagedRulesCommonRuleSet".into(),
+                reference: String::new(),
             },
             WafRule {
                 priority: 1,
                 name: "office".into(),
                 action: "Allow".into(),
                 kind: "IP set".into(),
+                reference: IP_SET.into(),
             },
             WafRule {
                 priority: 2,
                 name: "rate".into(),
                 action: "Block".into(),
                 kind: "Rate-based, 2000 requests".into(),
+                reference: String::new(),
             },
         ],
         "by priority"
@@ -264,5 +268,45 @@ async fn a_failed_section_keeps_the_page_and_a_denied_read_fails_it() {
     assert!(
         error.starts_with("WAF ListWebACLs") && error.contains("not authorized"),
         "{error}"
+    );
+}
+
+#[tokio::test]
+async fn logging_names_its_destinations_and_none_when_off() {
+    let group = "arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api";
+    let (waf, seen) = client(|operation, _| match operation {
+        "GetLoggingConfiguration" => (
+            200,
+            format!(
+                r#"{{"LoggingConfiguration":{{"ResourceArn":"{API}","LogDestinationConfigs":["arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api"]}}}}"#
+            ),
+        ),
+        other => denied(other),
+    });
+    let api = acl("api-acl", "a1", API, REGIONAL);
+    assert_eq!(waf.logging(&api).await, Ok(vec![group.to_string()]));
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen[0].contains(API), "{seen:?}");
+
+    let (waf, _) = client(|operation, _| match operation {
+        "GetLoggingConfiguration" => (
+            400,
+            r#"{"__type":"WAFNonexistentItemException","Message":"not found"}"#.into(),
+        ),
+        other => denied(other),
+    });
+    assert_eq!(waf.logging(&api).await, Ok(vec![]), "logging off");
+    let (waf, _) = client(|operation, _| denied(operation));
+    let error = waf.logging(&api).await.unwrap_err();
+    assert!(error.starts_with("WAF GetLoggingConfiguration"), "{error}");
+}
+
+#[test]
+fn a_global_arn_is_a_cloudfront_web_acl() {
+    assert_eq!(scope_of(SITE), CLOUDFRONT);
+    assert_eq!(scope_of(API), REGIONAL);
+    assert_eq!(
+        scope_of("arn:aws:wafv2:us-east-1:1:regional/webacl/global/x"),
+        REGIONAL
     );
 }

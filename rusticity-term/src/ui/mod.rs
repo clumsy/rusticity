@@ -21,6 +21,7 @@ pub(crate) mod loading;
 pub mod monitoring;
 pub mod number;
 mod pagination;
+pub mod palette;
 mod preferences;
 pub mod prefs;
 mod query_editor;

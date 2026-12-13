@@ -92,19 +92,21 @@ fn nodes(cache: &Cache) -> String {
 }
 
 /// Available green; changing yellow; failed red.
-fn style(text: &str) -> Style {
-    let color = match text {
-        "Available" => Some(Color::Green),
-        "Creating" | "Modifying" | "Snapshotting" | "Rebooting cluster nodes" => {
-            Some(Color::Yellow)
-        }
-        "Deleting" | "Create failed" | "Incompatible network" | "Restore failed" => {
-            Some(Color::Red)
-        }
-        _ => None,
-    };
-    color.map_or_else(Style::default, |c| Style::default().fg(c))
-}
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Available"],
+    busy: &[
+        "Creating",
+        "Modifying",
+        "Snapshotting",
+        "Rebooting cluster nodes",
+    ],
+    bad: &[
+        "Deleting",
+        "Create failed",
+        "Incompatible network",
+        "Restore failed",
+    ],
+};
 
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -276,7 +278,7 @@ impl page::Page for Tables {
     }
 
     fn list_style(text: &str) -> Style {
-        style(text)
+        STATES.style(text)
     }
 
     fn fields(

@@ -110,9 +110,9 @@ fn pipelines_show_the_console_columns_by_name() {
     );
     assert!(!text.contains("arn:aws:codepipeline"), "the ARN is hidden");
     assert_eq!(status("InProgress"), "In progress");
-    assert_eq!(style("Succeeded").fg, Some(Color::Green));
-    assert_eq!(style("In progress").fg, Some(Color::Yellow));
-    assert_eq!(style("Failed").fg, Some(Color::Red));
+    assert_eq!(STATES.style("Succeeded").fg, Some(Color::Green));
+    assert_eq!(STATES.style("In progress").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Failed").fg, Some(Color::Red));
 }
 
 #[test]

@@ -254,7 +254,7 @@ impl page::Page for Tables {
 
     /// Certificate statuses in their console colors.
     fn list_style(text: &str) -> Style {
-        columns::style(text)
+        columns::STATES.style(text)
     }
 
     fn fields(

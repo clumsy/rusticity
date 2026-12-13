@@ -227,10 +227,16 @@ fn columns_render_console_labels_and_never_invent_values() {
     assert_eq!(cell("Additional names", &truncated), "www.example.com, …");
     assert_eq!(cell("Not after", &c), "2027-01-02 03:04:05 (UTC)");
     use ratatui::style::Color;
-    assert_eq!(columns::style(&cell("Status", &c)).fg, Some(Color::Green));
-    assert_eq!(columns::style("Pending validation").fg, Some(Color::Yellow));
-    assert_eq!(columns::style("Expired").fg, Some(Color::Red));
-    assert_eq!(columns::style("alpha.example").fg, None);
+    assert_eq!(
+        columns::STATES.style(&cell("Status", &c)).fg,
+        Some(Color::Green)
+    );
+    assert_eq!(
+        columns::STATES.style("Pending validation").fg,
+        Some(Color::Yellow)
+    );
+    assert_eq!(columns::STATES.style("Expired").fg, Some(Color::Red));
+    assert_eq!(columns::STATES.style("alpha.example").fg, None);
     let hostile = Certificate {
         domain_name: "bad\x1b[31m.example".into(),
         ..Default::default()

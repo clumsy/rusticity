@@ -1,6 +1,5 @@
 //! The certificate list columns, in console order, and how each reads.
 use crate::{common::format_iso_timestamp, spec_table::Spec};
-use ratatui::prelude::*;
 use rusticity_core::Certificate;
 
 pub(crate) const COLUMNS: Spec<Certificate> = &[
@@ -88,14 +87,9 @@ fn additional_names(cert: &Certificate) -> String {
     names.join(", ")
 }
 
-/// The color of a status label, as `label` writes it; other cells keep
-/// the default.
-pub(crate) fn style(text: &str) -> Style {
-    let color = match text {
-        "Issued" => Color::Green,
-        "Pending validation" | "Inactive" => Color::Yellow,
-        "Expired" | "Revoked" | "Failed" | "Validation timed out" => Color::Red,
-        _ => return Style::default(),
-    };
-    Style::default().fg(color)
-}
+/// The colors of the status labels, as `sentence` writes them.
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Issued"],
+    busy: &["Pending validation", "Inactive"],
+    bad: &["Expired", "Revoked", "Failed", "Validation timed out"],
+};

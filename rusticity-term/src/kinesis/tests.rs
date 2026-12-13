@@ -119,9 +119,9 @@ fn streams_show_the_console_columns_by_name() {
             stream.name
         );
     }
-    assert_eq!(style("Active").fg, Some(Color::Green));
-    assert_eq!(style("Updating").fg, Some(Color::Yellow));
-    assert_eq!(style("Deleting").fg, Some(Color::Red));
+    assert_eq!(STATES.style("Active").fg, Some(Color::Green));
+    assert_eq!(STATES.style("Updating").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Deleting").fg, Some(Color::Red));
 }
 
 #[test]

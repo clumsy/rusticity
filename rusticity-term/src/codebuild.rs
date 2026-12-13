@@ -92,15 +92,11 @@ fn duration(seconds: i64) -> String {
 }
 
 /// Succeeded green; running yellow; failed red.
-fn style(text: &str) -> Style {
-    let color = match text {
-        "Succeeded" => Some(Color::Green),
-        "In progress" => Some(Color::Yellow),
-        "Failed" | "Fault" | "Timed out" => Some(Color::Red),
-        _ => None,
-    };
-    color.map_or_else(Style::default, |c| Style::default().fg(c))
-}
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Succeeded"],
+    busy: &["In progress"],
+    bad: &["Failed", "Fault", "Timed out"],
+};
 
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -264,7 +260,7 @@ impl page::Page for Tables {
     }
 
     fn list_style(text: &str) -> Style {
-        style(text)
+        STATES.style(text)
     }
 
     fn fields(

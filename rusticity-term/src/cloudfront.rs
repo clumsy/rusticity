@@ -175,13 +175,11 @@ fn protocol(raw: &str) -> String {
 }
 
 /// Enabled green; Disabled and Deploying yellow.
-fn style(text: &str) -> Style {
-    match text {
-        "Enabled" => Style::default().fg(Color::Green),
-        "Disabled" | "Deploying" => Style::default().fg(Color::Yellow),
-        _ => Style::default(),
-    }
-}
+const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Enabled"],
+    busy: &["Disabled", "Deploying"],
+    bad: &[],
+};
 
 /// Console tabs, in console order, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -361,7 +359,7 @@ impl page::Page for Tables {
     }
 
     fn list_style(text: &str) -> Style {
-        style(text)
+        STATES.style(text)
     }
 
     fn fields(

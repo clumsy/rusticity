@@ -10,7 +10,7 @@ use crate::{
     keymap::Action,
     spec_table::Spec,
 };
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use std::future::Future;
 
 pub mod load_balancers;
@@ -206,17 +206,29 @@ pub(crate) fn health_name(raw: &str) -> String {
 }
 
 /// Green for a good state, yellow for a passing one, red for a bad one.
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Active", "Healthy", "On", "Enabled"],
+    busy: &[
+        "Provisioning",
+        "Active impaired",
+        "Initial",
+        "Draining",
+        "Unused",
+        "Off",
+        "Disabled",
+    ],
+    bad: &[
+        "Failed",
+        "Unhealthy",
+        "Unhealthy (draining)",
+        "Unavailable",
+        "Blackhole",
+    ],
+};
+
+/// [`STATES`] as the function the tables take.
 pub(crate) fn style(text: &str) -> Style {
-    let color = match text {
-        "Active" | "Healthy" | "On" | "Enabled" => Some(Color::Green),
-        "Provisioning" | "Active impaired" | "Initial" | "Draining" | "Unused" | "Off"
-        | "Disabled" => Some(Color::Yellow),
-        "Failed" | "Unhealthy" | "Unhealthy (draining)" | "Unavailable" | "Blackhole" => {
-            Some(Color::Red)
-        }
-        _ => None,
-    };
-    color.map_or_else(Style::default, |c| Style::default().fg(c))
+    STATES.style(text)
 }
 
 #[derive(Clone, Copy)]

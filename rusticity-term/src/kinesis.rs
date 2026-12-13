@@ -91,15 +91,11 @@ fn retention(hours: i32) -> String {
 }
 
 /// Active green; changing yellow; deleting red.
-fn style(text: &str) -> Style {
-    let color = match text {
-        "Active" | "Open" => Some(Color::Green),
-        "Creating" | "Updating" => Some(Color::Yellow),
-        "Deleting" => Some(Color::Red),
-        _ => None,
-    };
-    color.map_or_else(Style::default, |c| Style::default().fg(c))
-}
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Active", "Open"],
+    busy: &["Creating", "Updating"],
+    bad: &["Deleting"],
+};
 
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -266,7 +262,7 @@ impl page::Page for Tables {
     }
 
     fn list_style(text: &str) -> Style {
-        style(text)
+        STATES.style(text)
     }
 
     fn fields(

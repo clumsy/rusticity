@@ -213,9 +213,9 @@ fn distributions_show_the_console_columns_by_id() {
     for column in ["Status", "IPv6", "Staging", "Last modified", "Price class"] {
         assert_eq!(cell(column, &unread), "-", "{column} not read");
     }
-    assert_eq!(style("Enabled").fg, Some(Color::Green));
-    assert_eq!(style("Deploying").fg, Some(Color::Yellow));
-    assert_eq!(style("Disabled").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Enabled").fg, Some(Color::Green));
+    assert_eq!(STATES.style("Deploying").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Disabled").fg, Some(Color::Yellow));
 }
 
 #[test]

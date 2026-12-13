@@ -164,9 +164,9 @@ fn caches_show_the_console_columns_by_name() {
     }
     assert_eq!(cell("Nodes", &Cache::default()), "-", "not read");
     assert_eq!(engine("redis"), "Redis OSS");
-    assert_eq!(style("Available").fg, Some(Color::Green));
-    assert_eq!(style("Modifying").fg, Some(Color::Yellow));
-    assert_eq!(style("Create failed").fg, Some(Color::Red));
+    assert_eq!(STATES.style("Available").fg, Some(Color::Green));
+    assert_eq!(STATES.style("Modifying").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Create failed").fg, Some(Color::Red));
 }
 
 #[test]

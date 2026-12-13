@@ -117,15 +117,11 @@ fn check(raw: &str) -> String {
 }
 
 /// Available and passed green; changing yellow; failed red.
-fn style(text: &str) -> Style {
-    let color = match text {
-        "Available" | "In-use" | "Passed" | "Ok" => Some(Color::Green),
-        "Creating" | "Deleting" | "Insufficient data" => Some(Color::Yellow),
-        "Error" | "Failed" | "Impaired" => Some(Color::Red),
-        _ => None,
-    };
-    color.map_or_else(Style::default, |c| Style::default().fg(c))
-}
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Available", "In-use", "Passed", "Ok"],
+    busy: &["Creating", "Deleting", "Insufficient data"],
+    bad: &["Error", "Failed", "Impaired"],
+};
 
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -302,7 +298,7 @@ impl page::Page for Tables {
     }
 
     fn list_style(text: &str) -> Style {
-        style(text)
+        STATES.style(text)
     }
 
     fn fields(

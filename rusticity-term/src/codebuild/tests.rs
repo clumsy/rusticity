@@ -110,9 +110,9 @@ fn projects_show_the_console_columns_by_name() {
     assert_eq!(duration(125), "2 minutes 5 seconds");
     assert_eq!(duration(45), "45 seconds");
     assert_eq!(duration(120), "2 minutes");
-    assert_eq!(style("Succeeded").fg, Some(Color::Green));
-    assert_eq!(style("In progress").fg, Some(Color::Yellow));
-    assert_eq!(style("Failed").fg, Some(Color::Red));
+    assert_eq!(STATES.style("Succeeded").fg, Some(Color::Green));
+    assert_eq!(STATES.style("In progress").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Failed").fg, Some(Color::Red));
 }
 
 #[test]

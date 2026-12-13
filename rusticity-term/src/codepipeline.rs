@@ -78,15 +78,11 @@ fn status(raw: &str) -> String {
 }
 
 /// Succeeded green; running yellow; failed red.
-fn style(text: &str) -> Style {
-    let color = match text {
-        "Succeeded" => Some(Color::Green),
-        "In progress" | "Stopping" => Some(Color::Yellow),
-        "Failed" | "Abandoned" => Some(Color::Red),
-        _ => None,
-    };
-    color.map_or_else(Style::default, |c| Style::default().fg(c))
-}
+pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
+    good: &["Succeeded"],
+    busy: &["In progress", "Stopping"],
+    bad: &["Failed", "Abandoned"],
+};
 
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -268,7 +264,7 @@ impl page::Page for Tables {
     }
 
     fn list_style(text: &str) -> Style {
-        style(text)
+        STATES.style(text)
     }
 
     fn fields(

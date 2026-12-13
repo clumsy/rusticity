@@ -141,9 +141,9 @@ fn volumes_show_the_console_columns_by_name() {
     ] {
         assert_eq!(cell(column, volume), expected, "{column} of {}", volume.id);
     }
-    assert_eq!(style("In-use").fg, Some(Color::Green));
-    assert_eq!(style("Creating").fg, Some(Color::Yellow));
-    assert_eq!(style("Error").fg, Some(Color::Red));
+    assert_eq!(STATES.style("In-use").fg, Some(Color::Green));
+    assert_eq!(STATES.style("Creating").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Error").fg, Some(Color::Red));
 }
 
 #[test]

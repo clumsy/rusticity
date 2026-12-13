@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 /// Bound on each call.
-const TIMEOUT: Duration = Duration::from_secs(30);
 /// The most configuration items one GetResourceConfigHistory call returns.
 const ITEMS_PER_CALL: i32 = 100;
 /// The most resource IDs one ListDiscoveredResources call takes.
@@ -474,23 +473,6 @@ impl Timeline {
     }
 }
 
-async fn bounded<T, E>(
-    what: &str,
-    read: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<T>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match tokio::time::timeout(TIMEOUT, read).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(anyhow!(
-            "{what}: {}",
-            aws_sdk_config::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(anyhow!("{what} timed out after {}s", TIMEOUT.as_secs())),
-    }
-}
-
 pub struct ConfigServiceClient {
     config: AwsConfig,
 }
@@ -508,7 +490,7 @@ impl ConfigServiceClient {
         let ids: Vec<String> = target.ids.iter().take(IDS_PER_CALL).cloned().collect();
         for resource_type in &target.types {
             if !ids.is_empty() {
-                let found = bounded(
+                let found = crate::call::bounded(
                     "AWS Config ListDiscoveredResources",
                     client
                         .list_discovered_resources()
@@ -531,7 +513,7 @@ impl ConfigServiceClient {
             let Some(name) = &target.name else {
                 continue;
             };
-            let found = bounded(
+            let found = crate::call::bounded(
                 "AWS Config ListDiscoveredResources",
                 client
                     .list_discovered_resources()
@@ -571,7 +553,7 @@ impl ConfigServiceClient {
         resource: &ConfigResource,
         token: Option<String>,
     ) -> Result<(Vec<ConfigItem>, Option<String>)> {
-        let output = bounded(
+        let output = crate::call::bounded(
             "AWS Config GetResourceConfigHistory",
             self.config
                 .configservice_client()

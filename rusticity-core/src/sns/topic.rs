@@ -4,10 +4,6 @@
 use super::SnsClient;
 use anyhow::Result;
 use std::collections::HashMap;
-use std::time::Duration;
-
-/// Bound on each of the two reads.
-const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What GetTopicAttributes returns that the page shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,24 +65,6 @@ fn pretty(document: &str) -> String {
         .unwrap_or_else(|| document.to_string())
 }
 
-/// A read bounded by [`TIMEOUT`], with the call and the SDK error spelled out.
-async fn bounded<T, E>(
-    what: &str,
-    read: impl std::future::Future<Output = std::result::Result<T, E>>,
-) -> std::result::Result<T, String>
-where
-    E: std::error::Error + 'static,
-{
-    match tokio::time::timeout(TIMEOUT, read).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(format!(
-            "{what}: {}",
-            aws_sdk_sns::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(format!("{what} timed out after {}s", TIMEOUT.as_secs())),
-    }
-}
-
 impl SnsClient {
     /// The attributes and tags of `topic_arn`, read at once. The ARN is
     /// checked against the active account and Region before any request.
@@ -94,11 +72,11 @@ impl SnsClient {
         self.validate_topic_target(topic_arn)?;
         let client = self.config.sns_client();
         let (attributes, tags) = tokio::join!(
-            bounded(
+            crate::call::section(
                 "SNS GetTopicAttributes",
                 client.get_topic_attributes().topic_arn(topic_arn).send(),
             ),
-            bounded(
+            crate::call::section(
                 "SNS ListTagsForResource",
                 client
                     .list_tags_for_resource()

@@ -6,10 +6,8 @@
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_route53::types::{ResourceRecordSet, TagResourceType};
-use std::time::Duration;
 
 /// Bound on each read.
-const TIMEOUT: Duration = Duration::from_secs(30);
 /// The most records one ListResourceRecordSets call returns.
 const RECORDS_PER_CALL: i32 = 300;
 
@@ -231,24 +229,6 @@ fn failed(error: anyhow::Error) -> String {
     format!("{error:#}")
 }
 
-/// A read bounded by [`TIMEOUT`], with the SDK error spelled out.
-async fn bounded<T, E>(
-    what: &str,
-    read: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<T>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match tokio::time::timeout(TIMEOUT, read).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(anyhow!(
-            "{what}: {}",
-            aws_sdk_route53::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(anyhow!("{what} timed out after {}s", TIMEOUT.as_secs())),
-    }
-}
-
 pub struct Route53Client {
     config: AwsConfig,
 }
@@ -270,7 +250,7 @@ impl Route53Client {
 
     /// Every hosted zone of the account, by name.
     pub async fn list_hosted_zones(&self) -> Result<Vec<HostedZone>> {
-        let zones: Vec<aws_sdk_route53::types::HostedZone> = bounded(
+        let zones: Vec<aws_sdk_route53::types::HostedZone> = crate::call::bounded(
             "Route 53 ListHostedZones",
             self.config
                 .route53_client()
@@ -294,7 +274,7 @@ impl Route53Client {
     /// tags at once, each on its own.
     pub async fn hosted_zone_details(&self, id: &str) -> Result<HostedZoneDetail> {
         let client = self.config.route53_client();
-        let got = bounded(
+        let got = crate::call::bounded(
             "Route 53 GetHostedZone",
             client.get_hosted_zone().id(id).send(),
         )
@@ -335,7 +315,7 @@ async fn records(client: &aws_sdk_route53::Client, zone: &str) -> Result<Vec<Rec
                 .start_record_type(kind)
                 .set_start_record_identifier(identifier);
         }
-        let page = bounded("Route 53 ListResourceRecordSets", call.send()).await?;
+        let page = crate::call::bounded("Route 53 ListResourceRecordSets", call.send()).await?;
         records.extend(page.resource_record_sets().iter().map(Record::from_sdk));
         if !page.is_truncated() {
             return Ok(records);
@@ -362,7 +342,7 @@ async fn records(client: &aws_sdk_route53::Client, zone: &str) -> Result<Vec<Rec
 
 /// The Hosted zone tags tab.
 async fn tags(client: &aws_sdk_route53::Client, zone: &str) -> Result<Vec<(String, String)>> {
-    let out = bounded(
+    let out = crate::call::bounded(
         "Route 53 ListTagsForResource",
         client
             .list_tags_for_resource()

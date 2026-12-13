@@ -5,9 +5,8 @@
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_cloudfront::types::DistributionSummary;
-use std::time::Duration;
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+use crate::call::TIMEOUT;
 /// The ListDistributions default page size.
 const PAGE_SIZE: i32 = 100;
 
@@ -294,24 +293,6 @@ impl DistributionDetail {
     }
 }
 
-/// A call bounded by [`TIMEOUT`], with the SDK error spelled out.
-async fn bounded<T, E>(
-    what: &str,
-    call: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<T>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match tokio::time::timeout(TIMEOUT, call).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(anyhow!(
-            "{what}: {}",
-            aws_sdk_cloudfront::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(anyhow!("{what} timed out after {}s", TIMEOUT.as_secs())),
-    }
-}
-
 pub struct CloudFrontClient {
     config: AwsConfig,
 }
@@ -326,11 +307,11 @@ impl CloudFrontClient {
     pub async fn distribution_details(&self, id: &str, arn: &str) -> Result<DistributionDetail> {
         let client = self.config.cloudfront_client();
         let (got, tags) = tokio::join!(
-            bounded(
+            crate::call::bounded(
                 "CloudFront GetDistribution",
                 client.get_distribution().id(id).send()
             ),
-            bounded(
+            crate::call::bounded(
                 "CloudFront ListTagsForResource",
                 client.list_tags_for_resource().resource(arn).send()
             ),

@@ -2,6 +2,7 @@ pub mod acm;
 pub mod alarms;
 pub mod apig;
 pub mod bedrock;
+pub mod call;
 pub mod cfn;
 pub mod cloudfront;
 pub mod cloudtrail;

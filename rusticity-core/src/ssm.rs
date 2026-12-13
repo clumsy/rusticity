@@ -7,12 +7,11 @@
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_ssm::types::{ParameterMetadata, ParameterStringFilter, ResourceTypeForTagging};
-use std::time::Duration;
 
 /// The most parameters one DescribeParameters call returns.
 const PAGE_SIZE: i32 = 50;
 /// Bound on each of the reads.
-const TIMEOUT: Duration = Duration::from_secs(30);
+use crate::call::TIMEOUT;
 
 /// One parameter, without its value. Enum values keep the API names
 /// (`SecureString`, `Intelligent-Tiering`); empty strings are fields the API
@@ -82,24 +81,6 @@ impl Default for SsmParameterDetail {
             parameter: SsmParameter::default(),
             tags: Ok(Vec::new()),
         }
-    }
-}
-
-/// A read bounded by [`TIMEOUT`], with the SDK error spelled out.
-async fn bounded<T, E>(
-    what: &str,
-    read: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<T>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match tokio::time::timeout(TIMEOUT, read).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(anyhow!(
-            "{what}: {}",
-            aws_sdk_ssm::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(anyhow!("{what} timed out after {}s", TIMEOUT.as_secs())),
     }
 }
 
@@ -175,7 +156,7 @@ impl SsmClient {
 
     /// The tags of parameter `name`, by key.
     async fn tags(&self, name: &str) -> Result<Vec<(String, String)>> {
-        let out = bounded(
+        let out = crate::call::bounded(
             "SSM ListTagsForResource",
             self.config
                 .ssm_client()

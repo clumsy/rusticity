@@ -135,24 +135,6 @@ pub struct AcmClient {
     config: AwsConfig,
 }
 
-/// A page read bounded by [`LIST_TIMEOUT`], with the SDK error spelled out.
-async fn bounded<T, E>(
-    what: &str,
-    read: impl std::future::Future<Output = std::result::Result<T, E>>,
-) -> Result<T>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match tokio::time::timeout(LIST_TIMEOUT, read).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(anyhow::anyhow!(
-            "{what}: {}",
-            aws_sdk_acm::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(anyhow::anyhow!("{what} timed out after {LIST_TIMEOUT:?}")),
-    }
-}
-
 /// The domains of a certificate with their validation, and each one's
 /// status in the latest managed renewal.
 fn domains(detail: &aws_sdk_acm::types::CertificateDetail) -> Vec<DomainValidation> {
@@ -201,7 +183,7 @@ impl AcmClient {
     pub async fn certificate_details(&self, arn: &str) -> Result<CertificateDetail> {
         let id = certificate_id(arn)?.to_string();
         let client = self.config.acm_client();
-        let described = bounded(
+        let described = crate::call::bounded(
             "ACM DescribeCertificate",
             client.describe_certificate().certificate_arn(arn).send(),
         )
@@ -231,7 +213,7 @@ impl AcmClient {
             imported_at: rfc3339(detail.imported_at()),
             revoked_at: rfc3339(detail.revoked_at()),
         };
-        let tags = bounded(
+        let tags = crate::call::bounded(
             "ACM ListTagsForCertificate",
             client
                 .list_tags_for_certificate()

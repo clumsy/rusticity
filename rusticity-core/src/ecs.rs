@@ -7,10 +7,8 @@ use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_ecs::types::{Cluster, ClusterField};
 use futures::{stream, StreamExt, TryStreamExt};
-use std::time::Duration;
 
 /// Bound on each of the reads.
-const TIMEOUT: Duration = Duration::from_secs(30);
 /// The most clusters one DescribeClusters call takes, and the most tasks or
 /// container instances one describe call takes.
 const BATCH: usize = 100;
@@ -291,24 +289,6 @@ pub struct EcsClient {
     config: AwsConfig,
 }
 
-/// A read bounded by [`TIMEOUT`], with the SDK error spelled out.
-async fn bounded<T, E>(
-    what: &str,
-    read: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<T>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match tokio::time::timeout(TIMEOUT, read).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(anyhow!(
-            "{what}: {}",
-            aws_sdk_ecs::error::DisplayErrorContext(error)
-        )),
-        Err(_) => Err(anyhow!("{what} timed out after {}s", TIMEOUT.as_secs())),
-    }
-}
-
 impl EcsClient {
     pub fn new(config: AwsConfig) -> Self {
         Self { config }
@@ -318,7 +298,7 @@ impl EcsClient {
     /// reads is left out.
     pub async fn list_clusters(&self) -> Result<Vec<EcsCluster>> {
         let client = self.config.ecs_client();
-        let arns: Vec<String> = bounded(
+        let arns: Vec<String> = crate::call::bounded(
             "ECS ListClusters",
             client
                 .list_clusters()
@@ -330,7 +310,7 @@ impl EcsClient {
         .await?;
         let mut clusters = Vec::with_capacity(arns.len());
         for batch in arns.chunks(BATCH) {
-            let described = bounded(
+            let described = crate::call::bounded(
                 "ECS DescribeClusters",
                 client
                     .describe_clusters()
@@ -357,7 +337,7 @@ impl EcsClient {
     /// providers and container instances at once, each on its own.
     pub async fn cluster_details(&self, cluster: &str) -> Result<EcsClusterDetail> {
         let client = self.config.ecs_client();
-        let described = bounded(
+        let described = crate::call::bounded(
             "ECS DescribeClusters",
             client
                 .describe_clusters()
@@ -445,7 +425,7 @@ fn skipped(failures: &[aws_sdk_ecs::types::Failure]) {
 
 /// The Services tab: every service, ten described per call.
 async fn services(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<EcsService>> {
-    let arns: Vec<String> = bounded(
+    let arns: Vec<String> = crate::call::bounded(
         "ECS ListServices",
         client
             .list_services()
@@ -458,7 +438,7 @@ async fn services(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<Ecs
     )
     .await?;
     described(arns, SERVICE_BATCH, |batch| async move {
-        let out = bounded(
+        let out = crate::call::bounded(
             "ECS DescribeServices",
             client
                 .describe_services()
@@ -476,7 +456,7 @@ async fn services(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<Ecs
 /// The Tasks tab: the tasks whose desired status is RUNNING, ListTasks with
 /// no status filter.
 async fn tasks(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<EcsTask>> {
-    let arns: Vec<String> = bounded(
+    let arns: Vec<String> = crate::call::bounded(
         "ECS ListTasks",
         client
             .list_tasks()
@@ -489,7 +469,7 @@ async fn tasks(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<EcsTas
     )
     .await?;
     described(arns, BATCH, |batch| async move {
-        let out = bounded(
+        let out = crate::call::bounded(
             "ECS DescribeTasks",
             client
                 .describe_tasks()
@@ -514,7 +494,7 @@ async fn capacity_providers(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let out = bounded(
+    let out = crate::call::bounded(
         "ECS DescribeCapacityProviders",
         client
             .describe_capacity_providers()
@@ -560,7 +540,7 @@ async fn container_instances(
     client: &aws_sdk_ecs::Client,
     cluster: &str,
 ) -> Result<Vec<ContainerInstance>> {
-    let arns: Vec<String> = bounded(
+    let arns: Vec<String> = crate::call::bounded(
         "ECS ListContainerInstances",
         client
             .list_container_instances()
@@ -573,7 +553,7 @@ async fn container_instances(
     )
     .await?;
     described(arns, BATCH, |batch| async move {
-        let out = bounded(
+        let out = crate::call::bounded(
             "ECS DescribeContainerInstances",
             client
                 .describe_container_instances()

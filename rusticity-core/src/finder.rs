@@ -70,6 +70,8 @@ pub enum ResourceKind {
     UserPool,
     /// A Kinesis data stream, by name.
     DataStream,
+    /// A CodePipeline pipeline, by name.
+    Pipeline,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -104,7 +106,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 20] = [
+    pub const LINKED: [Self; 21] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -125,6 +127,7 @@ impl ResourceKind {
         Self::Cache,
         Self::UserPool,
         Self::DataStream,
+        Self::Pipeline,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -170,6 +173,7 @@ impl ResourceKind {
             Self::Cache => "elasticache",
             Self::UserPool => "cognito-idp",
             Self::DataStream => "kinesis",
+            Self::Pipeline => "codepipeline",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -215,6 +219,7 @@ impl ResourceKind {
             Self::Cache => "Cache",
             Self::UserPool => "User pool",
             Self::DataStream => "Data stream",
+            Self::Pipeline => "Pipeline",
             Self::Reference => "Reference",
         }
     }
@@ -265,6 +270,7 @@ impl ResourceKind {
             Self::Cache => "elasticache:replicationgroup,elasticache:cluster",
             Self::UserPool => "cognito-idp:userpool",
             Self::DataStream => "kinesis:stream",
+            Self::Pipeline => "codepipeline:pipeline",
             Self::Reference => "",
         }
     }
@@ -337,7 +343,11 @@ impl Resource {
                 };
                 parameter.as_str()
             }
-            ResourceKind::Bucket | ResourceKind::Queue | ResourceKind::Topic => tail,
+            // The name alone, with no type before it.
+            ResourceKind::Bucket
+            | ResourceKind::Queue
+            | ResourceKind::Topic
+            | ResourceKind::Pipeline => tail,
             // `replicationgroup:<name>` or `cluster:<name>`.
             ResourceKind::Database
             | ResourceKind::Function
@@ -428,6 +438,11 @@ impl Resource {
             "sqs" => Some(ResourceKind::Queue),
             "sns" if !tail.contains('/') && !tail.contains(':') => Some(ResourceKind::Topic),
             "sns" => None,
+            // `arn:aws:codepipeline:{region}:{account}:{name}`: no type.
+            "codepipeline" if !tail.contains('/') && !tail.contains(':') => {
+                Some(ResourceKind::Pipeline)
+            }
+            "codepipeline" => None,
             _ => ResourceKind::resolvable().find(|kind| {
                 kind.resource_types().split(',').any(|resource_type| {
                     let Some((expected_service, resource_type)) = resource_type.split_once(':')

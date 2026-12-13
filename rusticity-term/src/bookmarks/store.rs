@@ -228,6 +228,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Cache => "elasticache",
         ResourceKind::UserPool => "cognito-idp",
         ResourceKind::DataStream => "kinesis",
+        ResourceKind::Pipeline => "codepipeline",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -278,6 +279,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::Cache => "elasticache_cache",
         ResourceKind::UserPool => "cognito_user_pool",
         ResourceKind::DataStream => "kinesis_data_stream",
+        ResourceKind::Pipeline => "codepipeline_pipeline",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -328,6 +330,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "elasticache_cache" => ResourceKind::Cache,
         "cognito_user_pool" => ResourceKind::UserPool,
         "kinesis_data_stream" => ResourceKind::DataStream,
+        "codepipeline_pipeline" => ResourceKind::Pipeline,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -920,6 +923,12 @@ mod tests {
                 "arn:aws:kinesis:us-east-2:123456789012:stream/orders",
                 "us-east-2",
             ),
+            ResourceKind::Pipeline => (
+                "web",
+                "web",
+                "arn:aws:codepipeline:us-east-2:123456789012:web",
+                "us-east-2",
+            ),
             // Global: no Region in the ARN.
             ResourceKind::Distribution => (
                 "E1WEB",
@@ -970,7 +979,7 @@ mod tests {
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 40);
+        assert_eq!(all.len(), 41);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

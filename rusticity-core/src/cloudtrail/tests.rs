@@ -344,6 +344,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // CodePipeline calls take the pipeline name.
+        (
+            resource(
+                Pipeline,
+                "web",
+                "web",
+                "arn:aws:codepipeline:us-east-2:123456789012:web",
+                "us-east-2",
+            ),
+            vec!["web", "arn:aws:codepipeline:us-east-2:123456789012:web"],
+        ),
         // Kinesis calls take the stream name.
         (
             resource(

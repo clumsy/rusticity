@@ -69,6 +69,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         AutoScalingGroup => &["AWS::AutoScaling::AutoScalingGroup"],
         UserPool => &["AWS::Cognito::UserPool"],
         DataStream => &["AWS::Kinesis::Stream"],
+        Pipeline => &["AWS::CodePipeline::Pipeline"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::CodePipelinePipelines
         | Service::Ec2Volumes
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -118,6 +117,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::TargetGroup,
             crate::elb::target_groups::selected(app),
             |t| (&t.arn, &t.name, &t.arn),
+            region,
+        ),
+        // The entered pipeline, else the selected row.
+        Service::CodePipelinePipelines => vpc_row(
+            ResourceKind::Pipeline,
+            page::selected::<crate::codepipeline::Tables>(app),
+            |p| (&p.name, &p.name, &p.arn),
             region,
         ),
         // The entered stream, else the selected row.

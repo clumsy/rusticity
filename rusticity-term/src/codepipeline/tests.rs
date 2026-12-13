@@ -1,7 +1,8 @@
 //! App-level tests for CodePipeline › Pipelines: registration, the console
 //! columns, filter, fresh-only refresh and failure, console and CLI; then
 //! the pipeline page: Details from the fresh read only, the Stages,
-//! Executions and Tags tabs, a failed section or page read. No test makes
+//! Executions and Tags tabs, a failed section or page read, bookmarks,
+//! Event history, Config, related resources and an ARN open. No test makes
 //! an AWS request.
 use super::*;
 use crate::app::{App, Service};
@@ -9,6 +10,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB: &str = "arn:aws:codepipeline:us-east-2:123456789012:web";
 
@@ -325,5 +327,96 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_pipeline() {
         let start = format!("aws codepipeline {operation} ");
         assert!(text.starts_with(&start) && text.contains(&input), "{text}");
         press(&mut app, KeyCode::Tab);
+    }
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn pipelines_are_bookmarkable_targets_of_event_history_and_config() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    let api = "arn:aws:codepipeline:us-east-2:123456789012:api";
+    for (app, name, arn) in [(&list, "api", api), (&page, "web", WEB)] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.arn.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::Pipeline, name, arn, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [name, arn]);
+        assert_eq!(region, "us-east-2");
+        assert!(
+            crate::config_timeline::available(app),
+            "Config records them"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_pipeline_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(WEB).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Pipeline, "web")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::CodePipelinePipelines);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.codepipeline_state.pending.as_deref(), Some("web"));
+    let scope = scope(&app);
+    let state = &mut app.codepipeline_state;
+    let what = "CodePipeline pipelines read";
+    let pipelines = vec![
+        pipeline("api", "V1", "SUPERSEDED"),
+        pipeline("web", "V2", "QUEUED"),
+    ];
+    state.drive(&scope, what, async { Ok(pipelines) }).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.codepipeline_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "web");
+    assert_eq!(
+        app.codepipeline_state.list.rows.items.len(),
+        1,
+        "only its row"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_pipeline_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, name) in [(list, "api"), (page, "web")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, name, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }

@@ -388,6 +388,32 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_pipeline_arns_open_by_name() {
+    let arn = "arn:aws:codepipeline:us-east-2:123456789012:web";
+    let pipeline = Resource::from_arn(arn).unwrap();
+    assert_eq!(pipeline.kind, ResourceKind::Pipeline);
+    let found = (
+        pipeline.id.as_str(),
+        pipeline.arn.as_str(),
+        pipeline.region.as_str(),
+    );
+    assert_eq!(found, ("web", arn, "us-east-2"));
+    let indexed = Resource::from_index("codepipeline:pipeline", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        pipeline,
+        "a Resource Explorer row opens the same"
+    );
+    // A webhook has no view.
+    let webhook = "arn:aws:codepipeline:us-east-2:123456789012:webhook:github-web";
+    assert_eq!(
+        Resource::from_arn(webhook).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Pipeline));
+}
+
+#[test]
 fn finder_data_stream_arns_open_by_name_and_a_consumer_opens_its_stream() {
     let arn = "arn:aws:kinesis:us-east-2:123456789012:stream/orders";
     let stream = Resource::from_arn(arn).unwrap();

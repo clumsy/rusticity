@@ -122,6 +122,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::DataStream => {
                             data_stream_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::Pipeline => pipeline_inner(config, source, tx.clone()).await,
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -228,6 +229,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Cache
             | ResourceKind::UserPool
             | ResourceKind::DataStream
+            | ResourceKind::Pipeline
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -929,6 +931,104 @@ async fn auto_scaling_group_inner(
     }
     if let Some(r) = reference(&group.service_linked_role) {
         push(&tx, r).await;
+    }
+    Ok(false)
+}
+
+// ── CodePipeline ───────────────────────────────────────────────────────────────
+
+/// What a pipeline uses: its service role, artifact bucket and key, and
+/// what its actions name: each action's role, CodeBuild project, source
+/// connection, S3 bucket, ECR repository, Lambda function, CloudFormation
+/// stack and ECS cluster. Only the configuration keys that name one are
+/// read; no other configuration value leaves the read.
+async fn pipeline_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let call = config
+        .codepipeline_client()
+        .get_pipeline()
+        .name(&source.id)
+        .send();
+    let out = crate::call::bounded("CodePipeline GetPipeline", call).await?;
+    let Some(pipeline) = out.pipeline().filter(|p| !p.name().is_empty()) else {
+        anyhow::bail!(
+            "CodePipeline pipeline not found or not accessible: {}",
+            source.id
+        );
+    };
+    let region = config.region.clone();
+    let bucket = |name: &str| format!("arn:{}:s3:::{name}", crate::arn::partition(&config));
+    let regional = |service: &str, resource: &str| arn_str(&config, service, &region, resource);
+    let mut found: Vec<Resource> = Vec::new();
+    let mut add = |resource: Option<Resource>| {
+        if let Some(r) = resource {
+            if !found
+                .iter()
+                .any(|seen| seen.kind == r.kind && seen.id == r.id)
+            {
+                found.push(r);
+            }
+        }
+    };
+    add(reference(pipeline.role_arn()));
+    let store = pipeline.artifact_store();
+    if let Some(store) = store {
+        add(reference(&bucket(store.location())));
+    }
+    let key = store
+        .and_then(|s| s.encryption_key())
+        .map(|k| k.id().to_string());
+    for action in pipeline.stages().iter().flat_map(|s| s.actions()) {
+        add(action.role_arn().and_then(reference));
+        let provider = action
+            .action_type_id()
+            .map(|t| t.provider())
+            .unwrap_or_default();
+        let setting = |key: &str| {
+            action
+                .configuration()
+                .and_then(|c| c.get(key))
+                .map(String::as_str)
+                .filter(|v| !v.is_empty())
+        };
+        match provider {
+            "CodeBuild" => {
+                let project = setting("ProjectName").map(|p| format!("project/{p}"));
+                add(project.and_then(|p| reference(&regional("codebuild", &p))));
+            }
+            "CodeStarSourceConnection" => add(setting("ConnectionArn").and_then(reference)),
+            "S3" => add(setting("BucketName").and_then(|b| reference(&bucket(b)))),
+            "ECR" => {
+                let repository = setting("RepositoryName").map(|r| format!("repository/{r}"));
+                add(repository.and_then(|r| reference(&regional("ecr", &r))));
+            }
+            "Lambda" => add(setting("FunctionName").and_then(|f| {
+                if f.starts_with("arn:") {
+                    reference(f)
+                } else {
+                    reference(&regional("lambda", &format!("function:{f}")))
+                }
+            })),
+            "CloudFormation" => {
+                add(setting("StackName").map(|s| Resource::new(ResourceKind::Stack, s, s, &region)))
+            }
+            "ECS" => {
+                let cluster = setting("ClusterName").map(|c| format!("cluster/{c}"));
+                add(cluster.and_then(|c| reference(&regional("ecs", &c))));
+            }
+            _ => {}
+        }
+    }
+    if let Some(key) = key {
+        if let Some(r) = kms_key(&config, &key).await? {
+            push(&tx, r).await;
+        }
+    }
+    for resource in found {
+        push(&tx, resource).await;
     }
     Ok(false)
 }

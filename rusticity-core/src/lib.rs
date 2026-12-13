@@ -42,6 +42,8 @@ pub mod sqs;
 pub mod ssm;
 pub mod stepfunctions;
 pub mod tags;
+#[cfg(test)]
+mod test_cbor;
 pub mod types;
 pub mod vpc;
 

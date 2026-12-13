@@ -428,6 +428,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
+        Service::AthenaWorkgroups => spec_dyn(crate::athena::table(app)),
         Service::OpenSearchDomains => spec_dyn(crate::opensearch::table(app)),
         Service::WafWebAcls => spec_dyn(crate::waf::table(app)),
         Service::FirehoseStreams => spec_dyn(crate::firehose::table(app)),
@@ -648,6 +649,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcEndpoints
         | Service::SsmParameters
         | Service::CloudFrontDistributions
+        | Service::AthenaWorkgroups
         | Service::OpenSearchDomains
         | Service::WafWebAcls
         | Service::FirehoseStreams
@@ -677,6 +679,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+                Service::AthenaWorkgroups => Some(crate::athena::table_mut(app)),
                 Service::OpenSearchDomains => Some(crate::opensearch::table_mut(app)),
                 Service::WafWebAcls => Some(crate::waf::table_mut(app)),
                 Service::FirehoseStreams => Some(crate::firehose::table_mut(app)),

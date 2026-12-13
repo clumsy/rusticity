@@ -111,13 +111,13 @@ async fn entered(result: Result<FoundationModelDetail, String>) -> App {
 }
 
 #[test]
-fn the_list_follows_api_gateway_in_the_picker() {
+fn the_list_follows_athena_in_the_picker() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
     assert_eq!(
         at("Bedrock › Foundation models"),
-        at("API Gateway › APIs") + 1
+        at("Athena › Workgroups") + 1
     );
     assert_eq!(
         Service::BedrockFoundationModels.name(),

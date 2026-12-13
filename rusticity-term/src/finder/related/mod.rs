@@ -46,6 +46,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OpenSearchDomains
+        | Service::AthenaWorkgroups
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──

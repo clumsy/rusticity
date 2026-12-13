@@ -266,6 +266,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-athena"
+version = "1.137.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bcadc0cbe6fc6abd2071ac4590d3677fb997863c25b91a30f59b0fc9d41fafff"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-autoscaling"
 version = "1.148.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3949,6 +3972,7 @@ dependencies = [
  "aws-sdk-acm",
  "aws-sdk-apigateway",
  "aws-sdk-apigatewayv2",
+ "aws-sdk-athena",
  "aws-sdk-autoscaling",
  "aws-sdk-bedrock",
  "aws-sdk-cloudformation",

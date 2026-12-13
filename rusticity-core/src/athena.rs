@@ -1,0 +1,246 @@
+//! Read-only Amazon Athena workgroups, as the console Workgroups list and
+//! workgroup page show them: ListWorkGroups, every page; then GetWorkGroup
+//! for one, with its recent queries (ListQueryExecutions, then
+//! BatchGetQueryExecution) and its tags (ListTagsForResource), each failing
+//! on its own. No query text or result is ever read, and nothing runs.
+use crate::call::{bounded, section};
+use crate::config::AwsConfig;
+use crate::pagination::every_page;
+use crate::text::text;
+use anyhow::{anyhow, Result};
+use aws_sdk_athena::types::{EngineVersion, QueryExecution};
+
+/// The most workgroups one ListWorkGroups call returns.
+const PAGE_SIZE: i32 = 50;
+/// The pages read before a list stops.
+const PAGES: usize = 100;
+/// The recent queries a workgroup page shows: one ListQueryExecutions page,
+/// one BatchGetQueryExecution call.
+const RECENT: i32 = 50;
+
+/// One workgroup, as the list shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Workgroup {
+    pub name: String,
+    /// Built from the Region, account and name: the API names none.
+    pub arn: String,
+    /// `ENABLED` or `DISABLED`.
+    pub state: String,
+    pub description: String,
+    /// `Athena engine version 3`; the one in effect, else the one chosen.
+    pub engine_version: String,
+    /// `2024-01-02 03:04:05 (UTC)`.
+    pub created: String,
+}
+
+/// One recent query of a workgroup, without its text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QueryRun {
+    pub id: String,
+    /// `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED` or `CANCELLED`.
+    pub state: String,
+    /// `DDL`, `DML` or `UTILITY`.
+    pub statement_type: String,
+    pub database: String,
+    pub submitted: String,
+    pub run_time_ms: Option<i64>,
+    pub data_scanned: Option<i64>,
+}
+
+/// The page of one workgroup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkgroupDetail {
+    pub workgroup: Workgroup,
+    /// The S3 location results go to.
+    pub output_location: String,
+    /// `SSE_S3`, `SSE_KMS` or `CSE_KMS`; empty when off.
+    pub encryption: String,
+    pub kms_key: String,
+    /// Its settings override each client's.
+    pub enforce: Option<bool>,
+    pub metrics: Option<bool>,
+    pub requester_pays: Option<bool>,
+    /// Bytes a query may scan before it is cancelled.
+    pub scan_limit: Option<i64>,
+    /// The IAM role Spark calculations run with.
+    pub execution_role: String,
+    /// Latest first; the error alone when a read failed.
+    pub queries: std::result::Result<Vec<QueryRun>, String>,
+    /// Sorted by key; the error alone when the read failed.
+    pub tags: std::result::Result<Vec<(String, String)>, String>,
+}
+
+fn engine(version: Option<&EngineVersion>) -> String {
+    text(version.and_then(|v| {
+        v.effective_engine_version()
+            .filter(|e| !e.is_empty())
+            .or(v.selected_engine_version())
+    }))
+}
+
+impl QueryRun {
+    fn from_sdk(q: &QueryExecution) -> Self {
+        let status = q.status();
+        let statistics = q.statistics();
+        Self {
+            id: text(q.query_execution_id()),
+            state: text(status.and_then(|s| s.state()).map(|s| s.as_str())),
+            statement_type: text(q.statement_type().map(|s| s.as_str())),
+            database: text(q.query_execution_context().and_then(|c| c.database())),
+            submitted: crate::ec2::utc(status.and_then(|s| s.submission_date_time())),
+            run_time_ms: statistics.and_then(|s| s.total_execution_time_in_millis()),
+            data_scanned: statistics.and_then(|s| s.data_scanned_in_bytes()),
+        }
+    }
+}
+
+pub struct AthenaClient {
+    config: AwsConfig,
+}
+
+impl AthenaClient {
+    pub fn new(config: AwsConfig) -> Self {
+        Self { config }
+    }
+
+    fn arn(&self, name: &str) -> String {
+        crate::arn::regional(&self.config, "athena", &format!("workgroup/{name}"))
+    }
+
+    /// Every workgroup of the Region, by name.
+    pub async fn list_workgroups(&self) -> Result<Vec<Workgroup>> {
+        let client = self.config.athena_client();
+        let what = "Athena ListWorkGroups";
+        let mut workgroups: Vec<Workgroup> = every_page(what, PAGES, anyhow::Error::msg, |token| {
+            let call = client
+                .list_work_groups()
+                .max_results(PAGE_SIZE)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = bounded(what, call).await?;
+                let rows = page
+                    .work_groups()
+                    .iter()
+                    .map(|w| {
+                        let name = text(w.name());
+                        Workgroup {
+                            arn: self.arn(&name),
+                            name,
+                            state: text(w.state().map(|s| s.as_str())),
+                            description: text(w.description()),
+                            engine_version: engine(w.engine_version()),
+                            created: crate::ec2::utc(w.creation_time()),
+                        }
+                    })
+                    .collect();
+                Ok((rows, page.next_token().map(str::to_string)))
+            }
+        })
+        .await?;
+        workgroups.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(workgroups)
+    }
+
+    /// Its latest queries, latest first.
+    async fn queries(&self, name: &str) -> std::result::Result<Vec<QueryRun>, String> {
+        let client = self.config.athena_client();
+        let call = client
+            .list_query_executions()
+            .work_group(name)
+            .max_results(RECENT)
+            .send();
+        let ids = section("Athena ListQueryExecutions", call).await?;
+        let ids = ids.query_execution_ids().to_vec();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let call = client
+            .batch_get_query_execution()
+            .set_query_execution_ids(Some(ids))
+            .send();
+        let out = section("Athena BatchGetQueryExecution", call).await?;
+        let mut runs: Vec<QueryRun> = out
+            .query_executions()
+            .iter()
+            .map(QueryRun::from_sdk)
+            .collect();
+        // `2024-01-02 03:04:05 (UTC)` sorts as its time.
+        runs.sort_by(|a, b| b.submitted.cmp(&a.submitted));
+        Ok(runs)
+    }
+
+    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        if arn.is_empty() {
+            return Err("Athena ListTagsForResource: the account is unknown".into());
+        }
+        let client = self.config.athena_client();
+        let what = "Athena ListTagsForResource";
+        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |token| {
+            let call = client
+                .list_tags_for_resource()
+                .resource_arn(arn)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                let tags = page
+                    .tags()
+                    .iter()
+                    .map(|t| (text(t.key()), text(t.value())))
+                    .collect();
+                Ok((tags, page.next_token().map(str::to_string)))
+            }
+        })
+        .await?;
+        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+    }
+
+    /// The page of the workgroup `name`: the workgroup, its recent queries
+    /// and its tags at once.
+    pub async fn workgroup_details(&self, name: &str) -> Result<WorkgroupDetail> {
+        let arn = self.arn(name);
+        let call = self
+            .config
+            .athena_client()
+            .get_work_group()
+            .work_group(name)
+            .send();
+        let (out, queries, tags) = tokio::join!(
+            bounded("Athena GetWorkGroup", call),
+            self.queries(name),
+            self.tags(&arn)
+        );
+        let out = out?;
+        let w = out
+            .work_group()
+            .filter(|w| !w.name().is_empty())
+            .ok_or_else(|| anyhow!("Athena workgroup not found or not accessible: {name}"))?;
+        let configuration = w.configuration();
+        let results = configuration.and_then(|c| c.result_configuration());
+        let encryption = results.and_then(|r| r.encryption_configuration());
+        Ok(WorkgroupDetail {
+            workgroup: Workgroup {
+                name: w.name().to_string(),
+                arn,
+                state: text(w.state().map(|s| s.as_str())),
+                description: text(w.description()),
+                engine_version: engine(configuration.and_then(|c| c.engine_version())),
+                created: crate::ec2::utc(w.creation_time()),
+            },
+            output_location: text(results.and_then(|r| r.output_location())),
+            encryption: text(encryption.map(|e| e.encryption_option().as_str())),
+            kms_key: text(encryption.and_then(|e| e.kms_key())),
+            enforce: configuration.and_then(|c| c.enforce_work_group_configuration()),
+            metrics: configuration.and_then(|c| c.publish_cloud_watch_metrics_enabled()),
+            requester_pays: configuration.and_then(|c| c.requester_pays_enabled()),
+            scan_limit: configuration.and_then(|c| c.bytes_scanned_cutoff_per_query()),
+            execution_role: text(configuration.and_then(|c| c.execution_role())),
+            queries,
+            tags,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

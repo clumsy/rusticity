@@ -88,6 +88,7 @@ enum Snapshot {
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
     CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
+    AthenaWorkgroups(Box<crate::athena::State>, ViewMode),
     OpenSearchDomains(Box<crate::opensearch::State>, ViewMode),
     WafWebAcls(Box<crate::waf::State>, ViewMode),
     FirehoseStreams(Box<crate::firehose::State>, ViewMode),
@@ -150,6 +151,7 @@ impl Snapshot {
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
             Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
+            Snapshot::AthenaWorkgroups(..) => Service::AthenaWorkgroups,
             Snapshot::OpenSearchDomains(..) => Service::OpenSearchDomains,
             Snapshot::WafWebAcls(..) => Service::WafWebAcls,
             Snapshot::FirehoseStreams(..) => Service::FirehoseStreams,
@@ -269,6 +271,9 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
             Box::new(std::mem::take(&mut app.cloudfront_state)),
             view_mode,
         ),
+        Service::AthenaWorkgroups => {
+            Snapshot::AthenaWorkgroups(Box::new(std::mem::take(&mut app.athena_state)), view_mode)
+        }
         Service::OpenSearchDomains => Snapshot::OpenSearchDomains(
             Box::new(std::mem::take(&mut app.opensearch_state)),
             view_mode,
@@ -472,6 +477,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::CloudFrontDistributions(s, vm) => {
             app.cloudfront_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::AthenaWorkgroups(s, vm) => {
+            app.athena_state = *s;
             app.view_mode = vm;
         }
         Snapshot::OpenSearchDomains(s, vm) => {
@@ -856,6 +865,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::SsmParameters => crate::ssm::request(app),
         Service::CloudFrontDistributions => crate::cloudfront::request(app),
+        Service::AthenaWorkgroups => crate::athena::request(app),
         Service::OpenSearchDomains => crate::opensearch::request(app),
         Service::WafWebAcls => crate::waf::request(app),
         Service::FirehoseStreams => crate::firehose::request(app),
@@ -992,6 +1002,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcEndpoints
             | Service::SsmParameters
             | Service::CloudFrontDistributions
+            | Service::AthenaWorkgroups
             | Service::OpenSearchDomains
             | Service::WafWebAcls
             | Service::FirehoseStreams
@@ -1078,6 +1089,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
         Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
+        Service::AthenaWorkgroups => app.athena_state.load_status(),
         Service::OpenSearchDomains => app.opensearch_state.load_status(),
         Service::WafWebAcls => app.waf_state.load_status(),
         Service::FirehoseStreams => app.firehose_state.load_status(),
@@ -1142,6 +1154,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
         Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
+        Snapshot::AthenaWorkgroups(s, _) => s.load_status(),
         Snapshot::OpenSearchDomains(s, _) => s.load_status(),
         Snapshot::WafWebAcls(s, _) => s.load_status(),
         Snapshot::FirehoseStreams(s, _) => s.load_status(),
@@ -1410,6 +1423,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
         Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
+        Service::AthenaWorkgroups => crate::athena::poll(app).await,
         Service::OpenSearchDomains => crate::opensearch::poll(app).await,
         Service::WafWebAcls => crate::waf::poll(app).await,
         Service::FirehoseStreams => crate::firehose::poll(app).await,

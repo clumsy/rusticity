@@ -155,6 +155,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::codebuild::Tables>(&mut app),
         poll_size::<crate::firehose::Tables>(&mut app),
         poll_size::<crate::opensearch::Tables>(&mut app),
+        poll_size::<crate::athena::Tables>(&mut app),
         poll_size::<crate::waf::Tables>(&mut app),
     ];
     for size in sizes {

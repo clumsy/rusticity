@@ -99,6 +99,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
         Service::OpenSearchDomains => Ok(Some(opensearch_domains(app))),
+        Service::AthenaWorkgroups => Ok(Some(athena_workgroups(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -675,6 +676,27 @@ fn waf_web_acls(app: &App) -> Target {
         ),
     };
     view(operation, input, region, None)
+}
+
+// Workgroups table → list-work-groups. Entered workgroup: Recent queries →
+// its query IDs; Tags → its tags. Never a query's text, a result or a run.
+fn athena_workgroups(app: &App) -> Target {
+    use crate::athena::Tab;
+    let Some(workgroup) = app.athena_state.view.as_ref() else {
+        return view("athena list-work-groups", json!({}), None, None);
+    };
+    let source = &workgroup.source;
+    let (operation, input) = match workgroup.tab {
+        Tab::Queries => (
+            "athena list-query-executions",
+            json!({ "WorkGroup": source.name }),
+        ),
+        Tab::Tags => (
+            "athena list-tags-for-resource",
+            json!({ "ResourceARN": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Domains table → list-domain-names. Entered domain: Tags → its tags;

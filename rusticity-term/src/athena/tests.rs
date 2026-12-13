@@ -1,0 +1,310 @@
+//! App-level tests for Athena › Workgroups: registration, the console
+//! columns, filter, fresh-only refresh and failure, console and CLI; then
+//! the workgroup page: Details from the fresh read only, the Recent queries
+//! and Tags tabs, and a failed section or page read. No test makes an AWS
+//! request.
+use super::*;
+use crate::app::{App, Service};
+use crate::async_read::ReadStatus;
+use crate::keymap::{handle_key, Action, Mode};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{backend::TestBackend, Terminal};
+
+const PRIMARY: &str = "arn:aws:athena:us-east-2:123456789012:workgroup/primary";
+
+fn primary() -> Workgroup {
+    Workgroup {
+        name: "primary".into(),
+        arn: PRIMARY.into(),
+        state: "ENABLED".into(),
+        description: "Default".into(),
+        engine_version: "Athena engine version 3".into(),
+        created: "2026-12-01 10:00:00 (UTC)".into(),
+    }
+}
+
+fn analytics() -> Workgroup {
+    Workgroup {
+        name: "analytics".into(),
+        arn: "arn:aws:athena:us-east-2:123456789012:workgroup/analytics".into(),
+        state: "DISABLED".into(),
+        description: "BI dashboards".into(),
+        engine_version: "Athena engine version 2".into(),
+        created: "2026-12-02 10:00:00 (UTC)".into(),
+    }
+}
+
+fn app() -> App {
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    app.current_service = Service::AthenaWorkgroups;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    app.athena_state.list.rows.items = vec![primary(), analytics()].into();
+    mark_loaded(&mut app);
+    app
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    let action = handle_key(KeyEvent::new(key, KeyModifiers::NONE), app.mode).unwrap();
+    app.handle_action(action);
+}
+
+fn screen(app: &App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(200, 45)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn names(app: &App) -> Vec<String> {
+    let list = &app.athena_state.list;
+    list.filtered().iter().map(|w| w.name.clone()).collect()
+}
+
+fn cell(column: &str, workgroup: &Workgroup) -> String {
+    let (_, read) = COLUMNS.iter().find(|(id, _)| *id == column).unwrap();
+    crate::spec_table::value(&read(workgroup))
+}
+
+#[test]
+fn the_list_follows_api_gateway_in_the_picker_and_opens_a_reading_tab() {
+    let app = App::new_without_client("beta".into(), None);
+    let services = &app.service_picker.services;
+    let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
+    assert_eq!(at("Athena › Workgroups"), at("API Gateway › APIs") + 1);
+    assert_eq!(Service::AthenaWorkgroups.name(), "Athena › Workgroups");
+
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.mode = Mode::ServicePicker;
+    app.service_picker.filter = "athena".into();
+    app.handle_action(Action::Select);
+    assert_eq!(app.current_service, Service::AthenaWorkgroups);
+    crate::tab_runtime::sync_active(&mut app);
+    let id = app.tabs[app.current_tab].id;
+    let status = crate::tab_runtime::status_for(&app, id);
+    assert!(matches!(status, ReadStatus::Loading { .. }), "{status:?}");
+    assert_eq!(app.breadcrumbs(), "Athena > Workgroups");
+}
+
+#[test]
+fn workgroups_show_the_console_columns_by_name() {
+    let app = app();
+    let model = crate::preferences::bindings::model_for(&app, Service::AthenaWorkgroups);
+    let columns: Vec<_> = model.columns().map(|c| c.id.to_string()).collect();
+    assert_eq!(columns.len(), COLUMNS.len(), "every column");
+    assert_eq!(app.athena_state.list.visible, SHOWN);
+    assert_eq!(names(&app), ["analytics", "primary"], "by name");
+    let text = screen(&app);
+    assert!(
+        text.contains("Workgroups (2)") && text.contains("Name ↑"),
+        "{text}"
+    );
+    let (primary, analytics) = (primary(), analytics());
+    for (column, workgroup, expected) in [
+        ("State", &primary, "Enabled"),
+        ("State", &analytics, "Disabled"),
+        ("Engine version", &primary, "Athena engine version 3"),
+        ("Creation time", &analytics, "2026-12-02 10:00:00 (UTC)"),
+    ] {
+        assert_eq!(
+            cell(column, workgroup),
+            expected,
+            "{column} of {}",
+            workgroup.name
+        );
+    }
+    assert_eq!(STATES.style("Enabled").fg, Some(Color::Green));
+    assert_eq!(STATES.style("Running").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Failed").fg, Some(Color::Red));
+}
+
+#[test]
+fn the_filter_matches_every_column_and_column_terms() {
+    let mut app = app();
+    app.athena_state.list.rows.filter = "dashboards".into();
+    assert_eq!(names(&app), ["analytics"]);
+    app.athena_state.list.rows.filter = "workgroup/primary".into();
+    assert_eq!(names(&app), ["primary"], "hidden columns match too");
+    app.athena_state.list.rows.filter = "state:disabled".into();
+    assert_eq!(names(&app), ["analytics"]);
+}
+
+#[tokio::test]
+async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
+    let mut app = app();
+    app.handle_action(Action::Refresh);
+    assert!(app.athena_state.list.rows.items.is_empty());
+    let scope = scope(&app);
+    let state = &mut app.athena_state;
+    let what = "Athena workgroups read";
+    let denied = async { Err(anyhow::anyhow!("AccessDenied: athena:ListWorkGroups")) };
+    state.drive(&scope, what, denied).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    assert_eq!(state.load_status(), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(
+        text.contains("athena:ListWorkGroups") && !text.contains("BI dashboards"),
+        "{text}"
+    );
+}
+
+#[test]
+fn ctrl_o_y_and_ctrl_y_follow_the_list() {
+    let app = app();
+    let url = "https://us-east-2.console.aws.amazon.com/athena/home?region=us-east-2#/workgroups";
+    assert_eq!(app.get_console_url(), url);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(line.starts_with("aws athena list-work-groups "), "{line}");
+}
+
+fn run(id: &str, state: &str, submitted: &str) -> QueryRun {
+    QueryRun {
+        id: id.into(),
+        state: state.into(),
+        statement_type: "DML".into(),
+        database: "sales".into(),
+        submitted: submitted.into(),
+        run_time_ms: Some(1250),
+        data_scanned: Some(2048),
+    }
+}
+
+/// The page read of `primary`: fresh values the row does not have.
+fn detail() -> WorkgroupDetail {
+    WorkgroupDetail {
+        workgroup: primary(),
+        output_location: "s3://athena-results/primary/".into(),
+        encryption: "SSE_KMS".into(),
+        kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
+        enforce: Some(true),
+        metrics: Some(false),
+        requester_pays: Some(false),
+        scan_limit: Some(10_000_000_000),
+        execution_role: String::new(),
+        queries: Ok(vec![
+            run("q-old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
+            run("q-new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
+        ]),
+        tags: Ok(vec![("team".into(), "bi".into())]),
+    }
+}
+
+/// The page of `primary`, its read finished with `result`. Boxed: the app
+/// is large, and a test future holding several overflows the stack.
+async fn entered(result: Result<WorkgroupDetail, String>) -> Box<App> {
+    let mut app = Box::new(app());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "athena:workgroup:primary");
+    let view = app.athena_state.view.as_mut().expect("Enter opens it");
+    let what = "Athena workgroup read failed";
+    let read = || async move { result.map(Box::new) };
+    let (started, _) = view.read.drive(&scope, what, read).await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(Box::pin(poll(&mut app)).await);
+    app
+}
+
+#[tokio::test]
+async fn the_details_and_tabs_show_the_fresh_read() {
+    let mut app = entered(Ok(detail())).await;
+    assert_eq!(app.breadcrumbs(), "Athena > Workgroups > primary");
+    let text = screen(&app);
+    for field in [
+        "Name: primary",
+        "State: Enabled",
+        "Query result location: s3://athena-results/primary/",
+        "Encryption: SSE-KMS",
+        "Override client-side settings: Yes",
+        "Publish query metrics to CloudWatch: No",
+        "Data limit per query: 10.00 GB",
+        "Execution role: -",
+        "Recent queries: 2",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    assert!(
+        text.contains("Recent queries ⋮ Tags") && text.contains("Recent queries (2)"),
+        "{text}"
+    );
+    let view = app.athena_state.view.as_ref().unwrap();
+    let order: Vec<_> = view
+        .queries
+        .filtered()
+        .iter()
+        .map(|q| q.id.clone())
+        .collect();
+    assert_eq!(order, ["q-new", "q-old"], "latest first");
+    assert!(
+        text.contains("1.25 sec") && text.contains("2.05 KB") && text.contains("Running"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
+}
+
+#[tokio::test]
+async fn a_page_shows_only_the_name_until_its_read_is_in() {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let text = screen(&app);
+    assert!(text.contains("Name: primary"), "{text}");
+    assert!(text.contains("State: …"), "nothing from the row: {text}");
+}
+
+#[tokio::test]
+async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
+    let mut app = entered(Ok(WorkgroupDetail {
+        queries: Err("Athena ListQueryExecutions: AccessDenied".into()),
+        ..detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("ListQueryExecutions"), "{text}");
+    assert!(text.contains("Encryption: SSE-KMS"), "the details stay");
+    assert!(text.contains("Recent queries: -"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("Tags (1)"));
+
+    let denied = "AccessDenied: athena:GetWorkGroup";
+    let app = entered(Err(denied.into())).await;
+    let text = screen(&app);
+    assert!(text.contains("State: unavailable"), "{text}");
+    assert!(!text.contains("q-new"));
+}
+
+#[tokio::test]
+async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_workgroup() {
+    let mut app = entered(Ok(detail())).await;
+    let url = "https://us-east-2.console.aws.amazon.com/athena/home?region=us-east-2#/workgroups/details/primary";
+    assert_eq!(app.get_console_url(), url);
+    assert_eq!(selected_arn(&app).as_deref(), Some(PRIMARY));
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    for (operation, input) in [
+        (
+            "list-query-executions",
+            r#""WorkGroup":"primary""#.to_string(),
+        ),
+        (
+            "list-tags-for-resource",
+            format!(r#""ResourceARN":"{PRIMARY}""#),
+        ),
+    ] {
+        let text = line(&app);
+        let start = format!("aws athena {operation} ");
+        assert!(text.starts_with(&start) && text.contains(&input), "{text}");
+        press(&mut app, KeyCode::Tab);
+    }
+}

@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub athena_state: crate::athena::State,
     pub opensearch_state: crate::opensearch::State,
     pub waf_state: crate::waf::State,
     pub firehose_state: crate::firehose::State,
@@ -428,6 +429,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    AthenaWorkgroups,
     OpenSearchDomains,
     WafWebAcls,
     FirehoseStreams,
@@ -488,6 +490,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::AthenaWorkgroups => "Athena › Workgroups",
             Service::OpenSearchDomains => "OpenSearch › Domains",
             Service::WafWebAcls => "WAF › Web ACLs",
             Service::FirehoseStreams => "Firehose › Streams",
@@ -749,6 +752,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            athena_state: Default::default(),
             opensearch_state: Default::default(),
             waf_state: Default::default(),
             firehose_state: Default::default(),
@@ -1094,6 +1098,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::athena::handle_action(self, &action)
             || crate::opensearch::handle_action(self, &action)
             || crate::waf::handle_action(self, &action)
             || crate::firehose::handle_action(self, &action)
@@ -3040,6 +3045,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::AthenaWorkgroups => parts.extend(crate::athena::breadcrumb(self)),
             Service::OpenSearchDomains => parts.extend(crate::opensearch::breadcrumb(self)),
             Service::WafWebAcls => parts.extend(crate::waf::breadcrumb(self)),
             Service::FirehoseStreams => parts.extend(crate::firehose::breadcrumb(self)),
@@ -3168,6 +3174,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::AthenaWorkgroups => crate::athena::console_url(self),
             Service::OpenSearchDomains => crate::opensearch::console_url(self),
             Service::WafWebAcls => crate::waf::console_url(self),
             Service::FirehoseStreams => crate::firehose::console_url(self),
@@ -4283,6 +4290,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "Athena › Workgroups" => Service::AthenaWorkgroups,
                     "OpenSearch › Domains" => Service::OpenSearchDomains,
                     "WAF › Web ACLs" => Service::WafWebAcls,
                     "Firehose › Streams" => Service::FirehoseStreams,
@@ -5237,6 +5245,7 @@ impl ServicePickerState {
             services: vec![
                 "ACM › Certificates",
                 "API Gateway › APIs",
+                "Athena › Workgroups",
                 "Bedrock › Foundation models",
                 "EventBridge › Event buses",
                 "CloudWatch › Log Groups",
@@ -5324,6 +5333,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "AthenaWorkgroups" => Some(Service::AthenaWorkgroups),
         "OpenSearchDomains" => Some(Service::OpenSearchDomains),
         "WafWebAcls" => Some(Service::WafWebAcls),
         "FirehoseStreams" => Some(Service::FirehoseStreams),

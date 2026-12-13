@@ -9,6 +9,7 @@
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_wafv2::types::{ResourceType, Rule, Scope, Statement};
 
@@ -73,10 +74,6 @@ pub struct WebAclDetail {
     pub resources: std::result::Result<Vec<String>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 /// The scope of the web ACL `arn`: [`CLOUDFRONT`] for a `global/webacl`.

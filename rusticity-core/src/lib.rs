@@ -47,6 +47,7 @@ pub mod stepfunctions;
 pub mod tags;
 #[cfg(test)]
 mod test_cbor;
+mod text;
 pub mod types;
 pub mod vpc;
 pub mod waf;

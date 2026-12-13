@@ -5,6 +5,7 @@
 //! or token is ever read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_cognitoidentityprovider::types::{UserPoolDescriptionType, UserPoolType};
 
@@ -70,10 +71,6 @@ pub struct UserPoolDetail {
     pub clients: std::result::Result<Vec<AppClient>, String>,
     /// By precedence, then name; the error alone when the read failed.
     pub groups: std::result::Result<Vec<PoolGroup>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 impl UserPool {

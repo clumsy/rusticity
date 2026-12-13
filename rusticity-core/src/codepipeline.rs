@@ -6,6 +6,7 @@
 //! stopped or approved, and no action configuration is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_codepipeline::types::{PipelineExecutionSummary, PipelineSummary, StageState};
 
@@ -82,10 +83,6 @@ pub struct PipelineDetail {
     pub executions: std::result::Result<Vec<PipelineExecution>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 /// `arn:aws:codepipeline:{region}:{account}:{name}`, empty while the

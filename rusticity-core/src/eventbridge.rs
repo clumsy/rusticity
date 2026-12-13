@@ -9,6 +9,7 @@
 use crate::config::AwsConfig;
 use crate::metrics::{MetricQuery, MetricReader};
 use crate::pagination::{Pagination, StopReason};
+use crate::text::text;
 use anyhow::{anyhow, bail, Context, Result};
 use aws_sdk_cloudwatch::types::Statistic;
 use aws_smithy_types::date_time::Format;
@@ -117,10 +118,6 @@ pub struct RuleDetail {
 fn rfc3339(ts: Option<&DateTime>) -> String {
     ts.and_then(|dt| dt.fmt(Format::DateTime).ok())
         .unwrap_or_default()
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 /// `arn:<partition>:events:<region>:<account>:rule/[<bus>/]<name>`; returns

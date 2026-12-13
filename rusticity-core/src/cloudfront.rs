@@ -7,6 +7,7 @@ use anyhow::{anyhow, Result};
 use aws_sdk_cloudfront::types::DistributionSummary;
 
 use crate::call::TIMEOUT;
+use crate::text::text;
 /// The ListDistributions default page size.
 const PAGE_SIZE: i32 = 100;
 
@@ -153,10 +154,6 @@ impl Default for DistributionDetail {
             tags: Ok(Vec::new()),
         }
     }
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 impl Origin {

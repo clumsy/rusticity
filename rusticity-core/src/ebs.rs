@@ -4,6 +4,7 @@
 //! on its own. No snapshot is taken and no data is read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_ec2::types::Volume as SdkVolume;
 
@@ -66,10 +67,6 @@ pub struct VolumeDetail {
     pub volume: Volume,
     /// The error alone when the status read failed.
     pub health: std::result::Result<VolumeHealth, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 impl Volume {

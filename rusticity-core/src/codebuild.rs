@@ -6,6 +6,7 @@
 //! no environment variable, buildspec or log is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_codebuild::types::{Build, Project as SdkProject, SortOrderType};
 
@@ -67,10 +68,6 @@ pub struct ProjectDetail {
     pub project: Project,
     /// The latest, newest first; the error alone when the read failed.
     pub builds: std::result::Result<Vec<ProjectBuild>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 impl Project {

@@ -6,6 +6,7 @@
 //! is ever read from a cache.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_elasticache::types::{CacheCluster, Endpoint, ReplicationGroup};
 use std::collections::HashMap;
@@ -65,10 +66,6 @@ pub struct CacheDetail {
     pub cache: Cache,
     /// Sorted by key; the error alone when the tags read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 fn endpoint(e: Option<&Endpoint>) -> String {

@@ -3,6 +3,7 @@
 //! page for the list, the one group by name for its page.
 use crate::call::bounded;
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_autoscaling::types::{AutoScalingGroup as SdkGroup, LaunchTemplateSpecification};
 
@@ -55,10 +56,6 @@ pub struct AutoScalingGroup {
     pub service_linked_role: String,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 /// `name | Version v`, as the console names a launch template.

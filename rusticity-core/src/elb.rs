@@ -4,6 +4,7 @@
 //! sections; a failed section fails only itself. Read-only.
 use crate::config::AwsConfig;
 use crate::metrics::{MetricQuery, MetricReader};
+use crate::text::text;
 use anyhow::{anyhow, bail, Context, Result};
 use aws_sdk_cloudwatch::types::Statistic;
 use aws_sdk_elasticloadbalancingv2::types::{
@@ -213,10 +214,6 @@ const FLOW_TARGET_GROUP_METRICS: &[(&str, Statistic, &str)] = &[
 
 /// The most charts any Monitoring tab shows; bounds its scroll.
 pub const MAX_CHARTS: usize = ALB_METRICS.len();
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
-}
 
 fn iso(value: Option<&aws_smithy_types::DateTime>) -> String {
     value

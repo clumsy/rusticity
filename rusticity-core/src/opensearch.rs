@@ -5,6 +5,7 @@
 //! access policy is ever read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_opensearch::types::{DomainStatus, LogType};
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -79,10 +80,6 @@ pub struct DomainDetail {
     pub domain: Domain,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 /// The status the console shows: the processing status, else what the

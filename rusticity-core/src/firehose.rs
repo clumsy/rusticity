@@ -7,6 +7,7 @@
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
+use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_firehose::types::{DeliveryStreamDescription, DestinationDescription};
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -60,10 +61,6 @@ pub struct FirehoseDetail {
     pub stream: FirehoseStream,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
-}
-
-fn text(value: Option<&str>) -> String {
-    value.unwrap_or_default().to_string()
 }
 
 /// `https://hooks.example.com/ingest` of `https://hooks.example.com/ingest?key=…`.

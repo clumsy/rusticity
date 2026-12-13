@@ -410,6 +410,19 @@ pub fn separator() -> Span<'static> {
     Span::styled(SEPARATOR, styles::separator())
 }
 
+/// The glyph before a line of an expanded row, dim as the column
+/// separators: `├` starts a field, `│` goes on with it, `╰` ends the row.
+pub fn expansion_glyph(last: bool, field_start: bool) -> Span<'static> {
+    let glyph = if last {
+        "╰ "
+    } else if field_start {
+        "├ "
+    } else {
+        "│ "
+    };
+    Span::styled(glyph, styles::separator())
+}
+
 /// A header cell: its separator dim, its name as it is.
 pub fn header_line(text: String) -> Line<'static> {
     match text.strip_prefix(SEPARATOR) {
@@ -1148,17 +1161,11 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
 
                         let is_last_line = line_idx == styled_lines.len() - 1;
                         let is_field_start = line_content.contains(": ");
-                        let indicator = if is_last_line {
-                            "╰ "
-                        } else if is_field_start {
-                            "├ "
-                        } else {
-                            "│ "
-                        };
+                        let glyph = expansion_glyph(is_last_line, is_field_start);
 
                         // The filter matches only values, never the field names;
                         // a term only the value under its own column.
-                        let mut spans = vec![Span::raw(format!("{}{}", indent, indicator))];
+                        let mut spans = vec![Span::raw(indent), glyph];
                         if let Some(colon_pos) = line_content.find(": ") {
                             let rest = &line_content[colon_pos + 2..];
                             spans.push(super::field::label(&line_content[..colon_pos]));
@@ -1692,5 +1699,53 @@ mod separator_tests {
         let value = &buffer[(last(4, 'e'), 4)];
         assert!(row(4).contains("a: none"), "{}", row(4));
         assert!(!value.modifier.contains(Modifier::DIM), "{}", row(4));
+    }
+
+    #[test]
+    fn the_glyphs_of_an_expanded_row_are_dim() {
+        for (last, start, glyph) in [
+            (false, true, "├ "),
+            (false, false, "│ "),
+            (true, true, "╰ "),
+        ] {
+            let span = expansion_glyph(last, start);
+            assert_eq!(span.content, glyph);
+            assert_eq!(span.style, styles::separator());
+        }
+        let columns: Vec<Box<dyn Column<String>>> =
+            vec![Box::new(Sparse("a")), Box::new(Sparse("b"))];
+        let items = ["full".to_string()];
+        let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 0,
+                    expanded_index: Some(0),
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Test".to_string(),
+                    area: f.area(),
+                    get_expanded_content: Some(Box::new(|item: &String| {
+                        expanded_from_columns(&columns, item)
+                    })),
+                    column_scroll: None,
+                    matches: Matches::none(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        for (y, glyph) in [(3, "├"), (4, "╰")] {
+            let cell = &buffer[(1, y)];
+            assert_eq!(cell.symbol(), glyph, "row {y}");
+            assert!(cell.modifier.contains(Modifier::DIM), "row {y}");
+            // `├ a: full`: the value after the dim label is not dim.
+            assert_eq!(buffer[(6, y)].symbol(), "f", "row {y}");
+            assert!(!buffer[(6, y)].modifier.contains(Modifier::DIM), "row {y}");
+        }
     }
 }

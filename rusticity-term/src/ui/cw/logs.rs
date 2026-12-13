@@ -1041,19 +1041,13 @@ pub fn render_events(frame: &mut Frame, app: &App, area: Rect) {
 
                     // Add expansion indicator on the left
                     let is_last_line = line_idx == lines.len() - 1;
-                    let indicator = if is_last_line {
-                        "╰ "
-                    } else if *is_first {
-                        "├ "
-                    } else {
-                        "│ "
-                    };
+                    let glyph = crate::ui::table::expansion_glyph(is_last_line, *is_first);
 
                     // The column name as a field label, only on the first line; the
                     // filter marks values, never the names, and a term only
                     // the values of its own column.
                     let field_marks = marks.labeled(&column.name());
-                    let mut spans = vec![Span::raw(indicator)];
+                    let mut spans = vec![glyph];
                     match line.find(": ").filter(|_| *is_first) {
                         Some(colon_pos) => {
                             spans.push(crate::ui::field::label(&line[..colon_pos]));

@@ -442,6 +442,7 @@ fn resource_command(
             json!({"AutoScalingGroupNames":[id]}),
         ),
         UserPool => ("cognito-idp describe-user-pool", json!({"UserPoolId":id})),
+        DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.
         Cache if resource.arn.contains(":cluster:") => (
             "elasticache describe-cache-clusters",

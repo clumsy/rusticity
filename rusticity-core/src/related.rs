@@ -119,6 +119,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         }
                         ResourceKind::Cache => cache_inner(config, source, tx.clone()).await,
                         ResourceKind::UserPool => user_pool_inner(config, source, tx.clone()).await,
+                        ResourceKind::DataStream => {
+                            data_stream_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -224,6 +227,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::AutoScalingGroup
             | ResourceKind::Cache
             | ResourceKind::UserPool
+            | ResourceKind::DataStream
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -950,6 +954,64 @@ async fn auto_scaling_group_inner(
     }
     if let Some(r) = reference(&group.service_linked_role) {
         push(&tx, r).await;
+    }
+    Ok(false)
+}
+
+// ── Kinesis ────────────────────────────────────────────────────────────────────
+
+/// What a data stream uses and what reads it: its KMS key and the Lambda
+/// functions an event source mapping feeds from it. The source ID is the
+/// stream name; a consumer ARN names its stream. No record is ever read.
+async fn data_stream_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let resource = format!("stream/{}", source.id);
+    let arn = arn_str(&config, "kinesis", &config.region, &resource);
+    let call = config
+        .kinesis_client()
+        .describe_stream_summary()
+        .stream_arn(&arn)
+        .send();
+    let mappings = config
+        .lambda_client()
+        .list_event_source_mappings()
+        .event_source_arn(&arn)
+        .into_paginator()
+        .send()
+        .collect::<std::result::Result<Vec<_>, _>>();
+    let (summary, mappings) = tokio::join!(
+        crate::call::bounded("Kinesis DescribeStreamSummary", call),
+        crate::call::bounded("Lambda ListEventSourceMappings", mappings)
+    );
+    let summary = summary?;
+    let key = summary
+        .stream_description_summary()
+        .and_then(|s| s.key_id())
+        .filter(|key| !key.is_empty());
+    if let Some(key) = key {
+        if let Some(r) = kms_key(&config, key).await? {
+            push(&tx, r).await;
+        }
+    }
+    let mut functions: Vec<&str> = Vec::new();
+    let mappings = mappings?;
+    for mapping in mappings
+        .iter()
+        .flat_map(|page| page.event_source_mappings())
+    {
+        if let Some(function) = mapping.function_arn() {
+            if !functions.contains(&function) {
+                functions.push(function);
+            }
+        }
+    }
+    for function in functions {
+        if let Some(r) = reference(function) {
+            push(&tx, r).await;
+        }
     }
     Ok(false)
 }

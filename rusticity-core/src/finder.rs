@@ -68,6 +68,8 @@ pub enum ResourceKind {
     Cache,
     /// A Cognito user pool, by ID.
     UserPool,
+    /// A Kinesis data stream, by name.
+    DataStream,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -102,7 +104,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 19] = [
+    pub const LINKED: [Self; 20] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -122,6 +124,7 @@ impl ResourceKind {
         Self::AutoScalingGroup,
         Self::Cache,
         Self::UserPool,
+        Self::DataStream,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -166,6 +169,7 @@ impl ResourceKind {
             Self::AutoScalingGroup => "autoscaling",
             Self::Cache => "elasticache",
             Self::UserPool => "cognito-idp",
+            Self::DataStream => "kinesis",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -210,6 +214,7 @@ impl ResourceKind {
             Self::AutoScalingGroup => "Auto Scaling group",
             Self::Cache => "Cache",
             Self::UserPool => "User pool",
+            Self::DataStream => "Data stream",
             Self::Reference => "Reference",
         }
     }
@@ -259,6 +264,7 @@ impl ResourceKind {
             Self::AutoScalingGroup => "autoscaling:autoScalingGroup",
             Self::Cache => "elasticache:replicationgroup,elasticache:cluster",
             Self::UserPool => "cognito-idp:userpool",
+            Self::DataStream => "kinesis:stream",
             Self::Reference => "",
         }
     }
@@ -452,6 +458,8 @@ impl Resource {
                     .next()
                     .unwrap_or(tail),
                 ResourceKind::LogGroup => tail.split(":log-stream:").next().unwrap_or(tail),
+                // A consumer opens the stream it reads.
+                ResourceKind::DataStream => tail.split("/consumer/").next().unwrap_or(tail),
                 _ => tail,
             };
             let normalized = format!("arn:{partition}:{service}:{region}:{account}:{parent_tail}");

@@ -1418,6 +1418,7 @@ mod cloudfront;
 mod cognito;
 mod elasticache;
 mod elb;
+mod kinesis;
 mod pagination;
 mod secretsmanager;
 mod sqs;

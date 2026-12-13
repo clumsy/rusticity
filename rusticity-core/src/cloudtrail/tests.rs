@@ -344,6 +344,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // Kinesis calls take the stream name.
+        (
+            resource(
+                DataStream,
+                "orders",
+                "orders",
+                "arn:aws:kinesis:us-east-2:123456789012:stream/orders",
+                "us-east-2",
+            ),
+            vec![
+                "orders",
+                "arn:aws:kinesis:us-east-2:123456789012:stream/orders",
+            ],
+        ),
         // Cognito calls take the user pool ID.
         (
             resource(

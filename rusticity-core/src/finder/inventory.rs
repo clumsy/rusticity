@@ -411,7 +411,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::TargetGroup
         | ResourceKind::AutoScalingGroup
         | ResourceKind::Cache
-        | ResourceKind::UserPool => {
+        | ResourceKind::UserPool
+        | ResourceKind::DataStream => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

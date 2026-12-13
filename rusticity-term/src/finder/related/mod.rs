@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::KinesisDataStreams
         | Service::CodePipelinePipelines
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -118,6 +117,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::TargetGroup,
             crate::elb::target_groups::selected(app),
             |t| (&t.arn, &t.name, &t.arn),
+            region,
+        ),
+        // The entered stream, else the selected row.
+        Service::KinesisDataStreams => vpc_row(
+            ResourceKind::DataStream,
+            page::selected::<crate::kinesis::Tables>(app),
+            |s| (&s.name, &s.name, &s.arn),
             region,
         ),
         // The entered pool, else the selected row; its ID opens it.

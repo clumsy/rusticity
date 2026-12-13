@@ -59,6 +59,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::AutoScalingGroup
         | ResourceKind::Cache
         | ResourceKind::UserPool
+        | ResourceKind::DataStream
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -158,6 +159,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::AutoScalingGroup => Service::Ec2AutoScalingGroups,
         ResourceKind::Cache => Service::ElastiCacheCaches,
         ResourceKind::UserPool => Service::CognitoUserPools,
+        ResourceKind::DataStream => Service::KinesisDataStreams,
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
@@ -621,6 +623,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::UserPool => {
             vpc::page::request_focus::<crate::cognito::Tables>(app, &resource.id)
         }
+        ResourceKind::DataStream => {
+            vpc::page::request_focus::<crate::kinesis::Tables>(app, &resource.id)
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -651,6 +656,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::AutoScalingGroup
                 | ResourceKind::Cache
                 | ResourceKind::UserPool
+                | ResourceKind::DataStream
         ))
 }
 

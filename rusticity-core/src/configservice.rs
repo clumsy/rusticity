@@ -68,6 +68,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         TargetGroup => &["AWS::ElasticLoadBalancingV2::TargetGroup"],
         AutoScalingGroup => &["AWS::AutoScaling::AutoScalingGroup"],
         UserPool => &["AWS::Cognito::UserPool"],
+        DataStream => &["AWS::Kinesis::Stream"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

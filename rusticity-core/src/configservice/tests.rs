@@ -41,6 +41,7 @@ fn every_kind_config_records_has_its_types_and_the_rest_have_none() {
         AutoScalingGroup,
         Cache,
         UserPool,
+        DataStream,
         Reference,
     ]);
     for kind in kinds {

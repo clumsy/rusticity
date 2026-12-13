@@ -227,6 +227,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::AutoScalingGroup => "autoscaling",
         ResourceKind::Cache => "elasticache",
         ResourceKind::UserPool => "cognito-idp",
+        ResourceKind::DataStream => "kinesis",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -276,6 +277,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::AutoScalingGroup => "autoscaling_group",
         ResourceKind::Cache => "elasticache_cache",
         ResourceKind::UserPool => "cognito_user_pool",
+        ResourceKind::DataStream => "kinesis_data_stream",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -325,6 +327,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "autoscaling_group" => ResourceKind::AutoScalingGroup,
         "elasticache_cache" => ResourceKind::Cache,
         "cognito_user_pool" => ResourceKind::UserPool,
+        "kinesis_data_stream" => ResourceKind::DataStream,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -911,6 +914,12 @@ mod tests {
                 "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123",
                 "us-east-2",
             ),
+            ResourceKind::DataStream => (
+                "orders",
+                "orders",
+                "arn:aws:kinesis:us-east-2:123456789012:stream/orders",
+                "us-east-2",
+            ),
             // Global: no Region in the ARN.
             ResourceKind::Distribution => (
                 "E1WEB",
@@ -961,7 +970,7 @@ mod tests {
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 39);
+        assert_eq!(all.len(), 40);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

@@ -313,9 +313,11 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         // Route 53 calls take the zone ID, Systems Manager calls the
         // parameter name.
         // Auto Scaling calls take the group name, ElastiCache calls the
-        // replication group or cluster ID, Cognito calls the user pool ID.
+        // replication group or cluster ID, Cognito calls the user pool ID,
+        // Kinesis calls the stream name.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
-        | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache | UserPool => {
+        | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache | UserPool
+        | DataStream => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

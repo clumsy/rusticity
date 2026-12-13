@@ -388,6 +388,33 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_data_stream_arns_open_by_name_and_a_consumer_opens_its_stream() {
+    let arn = "arn:aws:kinesis:us-east-2:123456789012:stream/orders";
+    let stream = Resource::from_arn(arn).unwrap();
+    assert_eq!(stream.kind, ResourceKind::DataStream);
+    let found = (
+        stream.id.as_str(),
+        stream.arn.as_str(),
+        stream.region.as_str(),
+    );
+    assert_eq!(found, ("orders", arn, "us-east-2"));
+    let indexed = Resource::from_index("kinesis:stream", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        stream,
+        "a Resource Explorer row opens the same"
+    );
+    let consumer = format!("{arn}/consumer/analytics:1700000000");
+    let parent = Resource::from_arn(&consumer).unwrap();
+    assert_eq!(
+        (parent.kind, parent.id.as_str()),
+        (ResourceKind::DataStream, "orders")
+    );
+    assert_eq!(parent.arn, consumer, "the consumer ARN is kept");
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::DataStream));
+}
+
+#[test]
 fn finder_user_pool_arns_open_by_id() {
     let arn = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123";
     let pool = Resource::from_arn(arn).unwrap();

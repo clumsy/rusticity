@@ -76,6 +76,8 @@ pub enum ResourceKind {
     Volume,
     /// A CodeBuild build project, by name.
     BuildProject,
+    /// An Amazon Data Firehose stream, by name.
+    DeliveryStream,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -110,7 +112,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 23] = [
+    pub const LINKED: [Self; 24] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -134,6 +136,7 @@ impl ResourceKind {
         Self::Pipeline,
         Self::Volume,
         Self::BuildProject,
+        Self::DeliveryStream,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -182,6 +185,7 @@ impl ResourceKind {
             Self::Pipeline => "codepipeline",
             Self::Volume => "ec2",
             Self::BuildProject => "codebuild",
+            Self::DeliveryStream => "firehose",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -230,6 +234,7 @@ impl ResourceKind {
             Self::Pipeline => "Pipeline",
             Self::Volume => "Volume",
             Self::BuildProject => "Build project",
+            Self::DeliveryStream => "Firehose stream",
             Self::Reference => "Reference",
         }
     }
@@ -283,6 +288,7 @@ impl ResourceKind {
             Self::Pipeline => "codepipeline:pipeline",
             Self::Volume => "ec2:volume",
             Self::BuildProject => "codebuild:project",
+            Self::DeliveryStream => "firehose:deliverystream",
             Self::Reference => "",
         }
     }

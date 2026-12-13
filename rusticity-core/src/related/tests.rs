@@ -1430,6 +1430,7 @@ mod cognito;
 mod ebs;
 mod elasticache;
 mod elb;
+mod firehose;
 mod kinesis;
 mod pagination;
 mod secretsmanager;

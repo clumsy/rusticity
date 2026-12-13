@@ -72,6 +72,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         Pipeline => &["AWS::CodePipeline::Pipeline"],
         Volume => &["AWS::EC2::Volume"],
         BuildProject => &["AWS::CodeBuild::Project"],
+        DeliveryStream => &["AWS::KinesisFirehose::DeliveryStream"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

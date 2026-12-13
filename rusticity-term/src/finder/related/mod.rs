@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::FirehoseStreams
         | Service::WafWebAcls
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered stream, else the selected row.
+        Service::FirehoseStreams => vpc_row(
+            ResourceKind::DeliveryStream,
+            page::selected::<crate::firehose::Tables>(app),
+            |s| (&s.name, &s.name, &s.arn),
             region,
         ),
         // The entered project, else the selected row.

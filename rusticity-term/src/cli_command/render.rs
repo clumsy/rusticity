@@ -455,6 +455,10 @@ fn resource_command(
             json!({"AutoScalingGroupNames":[id]}),
         ),
         UserPool => ("cognito-idp describe-user-pool", json!({"UserPoolId":id})),
+        DeliveryStream => (
+            "firehose describe-delivery-stream",
+            json!({"DeliveryStreamName":id}),
+        ),
         BuildProject => ("codebuild batch-get-projects", json!({"names":[id]})),
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),

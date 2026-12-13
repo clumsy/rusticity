@@ -113,7 +113,7 @@ async fn a_replication_group_names_its_key_network_and_log_destinations() {
             (ResourceKind::Subnet, "subnet-0b"),
             (ResourceKind::SecurityGroup, "sg-0cache"),
             (ResourceKind::LogGroup, "/elasticache/web"),
-            (ResourceKind::Reference, "deliverystream/cache-logs"),
+            (ResourceKind::DeliveryStream, "cache-logs"),
         ]
     );
     assert!(calls[0].contains("ReplicationGroupId=web"), "{calls:?}");

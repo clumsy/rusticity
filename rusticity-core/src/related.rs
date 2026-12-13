@@ -127,6 +127,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::BuildProject => {
                             build_project_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::DeliveryStream => {
+                            delivery_stream_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -236,6 +239,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Pipeline
             | ResourceKind::Volume
             | ResourceKind::BuildProject
+            | ResourceKind::DeliveryStream
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1152,6 +1156,42 @@ async fn pipeline_inner(
     }
     for resource in found {
         push(&tx, resource).await;
+    }
+    Ok(false)
+}
+
+// ── Firehose ───────────────────────────────────────────────────────────────────
+
+/// What a Firehose stream reads and writes: its KMS key, the Kinesis stream
+/// or MSK cluster it reads, and each destination's role and bucket or
+/// domain. Never a record, token or endpoint key.
+async fn delivery_stream_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let stream = crate::firehose::FirehoseClient::new(config.clone())
+        .stream(&source.id)
+        .await?;
+    if let Some(r) = kms_key(&config, &stream.kms_key).await? {
+        push(&tx, r).await;
+    }
+    let mut arns: Vec<&str> = vec![stream.source.as_str()];
+    for destination in &stream.destinations {
+        arns.push(&destination.role_arn);
+        if destination.target.starts_with("arn:") {
+            arns.push(&destination.target);
+        }
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for arn in arns.into_iter().filter(|a| !a.is_empty()) {
+        if seen.contains(&arn) {
+            continue;
+        }
+        seen.push(arn);
+        if let Some(r) = reference(arn) {
+            push(&tx, r).await;
+        }
     }
     Ok(false)
 }

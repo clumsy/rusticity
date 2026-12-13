@@ -388,6 +388,26 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_firehose_stream_arns_open_by_name() {
+    let arn = "arn:aws:firehose:us-east-2:123456789012:deliverystream/orders-to-s3";
+    let stream = Resource::from_arn(arn).unwrap();
+    assert_eq!(stream.kind, ResourceKind::DeliveryStream);
+    let found = (
+        stream.id.as_str(),
+        stream.arn.as_str(),
+        stream.region.as_str(),
+    );
+    assert_eq!(found, ("orders-to-s3", arn, "us-east-2"));
+    let indexed = Resource::from_index("firehose:deliverystream", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        stream,
+        "a Resource Explorer row opens the same"
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::DeliveryStream));
+}
+
+#[test]
 fn finder_build_project_arns_open_by_name() {
     let arn = "arn:aws:codebuild:us-east-2:123456789012:project/web-build";
     let project = Resource::from_arn(arn).unwrap();

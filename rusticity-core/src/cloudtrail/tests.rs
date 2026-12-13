@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // Firehose calls take the stream name.
+        (
+            resource(
+                DeliveryStream,
+                "orders-to-s3",
+                "orders-to-s3",
+                "arn:aws:firehose:us-east-2:123456789012:deliverystream/orders-to-s3",
+                "us-east-2",
+            ),
+            vec![
+                "orders-to-s3",
+                "arn:aws:firehose:us-east-2:123456789012:deliverystream/orders-to-s3",
+            ],
+        ),
         // CodeBuild calls take the project name.
         (
             resource(

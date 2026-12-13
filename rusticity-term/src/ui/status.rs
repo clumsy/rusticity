@@ -151,6 +151,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::ElastiCacheCaches if app.elasticache_state.view.is_some() => "cache details",
+        Service::ElastiCacheCaches => "caches",
         Service::Ec2AutoScalingGroups if app.autoscaling_state.view.is_some() => {
             "Auto Scaling group details"
         }
@@ -449,6 +451,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::elasticache::detail_active(app)
             || crate::autoscaling::detail_active(app)
             || crate::ssm::detail_active(app))
     {
@@ -553,6 +556,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::ElastiCacheCaches
                 | Service::Ec2AutoScalingGroups
                 | Service::VpcElasticIps
                 | Service::BedrockFoundationModels

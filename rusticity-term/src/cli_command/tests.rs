@@ -302,6 +302,11 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "autoscaling",
             "describe-auto-scaling-groups",
         ),
+        (
+            Service::ElastiCacheCaches,
+            "elasticache",
+            "describe-cache-clusters",
+        ),
         (Service::VpcElasticIps, "ec2", "describe-addresses"),
         (
             Service::BedrockFoundationModels,

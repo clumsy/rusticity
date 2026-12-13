@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub elasticache_state: crate::elasticache::State,
     pub autoscaling_state: crate::autoscaling::State,
     pub elastic_ips_state: crate::vpc::elastic_ips::State,
     pub bedrock_state: crate::bedrock::State,
@@ -419,6 +420,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    ElastiCacheCaches,
     Ec2AutoScalingGroups,
     VpcElasticIps,
     BedrockFoundationModels,
@@ -470,6 +472,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::ElastiCacheCaches => "ElastiCache › Caches",
             Service::Ec2AutoScalingGroups => "EC2 › Auto Scaling groups",
             Service::VpcElasticIps => "VPC › Elastic IPs",
             Service::BedrockFoundationModels => "Bedrock › Foundation models",
@@ -722,6 +725,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            elasticache_state: Default::default(),
             autoscaling_state: Default::default(),
             elastic_ips_state: Default::default(),
             bedrock_state: Default::default(),
@@ -1058,6 +1062,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::elasticache::handle_action(self, &action)
             || crate::autoscaling::handle_action(self, &action)
             || crate::vpc::elastic_ips::handle_action(self, &action)
             || crate::bedrock::handle_action(self, &action)
@@ -2995,6 +3000,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::ElastiCacheCaches => parts.extend(crate::elasticache::breadcrumb(self)),
             Service::Ec2AutoScalingGroups => parts.extend(crate::autoscaling::breadcrumb(self)),
             Service::VpcElasticIps => parts.extend(crate::vpc::elastic_ips::breadcrumb(self)),
             Service::BedrockFoundationModels => parts.extend(crate::bedrock::breadcrumb(self)),
@@ -3114,6 +3120,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::ElastiCacheCaches => crate::elasticache::console_url(self),
             Service::Ec2AutoScalingGroups => crate::autoscaling::console_url(self),
             Service::VpcElasticIps => crate::vpc::elastic_ips::console_url(self),
             Service::BedrockFoundationModels => crate::bedrock::console_url(self),
@@ -4220,6 +4227,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "ElastiCache › Caches" => Service::ElastiCacheCaches,
                     "EC2 › Auto Scaling groups" => Service::Ec2AutoScalingGroups,
                     "VPC › Elastic IPs" => Service::VpcElasticIps,
                     "Bedrock › Foundation models" => Service::BedrockFoundationModels,
@@ -5180,6 +5188,7 @@ impl ServicePickerState {
                 "ECR › Repositories",
                 "ECS › Clusters",
                 "EKS › Clusters",
+                "ElastiCache › Caches",
                 "IAM › Users",
                 "IAM › Roles",
                 "IAM › User Groups",
@@ -5243,6 +5252,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "ElastiCacheCaches" => Some(Service::ElastiCacheCaches),
         "Ec2AutoScalingGroups" => Some(Service::Ec2AutoScalingGroups),
         "VpcElasticIps" => Some(Service::VpcElasticIps),
         "BedrockFoundationModels" => Some(Service::BedrockFoundationModels),

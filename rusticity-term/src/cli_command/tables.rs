@@ -97,6 +97,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
+        Service::ElastiCacheCaches => Ok(Some(elasticache_caches(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
         Service::EcsClusters => Ok(Some(ecs_clusters(app))),
@@ -554,6 +555,32 @@ fn acm_certificates(app: &App) -> Target {
         Tab::Domains | Tab::Resources => "acm describe-certificate",
     };
     view(operation, json!({ "CertificateArn": arn }), None, None)
+}
+
+// Caches table → every cluster, with its nodes. Entered cache: Tags → its
+// tags; else the replication group or the cluster itself.
+fn elasticache_caches(app: &App) -> Target {
+    use crate::elasticache::Tab;
+    let Some(cache) = app.elasticache_state.view.as_ref() else {
+        let input = json!({ "ShowCacheNodeInfo": true });
+        return view("elasticache describe-cache-clusters", input, None, None);
+    };
+    let source = &cache.source;
+    let (operation, input) = match (cache.tab, source.group) {
+        (Tab::Tags, _) => (
+            "elasticache list-tags-for-resource",
+            json!({ "ResourceName": source.arn }),
+        ),
+        (Tab::Nodes, true) => (
+            "elasticache describe-replication-groups",
+            json!({ "ReplicationGroupId": source.name }),
+        ),
+        (Tab::Nodes, false) => (
+            "elasticache describe-cache-clusters",
+            json!({ "CacheClusterId": source.name, "ShowCacheNodeInfo": true }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Groups table → every group. Entered group: that group, by name.

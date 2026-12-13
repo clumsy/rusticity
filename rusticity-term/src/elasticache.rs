@@ -1,0 +1,427 @@
+//! ElastiCache › Caches: the node-based caches of the Region on the shared
+//! spec table (Valkey and Redis OSS replication groups, and Memcached
+//! clusters), then one cache with its Details and its Nodes and Tags tabs.
+//! Enter opens a cache; one read fills the page, the tags failing on their
+//! own, see `rusticity_core::elasticache::CacheDetail`. No data is ever read
+//! from a cache. The list and page behavior is shared, see
+//! `crate::vpc::page`.
+use crate::{
+    app::{App, Service},
+    async_read::ReadStatus,
+    common::CyclicEnum,
+    console::{component, ConsoleUrl},
+    elb::{
+        keys,
+        view::{fresh, tab_table},
+        TagRow, TAG_COLUMNS,
+    },
+    keymap::Action,
+    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    vpc::{
+        list::{self, yes_no},
+        page,
+    },
+};
+use ratatui::prelude::*;
+use rusticity_core::{
+    elasticache::{CacheDetail, CacheNode},
+    AwsConfig, Cache, ElastiCacheClient,
+};
+
+/// The console columns: those it shows first, then more from the cache.
+pub(crate) const COLUMNS: Spec<Cache> = &[
+    ("Name", |c| c.name.clone()),
+    ("Status", |c| status(&c.status)),
+    ("Engine", |c| engine(&c.engine).into()),
+    ("Engine version", |c| c.engine_version.clone()),
+    ("Node type", |c| c.node_type.clone()),
+    ("Shards", |c| {
+        c.shards.map(|n| n.to_string()).unwrap_or_default()
+    }),
+    ("Nodes", |c| nodes(c)),
+    ("Cluster mode", |c| word(&c.cluster_mode)),
+    ("Multi-AZ", |c| word(&c.multi_az)),
+    ("Description", |c| c.description.clone()),
+    ("ARN", |c| c.arn.clone()),
+    ("Endpoint", |c| c.endpoint.clone()),
+    ("Encryption in transit", |c| yes_no(c.transit_encryption)),
+    ("Encryption at rest", |c| yes_no(c.at_rest_encryption)),
+    ("Date created", |c| c.created.clone()),
+];
+
+/// The columns shown until Preferences changes them, as the console shows.
+const SHOWN: &[&str] = &[
+    "Name",
+    "Status",
+    "Engine",
+    "Engine version",
+    "Node type",
+    "Shards",
+    "Nodes",
+    "Cluster mode",
+    "Multi-AZ",
+];
+
+/// The Nodes columns.
+pub(crate) const NODE_COLUMNS: Spec<CacheNode> = &[
+    ("Node name", |n| n.name.clone()),
+    ("Shard", |n| n.shard.clone()),
+    ("Role", |n| word(&n.role)),
+    ("Status", |n| status(&n.status)),
+    ("Availability Zone", |n| n.zone.clone()),
+    ("Endpoint", |n| n.endpoint.clone()),
+];
+
+/// The console name of an engine.
+fn engine(raw: &str) -> &str {
+    match raw {
+        "valkey" => "Valkey",
+        "redis" => "Redis OSS",
+        "memcached" => "Memcached",
+        _ => raw,
+    }
+}
+
+fn nodes(cache: &Cache) -> String {
+    if cache.name.is_empty() {
+        String::new()
+    } else {
+        cache.nodes.len().to_string()
+    }
+}
+
+/// `enabled` as `Enabled`.
+fn word(raw: &str) -> String {
+    let mut chars = raw.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// `create-failed` as `Create failed`.
+fn status(raw: &str) -> String {
+    word(&raw.replace('-', " "))
+}
+
+/// Available green; changing yellow; failed red.
+fn style(text: &str) -> Style {
+    let color = match text {
+        "Available" => Some(Color::Green),
+        "Creating" | "Modifying" | "Snapshotting" | "Rebooting cluster nodes" => {
+            Some(Color::Yellow)
+        }
+        "Deleting" | "Create failed" | "Incompatible network" | "Restore failed" => {
+            Some(Color::Red)
+        }
+        _ => None,
+    };
+    color.map_or_else(Style::default, |c| Style::default().fg(c))
+}
+
+/// Console tabs, below the fixed Details.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Nodes,
+    Tags,
+}
+
+impl CyclicEnum for Tab {
+    const ALL: &'static [Self] = &[Self::Nodes, Self::Tags];
+}
+
+impl Tab {
+    const NAMES: &'static [&'static str] = &["Nodes", "Tags"];
+}
+
+/// The tables of an entered cache.
+pub struct Tables {
+    pub tab: Tab,
+    pub(crate) nodes: Table<CacheNode>,
+    pub(crate) tags: Table<TagRow>,
+}
+
+/// The entered cache.
+pub type View = page::View<Tables>;
+/// Embedded at `app.elasticache_state`.
+pub type State = page::State<Tables>;
+
+impl page::Page for Tables {
+    type Row = Cache;
+    type Detail = CacheDetail;
+
+    const SERVICE: Service = Service::ElastiCacheCaches;
+    const ROOT: &'static str = "ElastiCache";
+    const LIST_KEY: &'static str = "inventory:elasticache-caches";
+    const READ_PREFIX: &'static str = "elasticache";
+    const KIND: &'static str = "cache";
+    const TITLE: &'static str = "Caches";
+    const LIST_TEXTS: Texts<'static> = Texts {
+        title: "Caches",
+        placeholder: "Search caches",
+        no_items: "No node-based caches in this Region.",
+    };
+    const LIST_READ: &'static str = "ElastiCache caches read";
+    const PAGE_READ: &'static str = "ElastiCache cache read failed";
+
+    /// The console, or the page of `entered` under its engine.
+    fn console(region: &str, entered: Option<&Cache>) -> String {
+        let url = ConsoleUrl::regional(region, "/elasticache/home").query("region", region);
+        match entered {
+            Some(c) => {
+                let engine = if c.engine.is_empty() {
+                    "redis"
+                } else {
+                    &c.engine
+                };
+                url.fragment(format!("/{engine}/{}", component(&c.name)))
+                    .finish()
+            }
+            None => url.finish(),
+        }
+    }
+
+    fn state(app: &App) -> &State {
+        &app.elasticache_state
+    }
+
+    fn state_mut(app: &mut App) -> &mut State {
+        &mut app.elasticache_state
+    }
+
+    fn split(app: &mut App, selected: Option<String>) -> (&mut State, Keys<'_>) {
+        keys!(app, elasticache_state, selected)
+    }
+
+    fn list_table() -> Table<Cache> {
+        list::table(COLUMNS, SHOWN, "Name")
+            // 10 nodes come after 9.
+            .sorting("Nodes", |c| format!("{:020}", c.nodes.len()))
+            .sorting("Shards", |c| format!("{:020}", c.shards.unwrap_or(0)))
+    }
+
+    fn id(row: &Cache) -> &str {
+        &row.name
+    }
+
+    fn arn(row: &Cache) -> &str {
+        &row.arn
+    }
+
+    async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<Cache>> {
+        ElastiCacheClient::new(config).list_caches().await
+    }
+
+    fn read_page(
+        config: AwsConfig,
+        row: &Cache,
+    ) -> impl std::future::Future<Output = anyhow::Result<CacheDetail>> + Send + 'static {
+        let (name, group) = (row.name.clone(), row.group);
+        async move {
+            let client = ElastiCacheClient::new(config);
+            client.cache_details(&name, group).await
+        }
+    }
+
+    fn new() -> Self {
+        Self {
+            tab: Tab::default(),
+            nodes: Table::new(NODE_COLUMNS),
+            tags: Table::new(TAG_COLUMNS),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.nodes.clear();
+        self.tags.clear();
+    }
+
+    /// A failed tags read fills no rows: its error shows instead.
+    fn fill(&mut self, d: &CacheDetail) {
+        self.nodes.rows.items = d.cache.nodes.clone().into();
+        let tags = d.tags.as_deref().unwrap_or_default();
+        self.tags.rows.items = crate::elb::tag_rows(tags).into();
+    }
+
+    fn table(&self) -> &dyn AnyTable {
+        match self.tab {
+            Tab::Nodes => &self.nodes,
+            Tab::Tags => &self.tags,
+        }
+    }
+
+    fn table_mut(&mut self) -> &mut dyn AnyTable {
+        match self.tab {
+            Tab::Nodes => &mut self.nodes,
+            Tab::Tags => &mut self.tags,
+        }
+    }
+
+    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
+        match self.tab {
+            Tab::Nodes => crate::spec_table::input(&mut self.nodes, keys, action),
+            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
+        }
+    }
+
+    fn move_tab(&mut self, forward: bool) {
+        self.tab = if forward {
+            self.tab.next()
+        } else {
+            self.tab.prev()
+        };
+    }
+
+    fn tabs(&self) -> (&'static [&'static str], usize) {
+        (Tab::NAMES, self.tab as usize)
+    }
+
+    fn section_error<'a>(&self, d: &'a CacheDetail) -> Option<&'a str> {
+        match self.tab {
+            Tab::Tags => d.tags.as_ref().err().map(String::as_str),
+            Tab::Nodes => None,
+        }
+    }
+
+    fn list_style(text: &str) -> Style {
+        style(text)
+    }
+
+    fn fields(
+        source: &Cache,
+        detail: Option<&CacheDetail>,
+        status: ReadStatus,
+    ) -> Vec<(&'static str, String)> {
+        fields(source, detail, status)
+    }
+
+    fn render(
+        &self,
+        frame: &mut Frame,
+        app: &App,
+        status: ReadStatus,
+        error: Option<&str>,
+        section: Option<&str>,
+        area: Rect,
+    ) {
+        match self.tab {
+            Tab::Nodes => {
+                let texts = Texts {
+                    title: "Nodes",
+                    placeholder: "Filter nodes",
+                    no_items: "This cache has no nodes.",
+                };
+                let table = &self.nodes;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Tags => {
+                let texts = Texts {
+                    title: "Tags",
+                    placeholder: "Filter tags",
+                    no_items: "No tags are associated with this cache.",
+                };
+                let table = &self.tags;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+        }
+    }
+}
+
+pub fn active(app: &App) -> bool {
+    page::active::<Tables>(app)
+}
+
+/// True on an entered cache.
+pub(crate) fn detail_active(app: &App) -> bool {
+    page::detail_active::<Tables>(app)
+}
+
+#[cfg(test)]
+pub(crate) fn scope(app: &App) -> crate::async_read::ReadScope {
+    page::scope::<Tables>(app)
+}
+
+/// Input-handler safe: clears the rows at once and queues the read.
+pub fn request(app: &mut App) {
+    page::request::<Tables>(app)
+}
+
+/// Tests: the rows in the table count as a fresh list read.
+#[cfg(test)]
+pub(crate) fn mark_loaded(app: &mut App) {
+    page::mark_loaded::<Tables>(app)
+}
+
+/// Tests: the ARN `y` copies, the entered cache, else the selected row.
+#[cfg(test)]
+pub(crate) fn selected_arn(app: &App) -> Option<String> {
+    page::selected_arn::<Tables>(app)
+}
+
+pub fn handle_action(app: &mut App, action: &Action) -> bool {
+    page::handle_action::<Tables>(app, action)
+}
+
+/// Drive the read of the level on screen; called for the owning tab only.
+pub async fn poll(app: &mut App) -> bool {
+    page::poll::<Tables>(app).await
+}
+
+pub fn breadcrumb(app: &App) -> Vec<String> {
+    page::breadcrumb::<Tables>(app)
+}
+
+/// The console page of the level on screen.
+pub fn console_url(app: &App) -> String {
+    page::console_url::<Tables>(app)
+}
+
+/// The table on screen, for preferences and sort.
+pub(crate) fn table(app: &App) -> &dyn AnyTable {
+    page::table::<Tables>(app)
+}
+
+pub(crate) fn table_mut(app: &mut App) -> &mut dyn AnyTable {
+    page::table_mut::<Tables>(app)
+}
+
+pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    page::render::<Tables>(frame, app, area)
+}
+
+/// The Details pane. The name comes from the entered row; every other
+/// field only from the fresh read.
+pub(crate) fn fields(
+    source: &Cache,
+    detail: Option<&CacheDetail>,
+    status: ReadStatus,
+) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    let f = |read: fn(&Cache) -> String| fresh(status, detail, |d| value(&read(&d.cache)));
+    vec![
+        ("Name", value(&source.name)),
+        ("ARN", f(|c| c.arn.clone())),
+        ("Status", f(|c| self::status(&c.status))),
+        ("Description", f(|c| c.description.clone())),
+        ("Engine", f(|c| engine(&c.engine).into())),
+        ("Engine version", f(|c| c.engine_version.clone())),
+        ("Node type", f(|c| c.node_type.clone())),
+        (
+            "Shards",
+            f(|c| c.shards.map(|n| n.to_string()).unwrap_or_default()),
+        ),
+        ("Nodes", f(nodes)),
+        ("Cluster mode", f(|c| word(&c.cluster_mode))),
+        ("Multi-AZ", f(|c| word(&c.multi_az))),
+        ("Automatic failover", f(|c| word(&c.automatic_failover))),
+        ("Endpoint", f(|c| c.endpoint.clone())),
+        ("Encryption in transit", f(|c| yes_no(c.transit_encryption))),
+        ("Encryption at rest", f(|c| yes_no(c.at_rest_encryption))),
+        ("KMS key", f(|c| c.kms_key.clone())),
+        ("Date created", f(|c| c.created.clone())),
+    ]
+}
+
+#[cfg(test)]
+mod tests;

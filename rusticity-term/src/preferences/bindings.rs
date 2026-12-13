@@ -53,6 +53,7 @@ enum Source {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    ElastiCacheCaches,
     Ec2AutoScalingGroups,
     VpcElasticIps,
     BedrockFoundationModels,
@@ -208,6 +209,7 @@ impl Source {
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::SsmParameters => Self::SsmParameters,
             Service::CloudFrontDistributions => Self::CloudFrontDistributions,
+            Service::ElastiCacheCaches => Self::ElastiCacheCaches,
             Service::Ec2AutoScalingGroups => Self::Ec2AutoScalingGroups,
             Service::VpcElasticIps => Self::VpcElasticIps,
             Service::BedrockFoundationModels => Self::BedrockFoundationModels,
@@ -422,6 +424,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::ElastiCacheCaches
             | Self::Ec2AutoScalingGroups
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
@@ -554,6 +557,7 @@ impl Source {
             Self::VpcEndpoints => app.vpc_endpoints_state.list.rows.page_size,
             Self::SsmParameters => crate::ssm::table(app).page_size(),
             Self::CloudFrontDistributions => crate::cloudfront::table(app).page_size(),
+            Self::ElastiCacheCaches => crate::elasticache::table(app).page_size(),
             Self::Ec2AutoScalingGroups => crate::autoscaling::table(app).page_size(),
             Self::VpcElasticIps => crate::vpc::elastic_ips::table(app).page_size(),
             Self::BedrockFoundationModels => app.bedrock_state.list.rows.page_size,
@@ -632,6 +636,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::ElastiCacheCaches
             | Self::Ec2AutoScalingGroups
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
@@ -709,6 +714,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::ElastiCacheCaches
             | Self::Ec2AutoScalingGroups
             | Self::VpcElasticIps
             | Self::BedrockFoundationModels
@@ -741,6 +747,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcEndpoints => Some(&app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table(app)),
+        Source::ElastiCacheCaches => Some(crate::elasticache::table(app)),
         Source::Ec2AutoScalingGroups => Some(crate::autoscaling::table(app)),
         Source::VpcElasticIps => Some(crate::vpc::elastic_ips::table(app)),
         Source::BedrockFoundationModels => crate::bedrock::table(app),
@@ -767,6 +774,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+        Source::ElastiCacheCaches => Some(crate::elasticache::table_mut(app)),
         Source::Ec2AutoScalingGroups => Some(crate::autoscaling::table_mut(app)),
         Source::VpcElasticIps => Some(crate::vpc::elastic_ips::table_mut(app)),
         Source::BedrockFoundationModels => crate::bedrock::table_mut(app),

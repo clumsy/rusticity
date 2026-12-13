@@ -363,6 +363,10 @@ impl AwsConfig {
         aws_sdk_autoscaling::Client::new(&self.sdk_config)
     }
 
+    pub fn elasticache_client(&self) -> aws_sdk_elasticache::Client {
+        aws_sdk_elasticache::Client::new(&self.sdk_config)
+    }
+
     /// CloudFront is global: the SDK picks the partition's endpoint.
     pub fn cloudfront_client(&self) -> aws_sdk_cloudfront::Client {
         aws_sdk_cloudfront::Client::new(&self.sdk_config)

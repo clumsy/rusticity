@@ -45,9 +45,13 @@ fn push_tab(app: &mut App, service: Service) -> TabId {
     id
 }
 
-/// One S3 tab on the bucket list with `b0` and `b1`.
-fn app() -> App {
-    let mut app = App::new_without_client("test".into(), Some("us-east-1".into()));
+/// One S3 tab on the bucket list with `b0` and `b1`. Boxed: the app is
+/// large, and these test futures hold it across every poll.
+fn app() -> Box<App> {
+    let mut app = Box::new(App::new_without_client(
+        "test".into(),
+        Some("us-east-1".into()),
+    ));
     push_tab(&mut app, Service::S3Buckets);
     app.s3_state.buckets.items = vec![bucket("b0", "eu-west-1"), bucket("b1", "eu-west-1")].into();
     app.s3_state.bucket_visible_rows.set(20);
@@ -66,7 +70,7 @@ fn start(app: &mut App, node: &Node) -> Reply {
 
 async fn settle(app: &mut App) -> bool {
     tokio::time::sleep(Duration::from_millis(10)).await;
-    tab_runtime::poll(app).await
+    Box::pin(tab_runtime::poll(app)).await
 }
 
 fn screen(app: &App) -> Vec<String> {

@@ -26,9 +26,9 @@ pub(crate) const COLUMNS: Spec<AutoScalingGroup> = &[
     ("Launch template/configuration", |g| g.launch.clone()),
     ("Instances", |g| g.instances.len().to_string()),
     ("Status", |g| g.status.clone()),
-    ("Desired capacity", |g| count(g.desired)),
-    ("Min", |g| count(g.min)),
-    ("Max", |g| count(g.max)),
+    ("Desired capacity", |g| crate::ui::number::count(g.desired)),
+    ("Min", |g| crate::ui::number::count(g.min)),
+    ("Max", |g| crate::ui::number::count(g.max)),
     ("Availability Zones", |g| g.zones.join(", ")),
     ("ARN", |g| g.arn.clone()),
     ("Health check type", |g| g.health_check_type.clone()),
@@ -60,14 +60,6 @@ pub(crate) const INSTANCE_COLUMNS: Spec<GroupInstance> = &[
         crate::ui::flag::yes_no(i.protected)
     }),
 ];
-
-fn count(n: Option<i32>) -> String {
-    n.map(|n| n.to_string()).unwrap_or_default()
-}
-
-fn seconds(n: Option<i32>) -> String {
-    n.map(|n| format!("{n} seconds")).unwrap_or_default()
-}
 
 /// A group being deleted shows yellow.
 fn style(text: &str) -> Style {
@@ -153,7 +145,9 @@ impl page::Page for Tables {
     fn list_table() -> Table<AutoScalingGroup> {
         list::table(COLUMNS, SHOWN, "Name")
             // 10 instances come after 9.
-            .sorting("Instances", |g| format!("{:020}", g.instances.len()))
+            .sorting("Instances", |g| {
+                crate::ui::number::sort_key(Some(g.instances.len() as i64))
+            })
     }
 
     fn id(row: &AutoScalingGroup) -> &str {
@@ -345,9 +339,12 @@ pub(crate) fn fields(
         ("Name", value(&source.name)),
         ("ARN", f(|d| d.arn.clone())),
         ("Date created", f(|d| d.created.clone())),
-        ("Desired capacity", f(|d| count(d.desired))),
-        ("Minimum capacity", f(|d| count(d.min))),
-        ("Maximum capacity", f(|d| count(d.max))),
+        (
+            "Desired capacity",
+            f(|d| crate::ui::number::count(d.desired)),
+        ),
+        ("Minimum capacity", f(|d| crate::ui::number::count(d.min))),
+        ("Maximum capacity", f(|d| crate::ui::number::count(d.max))),
         ("Status", f(|d| d.status.clone())),
         ("Launch template/configuration", f(|d| d.launch.clone())),
         ("Availability Zones", f(|d| d.zones.join(", "))),
@@ -360,9 +357,12 @@ pub(crate) fn fields(
         ("Health check type", f(|d| d.health_check_type.clone())),
         (
             "Health check grace period",
-            f(|d| seconds(d.health_check_grace)),
+            f(|d| crate::ui::number::unit(d.health_check_grace, "seconds")),
         ),
-        ("Default cooldown", f(|d| seconds(d.default_cooldown))),
+        (
+            "Default cooldown",
+            f(|d| crate::ui::number::unit(d.default_cooldown, "seconds")),
+        ),
         (
             "Termination policies",
             f(|d| d.termination_policies.join(", ")),
@@ -373,7 +373,7 @@ pub(crate) fn fields(
         ),
         (
             "Maximum instance lifetime",
-            f(|d| seconds(d.max_instance_lifetime)),
+            f(|d| crate::ui::number::unit(d.max_instance_lifetime, "seconds")),
         ),
         (
             "Service-linked role",

@@ -31,9 +31,7 @@ pub(crate) const COLUMNS: Spec<Pipeline> = &[
     ("Name", |p| p.name.clone()),
     ("Type", |p| p.pipeline_type.clone()),
     ("Execution mode", |p| words::sentence(&p.execution_mode)),
-    ("Version", |p| {
-        p.version.map(|v| v.to_string()).unwrap_or_default()
-    }),
+    ("Version", |p| crate::ui::number::count(p.version)),
     ("Created", |p| p.created.clone()),
     ("Last updated", |p| p.updated.clone()),
     ("ARN", |p| p.arn.clone()),
@@ -49,9 +47,7 @@ pub(crate) const ACTION_COLUMNS: Spec<PipelineAction> = &[
     ("Status", |a| status(&a.status)),
     ("Category", |a| a.category.clone()),
     ("Provider", |a| a.provider.clone()),
-    ("Run order", |a| {
-        a.run_order.map(|n| n.to_string()).unwrap_or_default()
-    }),
+    ("Run order", |a| crate::ui::number::count(a.run_order)),
     ("Last status change", |a| a.last_change.clone()),
     ("Summary", |a| a.summary.clone()),
 ];
@@ -169,7 +165,7 @@ impl page::Page for Tables {
     fn list_table() -> Table<Pipeline> {
         list::table(COLUMNS, SHOWN, "Name")
             // Version 10 comes after 9.
-            .sorting("Version", |p| format!("{:020}", p.version.unwrap_or(0)))
+            .sorting("Version", |p| crate::ui::number::sort_key(p.version))
     }
 
     fn id(row: &Pipeline) -> &str {

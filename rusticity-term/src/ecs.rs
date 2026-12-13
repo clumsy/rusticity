@@ -83,10 +83,6 @@ fn timestamp(rfc3339: &str) -> String {
     }
 }
 
-fn count(value: Option<i32>) -> String {
-    value.map(|n| n.to_string()).unwrap_or_default()
-}
-
 /// `EC2_AUTOSCALING` -> `EC2 Auto Scaling`.
 fn provider_type(kind: &str) -> String {
     match kind {
@@ -147,8 +143,8 @@ pub(crate) const PROVIDER_COLUMNS: Spec<CapacityProvider> = &[
     ("Managed termination protection", |p| {
         named(&p.managed_termination_protection)
     }),
-    ("Base", |p| count(p.base)),
-    ("Weight", |p| count(p.weight)),
+    ("Base", |p| crate::ui::number::count(p.base)),
+    ("Weight", |p| crate::ui::number::count(p.weight)),
 ];
 
 pub(crate) const INSTANCE_COLUMNS: Spec<ContainerInstance> = &[
@@ -156,8 +152,12 @@ pub(crate) const INSTANCE_COLUMNS: Spec<ContainerInstance> = &[
     ("EC2 instance", |c| c.ec2_instance.clone()),
     ("Status", |c| named(&c.status)),
     ("Running tasks count", |c| c.running_tasks.to_string()),
-    ("CPU available", |c| count(c.cpu_available)),
-    ("Memory available", |c| count(c.memory_available)),
+    ("CPU available", |c| {
+        crate::ui::number::count(c.cpu_available)
+    }),
+    ("Memory available", |c| {
+        crate::ui::number::count(c.memory_available)
+    }),
     ("Agent version", |c| c.agent_version.clone()),
     ("Capacity provider", |c| c.capacity_provider.clone()),
 ];

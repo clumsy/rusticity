@@ -190,9 +190,7 @@ fn policy_names(arns: &[String]) -> String {
 
 pub(crate) const NODE_GROUP_COLUMNS: Spec<NodeGroup> = &[
     ("Group name", |g| g.name.clone()),
-    ("Desired size", |g| {
-        g.desired_size.map(|n| n.to_string()).unwrap_or_default()
-    }),
+    ("Desired size", |g| crate::ui::number::count(g.desired_size)),
     ("AMI release version", |g| g.release_version.clone()),
     ("Launch template", |g| g.launch_template.clone()),
     ("Status", |g| state(&g.status)),

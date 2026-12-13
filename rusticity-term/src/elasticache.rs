@@ -32,9 +32,7 @@ pub(crate) const COLUMNS: Spec<Cache> = &[
     ("Engine", |c| engine(&c.engine).into()),
     ("Engine version", |c| c.engine_version.clone()),
     ("Node type", |c| c.node_type.clone()),
-    ("Shards", |c| {
-        c.shards.map(|n| n.to_string()).unwrap_or_default()
-    }),
+    ("Shards", |c| crate::ui::number::count(c.shards)),
     ("Nodes", |c| nodes(c)),
     ("Cluster mode", |c| {
         crate::ui::words::capitalize(&c.cluster_mode)
@@ -186,8 +184,12 @@ impl page::Page for Tables {
     fn list_table() -> Table<Cache> {
         list::table(COLUMNS, SHOWN, "Name")
             // 10 nodes come after 9.
-            .sorting("Nodes", |c| format!("{:020}", c.nodes.len()))
-            .sorting("Shards", |c| format!("{:020}", c.shards.unwrap_or(0)))
+            .sorting("Nodes", |c| {
+                crate::ui::number::sort_key(Some(c.nodes.len() as i64))
+            })
+            .sorting("Shards", |c| {
+                crate::ui::number::sort_key(c.shards.map(|n| n as i64))
+            })
     }
 
     fn id(row: &Cache) -> &str {
@@ -396,10 +398,7 @@ pub(crate) fn fields(
         ("Engine", f(|c| engine(&c.engine).into())),
         ("Engine version", f(|c| c.engine_version.clone())),
         ("Node type", f(|c| c.node_type.clone())),
-        (
-            "Shards",
-            f(|c| c.shards.map(|n| n.to_string()).unwrap_or_default()),
-        ),
+        ("Shards", f(|c| crate::ui::number::count(c.shards))),
         ("Nodes", f(nodes)),
         (
             "Cluster mode",

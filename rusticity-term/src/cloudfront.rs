@@ -111,7 +111,7 @@ pub(crate) const ERROR_COLUMNS: Spec<ErrorPage> = &[
     ("Response page path", |e| e.response_page_path.clone()),
     ("HTTP response code", |e| e.response_code.clone()),
     ("Error caching minimum TTL (seconds)", |e| {
-        e.min_ttl.map(|t| t.to_string()).unwrap_or_default()
+        crate::ui::number::count(e.min_ttl)
     }),
 ];
 
@@ -291,8 +291,9 @@ impl page::Page for Tables {
             tab: Tab::default(),
             origins: Table::new(ORIGIN_COLUMNS),
             // Precedence 10 comes after 9.
-            behaviors: Table::new(BEHAVIOR_COLUMNS)
-                .sorting("Precedence", |b| format!("{:020}", b.precedence)),
+            behaviors: Table::new(BEHAVIOR_COLUMNS).sorting("Precedence", |b| {
+                crate::ui::number::sort_key(Some(b.precedence as i64))
+            }),
             error_pages: Table::new(ERROR_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }

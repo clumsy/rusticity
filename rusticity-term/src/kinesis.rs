@@ -420,7 +420,7 @@ pub(crate) fn fields(
         ),
         (
             "Consumers with enhanced fan-out",
-            f(|d| d.consumer_count.map(|n| n.to_string()).unwrap_or_default()),
+            f(|d| crate::ui::number::count(d.consumer_count)),
         ),
         (
             "Maximum record size",

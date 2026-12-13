@@ -52,9 +52,7 @@ pub(crate) const CLIENT_COLUMNS: Spec<AppClient> = &[
 pub(crate) const GROUP_COLUMNS: Spec<PoolGroup> = &[
     ("Group name", |g| g.name.clone()),
     ("Description", |g| g.description.clone()),
-    ("Precedence", |g| {
-        g.precedence.map(|p| p.to_string()).unwrap_or_default()
-    }),
+    ("Precedence", |g| crate::ui::number::count(g.precedence)),
     ("IAM role ARN", |g| g.role_arn.clone()),
     ("Created time", |g| g.created.clone()),
     ("Last updated time", |g| g.last_modified.clone()),
@@ -213,9 +211,7 @@ impl page::Page for Tables {
             clients: Table::new(CLIENT_COLUMNS),
             groups: Table::new(GROUP_COLUMNS)
                 // 10 comes after 9.
-                .sorting("Precedence", |g| {
-                    format!("{:020}", g.precedence.map_or(i64::MAX, i64::from))
-                }),
+                .sorting("Precedence", |g| crate::ui::number::sort_key(g.precedence)),
             tags: Table::new(TAG_COLUMNS),
         }
     }

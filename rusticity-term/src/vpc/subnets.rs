@@ -54,7 +54,7 @@ pub(crate) const COLUMNS: Spec<Subnet> = &[
         s.ipv6_association_ids.clone()
     }),
     ("Available IPv4 addresses", |s| {
-        s.available_ipv4.map(|n| n.to_string()).unwrap_or_default()
+        crate::ui::number::count(s.available_ipv4)
     }),
     ("Availability Zone", |s| s.availability_zone.clone()),
     ("Network border group", |s| s.network_border_group.clone()),

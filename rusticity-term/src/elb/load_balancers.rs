@@ -33,11 +33,7 @@ pub(crate) const LIST_COLUMNS: Spec<LoadBalancer> = &[
 
 pub(crate) const LISTENER_COLUMNS: Spec<Listener> = &[
     ("Protocol:Port", |l| {
-        format!(
-            "{}:{}",
-            l.protocol,
-            l.port.map(|p| p.to_string()).unwrap_or_default()
-        )
+        format!("{}:{}", l.protocol, crate::ui::number::count(l.port))
     }),
     ("Default action", |l| l.default_action.clone()),
     ("Rules", |l| match l.rules {

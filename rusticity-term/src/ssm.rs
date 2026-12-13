@@ -126,7 +126,7 @@ impl page::Page for Tables {
     fn list_table() -> Table<SsmParameter> {
         list::table(COLUMNS, SHOWN, "Name")
             // Version 10 comes after version 9.
-            .sorting("Version", |p| format!("{:020}", p.version))
+            .sorting("Version", |p| crate::ui::number::sort_key(Some(p.version)))
     }
 
     fn id(row: &SsmParameter) -> &str {

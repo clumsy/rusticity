@@ -35,10 +35,6 @@ fn list(values: &[String]) -> String {
     value(&values.join(", "))
 }
 
-fn number(n: Option<i32>) -> String {
-    n.map(|n| n.to_string()).unwrap_or_else(|| "-".into())
-}
-
 /// The last path segment of an ARN: an instance profile or Outpost name.
 fn arn_name(arn: &str) -> String {
     value(arn.rsplit('/').next().unwrap_or_default())
@@ -154,7 +150,10 @@ pub(crate) fn details_panes(
                     "Stop-hibernate behavior",
                     value(&crate::ui::flag::enabled(d.hibernation)),
                 ),
-                ("AMI Launch index", number(d.ami_launch_index)),
+                (
+                    "AMI Launch index",
+                    value(&crate::ui::number::count(d.ami_launch_index)),
+                ),
                 ("Key pair assigned at launch", value(&d.key_name)),
                 ("State transition reason", value(&d.state_transition_reason)),
                 ("Credit specification", value(&d.credit_specification)),
@@ -194,8 +193,11 @@ pub(crate) fn details_panes(
                 ("Placement group ID", value(&d.placement_group_id)),
                 ("Virtualization type", value(&d.virtualization_type)),
                 ("Reservation", value(&d.reservation_id)),
-                ("Partition number", number(d.partition_number)),
-                ("Number of vCPUs", number(d.vcpus)),
+                (
+                    "Partition number",
+                    value(&crate::ui::number::count(d.partition_number)),
+                ),
+                ("Number of vCPUs", value(&crate::ui::number::count(d.vcpus))),
             ],
         ),
         (
@@ -366,7 +368,7 @@ pub(super) fn rows(d: &Ec2InstanceDetail, slot: Slot) -> Vec<Vec<String>> {
                 vec![
                     b.volume_id.clone(),
                     b.device_name.clone(),
-                    b.size_gib.map(|n| n.to_string()).unwrap_or_default(),
+                    crate::ui::number::count(b.size_gib),
                     crate::ui::words::capitalize(&b.attachment_status),
                     b.attach_time.clone(),
                     value(&crate::ui::flag::yes_no(b.encrypted)),

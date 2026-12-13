@@ -29,9 +29,7 @@ pub(crate) fn load_balancer_names(arns: &[String]) -> String {
 pub(crate) const LIST_COLUMNS: Spec<TargetGroup> = &[
     ("Name", |t| t.name.clone()),
     ("ARN", |t| t.arn.clone()),
-    ("Port", |t| {
-        t.port.map(|p| p.to_string()).unwrap_or_default()
-    }),
+    ("Port", |t| crate::ui::number::count(t.port)),
     ("Protocol", |t| t.protocol.clone()),
     ("Target type", |t| super::target_type_name(&t.target_type)),
     ("Load balancer", |t| {
@@ -41,7 +39,7 @@ pub(crate) const LIST_COLUMNS: Spec<TargetGroup> = &[
 ];
 
 fn port(t: &Target) -> String {
-    t.port.map(|p| p.to_string()).unwrap_or_default()
+    crate::ui::number::count(t.port)
 }
 
 fn details(t: &Target) -> String {

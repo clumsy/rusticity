@@ -40,7 +40,7 @@ pub(crate) const COLUMNS: Spec<HostedZone> = &[
             z.linked_service.clone()
         }
     }),
-    ("Record count", |z| count(z.record_count)),
+    ("Record count", |z| crate::ui::number::count(z.record_count)),
     ("Description", |z| z.comment.clone()),
     ("Hosted zone ID", |z| z.id.clone()),
     ("Tier", |z| named(&z.tier)),
@@ -56,7 +56,7 @@ pub(crate) const RECORD_COLUMNS: Spec<Record> = &[
         crate::ui::flag::yes_no(Some(r.alias.is_some()))
     }),
     ("Value/Route traffic to", route_traffic_to),
-    ("TTL (seconds)", |r| count(r.ttl)),
+    ("TTL (seconds)", |r| crate::ui::number::count(r.ttl)),
     ("Health check", |r| r.health_check.clone()),
     ("Evaluate target health", |r| {
         crate::ui::flag::yes_no(r.alias.as_ref().map(|a| a.evaluate_target_health))
@@ -161,10 +161,6 @@ fn differentiator(r: &Record) -> String {
 /// `STANDARD` -> `Standard`.
 fn named(raw: &str) -> String {
     crate::ui::words::sentence(raw)
-}
-
-fn count(value: Option<i64>) -> String {
-    value.map(|n| n.to_string()).unwrap_or_default()
 }
 
 /// Console tabs, in console order, below the fixed Hosted zone details.
@@ -421,7 +417,10 @@ pub(crate) fn fields(
         fields.push(("Name servers", f(|d| d.name_servers.join(", "))));
     }
     fields.extend([
-        ("Record count", z(|z| count(z.record_count))),
+        (
+            "Record count",
+            z(|z| crate::ui::number::count(z.record_count)),
+        ),
         ("Tier", z(|z| named(&z.tier))),
         ("Change history", z(|z| named(&z.change_history))),
     ]);

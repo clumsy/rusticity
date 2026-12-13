@@ -35,11 +35,6 @@ fn list(values: &[String]) -> String {
     value(&values.join(", "))
 }
 
-fn number(n: Option<i32>, unit: &str) -> String {
-    n.map(|n| format!("{n}{unit}"))
-        .unwrap_or_else(|| "-".into())
-}
-
 pub(crate) fn timestamp(text: &str) -> String {
     clean(&crate::common::format_iso_timestamp(text))
 }
@@ -99,7 +94,7 @@ pub(crate) fn engine_name(engine: &str) -> String {
 pub(crate) fn connectivity_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, String)> {
     vec![
         ("Endpoint", value(&d.endpoint)),
-        ("Port", number(d.port, "")),
+        ("Port", value(&crate::ui::number::count(d.port))),
         ("Availability Zone", value(&d.availability_zone)),
         ("VPC", value(&d.vpc)),
         ("Subnet group", value(&d.subnet_group)),
@@ -178,9 +173,18 @@ pub(crate) fn configuration_panes(
     }
     storage.extend([
         ("Storage type", storage_type(&d.storage_type)),
-        ("Storage", number(d.storage_gib, " GiB")),
-        ("Provisioned IOPS", number(d.iops, " IOPS")),
-        ("Storage throughput", number(d.storage_throughput, " MiBps")),
+        (
+            "Storage",
+            value(&crate::ui::number::unit(d.storage_gib, "GiB")),
+        ),
+        (
+            "Provisioned IOPS",
+            value(&crate::ui::number::unit(d.iops, "IOPS")),
+        ),
+        (
+            "Storage throughput",
+            value(&crate::ui::number::unit(d.storage_throughput, "MiBps")),
+        ),
         (
             "Storage autoscaling",
             match d.max_storage_gib {
@@ -284,7 +288,7 @@ pub(crate) fn configuration_panes(
 pub(crate) fn migration_cells(
     m: &rusticity_core::rds::detail::sections::RdsDataMigration,
 ) -> Vec<String> {
-    let count = |n: Option<i32>| n.map(|n| n.to_string()).unwrap_or_default();
+    let count = |n: Option<i32>| crate::ui::number::count(n);
     vec![
         m.name.clone(),
         crate::ui::words::capitalize(&m.status.to_lowercase()),
@@ -296,7 +300,7 @@ pub(crate) fn migration_cells(
             other => other.into(),
         },
         m.server_name.clone(),
-        m.port.map(|p| p.to_string()).unwrap_or_default(),
+        crate::ui::number::count(m.port),
         match m.cloudwatch_logs {
             Some(true) => "Enabled".into(),
             Some(false) => "Disabled".into(),

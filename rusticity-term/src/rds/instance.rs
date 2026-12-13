@@ -232,7 +232,7 @@ impl Column {
                 .storage_gib
                 .map(|v| format!("{v} GiB"))
                 .unwrap_or_default(),
-            Self::Iops => number(instance.iops),
+            Self::Iops => crate::ui::number::count(instance.iops),
             Self::StorageThroughput => instance
                 .storage_throughput
                 .map(|v| format!("{v} MiB/s"))
@@ -245,13 +245,13 @@ impl Column {
             Self::OptionGroup => instance.option_group.clone(),
             Self::CreatedTime => format_iso_timestamp(&instance.created_time),
             Self::Encrypted => crate::ui::flag::yes_no(instance.encrypted),
-            Self::PriorityTier => number(instance.priority_tier),
+            Self::PriorityTier => crate::ui::number::count(instance.priority_tier),
             Self::ReplicaLag => instance.replica_lag.clone(),
             Self::ReplicaState => instance.replica_state.clone(),
             Self::ParameterGroup => instance.parameter_group.clone(),
             Self::CloneGroupId => instance.clone_group_id.clone(),
             Self::Endpoint => instance.endpoint.clone(),
-            Self::Port => number(instance.port),
+            Self::Port => crate::ui::number::count(instance.port),
             Self::Arn => instance.arn.clone(),
         };
         let color = if value.is_empty() || value == "-" {
@@ -283,10 +283,6 @@ impl Column {
             label: self.name(),
         })
     }
-}
-
-fn number(value: Option<i32>) -> String {
-    value.map(|v| v.to_string()).unwrap_or_default()
 }
 
 struct InstanceColumn {

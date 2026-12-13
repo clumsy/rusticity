@@ -31,7 +31,7 @@ pub(crate) const COLUMNS: Spec<Volume> = &[
     ("Volume ID", |v| v.id.clone()),
     ("Type", |v| v.volume_type.clone()),
     ("Size", |v| gib(v.size)),
-    ("IOPS", |v| number(v.iops)),
+    ("IOPS", |v| crate::ui::number::count(v.iops)),
     ("Throughput", |v| {
         v.throughput
             .map(|n| format!("{n} MiB/s"))
@@ -80,12 +80,8 @@ pub(crate) const CHECK_COLUMNS: Spec<(String, String)> = &[
     ("Status", |c| words::spaced(&c.1)),
 ];
 
-fn number(n: Option<i32>) -> String {
-    n.map(|n| n.to_string()).unwrap_or_default()
-}
-
 fn gib(n: Option<i32>) -> String {
-    n.map(|n| format!("{n} GiB")).unwrap_or_default()
+    crate::ui::number::unit(n, "GiB")
 }
 
 /// `in-use` as `In-use`, as the console writes the states.
@@ -205,11 +201,9 @@ impl page::Page for Tables {
     fn list_table() -> Table<Volume> {
         list::table(COLUMNS, SHOWN, "Name")
             // 100 GiB comes after 8 GiB, 16000 IOPS after 3000.
-            .sorting("Size", |v| format!("{:020}", v.size.unwrap_or(0)))
-            .sorting("IOPS", |v| format!("{:020}", v.iops.unwrap_or(0)))
-            .sorting("Throughput", |v| {
-                format!("{:020}", v.throughput.unwrap_or(0))
-            })
+            .sorting("Size", |v| crate::ui::number::sort_key(v.size))
+            .sorting("IOPS", |v| crate::ui::number::sort_key(v.iops))
+            .sorting("Throughput", |v| crate::ui::number::sort_key(v.throughput))
     }
 
     fn id(row: &Volume) -> &str {
@@ -437,15 +431,10 @@ pub(crate) fn fields(
         ("ARN", f(|d| d.volume.arn.clone())),
         ("Type", f(|d| d.volume.volume_type.clone())),
         ("Size", f(|d| gib(d.volume.size))),
-        ("IOPS", f(|d| number(d.volume.iops))),
+        ("IOPS", f(|d| crate::ui::number::count(d.volume.iops))),
         (
             "Throughput",
-            f(|d| {
-                d.volume
-                    .throughput
-                    .map(|n| format!("{n} MiB/s"))
-                    .unwrap_or_default()
-            }),
+            f(|d| crate::ui::number::unit(d.volume.throughput, "MiB/s")),
         ),
         ("Volume state", f(|d| state(&d.volume.state))),
         (

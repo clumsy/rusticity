@@ -32,7 +32,7 @@ pub(crate) fn fresh<D>(
     match (status, detail) {
         (ReadStatus::Ready { .. }, Some(d)) => read(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
-        _ => "…".into(),
+        _ => crate::ui::field::PENDING.into(),
     }
 }
 

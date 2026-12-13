@@ -971,7 +971,7 @@ fn function_url(app: &App) -> String {
     match crate::lambda::detail::config_status(state).0 {
         crate::async_read::ReadStatus::Failed => return "unavailable".into(),
         crate::async_read::ReadStatus::Ready { .. } => {}
-        _ => return "…".into(),
+        _ => return crate::ui::field::PENDING.into(),
     }
     match crate::lambda::detail::config(state).and_then(|d| d.function_url.as_ref()) {
         Some(Ok(Some(url))) => url.clone(),

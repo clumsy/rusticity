@@ -71,7 +71,7 @@ pub(crate) fn summary_fields(
         let text = match (status, detail) {
             (ReadStatus::Ready { .. }, Some(d)) => read(d),
             (ReadStatus::Failed, _) => "unavailable".into(),
-            _ => "…".into(),
+            _ => crate::ui::field::PENDING.into(),
         };
         ui::field::colored(label, text, |_, text| state_color(text))
     };
@@ -81,7 +81,7 @@ pub(crate) fn summary_fields(
             ui::labeled_field_colored("Instance state", text, color)
         }
         (ReadStatus::Failed, _) => ui::labeled_field("Instance state", "unavailable"),
-        _ => ui::labeled_field("Instance state", "…"),
+        _ => ui::labeled_field("Instance state", crate::ui::field::PENDING),
     };
     vec![
         ui::labeled_field("Instance ID", value(instance_id)),

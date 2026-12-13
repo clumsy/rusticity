@@ -274,6 +274,22 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
         text.contains("Capacity mode: …"),
         "nothing from the row: {text}"
     );
+    let mut terminal = Terminal::new(TestBackend::new(200, 45)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, &app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let (x, y) = (0..buffer.area.height)
+        .find_map(|y| {
+            let row: String = (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            let at = row.find("Capacity mode: …")?;
+            let x = row[..at].chars().count() + "Capacity mode: ".len();
+            Some((x as u16, y))
+        })
+        .unwrap();
+    assert_eq!(buffer[(x, y)].symbol(), "…");
+    let dim = buffer[(x, y)].modifier.contains(Modifier::DIM);
+    assert!(dim, "a value still loading is dim");
 }
 
 #[tokio::test]

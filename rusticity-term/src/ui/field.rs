@@ -6,9 +6,13 @@ use ratatui::prelude::*;
 /// What a field or cell shows for an empty value.
 pub const EMPTY: &str = "-";
 
-/// The style `text` shows in: `style`, dimmed when it is the [`EMPTY`] dash.
+/// What a field shows while its read is still out.
+pub const PENDING: &str = "…";
+
+/// The style `text` shows in: `style`, dimmed when it is the [`EMPTY`]
+/// dash or the [`PENDING`] ellipsis, which stand for no value yet.
 pub fn value_style(text: &str, style: Style) -> Style {
-    if text == EMPTY {
+    if text == EMPTY || text == PENDING {
         style.patch(styles::empty())
     } else {
         style
@@ -102,6 +106,17 @@ mod tests {
         }
         for value in ["web", "-1", "a-b"] {
             let span = &line("Name", value, Style::default()).spans[1];
+            assert!(!span.style.add_modifier.contains(Modifier::DIM), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_value_still_loading_is_a_dim_ellipsis_and_a_failed_one_is_not() {
+        let pending = &line("Engine", PENDING, Style::default()).spans[1];
+        assert_eq!(pending.content, "…");
+        assert!(pending.style.add_modifier.contains(Modifier::DIM));
+        for value in ["unavailable", "Loading…", "…web"] {
+            let span = &line("Engine", value, Style::default()).spans[1];
             assert!(!span.style.add_modifier.contains(Modifier::DIM), "{value}");
         }
     }

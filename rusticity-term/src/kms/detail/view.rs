@@ -155,7 +155,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
             ui::labeled_field_colored("Status", value(&s), key_state_color(&s))
         }
         ReadStatus::Failed => ui::labeled_field("Status", "unavailable".to_string()),
-        _ => ui::labeled_field("Status", "…".to_string()),
+        _ => ui::labeled_field("Status", crate::ui::field::PENDING),
     };
     let summary = Summary::new(
         "Details",

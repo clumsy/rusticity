@@ -119,7 +119,7 @@ pub(crate) fn summary_fields(
     let fresh = |field: fn(&RuleDetail) -> String| match (status, detail) {
         (ReadStatus::Ready { .. }, Some(d)) => field(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
-        _ => "…".into(),
+        _ => crate::ui::field::PENDING.into(),
     };
     vec![
         ("Rule name", value(&source.name)),

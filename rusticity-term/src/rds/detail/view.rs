@@ -54,7 +54,7 @@ pub(crate) fn summary_fields(
     let fresh = |field: fn(&RdsInstanceDetail) -> String| match (status, detail) {
         (ReadStatus::Ready { .. }, Some(d)) => field(d),
         (ReadStatus::Failed, _) => "unavailable".into(),
-        _ => "…".into(),
+        _ => crate::ui::field::PENDING.into(),
     };
     // Console Summary order.
     vec![

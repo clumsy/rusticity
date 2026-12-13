@@ -19,6 +19,7 @@ nohup.out
 
 # Config
 config.toml
+!.cargo/config.toml
 .env
 
 # Kiro workspace files

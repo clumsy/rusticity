@@ -1,0 +1,4 @@
+# Debug test builds keep large frames and a large `App` on the stack; give
+# test threads room instead of the 2 MiB default, on every platform CI runs.
+[env]
+RUST_MIN_STACK = "8388608"

@@ -55,7 +55,7 @@ pub fn render_tree_table(
         .iter()
         .enumerate()
         .map(|(i, name)| {
-            Cell::from(format_header_cell(name, i))
+            Cell::from(header_line(format_header_cell(name, i)))
                 .style(Style::default().add_modifier(Modifier::BOLD))
         })
         .collect();
@@ -394,11 +394,27 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// What sets every column but the first apart from the one before it.
+pub const SEPARATOR: &str = "⋮ ";
+
 pub fn format_header_cell(name: &str, column_index: usize) -> String {
     if column_index == 0 {
         format!("  {}", name)
     } else {
-        format!("⋮ {}", name)
+        format!("{SEPARATOR}{}", name)
+    }
+}
+
+/// The column separator, dim so the values stand out.
+pub fn separator() -> Span<'static> {
+    Span::styled(SEPARATOR, styles::separator())
+}
+
+/// A header cell: its separator dim, its name as it is.
+pub fn header_line(text: String) -> Line<'static> {
+    match text.strip_prefix(SEPARATOR) {
+        Some(name) => Line::from(vec![separator(), Span::raw(name.to_string())]),
+        None => Line::raw(text),
     }
 }
 
@@ -881,8 +897,8 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
 
     // Headers with sort indicators
     let header_cells = shown.iter().enumerate().map(|(index, column)| {
-        Cell::from(column.header(index, config.sort_column, config.sort_direction))
-            .style(Style::default().add_modifier(Modifier::BOLD))
+        let text = column.header(index, config.sort_column, config.sort_direction);
+        Cell::from(header_line(text)).style(Style::default().add_modifier(Modifier::BOLD))
     });
     let header = Row::new(header_cells)
         .style(Style::default().bg(Color::White).fg(Color::Black))
@@ -929,7 +945,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                     Cell::from(Line::from(spans))
                 };
                 if i > 0 {
-                    marked(Span::raw("⋮ "), &content)
+                    marked(separator(), &content)
                 } else {
                     // First column: render indent + cursor in white, rest in style
                     if is_expanded {
@@ -1542,6 +1558,71 @@ mod compact_column_tests {
             column_constraints(&mixed, &[&value], "", SortDirection::Asc),
             vec![Constraint::Length(26), Constraint::Fill(1)],
             "an auto-fill column keeps the rest"
+        );
+    }
+}
+
+#[cfg(test)]
+mod separator_tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    struct Named(&'static str);
+    impl Column<String> for Named {
+        fn name(&self) -> std::borrow::Cow<'_, str> {
+            self.0.into()
+        }
+        fn width(&self) -> u16 {
+            12
+        }
+        fn render(&self, item: &String) -> (String, Style) {
+            (format!("{}-{item}", self.0), Style::default())
+        }
+    }
+
+    #[test]
+    fn the_column_separators_are_dim_and_the_cells_are_not() {
+        let columns: Vec<Box<dyn Column<String>>> =
+            vec![Box::new(Named("a")), Box::new(Named("b"))];
+        let items = ["one".to_string(), "two".to_string()];
+        let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 0,
+                    expanded_index: None,
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Test".to_string(),
+                    area: f.area(),
+                    get_expanded_content: None,
+                    column_scroll: None,
+                    matches: Matches::none(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..40).map(|x| buffer[(x, y)].symbol()).collect() };
+        for y in [1, 2, 3] {
+            let text = row(y);
+            let at = text.chars().position(|c| c == '⋮').expect(&text) as u16;
+            let separator = &buffer[(at, y)];
+            assert!(
+                separator.modifier.contains(Modifier::DIM),
+                "row {y}: {text}"
+            );
+            assert!(!separator.modifier.contains(Modifier::BOLD), "row {y}");
+            let value = &buffer[(at + 2, y)];
+            assert!(!value.modifier.contains(Modifier::DIM), "row {y}: {text}");
+        }
+        assert!(
+            buffer[(3, 1)].modifier.contains(Modifier::BOLD),
+            "headers stay bold"
         );
     }
 }

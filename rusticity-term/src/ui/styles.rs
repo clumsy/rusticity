@@ -96,6 +96,14 @@ pub fn filter_match() -> Style {
         .add_modifier(Modifier::REVERSED)
 }
 
+/// The `⋮` between table columns: dim and never bold, so the values stand
+/// out, as field labels do.
+pub fn separator() -> Style {
+    Style::default()
+        .add_modifier(Modifier::DIM)
+        .remove_modifier(Modifier::BOLD)
+}
+
 /// A field label and its colon: dim, so the value stands out without color.
 pub fn label() -> Style {
     Style::default().add_modifier(Modifier::DIM)

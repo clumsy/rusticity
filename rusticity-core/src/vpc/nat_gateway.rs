@@ -75,7 +75,7 @@ impl VpcClient {
         let gateway = NatGateway::from_sdk(
             sdk,
             &self.config.region,
-            self.partition(),
+            crate::arn::partition(&self.config),
             &self.config.account_id,
         );
         let mut secondary: Vec<NatAddress> = sdk

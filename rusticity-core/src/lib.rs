@@ -1,6 +1,7 @@
 pub mod acm;
 pub mod alarms;
 pub mod apig;
+pub mod arn;
 pub mod autoscaling;
 pub mod bedrock;
 pub mod call;

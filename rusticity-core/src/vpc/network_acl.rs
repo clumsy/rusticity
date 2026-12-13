@@ -79,7 +79,7 @@ impl VpcClient {
             .iter()
             .find(|a| a.network_acl_id() == Some(network_acl_id))
             .ok_or_else(|| anyhow!("Network ACL {network_acl_id} was not found in this Region"))?;
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let acl = NetworkAcl::from_sdk(sdk, region, partition);
         let subnets = match subnets {
             Ok(Ok(rows)) => {
@@ -118,7 +118,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let mut rows = Vec::new();
         while let Some(acl) = stream.next().await {
             rows.push(NetworkAcl::from_sdk(&acl?, region, partition));

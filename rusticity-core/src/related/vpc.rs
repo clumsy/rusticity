@@ -278,7 +278,7 @@ pub(super) async fn vpc_resource_inner(
                         {
                             Resource::from_arn(&format!(
                                 "arn:{}:ec2:{}:{owner}:security-group/{group_id}",
-                                super::partition(&config),
+                                crate::arn::partition(&config),
                                 config.region
                             ))
                         }

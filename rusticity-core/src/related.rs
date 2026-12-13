@@ -284,33 +284,8 @@ fn region_matches(config: &AwsConfig, arn: &str, service: &str) -> bool {
 
 // ── Partition-aware ARN construction ──────────────────────────────────────────
 
-fn partition(config: &AwsConfig) -> &'static str {
-    if !config.role_arn.is_empty() {
-        let p = config.role_arn.split(':').nth(1).unwrap_or("");
-        if p == "aws-cn" {
-            return "aws-cn";
-        } else if p == "aws-us-gov" {
-            return "aws-us-gov";
-        }
-    }
-    if config.region.starts_with("cn-") {
-        "aws-cn"
-    } else if config.region.starts_with("us-gov-") {
-        "aws-us-gov"
-    } else {
-        "aws"
-    }
-}
-
 fn arn_str(config: &AwsConfig, service: &str, region: &str, resource: &str) -> String {
-    format!(
-        "arn:{}:{}:{}:{}:{}",
-        partition(config),
-        service,
-        region,
-        config.account_id,
-        resource
-    )
+    crate::arn::format(config, service, region, resource)
 }
 
 fn log_group_arn(config: &AwsConfig, name: &str) -> String {
@@ -1277,7 +1252,7 @@ async fn distribution_inner(
             .filter(|id| id.starts_with("arn:"))
             .map(str::to_string),
     );
-    let bucket = |name: &str| format!("arn:{}:s3:::{name}", partition(&config));
+    let bucket = |name: &str| format!("arn:{}:s3:::{name}", crate::arn::partition(&config));
     let mut balancers = Vec::new();
     for origin in d.origins().map(|o| o.items()).unwrap_or_default() {
         let domain = origin.domain_name();

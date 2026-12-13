@@ -106,16 +106,6 @@ impl VpcClient {
         Self { config }
     }
 
-    /// The partition of the caller role, else of the Region.
-    fn partition(&self) -> &str {
-        self.config
-            .role_arn
-            .strip_prefix("arn:")
-            .and_then(|arn| arn.split(':').next())
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| partition_for_region(&self.config.region))
-    }
-
     /// Read every DescribeVpcs page; never mutate VPCs or their attributes.
     pub async fn list_vpcs(&self) -> Result<Vec<Vpc>> {
         let mut stream = self
@@ -125,7 +115,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let partition = self.partition();
+        let partition = crate::arn::partition(&self.config);
         let mut vpcs = Vec::new();
         while let Some(vpc) = stream.next().await {
             vpcs.push(Vpc::from_sdk(&vpc?, &self.config.region, partition));
@@ -236,7 +226,7 @@ impl VpcClient {
             .collect::<Result<Vec<_>, _>>();
         let zones = client.describe_availability_zones().send();
         let (subnets, routes, acls, zones) = tokio::join!(subnets, routes, acls, zones);
-        let partition = self.partition();
+        let partition = crate::arn::partition(&self.config);
         let mut subnets: Vec<Subnet> = subnets?
             .iter()
             .map(|s| Subnet::from_sdk(s, &self.config.region, partition))
@@ -281,7 +271,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let partition = self.partition();
+        let partition = crate::arn::partition(&self.config);
         let mut groups = Vec::new();
         while let Some(group) = stream.next().await {
             groups.push(SecurityGroup::from_sdk(
@@ -503,24 +493,6 @@ fn apply_main_network_acls(vpcs: &mut [Vpc], acls: &[SdkNetworkAcl]) {
     }
 }
 
-pub(crate) fn partition_for_region(region: &str) -> &'static str {
-    if region.starts_with("cn-") {
-        "aws-cn"
-    } else if region.starts_with("us-gov-") {
-        "aws-us-gov"
-    } else if region.starts_with("us-isob-") {
-        "aws-iso-b"
-    } else if region.starts_with("us-iso-") {
-        "aws-iso"
-    } else if region.starts_with("eu-isoe-") {
-        "aws-iso-e"
-    } else if region.starts_with("us-isof-") {
-        "aws-iso-f"
-    } else {
-        "aws"
-    }
-}
-
 fn cidr_label(cidr: Option<&str>, state: Option<&str>) -> Option<String> {
     let cidr = cidr.filter(|cidr| !cidr.is_empty())?;
     match state {
@@ -691,8 +663,6 @@ mod tests {
             vpc.arn,
             "arn:aws-cn:ec2:cn-north-1:123456789012:vpc/vpc-test"
         );
-        assert_eq!(partition_for_region("us-gov-west-1"), "aws-us-gov");
-        assert_eq!(partition_for_region("us-isob-east-1"), "aws-iso-b");
     }
 }
 

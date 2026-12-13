@@ -238,16 +238,6 @@ impl Route53Client {
         Self { config }
     }
 
-    /// The partition of the caller role, else of the Region.
-    fn partition(&self) -> &str {
-        self.config
-            .role_arn
-            .strip_prefix("arn:")
-            .and_then(|arn| arn.split(':').next())
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| crate::vpc::partition_for_region(&self.config.region))
-    }
-
     /// Every hosted zone of the account, by name.
     pub async fn list_hosted_zones(&self) -> Result<Vec<HostedZone>> {
         let zones: Vec<aws_sdk_route53::types::HostedZone> = crate::call::bounded(
@@ -261,7 +251,7 @@ impl Route53Client {
                 .try_collect(),
         )
         .await?;
-        let partition = self.partition();
+        let partition = crate::arn::partition(&self.config);
         let mut zones: Vec<HostedZone> = zones
             .iter()
             .map(|zone| HostedZone::from_sdk(zone, partition))
@@ -284,7 +274,7 @@ impl Route53Client {
         };
         let (records, tags) = tokio::join!(records(&client, id), tags(&client, id));
         Ok(HostedZoneDetail {
-            zone: HostedZone::from_sdk(zone, self.partition()),
+            zone: HostedZone::from_sdk(zone, crate::arn::partition(&self.config)),
             name_servers: got
                 .delegation_set()
                 .map(|d| d.name_servers().to_vec())

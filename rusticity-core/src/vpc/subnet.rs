@@ -137,7 +137,11 @@ impl VpcClient {
             .iter()
             .find(|s| s.subnet_id() == Some(subnet_id))
             .ok_or_else(|| anyhow!("Subnet {subnet_id} was not found in this Region"))?;
-        let mut subnet = [Subnet::from_sdk(sdk, &self.config.region, self.partition())];
+        let mut subnet = [Subnet::from_sdk(
+            sdk,
+            &self.config.region,
+            crate::arn::partition(&self.config),
+        )];
 
         let routes = match tables {
             Ok(Ok(tables)) => {

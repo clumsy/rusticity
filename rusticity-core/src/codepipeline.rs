@@ -91,14 +91,7 @@ fn text(value: Option<&str>) -> String {
 /// `arn:aws:codepipeline:{region}:{account}:{name}`, empty while the
 /// account is unknown.
 fn arn(config: &AwsConfig, name: &str) -> String {
-    if config.account_id.is_empty() || name.is_empty() {
-        return String::new();
-    }
-    let partition = crate::vpc::partition_for_region(&config.region);
-    format!(
-        "arn:{partition}:codepipeline:{}:{}:{name}",
-        config.region, config.account_id
-    )
+    crate::arn::regional(config, "codepipeline", name)
 }
 
 impl Pipeline {

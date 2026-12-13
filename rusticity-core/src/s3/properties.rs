@@ -174,7 +174,7 @@ impl S3Client {
         Ok(BucketProperties {
             arn: format!(
                 "arn:{}:s3:::{bucket}",
-                crate::vpc::partition_for_region(&region)
+                crate::arn::partition_for_region(&region)
             ),
             region,
             tags,

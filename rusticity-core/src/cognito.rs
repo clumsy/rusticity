@@ -102,14 +102,10 @@ impl UserPool {
 /// `arn:aws:cognito-idp:{region}:{account}:userpool/{id}`, empty while the
 /// account is unknown.
 fn arn(config: &AwsConfig, id: &str) -> String {
-    if config.account_id.is_empty() || id.is_empty() {
+    if id.is_empty() {
         return String::new();
     }
-    let partition = crate::vpc::partition_for_region(&config.region);
-    format!(
-        "arn:{partition}:cognito-idp:{}:{}:userpool/{id}",
-        config.region, config.account_id
-    )
+    crate::arn::regional(config, "cognito-idp", &format!("userpool/{id}"))
 }
 
 impl UserPoolDetail {

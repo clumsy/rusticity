@@ -188,7 +188,7 @@ impl VpcClient {
             .ok_or_else(|| {
                 anyhow!("Route table {route_table_id} was not found in {vpc_id} in this Region")
             })?;
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let subnets: Section<Subnet> = match subnets {
             Ok(Ok(rows)) => Ok(rows
                 .iter()

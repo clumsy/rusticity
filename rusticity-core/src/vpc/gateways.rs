@@ -72,7 +72,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let mut rows = Vec::new();
         while let Some(table) = stream.next().await {
             rows.push(RouteTable::from_sdk(&table?, region, partition));
@@ -90,7 +90,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let mut rows = Vec::new();
         while let Some(gateway) = stream.next().await {
             rows.push(InternetGateway::from_sdk(&gateway?, region, partition));
@@ -109,7 +109,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let owner = &self.config.account_id;
         let mut rows = Vec::new();
         while let Some(gateway) = stream.next().await {

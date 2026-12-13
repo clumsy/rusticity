@@ -43,7 +43,11 @@ impl VpcClient {
             .iter()
             .find(|g| g.group_id() == Some(group_id))
             .ok_or_else(|| anyhow!("Security group {group_id} was not found in this Region"))?;
-        let group = SecurityGroup::from_sdk(sdk, &self.config.region, self.partition());
+        let group = SecurityGroup::from_sdk(
+            sdk,
+            &self.config.region,
+            crate::arn::partition(&self.config),
+        );
         let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
         let (inbound, outbound) = match rules {
             Ok(Ok(rules)) => {

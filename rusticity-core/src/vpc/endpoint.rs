@@ -34,7 +34,7 @@ impl VpcClient {
             .into_paginator()
             .items()
             .send();
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let mut rows = Vec::new();
         while let Some(endpoint) = stream.next().await {
             rows.push(VpcEndpoint::from_sdk(&endpoint?, region, partition));

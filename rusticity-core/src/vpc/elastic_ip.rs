@@ -87,7 +87,7 @@ impl VpcClient {
                 None
             }
         };
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let owner = &self.config.account_id;
         let mut rows: Vec<ElasticIp> = addresses
             .addresses()
@@ -137,7 +137,7 @@ impl VpcClient {
             .ok_or_else(|| {
                 anyhow!("Elastic IP address {allocation_id} was not found in this Region")
             })?;
-        let (region, partition) = (&self.config.region, self.partition());
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let mut address = ElasticIp::from_sdk(sdk, region, partition, &self.config.account_id);
         address.reverse_dns = match record {
             Ok(Ok(record)) => record

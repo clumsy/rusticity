@@ -358,6 +358,24 @@ pub fn calculate_dynamic_height(fields: &[Line], width: u16) -> u16 {
     field_layout(fields, width).1
 }
 
+/// The ` ⋮ ` between tabs and between filter bar controls, dim as the
+/// column separators.
+pub fn bar_separator() -> Span<'static> {
+    Span::styled(" ⋮ ", styles::separator())
+}
+
+/// `texts` in `style`, a dim [`bar_separator`] between each two.
+pub fn separated<'a>(texts: impl IntoIterator<Item = &'a str>, style: Style) -> Vec<Span<'a>> {
+    let mut spans = Vec::new();
+    for (i, text) in texts.into_iter().enumerate() {
+        if i > 0 {
+            spans.push(bar_separator());
+        }
+        spans.push(Span::styled(text, style));
+    }
+    spans
+}
+
 // Render tabs with selection highlighting
 pub fn render_tabs<T: PartialEq>(frame: &mut Frame, area: Rect, tabs: &[(&str, T)], selected: &T) {
     let spans: Vec<Span> = tabs
@@ -366,7 +384,7 @@ pub fn render_tabs<T: PartialEq>(frame: &mut Frame, area: Rect, tabs: &[(&str, T
         .flat_map(|(i, (name, tab))| {
             let mut result = Vec::new();
             if i > 0 {
-                result.push(Span::raw(" ⋮ "));
+                result.push(bar_separator());
             }
             if tab == selected {
                 result.push(Span::styled(*name, tab_style(true)));
@@ -378,6 +396,99 @@ pub fn render_tabs<T: PartialEq>(frame: &mut Frame, area: Rect, tabs: &[(&str, T
         .collect();
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+#[cfg(test)]
+mod bar_separator_tests {
+    use super::*;
+    use crate::keymap::Mode;
+    use ratatui::{backend::TestBackend, buffer::Buffer, Terminal};
+
+    /// Every cell of row `y` holding `⋮`, and whether each is dim.
+    fn separators(buffer: &Buffer, y: u16) -> Vec<bool> {
+        (0..buffer.area.width)
+            .filter(|&x| buffer[(x, y)].symbol() == "⋮")
+            .map(|x| buffer[(x, y)].modifier.contains(Modifier::DIM))
+            .collect()
+    }
+
+    #[test]
+    fn the_separators_between_tabs_are_dim_and_the_names_are_not() {
+        let mut terminal = Terminal::new(TestBackend::new(40, 1)).unwrap();
+        let tabs = [("Nodes", 0), ("Groups", 1), ("Tags", 2)];
+        terminal
+            .draw(|f| render_tabs(f, f.area(), &tabs, &1))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(separators(buffer, 0), [true, true]);
+        assert!(!buffer[(0, 0)].modifier.contains(Modifier::DIM), "a name");
+    }
+
+    #[test]
+    fn the_separators_between_filter_controls_are_dim_in_every_mode() {
+        for mode in [Mode::Normal, Mode::FilterInput] {
+            let mut terminal = Terminal::new(TestBackend::new(60, 3)).unwrap();
+            terminal
+                .draw(|f| {
+                    let controls = ["1 / 3", "25 per page"]
+                        .map(|text| filter::FilterControl {
+                            text: text.into(),
+                            is_focused: false,
+                        })
+                        .into();
+                    let config = filter::FilterConfig {
+                        filter_text: "",
+                        placeholder: "Search",
+                        mode,
+                        is_input_focused: false,
+                        controls,
+                        area: f.area(),
+                    };
+                    filter::render_filter_bar(f, config);
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(separators(buffer, 1), [true, true], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_separators_of_a_filter_area_are_dim_in_every_mode() {
+        use crate::common::{render_filter_area, FilterAreaConfig, FilterControl, FilterFocusType};
+        for mode in [Mode::Normal, Mode::FilterInput] {
+            let mut terminal = Terminal::new(TestBackend::new(60, 3)).unwrap();
+            terminal
+                .draw(|f| {
+                    let controls = ["1 / 3", "25 per page"]
+                        .map(|text| FilterControl {
+                            text: text.into(),
+                            is_focused: false,
+                            style: Style::default(),
+                        })
+                        .into();
+                    let config = FilterAreaConfig {
+                        filter_text: "",
+                        placeholder: "Search",
+                        mode,
+                        input_focus: FilterFocusType::Input,
+                        controls,
+                        area: f.area(),
+                    };
+                    render_filter_area(f, config);
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(separators(buffer, 1), [true, true], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn separated_puts_one_separator_between_each_two() {
+        let spans = separated(["a", "b", "c"], Style::default());
+        let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text, "a ⋮ b ⋮ c");
+        assert!(separated([], Style::default()).is_empty());
+    }
 }
 
 pub fn format_duration(seconds: u64) -> String {

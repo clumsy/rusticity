@@ -91,12 +91,12 @@ pub fn render_filter_bar(frame: &mut Frame, config: FilterConfig) {
     );
 
     // Right side: controls (flush right)
-    let mut control_spans = vec![Span::raw(" ⋮ ")];
+    let mut control_spans = vec![super::bar_separator()];
     if config.mode == Mode::FilterInput {
         let highlight = Style::default().fg(Color::Yellow);
         for (i, control) in config.controls.iter().enumerate() {
             if i > 0 {
-                control_spans.push(Span::raw(" ⋮ "));
+                control_spans.push(super::bar_separator());
             }
             control_spans.push(Span::styled(
                 &control.text,
@@ -108,13 +108,8 @@ pub fn render_filter_bar(frame: &mut Frame, config: FilterConfig) {
             ));
         }
     } else {
-        let controls_text: String = config
-            .controls
-            .iter()
-            .map(|c| c.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ⋮ ");
-        control_spans.push(Span::styled(controls_text, Style::default()));
+        let texts = config.controls.iter().map(|c| c.text.as_str());
+        control_spans.extend(super::separated(texts, Style::default()));
     }
 
     frame.render_widget(

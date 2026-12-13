@@ -483,14 +483,13 @@ pub fn render_filter_area(frame: &mut Frame, config: FilterAreaConfig) {
 
     if config.mode == Mode::FilterInput {
         for control in &config.controls {
-            line_spans.push(Span::raw(" ⋮ "));
+            line_spans.push(crate::ui::bar_separator());
             line_spans.push(Span::styled(&control.text, control.style));
         }
     } else {
-        line_spans.push(Span::styled(
-            format!(" ⋮ {}", controls_text),
-            Style::default(),
-        ));
+        line_spans.push(crate::ui::bar_separator());
+        let texts = config.controls.iter().map(|c| c.text.as_str());
+        line_spans.extend(crate::ui::separated(texts, Style::default()));
     }
 
     let filter = filter_area(line_spans, config.mode == Mode::FilterInput);

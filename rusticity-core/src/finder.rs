@@ -66,6 +66,8 @@ pub enum ResourceKind {
     /// An ElastiCache cache, by name: a replication group or a cluster
     /// outside one.
     Cache,
+    /// A Cognito user pool, by ID.
+    UserPool,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -100,7 +102,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 18] = [
+    pub const LINKED: [Self; 19] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -119,6 +121,7 @@ impl ResourceKind {
         Self::TargetGroup,
         Self::AutoScalingGroup,
         Self::Cache,
+        Self::UserPool,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -162,6 +165,7 @@ impl ResourceKind {
             Self::LoadBalancer | Self::TargetGroup => "elb",
             Self::AutoScalingGroup => "autoscaling",
             Self::Cache => "elasticache",
+            Self::UserPool => "cognito-idp",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -205,6 +209,7 @@ impl ResourceKind {
             Self::TargetGroup => "Target group",
             Self::AutoScalingGroup => "Auto Scaling group",
             Self::Cache => "Cache",
+            Self::UserPool => "User pool",
             Self::Reference => "Reference",
         }
     }
@@ -253,6 +258,7 @@ impl ResourceKind {
             Self::TargetGroup => "elasticloadbalancing:targetgroup",
             Self::AutoScalingGroup => "autoscaling:autoScalingGroup",
             Self::Cache => "elasticache:replicationgroup,elasticache:cluster",
+            Self::UserPool => "cognito-idp:userpool",
             Self::Reference => "",
         }
     }

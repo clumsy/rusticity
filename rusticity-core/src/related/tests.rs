@@ -1415,6 +1415,7 @@ async fn empty_source_id_rejected() {
 
 mod autoscaling;
 mod cloudfront;
+mod cognito;
 mod elasticache;
 mod elb;
 mod pagination;

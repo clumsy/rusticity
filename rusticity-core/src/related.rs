@@ -118,6 +118,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             auto_scaling_group_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Cache => cache_inner(config, source, tx.clone()).await,
+                        ResourceKind::UserPool => user_pool_inner(config, source, tx.clone()).await,
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -222,6 +223,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Distribution
             | ResourceKind::AutoScalingGroup
             | ResourceKind::Cache
+            | ResourceKind::UserPool
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -948,6 +950,82 @@ async fn auto_scaling_group_inner(
     }
     if let Some(r) = reference(&group.service_linked_role) {
         push(&tx, r).await;
+    }
+    Ok(false)
+}
+
+// ── Cognito ────────────────────────────────────────────────────────────────────
+
+/// What a user pool uses: its Lambda triggers, the KMS key of its custom
+/// senders, the IAM role it sends SMS with, the SES identity it sends email
+/// from and the IAM roles of its groups. Never a user, client or secret.
+async fn user_pool_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let client = config.cognito_client();
+    let call = client.describe_user_pool().user_pool_id(&source.id).send();
+    let groups = client
+        .list_groups()
+        .user_pool_id(&source.id)
+        .into_paginator()
+        .send()
+        .collect::<std::result::Result<Vec<_>, _>>();
+    let (pool, groups) = tokio::join!(
+        crate::call::bounded("Cognito DescribeUserPool", call),
+        crate::call::bounded("Cognito ListGroups", groups)
+    );
+    let pool = pool?;
+    let Some(pool) = pool.user_pool() else {
+        anyhow::bail!(
+            "Cognito user pool not found or not accessible: {}",
+            source.id
+        );
+    };
+    let mut arns: Vec<String> = Vec::new();
+    let mut add = |arn: Option<&str>| {
+        if let Some(arn) = arn.filter(|a| !a.is_empty()) {
+            if !arns.iter().any(|seen| seen == arn) {
+                arns.push(arn.to_string());
+            }
+        }
+    };
+    if let Some(l) = pool.lambda_config() {
+        for arn in [
+            l.pre_sign_up(),
+            l.custom_message(),
+            l.post_confirmation(),
+            l.pre_authentication(),
+            l.post_authentication(),
+            l.define_auth_challenge(),
+            l.create_auth_challenge(),
+            l.verify_auth_challenge_response(),
+            l.pre_token_generation(),
+            l.pre_token_generation_config().map(|c| c.lambda_arn()),
+            l.user_migration(),
+            l.custom_sms_sender().map(|c| c.lambda_arn()),
+            l.custom_email_sender().map(|c| c.lambda_arn()),
+            l.inbound_federation().map(|c| c.lambda_arn()),
+        ] {
+            add(arn);
+        }
+    }
+    add(pool.sms_configuration().map(|s| s.sns_caller_arn()));
+    add(pool.email_configuration().and_then(|e| e.source_arn()));
+    for group in groups?.iter().flat_map(|page| page.groups()) {
+        add(group.role_arn());
+    }
+    let key = pool.lambda_config().and_then(|l| l.kms_key_id());
+    if let Some(key) = key {
+        if let Some(r) = kms_key(&config, key).await? {
+            push(&tx, r).await;
+        }
+    }
+    for arn in &arns {
+        if let Some(r) = reference(arn) {
+            push(&tx, r).await;
+        }
     }
     Ok(false)
 }

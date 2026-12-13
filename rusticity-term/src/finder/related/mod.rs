@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::CognitoUserPools
         | Service::KinesisDataStreams
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -118,6 +117,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::TargetGroup,
             crate::elb::target_groups::selected(app),
             |t| (&t.arn, &t.name, &t.arn),
+            region,
+        ),
+        // The entered pool, else the selected row; its ID opens it.
+        Service::CognitoUserPools => vpc_row(
+            ResourceKind::UserPool,
+            page::selected::<crate::cognito::Tables>(app),
+            |p| (&p.id, &p.name, &p.arn),
             region,
         ),
         // The entered cache, else the selected row.

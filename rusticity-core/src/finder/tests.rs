@@ -388,6 +388,28 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_user_pool_arns_open_by_id() {
+    let arn = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123";
+    let pool = Resource::from_arn(arn).unwrap();
+    assert_eq!(pool.kind, ResourceKind::UserPool);
+    let found = (pool.id.as_str(), pool.arn.as_str(), pool.region.as_str());
+    assert_eq!(found, ("us-east-2_Web123", arn, "us-east-2"));
+    let indexed = Resource::from_index("cognito-idp:userpool", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        pool,
+        "a Resource Explorer row opens the same"
+    );
+    // An identity pool has no view.
+    let identity = "arn:aws:cognito-identity:us-east-2:123456789012:identitypool/us-east-2:1a2b";
+    assert_eq!(
+        Resource::from_arn(identity).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::UserPool));
+}
+
+#[test]
 fn finder_cache_arns_open_by_name() {
     for (arn, resource_type) in [
         (

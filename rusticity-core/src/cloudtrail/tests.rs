@@ -344,6 +344,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // Cognito calls take the user pool ID.
+        (
+            resource(
+                UserPool,
+                "us-east-2_Web123",
+                "web",
+                "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123",
+                "us-east-2",
+            ),
+            vec![
+                "us-east-2_Web123",
+                "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123",
+            ],
+        ),
         // ElastiCache calls take the replication group or cluster ID.
         (
             resource(

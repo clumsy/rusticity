@@ -1,14 +1,15 @@
 //! App-level tests for Cognito › User pools: registration, the console
 //! columns, filter, fresh-only refresh and failure, console and CLI; then
 //! the pool page: Details from the fresh read only, the App clients, Groups
-//! and Tags tabs, a failed clients or page read. No test makes an AWS
-//! request.
+//! and Tags tabs, a failed clients or page read, bookmarks, Event history,
+//! Config, related resources and an ARN open. No test makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB_ID: &str = "us-east-2_Web123";
 const WEB: &str = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Web123";
@@ -333,4 +334,88 @@ fn a_domain_is_the_cognito_url_in_the_region_of_its_pool() {
     );
     assert_eq!(domain(WEB_ID, ""), "");
     assert_eq!(mfa("OFF"), "No MFA");
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn pools_are_bookmarkable_targets_of_event_history_and_config() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    let admin = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_Adm456";
+    for (app, id, name, arn) in [
+        (&list, "us-east-2_Adm456", "admin", admin),
+        (&page, WEB_ID, "web", WEB),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::UserPool, id, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [id, arn]);
+        assert_eq!(region, "us-east-2");
+        assert!(
+            crate::config_timeline::available(app),
+            "Config records them"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_pool_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(WEB).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::UserPool, WEB_ID)
+    );
+    let mut app = App::new_without_client("beta".into(), Some("eu-west-1".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::CognitoUserPools);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.cognito_state.pending.as_deref(), Some(WEB_ID));
+    let scope = scope(&app);
+    let state = &mut app.cognito_state;
+    let what = "Cognito user pools read";
+    let pools = vec![pool("admin", "us-east-2_Adm456"), pool("web", WEB_ID)];
+    state.drive(&scope, what, async { Ok(pools) }).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.cognito_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "web");
+    assert_eq!(app.cognito_state.list.rows.items.len(), 1, "only its row");
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_pool_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, "us-east-2_Adm456"), (page, WEB_ID)] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
 }

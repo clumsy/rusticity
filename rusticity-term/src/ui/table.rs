@@ -425,32 +425,44 @@ pub fn expansion_glyph(last: bool, field_start: bool) -> Span<'static> {
 
 /// The sort arrows a header ends its name with.
 const SORT_ARROWS: [&str; 2] = [" ↑", " ↓"];
+/// Columns hidden on the left of a scrolled header.
+const LEFT_MARK: &str = "« ";
+/// Columns hidden on its right.
+const RIGHT_MARK: &str = " »";
 
-/// A header cell: its separator and sort arrow dim, as the column
-/// separators; its name as it is.
+/// A header cell: its separator, column scroll marks and sort arrow dim,
+/// as the column separators; its name as it is.
 pub fn header_line(text: String) -> Line<'static> {
+    let dim = |text: &str| Span::styled(text.to_string(), styles::separator());
     let mut spans = Vec::new();
-    let name = match text.strip_prefix(SEPARATOR) {
+    let mut name = match text.strip_prefix(SEPARATOR) {
         Some(name) => {
             spans.push(separator());
             name
         }
         None => text.as_str(),
     };
+    if let Some(rest) = name.strip_prefix(LEFT_MARK) {
+        spans.push(dim(LEFT_MARK));
+        name = rest;
+    }
+    let right = name.strip_suffix(RIGHT_MARK);
+    let name = right.unwrap_or(name);
     let arrow = SORT_ARROWS
         .iter()
         .find_map(|arrow| name.find(arrow).map(|at| (at, arrow.len())));
     match arrow {
         Some((at, len)) => {
             spans.push(Span::raw(name[..at].to_string()));
-            spans.push(Span::styled(
-                name[at..at + len].to_string(),
-                styles::separator(),
-            ));
+            spans.push(dim(&name[at..at + len]));
             spans.push(Span::raw(name[at + len..].to_string()));
         }
         None => spans.push(Span::raw(name.to_string())),
     }
+    if right.is_some() {
+        spans.push(dim(RIGHT_MARK));
+    }
+    spans.retain(|span| !span.content.is_empty());
     Line::from(spans)
 }
 
@@ -681,8 +693,8 @@ impl<'c, T> Shown<'c, T> {
         } else {
             " ↓"
         };
-        let left = if self.left { "« " } else { "" };
-        let right = if self.right { " »" } else { "" };
+        let left = if self.left { LEFT_MARK } else { "" };
+        let right = if self.right { RIGHT_MARK } else { "" };
         let header = |name: &str| format_header_cell(&format!("{left}{name}{arrow}{right}"), index);
         let fits = |text: &str| {
             self.cap
@@ -1702,7 +1714,35 @@ mod separator_tests {
         }
         let line = header_line("⋮ « Size ↓ »".to_string());
         let parts: Vec<&str> = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert_eq!(parts, ["⋮ ", "« Size", " ↓", " »"]);
+        assert_eq!(parts, ["⋮ ", "« ", "Size", " ↓", " »"]);
+    }
+
+    #[test]
+    fn the_column_scroll_marks_are_dim_and_the_name_is_not() {
+        let dim = |span: &Span| span.style == styles::separator();
+        for (text, expected) in [
+            (
+                "⋮ « Size ↓ »",
+                vec![
+                    ("⋮ ", true),
+                    ("« ", true),
+                    ("Size", false),
+                    (" ↓", true),
+                    (" »", true),
+                ],
+            ),
+            ("« State", vec![("« ", true), ("State", false)]),
+            ("⋮ ARN »", vec![("⋮ ", true), ("ARN", false), (" »", true)]),
+            ("Name", vec![("Name", false)]),
+        ] {
+            let line = header_line(text.to_string());
+            let parts: Vec<(&str, bool)> = line
+                .spans
+                .iter()
+                .map(|s| (s.content.as_ref(), dim(s)))
+                .collect();
+            assert_eq!(parts, expected, "{text}");
+        }
     }
 
     /// `a` holds its item, `b` a dash for every item but `full`.

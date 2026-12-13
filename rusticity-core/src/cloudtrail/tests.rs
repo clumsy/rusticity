@@ -344,6 +344,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:acm:us-east-2:123456789012:certificate/1234-abcd"],
         ),
+        // Auto Scaling calls take the group name.
+        (
+            resource(
+                AutoScalingGroup,
+                "web",
+                "web",
+                "arn:aws:autoscaling:us-east-2:123456789012:autoScalingGroup:1a2b:autoScalingGroupName/web",
+                "us-east-2",
+            ),
+            vec![
+                "web",
+                "arn:aws:autoscaling:us-east-2:123456789012:autoScalingGroup:1a2b:autoScalingGroupName/web",
+            ],
+        ),
         // Elastic Load Balancing calls take the target group ARN only.
         (
             resource(

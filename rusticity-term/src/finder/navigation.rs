@@ -56,6 +56,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::LoadBalancer
         | ResourceKind::Distribution
         | ResourceKind::TargetGroup
+        | ResourceKind::AutoScalingGroup
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -152,6 +153,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::LoadBalancer => Service::Ec2LoadBalancers,
         ResourceKind::Distribution => Service::CloudFrontDistributions,
         ResourceKind::TargetGroup => Service::Ec2TargetGroups,
+        ResourceKind::AutoScalingGroup => Service::Ec2AutoScalingGroups,
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
@@ -606,6 +608,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         }
         // The ID is the ARN.
         ResourceKind::TargetGroup => crate::elb::target_groups::request_focus(app, &resource.id),
+        ResourceKind::AutoScalingGroup => {
+            vpc::page::request_focus::<crate::autoscaling::Tables>(app, &resource.id)
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -633,6 +638,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::LoadBalancer
                 | ResourceKind::Distribution
                 | ResourceKind::TargetGroup
+                | ResourceKind::AutoScalingGroup
         ))
 }
 

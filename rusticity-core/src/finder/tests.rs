@@ -388,6 +388,32 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_auto_scaling_group_arns_open_by_name() {
+    let arn = "arn:aws:autoscaling:us-east-2:123456789012:autoScalingGroup:1a2b-3c4d:autoScalingGroupName/web/blue";
+    let group = Resource::from_arn(arn).unwrap();
+    assert_eq!(group.kind, ResourceKind::AutoScalingGroup);
+    let found = (group.id.as_str(), group.arn.as_str(), group.region.as_str());
+    assert_eq!(
+        found,
+        ("web/blue", arn, "us-east-2"),
+        "a name may hold a slash"
+    );
+    let indexed = Resource::from_index("autoscaling:autoScalingGroup", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        group,
+        "a Resource Explorer row opens the same"
+    );
+    // A launch configuration has no view.
+    let lc = "arn:aws:autoscaling:us-east-2:123456789012:launchConfiguration:1a2b:launchConfigurationName/web-lc";
+    assert_eq!(
+        Resource::from_arn(lc).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::AutoScalingGroup));
+}
+
+#[test]
 fn finder_distribution_arns_open_by_id_with_no_region() {
     let arn = "arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5";
     let distribution = Resource::from_arn(arn).unwrap();

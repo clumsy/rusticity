@@ -423,6 +423,10 @@ fn resource_command(
         EcsCluster => ("ecs describe-clusters", json!({"clusters":[id]})),
         HostedZone => ("route53 get-hosted-zone", json!({"Id":id})),
         Distribution => ("cloudfront get-distribution", json!({"Id":id})),
+        AutoScalingGroup => (
+            "autoscaling describe-auto-scaling-groups",
+            json!({"AutoScalingGroupNames":[id]}),
+        ),
         // The metadata of the one name; never a command that reads a value.
         Parameter => (
             "ssm describe-parameters",

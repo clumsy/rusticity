@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::Ec2AutoScalingGroups
         | Service::ElastiCacheCaches
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -118,6 +117,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::TargetGroup,
             crate::elb::target_groups::selected(app),
             |t| (&t.arn, &t.name, &t.arn),
+            region,
+        ),
+        // The entered group, else the selected row.
+        Service::Ec2AutoScalingGroups => vpc_row(
+            ResourceKind::AutoScalingGroup,
+            page::selected::<crate::autoscaling::Tables>(app),
+            |g| (&g.name, &g.name, &g.arn),
             region,
         ),
         // The entered load balancer, else the selected row; its ID is the ARN.

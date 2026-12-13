@@ -224,6 +224,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Certificate => "acm",
         ResourceKind::LoadBalancer | ResourceKind::TargetGroup => "elasticloadbalancing",
         ResourceKind::Distribution => "cloudfront",
+        ResourceKind::AutoScalingGroup => "autoscaling",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -270,6 +271,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::LoadBalancer => "load_balancer",
         ResourceKind::Distribution => "cloudfront_distribution",
         ResourceKind::TargetGroup => "target_group",
+        ResourceKind::AutoScalingGroup => "autoscaling_group",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -316,6 +318,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "load_balancer" => ResourceKind::LoadBalancer,
         "cloudfront_distribution" => ResourceKind::Distribution,
         "target_group" => ResourceKind::TargetGroup,
+        "autoscaling_group" => ResourceKind::AutoScalingGroup,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -884,6 +887,12 @@ mod tests {
                 "arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/1",
                 "us-east-2",
             ),
+            ResourceKind::AutoScalingGroup => (
+                "web",
+                "web",
+                "arn:aws:autoscaling:us-east-2:123456789012:autoScalingGroup:1234-abcd:autoScalingGroupName/web",
+                "us-east-2",
+            ),
             // Global: no Region in the ARN.
             ResourceKind::Distribution => (
                 "E1WEB",
@@ -934,7 +943,7 @@ mod tests {
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 36);
+        assert_eq!(all.len(), 37);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

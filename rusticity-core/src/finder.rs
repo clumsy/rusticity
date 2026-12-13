@@ -61,6 +61,8 @@ pub enum ResourceKind {
     Distribution,
     /// An Elastic Load Balancing (ELBv2) target group.
     TargetGroup,
+    /// An EC2 Auto Scaling group, by name.
+    AutoScalingGroup,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -95,7 +97,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 16] = [
+    pub const LINKED: [Self; 17] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -112,6 +114,7 @@ impl ResourceKind {
         Self::LoadBalancer,
         Self::Distribution,
         Self::TargetGroup,
+        Self::AutoScalingGroup,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -153,6 +156,7 @@ impl ResourceKind {
             Self::Parameter => "ssm",
             Self::Certificate => "acm",
             Self::LoadBalancer | Self::TargetGroup => "elb",
+            Self::AutoScalingGroup => "autoscaling",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -194,6 +198,7 @@ impl ResourceKind {
             Self::LoadBalancer => "Load balancer",
             Self::Distribution => "Distribution",
             Self::TargetGroup => "Target group",
+            Self::AutoScalingGroup => "Auto Scaling group",
             Self::Reference => "Reference",
         }
     }
@@ -240,6 +245,7 @@ impl ResourceKind {
             }
             Self::Distribution => "cloudfront:distribution",
             Self::TargetGroup => "elasticloadbalancing:targetgroup",
+            Self::AutoScalingGroup => "autoscaling:autoScalingGroup",
             Self::Reference => "",
         }
     }
@@ -334,6 +340,8 @@ impl Resource {
             ResourceKind::LoadBalancer => tail.split('/').nth(2)?,
             // `targetgroup/<name>/<id>`: the name is the second.
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
+            // `autoScalingGroup:<uuid>:autoScalingGroupName/<name>`.
+            ResourceKind::AutoScalingGroup => tail.split_once("autoScalingGroupName/")?.1,
             _ => tail.split_once('/')?.1,
         };
         if id.is_empty() {

@@ -114,6 +114,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::Distribution => {
                             distribution_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::AutoScalingGroup => {
+                            auto_scaling_group_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -216,6 +219,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Secret
             | ResourceKind::LoadBalancer
             | ResourceKind::Distribution
+            | ResourceKind::AutoScalingGroup
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -900,6 +904,48 @@ async fn load_balancer_inner(
         if let Some(r) = group.target_group_arn().and_then(reference) {
             push(&tx, r).await;
         }
+    }
+    Ok(false)
+}
+
+// ── EC2 Auto Scaling ───────────────────────────────────────────────────────────
+
+/// What a group uses: its subnets, target groups, instances and
+/// service-linked role. The source ID is the group name.
+async fn auto_scaling_group_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let group = crate::autoscaling::AutoScalingClient::new(config.clone())
+        .group(&source.id)
+        .await?;
+    for id in &group.subnets {
+        if let Some(r) = subnet_arn(&config, id) {
+            push(&tx, r).await;
+        }
+    }
+    for arn in &group.target_groups {
+        if let Some(r) = reference(arn) {
+            push(&tx, r).await;
+        }
+    }
+    for instance in &group.instances {
+        let arn = arn_str(
+            &config,
+            "ec2",
+            &config.region,
+            &format!("instance/{}", instance.id),
+        );
+        if let Some(r) = (!instance.id.is_empty())
+            .then(|| Resource::from_arn(&arn))
+            .flatten()
+        {
+            push(&tx, r).await;
+        }
+    }
+    if let Some(r) = reference(&group.service_linked_role) {
+        push(&tx, r).await;
     }
     Ok(false)
 }

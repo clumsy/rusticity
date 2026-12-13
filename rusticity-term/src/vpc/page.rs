@@ -415,7 +415,9 @@ pub(crate) fn handle_action<P: Page>(app: &mut App, action: &Action) -> bool {
 /// Drive the read of the level on screen; called for the owning tab only.
 pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
     let scope = scope::<P>(app);
-    let list_read = P::read_list(app.aws.config.clone());
+    // Both reads are boxed: an SDK read future can take tens of KiB, and
+    // inline it would grow every poll future that awaits this one.
+    let list_read = Box::pin(P::read_list(app.aws.config.clone()));
     let state = P::state_mut(app);
     let changed = list::drive(
         &mut state.inventory,
@@ -438,7 +440,7 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
         close::<P>(app);
         return true;
     }
-    let read = P::read_page(config, &view.source);
+    let read = Box::pin(P::read_page(config, &view.source));
     let (moved, arrived) = view
         .read
         .drive(&scope, P::PAGE_READ, || async move {

@@ -128,3 +128,29 @@ fn every_vpc_page_shares_the_same_keys() {
         ..Default::default()
     });
 }
+
+/// The bytes of a poll of `P`, never run.
+fn poll_size<P: Page>(app: &mut App) -> usize {
+    std::mem::size_of_val(&page::poll::<P>(app))
+}
+
+/// The list and page reads are boxed: a page's poll stays small however
+/// large its SDK futures are, so the tab poll that awaits every service's
+/// poll does not grow with each new one.
+#[test]
+fn a_page_poll_stays_small_whatever_its_reads_hold() {
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("us-east-2".into()),
+    ));
+    let sizes = [
+        poll_size::<subnets::Tables>(&mut app),
+        poll_size::<crate::acm::Tables>(&mut app),
+        poll_size::<crate::cloudfront::Tables>(&mut app),
+        poll_size::<crate::cognito::Tables>(&mut app),
+        poll_size::<crate::elasticache::Tables>(&mut app),
+    ];
+    for size in sizes {
+        assert!(size < 4096, "{sizes:?}");
+    }
+}

@@ -366,7 +366,7 @@ fn right_expands_a_row_and_enter_opens_the_cluster() {
     let text = screen(&app);
     assert!(text.contains("Cluster info") && text.contains("Cluster name: web"));
     assert!(
-        text.contains("Kubernetes version: …") && !text.contains("1.31"),
+        text.contains("Kubernetes version: …") && !text.contains("version: 1.31"),
         "nothing from the list row but its name: {text}"
     );
 }

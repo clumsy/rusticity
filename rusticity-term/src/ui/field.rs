@@ -3,17 +3,34 @@
 use super::{styles, Summary};
 use ratatui::prelude::*;
 
+/// What a field or cell shows for an empty value.
+pub const EMPTY: &str = "-";
+
+/// The style `text` shows in: `style`, dimmed when it is the [`EMPTY`] dash.
+pub fn value_style(text: &str, style: Style) -> Style {
+    if text == EMPTY {
+        style.patch(styles::empty())
+    } else {
+        style
+    }
+}
+
 /// `name` and its ": ", styled as every field label.
 pub fn label(name: &str) -> Span<'static> {
     Span::styled(format!("{name}: "), styles::label())
 }
 
-/// "Label: value", the value in `style`, "-" when it is empty. A label that
-/// already ends in ":" or ": " gets no second colon.
+/// "Label: value", the value in `style`, a dim "-" when it is empty. A
+/// label that already ends in ":" or ": " gets no second colon.
 pub fn line(label: &str, value: impl Into<String>, style: Style) -> Line<'static> {
     let value = value.into();
-    let value = if value.is_empty() { "-".into() } else { value };
+    let value = if value.is_empty() {
+        EMPTY.into()
+    } else {
+        value
+    };
     let name = label.trim_end_matches(": ").trim_end_matches(':');
+    let style = value_style(&value, style);
     Line::from(vec![self::label(name), Span::styled(value, style)])
 }
 
@@ -72,6 +89,20 @@ mod tests {
     fn an_empty_value_shows_a_dash_and_a_colon_is_never_doubled() {
         for name in ["Name", "Name:", "Name: "] {
             assert_eq!(text(&line(name, "", Style::default())), "Name: -");
+        }
+    }
+
+    #[test]
+    fn an_empty_value_is_a_dim_dash_and_a_value_is_not_dim() {
+        for value in ["", "-"] {
+            let dash = &line("Name", value, Style::default().fg(Color::Red)).spans[1];
+            assert_eq!(dash.content, "-");
+            assert!(dash.style.add_modifier.contains(Modifier::DIM), "{value:?}");
+            assert!(dash.style.sub_modifier.contains(Modifier::BOLD));
+        }
+        for value in ["web", "-1", "a-b"] {
+            let span = &line("Name", value, Style::default()).spans[1];
+            assert!(!span.style.add_modifier.contains(Modifier::DIM), "{value}");
         }
     }
 

@@ -108,3 +108,11 @@ pub fn separator() -> Style {
 pub fn label() -> Style {
     Style::default().add_modifier(Modifier::DIM)
 }
+
+/// The `-` of a value the API did not return: dim and never bold, so it
+/// reads as absent beside the values that are there.
+pub fn empty() -> Style {
+    Style::default()
+        .add_modifier(Modifier::DIM)
+        .remove_modifier(Modifier::BOLD)
+}

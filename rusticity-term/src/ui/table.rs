@@ -941,6 +941,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                 let column_marks = shown_marks[i];
                 let marked = |prefix: Span<'static>, text: &str| {
                     let mut spans = vec![prefix];
+                    let style = super::field::value_style(text, style);
                     spans.extend(column_marks.spans(text, style));
                     Cell::from(Line::from(spans))
                 };
@@ -1162,7 +1163,8 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                             let rest = &line_content[colon_pos + 2..];
                             spans.push(super::field::label(&line_content[..colon_pos]));
                             let labeled = marks.labeled(&line_content[..colon_pos]);
-                            spans.extend(labeled.spans(rest, *line_style));
+                            let style = super::field::value_style(rest, *line_style);
+                            spans.extend(labeled.spans(rest, style));
                         } else {
                             spans.extend(marks.free().spans(line_content, *line_style));
                         }
@@ -1624,5 +1626,71 @@ mod separator_tests {
             buffer[(3, 1)].modifier.contains(Modifier::BOLD),
             "headers stay bold"
         );
+    }
+
+    /// `a` holds its item, `b` a dash for every item but `full`.
+    struct Sparse(&'static str);
+    impl Column<String> for Sparse {
+        fn name(&self) -> std::borrow::Cow<'_, str> {
+            self.0.into()
+        }
+        fn width(&self) -> u16 {
+            12
+        }
+        fn render(&self, item: &String) -> (String, Style) {
+            let text = match (self.0, item.as_str()) {
+                ("a", _) | (_, "full") => item.clone(),
+                _ => "-".into(),
+            };
+            (text, Style::default())
+        }
+    }
+
+    #[test]
+    fn an_empty_cell_and_an_empty_expanded_value_are_a_dim_dash() {
+        let columns: Vec<Box<dyn Column<String>>> =
+            vec![Box::new(Sparse("a")), Box::new(Sparse("b"))];
+        let items = ["full".to_string(), "none".to_string()];
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 1,
+                    expanded_index: Some(1),
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Test".to_string(),
+                    area: f.area(),
+                    get_expanded_content: Some(Box::new(|item: &String| {
+                        expanded_from_columns(&columns, item)
+                    })),
+                    column_scroll: None,
+                    matches: Matches::none(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..40).map(|x| buffer[(x, y)].symbol()).collect() };
+        let last = |y: u16, c: char| {
+            let symbols: Vec<char> = row(y).chars().collect();
+            symbols.iter().rposition(|&x| x == c).unwrap() as u16
+        };
+        // "full" in both columns; "none" then a dash under `b`.
+        let full = &buffer[(last(2, 'l'), 2)];
+        assert!(!full.modifier.contains(Modifier::DIM), "{}", row(2));
+        let dash = &buffer[(last(3, '-'), 3)];
+        assert!(dash.modifier.contains(Modifier::DIM), "{}", row(3));
+        // Its expanded `b: -` line, under the row.
+        assert!(row(5).contains("b: -"), "{}", row(5));
+        let dash = &buffer[(last(5, '-'), 5)];
+        assert!(dash.modifier.contains(Modifier::DIM), "{}", row(5));
+        let value = &buffer[(last(4, 'e'), 4)];
+        assert!(row(4).contains("a: none"), "{}", row(4));
+        assert!(!value.modifier.contains(Modifier::DIM), "{}", row(4));
     }
 }

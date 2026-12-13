@@ -484,6 +484,42 @@ mod bar_separator_tests {
     }
 
     #[test]
+    fn the_separators_of_the_profile_line_and_the_open_tabs_are_dim() {
+        let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
+        app.aws.config.account_id = "123456789012".into();
+        app.tabs.push(crate::app::Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: crate::app::Service::AcmCertificates,
+            title: "ACM".into(),
+            breadcrumb: "ACM".into(),
+        });
+        app.tabs.push(crate::app::Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: crate::app::Service::SqsQueues,
+            title: "SQS".into(),
+            breadcrumb: "SQS".into(),
+        });
+        let mut terminal = Terminal::new(TestBackend::new(200, 30)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..200).map(|x| buffer[(x, y)].symbol()).collect() };
+        let profile = (0..30).find(|&y| row(y).contains("Profile:")).unwrap();
+        let text = row(profile);
+        assert!(
+            text.contains(" beta ⋮ Account: 123456789012 ⋮ Region: us-east-2 ⋮ "),
+            "{text}"
+        );
+        assert_eq!(separators(buffer, profile), [true; 4], "{text}");
+        let tabs = profile + 1;
+        assert!(row(tabs).contains("ACM ⋮ SQS"), "{}", row(tabs));
+        assert!(
+            separators(buffer, tabs).iter().all(|dim| *dim),
+            "{}",
+            row(tabs)
+        );
+    }
+
+    #[test]
     fn separated_puts_one_separator_between_each_two() {
         let spans = separated(["a", "b", "c"], Style::default());
         let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
@@ -726,9 +762,9 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     let region_display = if app.aws.config.region_auto_detected {
-        format!(" {} ⚡ ⋮ ", app.aws.config.region)
+        format!(" {} ⚡", app.aws.config.region)
     } else {
-        format!(" {} ⋮ ", app.aws.config.region)
+        format!(" {}", app.aws.config.region)
     };
 
     let mut info_spans = vec![
@@ -739,9 +775,10 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!(" {} ⋮ ", app.aws.profile),
+            format!(" {}", app.aws.profile),
             Style::default().fg(Color::White),
         ),
+        bar_separator(),
         Span::styled(
             "Account:",
             Style::default()
@@ -749,9 +786,10 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!(" {} ⋮ ", app.aws.config.account_id),
+            format!(" {}", app.aws.config.account_id),
             Style::default().fg(Color::White),
         ),
+        bar_separator(),
         Span::styled(
             "Region:",
             Style::default()
@@ -759,6 +797,7 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(region_display, Style::default().fg(Color::White)),
+        bar_separator(),
         Span::styled(
             identity_label,
             Style::default()
@@ -775,7 +814,7 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
         || UNREAD.to_string(),
         |at| at.format("%Y-%m-%d %H:%M:%S").to_string(),
     );
-    info_spans.push(Span::styled(" ⋮ ", Style::default().fg(Color::White)));
+    info_spans.push(bar_separator());
     info_spans.push(Span::styled(
         "Last read:",
         Style::default()
@@ -798,7 +837,7 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
     let mut spans = Vec::new();
     for (index, tab) in app.tabs.iter().enumerate() {
         if index > 0 {
-            spans.push(Span::raw(" ⋮ "));
+            spans.push(bar_separator());
         }
         let style = service_tab_style(index == app.current_tab);
         spans.push(Span::styled(tab.title.as_str(), style));

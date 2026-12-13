@@ -13,6 +13,7 @@ aws-config = { workspace = true }
 aws-sdk-acm = { workspace = true }
 aws-sdk-cloudwatchlogs = { workspace = true }
 aws-sdk-cloudwatch = { workspace = true }
+aws-sdk-codepipeline = { workspace = true }
 aws-sdk-cognitoidentityprovider = { workspace = true }
 aws-sdk-config = { workspace = true }
 aws-sdk-apigateway = { workspace = true }
@@ -60,5 +61,6 @@ futures = { workspace = true }
 percent-encoding = { workspace = true }
 
 [dev-dependencies]
+aws-smithy-cbor = { workspace = true }
 aws-smithy-http-client = { workspace = true }
 http = { workspace = true }

@@ -441,6 +441,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-codepipeline"
+version = "1.138.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5457cbb691b13f000754b5fdf76d6a96fd9a3579d4435ff7aa82a6cd072f6cf7"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-cbor",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-cognitoidentityprovider"
 version = "1.155.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3837,6 +3862,7 @@ dependencies = [
  "aws-sdk-cloudtrail",
  "aws-sdk-cloudwatch",
  "aws-sdk-cloudwatchlogs",
+ "aws-sdk-codepipeline",
  "aws-sdk-cognitoidentityprovider",
  "aws-sdk-config",
  "aws-sdk-databasemigration",
@@ -3867,6 +3893,7 @@ dependencies = [
  "aws-sdk-sqs",
  "aws-sdk-ssm",
  "aws-sdk-sts",
+ "aws-smithy-cbor",
  "aws-smithy-http-client",
  "aws-smithy-types",
  "chrono",

@@ -31,6 +31,7 @@ aws-sdk-cloudfront = "=1.150.0"
 aws-sdk-cloudtrail = "=1.136.0"
 aws-sdk-cloudwatch = "=1.148.0"
 aws-sdk-cloudwatchlogs = "=1.169.0"
+aws-sdk-codepipeline = "=1.138.0"
 aws-sdk-cognitoidentityprovider = "=1.155.0"
 aws-sdk-config = "=1.138.0"
 aws-sdk-databasemigration = "=1.139.0"
@@ -89,5 +90,6 @@ arboard = { version = "=3.7.0", default-features = false }
 webbrowser = "=1.2.8"
 
 # Test-only HTTP replay: exercise SDK pagination without sockets or AWS credentials.
+aws-smithy-cbor = "=0.64.3"
 aws-smithy-http-client = { version = "=1.6.1", features = ["test-util"] }
 http = "=1.6.0"

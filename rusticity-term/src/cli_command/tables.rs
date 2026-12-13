@@ -96,6 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
+        Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
         Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
         Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
@@ -621,6 +622,35 @@ fn cloudfront_distributions(app: &App) -> Target {
             None,
         ),
     }
+}
+
+// Pipelines table → list-pipelines. Entered pipeline: Stages → its stage
+// state, Executions → its latest executions, Tags → its tags; never a
+// start, stop or approval.
+fn codepipeline_pipelines(app: &App) -> Target {
+    use crate::codepipeline::Tab;
+    let Some(pipeline) = app.codepipeline_state.view.as_ref() else {
+        return view("codepipeline list-pipelines", json!({}), None, None);
+    };
+    let source = &pipeline.source;
+    let (operation, input) = match pipeline.tab {
+        Tab::Stages => (
+            "codepipeline get-pipeline-state",
+            json!({ "name": source.name }),
+        ),
+        Tab::Executions => (
+            "codepipeline list-pipeline-executions",
+            json!({
+                "pipelineName": source.name,
+                "maxResults": rusticity_core::codepipeline::EXECUTIONS,
+            }),
+        ),
+        Tab::Tags => (
+            "codepipeline list-tags-for-resource",
+            json!({ "resourceArn": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Data streams table → list-streams. Entered stream: Shards → its shards,

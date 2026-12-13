@@ -363,6 +363,10 @@ impl AwsConfig {
         aws_sdk_autoscaling::Client::new(&self.sdk_config)
     }
 
+    pub fn codepipeline_client(&self) -> aws_sdk_codepipeline::Client {
+        aws_sdk_codepipeline::Client::new(&self.sdk_config)
+    }
+
     pub fn cognito_client(&self) -> aws_sdk_cognitoidentityprovider::Client {
         aws_sdk_cognitoidentityprovider::Client::new(&self.sdk_config)
     }

@@ -150,6 +150,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::cognito::Tables>(&mut app),
         poll_size::<crate::elasticache::Tables>(&mut app),
         poll_size::<crate::kinesis::Tables>(&mut app),
+        poll_size::<crate::codepipeline::Tables>(&mut app),
     ];
     for size in sizes {
         assert!(size < 4096, "{sizes:?}");

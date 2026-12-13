@@ -1,0 +1,304 @@
+//! Read-only CodePipeline pipelines, as the console Pipelines list and
+//! pipeline page show them: ListPipelines, every page, for the list; then
+//! GetPipeline for one pipeline, with its stage state (GetPipelineState),
+//! its latest executions (one ListPipelineExecutions page) and its tags
+//! (ListTagsForResource), each failing on its own. Nothing is ever started,
+//! stopped or approved, and no action configuration is read out.
+use crate::call::{bounded, section};
+use crate::config::AwsConfig;
+use anyhow::{anyhow, Result};
+use aws_sdk_codepipeline::types::{PipelineExecutionSummary, PipelineSummary, StageState};
+
+/// The most items one List call returns.
+const PAGE_SIZE: i32 = 100;
+/// The executions a pipeline page shows: the latest, as the console does.
+pub const EXECUTIONS: i32 = 25;
+
+/// One pipeline, as the list shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pipeline {
+    pub name: String,
+    /// Built from the Region, account and name for a listed pipeline; as
+    /// the API returns it on a pipeline page.
+    pub arn: String,
+    /// `V1` or `V2`.
+    pub pipeline_type: String,
+    /// `QUEUED`, `SUPERSEDED` or `PARALLEL`.
+    pub execution_mode: String,
+    pub version: Option<i32>,
+    /// `2024-01-02 03:04:05 (UTC)`.
+    pub created: String,
+    pub updated: String,
+}
+
+/// One action of a pipeline, in stage and run order, with its latest
+/// execution.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PipelineAction {
+    pub stage: String,
+    /// Where its stage runs in the pipeline, from 0.
+    pub stage_order: usize,
+    pub name: String,
+    /// `Source`, `Build`, `Deploy`, `Approval`, ...
+    pub category: String,
+    /// `CodeStarSourceConnection`, `CodeBuild`, `S3`, ...
+    pub provider: String,
+    pub run_order: Option<i32>,
+    /// `InProgress`, `Succeeded`, `Failed` or `Abandoned`; empty when never
+    /// run.
+    pub status: String,
+    pub summary: String,
+    pub last_change: String,
+}
+
+/// One execution of a pipeline.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PipelineExecution {
+    pub id: String,
+    /// `InProgress`, `Succeeded`, `Failed`, `Superseded`, ...
+    pub status: String,
+    pub status_summary: String,
+    /// `Webhook`, `StartPipelineExecution`, ...
+    pub trigger: String,
+    /// `Source: Fix the build` for each source action.
+    pub source_revisions: String,
+    pub started: String,
+    pub updated: String,
+}
+
+/// The page of one pipeline. Enum values keep the API names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipelineDetail {
+    pub pipeline: Pipeline,
+    pub role_arn: String,
+    /// The S3 bucket of its artifacts.
+    pub artifact_bucket: String,
+    /// The KMS key of its artifacts; empty for the default key.
+    pub artifact_key: String,
+    pub stages: usize,
+    /// In stage and run order; the error alone when the state read failed.
+    pub actions: std::result::Result<Vec<PipelineAction>, String>,
+    /// The latest, newest first; the error alone when the read failed.
+    pub executions: std::result::Result<Vec<PipelineExecution>, String>,
+    /// Sorted by key; the error alone when the read failed.
+    pub tags: std::result::Result<Vec<(String, String)>, String>,
+}
+
+fn text(value: Option<&str>) -> String {
+    value.unwrap_or_default().to_string()
+}
+
+/// `arn:aws:codepipeline:{region}:{account}:{name}`, empty while the
+/// account is unknown.
+fn arn(config: &AwsConfig, name: &str) -> String {
+    if config.account_id.is_empty() || name.is_empty() {
+        return String::new();
+    }
+    let partition = crate::vpc::partition_for_region(&config.region);
+    format!(
+        "arn:{partition}:codepipeline:{}:{}:{name}",
+        config.region, config.account_id
+    )
+}
+
+impl Pipeline {
+    fn from_list(p: &PipelineSummary, config: &AwsConfig) -> Self {
+        let name = text(p.name());
+        Self {
+            arn: arn(config, &name),
+            pipeline_type: text(p.pipeline_type().map(|t| t.as_str())),
+            execution_mode: text(p.execution_mode().map(|m| m.as_str())),
+            version: p.version(),
+            created: crate::ec2::utc(p.created()),
+            updated: crate::ec2::utc(p.updated()),
+            name,
+        }
+    }
+}
+
+impl PipelineExecution {
+    fn from_sdk(e: &PipelineExecutionSummary) -> Self {
+        let source_revisions = e
+            .source_revisions()
+            .iter()
+            .map(|r| {
+                let revision = r.revision_summary().or(r.revision_id()).unwrap_or_default();
+                format!(
+                    "{}: {}",
+                    r.action_name(),
+                    revision.lines().next().unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        Self {
+            id: text(e.pipeline_execution_id()),
+            status: text(e.status().map(|s| s.as_str())),
+            status_summary: text(e.status_summary()),
+            trigger: text(
+                e.trigger()
+                    .and_then(|t| t.trigger_type())
+                    .map(|t| t.as_str()),
+            ),
+            source_revisions,
+            started: crate::ec2::utc(e.start_time()),
+            updated: crate::ec2::utc(e.last_update_time()),
+        }
+    }
+}
+
+pub struct CodePipelineClient {
+    config: AwsConfig,
+}
+
+impl CodePipelineClient {
+    pub fn new(config: AwsConfig) -> Self {
+        Self { config }
+    }
+
+    /// Every pipeline of the Region, by name.
+    pub async fn list_pipelines(&self) -> Result<Vec<Pipeline>> {
+        let pages = self
+            .config
+            .codepipeline_client()
+            .list_pipelines()
+            .max_results(PAGE_SIZE)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = bounded("CodePipeline ListPipelines", pages).await?;
+        let mut pipelines: Vec<Pipeline> = pages
+            .iter()
+            .flat_map(|page| page.pipelines())
+            .map(|p| Pipeline::from_list(p, &self.config))
+            .collect();
+        pipelines.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(pipelines)
+    }
+
+    async fn state(&self, name: &str) -> std::result::Result<Vec<StageState>, String> {
+        let call = self
+            .config
+            .codepipeline_client()
+            .get_pipeline_state()
+            .name(name)
+            .send();
+        let out = section("CodePipeline GetPipelineState", call).await?;
+        Ok(out.stage_states().to_vec())
+    }
+
+    async fn executions(&self, name: &str) -> std::result::Result<Vec<PipelineExecution>, String> {
+        let call = self
+            .config
+            .codepipeline_client()
+            .list_pipeline_executions()
+            .pipeline_name(name)
+            .max_results(EXECUTIONS)
+            .send();
+        let out = section("CodePipeline ListPipelineExecutions", call).await?;
+        Ok(out
+            .pipeline_execution_summaries()
+            .iter()
+            .map(PipelineExecution::from_sdk)
+            .collect())
+    }
+
+    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        if arn.is_empty() {
+            return Err("CodePipeline ListTagsForResource: the pipeline ARN is unknown".into());
+        }
+        let pages = self
+            .config
+            .codepipeline_client()
+            .list_tags_for_resource()
+            .resource_arn(arn)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("CodePipeline ListTagsForResource", pages).await?;
+        Ok(crate::tags::sorted(
+            pages
+                .iter()
+                .flat_map(|page| page.tags())
+                .map(|t| (t.key(), t.value())),
+        ))
+    }
+
+    /// The page of the pipeline `name`: the pipeline, its stage state and
+    /// latest executions at once, then its tags by the ARN it returns.
+    pub async fn pipeline_details(&self, name: &str) -> Result<PipelineDetail> {
+        let call = self
+            .config
+            .codepipeline_client()
+            .get_pipeline()
+            .name(name)
+            .send();
+        let (out, state, executions) = tokio::join!(
+            bounded("CodePipeline GetPipeline", call),
+            self.state(name),
+            self.executions(name)
+        );
+        let out = out?;
+        // The SDK fills in a declaration the response left out: one without
+        // a name is none.
+        let declaration = out
+            .pipeline()
+            .filter(|p| !p.name().is_empty())
+            .ok_or_else(|| anyhow!("CodePipeline pipeline not found or not accessible: {name}"))?;
+        let metadata = out.metadata();
+        let pipeline = Pipeline {
+            name: declaration.name().to_string(),
+            arn: metadata
+                .and_then(|m| m.pipeline_arn())
+                .map_or_else(|| arn(&self.config, name), str::to_string),
+            pipeline_type: text(declaration.pipeline_type().map(|t| t.as_str())),
+            execution_mode: text(declaration.execution_mode().map(|m| m.as_str())),
+            version: declaration.version(),
+            created: crate::ec2::utc(metadata.and_then(|m| m.created())),
+            updated: crate::ec2::utc(metadata.and_then(|m| m.updated())),
+        };
+        let actions = state.map(|states| {
+            let mut actions = Vec::new();
+            for (stage_order, stage) in declaration.stages().iter().enumerate() {
+                let stage_state = states.iter().find(|s| s.stage_name() == Some(stage.name()));
+                for action in stage.actions() {
+                    let latest = stage_state
+                        .and_then(|s| {
+                            s.action_states()
+                                .iter()
+                                .find(|a| a.action_name() == Some(action.name()))
+                        })
+                        .and_then(|a| a.latest_execution());
+                    let kind = action.action_type_id();
+                    actions.push(PipelineAction {
+                        stage: stage.name().to_string(),
+                        stage_order,
+                        name: action.name().to_string(),
+                        category: text(kind.map(|k| k.category().as_str())),
+                        provider: text(kind.map(|k| k.provider())),
+                        run_order: action.run_order(),
+                        status: text(latest.and_then(|l| l.status()).map(|s| s.as_str())),
+                        summary: text(latest.and_then(|l| l.summary())),
+                        last_change: crate::ec2::utc(latest.and_then(|l| l.last_status_change())),
+                    });
+                }
+            }
+            actions
+        });
+        let store = declaration.artifact_store();
+        let tags = self.tags(&pipeline.arn).await;
+        Ok(PipelineDetail {
+            role_arn: declaration.role_arn().to_string(),
+            artifact_bucket: store.map(|s| s.location().to_string()).unwrap_or_default(),
+            artifact_key: text(store.and_then(|s| s.encryption_key()).map(|k| k.id())),
+            stages: declaration.stages().len(),
+            pipeline,
+            actions,
+            executions,
+            tags,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

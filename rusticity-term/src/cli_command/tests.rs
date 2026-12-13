@@ -297,6 +297,11 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "cloudfront",
             "list-distributions",
         ),
+        (
+            Service::CodePipelinePipelines,
+            "codepipeline",
+            "list-pipelines",
+        ),
         (Service::CognitoUserPools, "cognito-idp", "list-user-pools"),
         (Service::KinesisDataStreams, "kinesis", "list-streams"),
         (

@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub codepipeline_state: crate::codepipeline::State,
     pub kinesis_state: crate::kinesis::State,
     pub cognito_state: crate::cognito::State,
     pub elasticache_state: crate::elasticache::State,
@@ -422,6 +423,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    CodePipelinePipelines,
     KinesisDataStreams,
     CognitoUserPools,
     ElastiCacheCaches,
@@ -476,6 +478,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::CodePipelinePipelines => "CodePipeline › Pipelines",
             Service::KinesisDataStreams => "Kinesis › Data streams",
             Service::CognitoUserPools => "Cognito › User pools",
             Service::ElastiCacheCaches => "ElastiCache › Caches",
@@ -731,6 +734,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            codepipeline_state: Default::default(),
             kinesis_state: Default::default(),
             cognito_state: Default::default(),
             elasticache_state: Default::default(),
@@ -1070,6 +1074,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::codepipeline::handle_action(self, &action)
             || crate::kinesis::handle_action(self, &action)
             || crate::cognito::handle_action(self, &action)
             || crate::elasticache::handle_action(self, &action)
@@ -3010,6 +3015,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::CodePipelinePipelines => parts.extend(crate::codepipeline::breadcrumb(self)),
             Service::KinesisDataStreams => parts.extend(crate::kinesis::breadcrumb(self)),
             Service::CognitoUserPools => parts.extend(crate::cognito::breadcrumb(self)),
             Service::ElastiCacheCaches => parts.extend(crate::elasticache::breadcrumb(self)),
@@ -3132,6 +3138,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::CodePipelinePipelines => crate::codepipeline::console_url(self),
             Service::KinesisDataStreams => crate::kinesis::console_url(self),
             Service::CognitoUserPools => crate::cognito::console_url(self),
             Service::ElastiCacheCaches => crate::elasticache::console_url(self),
@@ -4241,6 +4248,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "CodePipeline › Pipelines" => Service::CodePipelinePipelines,
                     "Kinesis › Data streams" => Service::KinesisDataStreams,
                     "Cognito › User pools" => Service::CognitoUserPools,
                     "ElastiCache › Caches" => Service::ElastiCacheCaches,
@@ -5197,6 +5205,7 @@ impl ServicePickerState {
                 "CloudTrail › Event History",
                 "CloudFormation › Stacks",
                 "CloudFront › Distributions",
+                "CodePipeline › Pipelines",
                 "Cognito › User pools",
                 "EC2 › Instances",
                 "EC2 › Load balancers",
@@ -5270,6 +5279,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "CodePipelinePipelines" => Some(Service::CodePipelinePipelines),
         "KinesisDataStreams" => Some(Service::KinesisDataStreams),
         "CognitoUserPools" => Some(Service::CognitoUserPools),
         "ElastiCacheCaches" => Some(Service::ElastiCacheCaches),

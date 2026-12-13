@@ -17,7 +17,7 @@ documentation = "https://docs.rs/rusticity"
 
 [workspace.dependencies]
 # Keep external versions in one place; Cargo.lock pins the full dependency graph.
-tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "time", "fs", "io-util"] }
+tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "time", "fs", "io-util"] }
 
 # AWS SDK (requires Rust 1.94.1)
 aws-config = "=1.14.0"
@@ -85,5 +85,5 @@ arboard = { version = "=3.7.0", default-features = false }
 webbrowser = "=1.2.8"
 
 # Test-only HTTP replay: exercise SDK pagination without sockets or AWS credentials.
-aws-smithy-http-client = { version = "=1.6.0", features = ["test-util"] }
+aws-smithy-http-client = { version = "=1.6.1", features = ["test-util"] }
 http = "=1.6.0"

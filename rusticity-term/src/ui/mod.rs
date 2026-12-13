@@ -521,6 +521,44 @@ mod bar_separator_tests {
     }
 
     #[test]
+    fn in_an_s3_prefix_the_breadcrumb_separators_are_dim_and_only_the_prefix_is_cyan() {
+        let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
+        app.current_service = crate::app::Service::S3Buckets;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        app.tabs.push(crate::app::Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: crate::app::Service::S3Buckets,
+            title: "S3".into(),
+            breadcrumb: "S3".into(),
+        });
+        app.s3_state.current_bucket = Some("logs".into());
+        app.s3_state.prefix_stack = vec!["2026/".into()];
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..120).map(|x| buffer[(x, y)].symbol()).collect() };
+        let line = app.breadcrumbs();
+        let y = (0..30).find(|&y| row(y).starts_with(&line)).unwrap();
+        let last = line.rfind(" > ").unwrap() as u16 + 3;
+        assert_eq!(buffer[(last, y)].fg, Color::Cyan, "{line}");
+        assert_ne!(buffer[(0, y)].fg, Color::Cyan, "only the prefix: {line}");
+        let separators: Vec<u16> = line
+            .match_indices(" > ")
+            .map(|(at, _)| at as u16 + 1)
+            .collect();
+        assert!(!separators.is_empty(), "{line}");
+        for x in separators {
+            assert_eq!(buffer[(x, y)].symbol(), ">");
+            assert!(buffer[(x, y)].modifier.contains(Modifier::DIM), "{line}");
+        }
+        assert!(
+            !buffer[(0, y)].modifier.contains(Modifier::DIM),
+            "a level: {line}"
+        );
+    }
+
+    #[test]
     fn separated_puts_one_separator_between_each_two() {
         let spans = separated(["a", "b", "c"], Style::default());
         let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
@@ -856,36 +894,32 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(tabs_widget, chunks[1]);
 }
 
+/// What `App::breadcrumbs` puts between two levels.
+const BREADCRUMB_SEPARATOR: &str = " > ";
+
 fn render_top_bar(frame: &mut Frame, app: &App, area: Rect) {
     let breadcrumbs_str = app.breadcrumbs();
-
-    // For S3 with prefix, highlight the last part (prefix)
-    let breadcrumb_line = if app.current_service == Service::S3Buckets
+    // In an S3 prefix, the last level is the prefix: it shows in cyan.
+    let prefix = app.current_service == Service::S3Buckets
         && app.s3_state.current_bucket.is_some()
-        && !app.s3_state.prefix_stack.is_empty()
-    {
-        let parts: Vec<&str> = breadcrumbs_str.split(" › ").collect();
-        let mut spans = Vec::new();
-        for (i, part) in parts.iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::raw(" › "));
-            }
-            if i == parts.len() - 1 {
-                // Last part (prefix) - highlight in cyan
-                spans.push(Span::styled(
-                    *part,
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ));
-            } else {
-                spans.push(Span::raw(*part));
-            }
+        && !app.s3_state.prefix_stack.is_empty();
+    let parts: Vec<&str> = breadcrumbs_str.split(BREADCRUMB_SEPARATOR).collect();
+    let mut spans = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        // The separators dim, as the column separators.
+        if i > 0 {
+            spans.push(Span::styled(BREADCRUMB_SEPARATOR, styles::separator()));
         }
-        Line::from(spans)
-    } else {
-        Line::from(breadcrumbs_str)
-    };
+        if prefix && i == parts.len() - 1 {
+            let cyan = Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD);
+            spans.push(Span::styled(*part, cyan));
+        } else {
+            spans.push(Span::raw(*part));
+        }
+    }
+    let breadcrumb_line = Line::from(spans);
 
     let breadcrumb_widget =
         Paragraph::new(breadcrumb_line).style(Style::default().fg(Color::White));

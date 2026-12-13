@@ -397,6 +397,7 @@ fn view_targets() -> Vec<Target> {
             "ec2 describe-volume-status" => json!({"VolumeIds":["vol-0123456789abcdef0"]}),
             "codepipeline get-pipeline" | "codepipeline get-pipeline-state" => json!({"name":"web"}),
             "codebuild batch-get-projects" => json!({"names":["web-build"]}),
+            "firehose describe-delivery-stream" | "firehose list-tags-for-delivery-stream" => json!({"DeliveryStreamName":"orders-to-s3"}),
             "codebuild list-builds-for-project" => json!({"projectName":"web-build","sortOrder":"DESCENDING"}),
             "codebuild batch-get-builds" => json!({"ids":["web-build:1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"]}),
             "codepipeline list-pipeline-executions" => json!({"pipelineName":"web","maxResults":25}),

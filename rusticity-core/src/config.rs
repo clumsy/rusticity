@@ -375,6 +375,10 @@ impl AwsConfig {
         aws_sdk_cognitoidentityprovider::Client::new(&self.sdk_config)
     }
 
+    pub fn firehose_client(&self) -> aws_sdk_firehose::Client {
+        aws_sdk_firehose::Client::new(&self.sdk_config)
+    }
+
     pub fn kinesis_client(&self) -> aws_sdk_kinesis::Client {
         aws_sdk_kinesis::Client::new(&self.sdk_config)
     }

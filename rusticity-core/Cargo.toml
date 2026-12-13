@@ -36,6 +36,7 @@ aws-sdk-eks = { workspace = true }
 aws-sdk-elasticache = { workspace = true }
 aws-sdk-elasticloadbalancingv2 = { workspace = true }
 aws-sdk-eventbridge = { workspace = true }
+aws-sdk-firehose = { workspace = true }
 aws-sdk-fsx = { workspace = true }
 aws-sdk-kinesis = { workspace = true }
 aws-sdk-kms = { workspace = true }

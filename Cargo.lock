@@ -801,6 +801,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-firehose"
+version = "1.134.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c51f13df32cd70e8be3e333d04b7c857dd83aaf300b9d644e450bc33a28e6e0"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-fsx"
 version = "1.141.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3902,6 +3925,7 @@ dependencies = [
  "aws-sdk-elasticache",
  "aws-sdk-elasticloadbalancingv2",
  "aws-sdk-eventbridge",
+ "aws-sdk-firehose",
  "aws-sdk-fsx",
  "aws-sdk-iam",
  "aws-sdk-kinesis",

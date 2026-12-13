@@ -97,6 +97,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
+        Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
         Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
@@ -639,6 +640,21 @@ fn ebs_volumes(app: &App) -> Target {
         Tab::Attachments | Tab::Tags => "ec2 describe-volumes",
     };
     view(operation, ids, None, None)
+}
+
+// Firehose streams table → list-delivery-streams. Entered stream: Tags →
+// its tags; else the stream itself. Never a record.
+fn firehose_streams(app: &App) -> Target {
+    use crate::firehose::Tab;
+    let Some(stream) = app.firehose_state.view.as_ref() else {
+        return view("firehose list-delivery-streams", json!({}), None, None);
+    };
+    let name = json!({ "DeliveryStreamName": stream.source.name });
+    let operation = match stream.tab {
+        Tab::Tags => "firehose list-tags-for-delivery-stream",
+        Tab::Destinations => "firehose describe-delivery-stream",
+    };
+    view(operation, name, None, None)
 }
 
 // Build projects table → list-projects. Entered project: Build history →

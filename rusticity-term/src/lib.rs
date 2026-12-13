@@ -33,6 +33,7 @@ pub mod elb;
 pub mod event;
 pub mod eventbridge;
 pub mod finder;
+pub mod firehose;
 pub mod fsx;
 pub mod iam;
 pub mod inventory;

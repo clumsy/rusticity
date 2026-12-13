@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub firehose_state: crate::firehose::State,
     pub codebuild_state: crate::codebuild::State,
     pub ebs_state: crate::ebs::State,
     pub codepipeline_state: crate::codepipeline::State,
@@ -425,6 +426,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    FirehoseStreams,
     CodeBuildProjects,
     Ec2Volumes,
     CodePipelinePipelines,
@@ -482,6 +484,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::FirehoseStreams => "Firehose › Streams",
             Service::CodeBuildProjects => "CodeBuild › Build projects",
             Service::Ec2Volumes => "EC2 › Volumes",
             Service::CodePipelinePipelines => "CodePipeline › Pipelines",
@@ -740,6 +743,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            firehose_state: Default::default(),
             codebuild_state: Default::default(),
             ebs_state: Default::default(),
             codepipeline_state: Default::default(),
@@ -1082,6 +1086,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::firehose::handle_action(self, &action)
             || crate::codebuild::handle_action(self, &action)
             || crate::ebs::handle_action(self, &action)
             || crate::codepipeline::handle_action(self, &action)
@@ -3025,6 +3030,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::FirehoseStreams => parts.extend(crate::firehose::breadcrumb(self)),
             Service::CodeBuildProjects => parts.extend(crate::codebuild::breadcrumb(self)),
             Service::Ec2Volumes => parts.extend(crate::ebs::breadcrumb(self)),
             Service::CodePipelinePipelines => parts.extend(crate::codepipeline::breadcrumb(self)),
@@ -3150,6 +3156,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::FirehoseStreams => crate::firehose::console_url(self),
             Service::CodeBuildProjects => crate::codebuild::console_url(self),
             Service::Ec2Volumes => crate::ebs::console_url(self),
             Service::CodePipelinePipelines => crate::codepipeline::console_url(self),
@@ -4262,6 +4269,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "Firehose › Streams" => Service::FirehoseStreams,
                     "CodeBuild › Build projects" => Service::CodeBuildProjects,
                     "EC2 › Volumes" => Service::Ec2Volumes,
                     "CodePipeline › Pipelines" => Service::CodePipelinePipelines,
@@ -5239,6 +5247,7 @@ impl ServicePickerState {
                 "Kinesis › Data streams",
                 "KMS › Managed Keys",
                 "EFS › File Systems",
+                "Firehose › Streams",
                 "FSx › File Systems",
                 "DynamoDB › Tables",
                 "Lambda › Functions",
@@ -5297,6 +5306,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "FirehoseStreams" => Some(Service::FirehoseStreams),
         "CodeBuildProjects" => Some(Service::CodeBuildProjects),
         "Ec2Volumes" => Some(Service::Ec2Volumes),
         "CodePipelinePipelines" => Some(Service::CodePipelinePipelines),

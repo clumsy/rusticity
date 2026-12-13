@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::FirehoseStreams,
+            |a| fill(&mut a.firehose_state.list.rows),
+            |a| a.firehose_state.list.rows.selected,
+        ),
+        (
             Service::CodeBuildProjects,
             |a| fill(&mut a.codebuild_state.list.rows),
             |a| a.codebuild_state.list.rows.selected,

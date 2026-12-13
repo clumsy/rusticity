@@ -88,6 +88,7 @@ enum Snapshot {
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
     CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
+    FirehoseStreams(Box<crate::firehose::State>, ViewMode),
     CodeBuildProjects(Box<crate::codebuild::State>, ViewMode),
     Ec2Volumes(Box<crate::ebs::State>, ViewMode),
     CodePipelinePipelines(Box<crate::codepipeline::State>, ViewMode),
@@ -147,6 +148,7 @@ impl Snapshot {
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
             Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
+            Snapshot::FirehoseStreams(..) => Service::FirehoseStreams,
             Snapshot::CodeBuildProjects(..) => Service::CodeBuildProjects,
             Snapshot::Ec2Volumes(..) => Service::Ec2Volumes,
             Snapshot::CodePipelinePipelines(..) => Service::CodePipelinePipelines,
@@ -263,6 +265,9 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
             Box::new(std::mem::take(&mut app.cloudfront_state)),
             view_mode,
         ),
+        Service::FirehoseStreams => {
+            Snapshot::FirehoseStreams(Box::new(std::mem::take(&mut app.firehose_state)), view_mode)
+        }
         Service::CodeBuildProjects => Snapshot::CodeBuildProjects(
             Box::new(std::mem::take(&mut app.codebuild_state)),
             view_mode,
@@ -456,6 +461,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::CloudFrontDistributions(s, vm) => {
             app.cloudfront_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::FirehoseStreams(s, vm) => {
+            app.firehose_state = *s;
             app.view_mode = vm;
         }
         Snapshot::CodeBuildProjects(s, vm) => {
@@ -828,6 +837,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::SsmParameters => crate::ssm::request(app),
         Service::CloudFrontDistributions => crate::cloudfront::request(app),
+        Service::FirehoseStreams => crate::firehose::request(app),
         Service::CodeBuildProjects => crate::codebuild::request(app),
         Service::Ec2Volumes => crate::ebs::request(app),
         Service::CodePipelinePipelines => crate::codepipeline::request(app),
@@ -961,6 +971,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcEndpoints
             | Service::SsmParameters
             | Service::CloudFrontDistributions
+            | Service::FirehoseStreams
             | Service::CodeBuildProjects
             | Service::Ec2Volumes
             | Service::CodePipelinePipelines
@@ -1044,6 +1055,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
         Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
+        Service::FirehoseStreams => app.firehose_state.load_status(),
         Service::CodeBuildProjects => app.codebuild_state.load_status(),
         Service::Ec2Volumes => app.ebs_state.load_status(),
         Service::CodePipelinePipelines => app.codepipeline_state.load_status(),
@@ -1105,6 +1117,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
         Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
+        Snapshot::FirehoseStreams(s, _) => s.load_status(),
         Snapshot::CodeBuildProjects(s, _) => s.load_status(),
         Snapshot::Ec2Volumes(s, _) => s.load_status(),
         Snapshot::CodePipelinePipelines(s, _) => s.load_status(),
@@ -1370,6 +1383,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
         Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
+        Service::FirehoseStreams => crate::firehose::poll(app).await,
         Service::CodeBuildProjects => crate::codebuild::poll(app).await,
         Service::Ec2Volumes => crate::ebs::poll(app).await,
         Service::CodePipelinePipelines => crate::codepipeline::poll(app).await,

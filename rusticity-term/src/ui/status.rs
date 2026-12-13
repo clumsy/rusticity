@@ -151,6 +151,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::FirehoseStreams if app.firehose_state.view.is_some() => "Firehose stream details",
+        Service::FirehoseStreams => "Firehose streams",
         Service::CodeBuildProjects if app.codebuild_state.view.is_some() => "build project details",
         Service::CodeBuildProjects => "build projects",
         Service::Ec2Volumes if app.ebs_state.view.is_some() => "volume details",
@@ -463,6 +465,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::firehose::detail_active(app)
             || crate::codebuild::detail_active(app)
             || crate::ebs::detail_active(app)
             || crate::codepipeline::detail_active(app)
@@ -573,6 +576,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::FirehoseStreams
                 | Service::CodeBuildProjects
                 | Service::Ec2Volumes
                 | Service::CodePipelinePipelines

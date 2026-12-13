@@ -1,0 +1,290 @@
+//! Read-only Amazon OpenSearch Service domains, as the console Domains list
+//! and domain page show them: ListDomainNames, then DescribeDomains five
+//! names at a time; a domain page reads its domain again (DescribeDomain)
+//! with its tags (ListTags), which fail on their own. No index, document or
+//! access policy is ever read.
+use crate::call::{bounded, section};
+use crate::config::AwsConfig;
+use anyhow::{anyhow, Result};
+use aws_sdk_opensearch::types::{DomainStatus, LogType};
+use futures::stream::{self, StreamExt, TryStreamExt};
+
+/// The most domains one DescribeDomains call describes.
+const BATCH: usize = 5;
+/// The DescribeDomains calls in flight at once.
+const CONCURRENCY: usize = 4;
+
+/// One kind of node of a domain.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Nodes {
+    /// `Data nodes`, `Dedicated master nodes` or `UltraWarm nodes`.
+    pub role: String,
+    pub instance_type: String,
+    pub count: Option<i32>,
+}
+
+/// One log a domain can publish to CloudWatch Logs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DomainLog {
+    /// `Search slow logs`, `Index slow logs`, `Error logs` or `Audit logs`.
+    pub kind: String,
+    pub enabled: Option<bool>,
+    pub log_group_arn: String,
+}
+
+/// One domain. Empty strings and `None` are fields the API did not return.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Domain {
+    pub name: String,
+    /// `123456789012/logs`.
+    pub id: String,
+    pub arn: String,
+    /// `Active`, `Creating`, `Modifying`, `Deleting`, `Isolated`,
+    /// `UpdatingServiceSoftware` or `UpgradingEngineVersion`.
+    pub status: String,
+    /// `OpenSearch_2.11` or `Elasticsearch_7.10`.
+    pub version: String,
+    /// The data nodes' instance type and count.
+    pub instance_type: String,
+    pub instance_count: Option<i32>,
+    /// `gp3`, `gp2`, `io1` or `standard`; empty without EBS.
+    pub volume_type: String,
+    /// GiB per data node.
+    pub volume_size: Option<i32>,
+    pub iops: Option<i32>,
+    /// MiB/s.
+    pub throughput: Option<i32>,
+    /// The public endpoint, else the VPC one; no scheme.
+    pub endpoint: String,
+    pub custom_endpoint: String,
+    pub vpc_id: String,
+    pub subnets: Vec<String>,
+    pub security_groups: Vec<String>,
+    pub zone_awareness: Option<bool>,
+    pub standby: Option<bool>,
+    pub encryption_at_rest: Option<bool>,
+    pub kms_key: String,
+    pub node_to_node: Option<bool>,
+    pub enforce_https: Option<bool>,
+    pub tls_policy: String,
+    pub fine_grained: Option<bool>,
+    pub nodes: Vec<Nodes>,
+    /// In the console's order.
+    pub logs: Vec<DomainLog>,
+}
+
+/// The page of one domain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainDetail {
+    pub domain: Domain,
+    /// Sorted by key; the error alone when the read failed.
+    pub tags: std::result::Result<Vec<(String, String)>, String>,
+}
+
+fn text(value: Option<&str>) -> String {
+    value.unwrap_or_default().to_string()
+}
+
+/// The status the console shows: the processing status, else what the
+/// flags tell.
+fn status(d: &DomainStatus) -> String {
+    if let Some(s) = d.domain_processing_status() {
+        return s.as_str().to_string();
+    }
+    if d.deleted() == Some(true) {
+        "Deleting"
+    } else if d.created() == Some(false) {
+        "Creating"
+    } else if d.processing() == Some(true) {
+        "Modifying"
+    } else {
+        "Active"
+    }
+    .into()
+}
+
+/// The console name of a log type.
+fn log_kind(kind: &LogType) -> &'static str {
+    match kind {
+        LogType::SearchSlowLogs => "Search slow logs",
+        LogType::IndexSlowLogs => "Index slow logs",
+        LogType::EsApplicationLogs => "Error logs",
+        LogType::AuditLogs => "Audit logs",
+        _ => "",
+    }
+}
+
+const LOG_ORDER: [LogType; 4] = [
+    LogType::SearchSlowLogs,
+    LogType::IndexSlowLogs,
+    LogType::EsApplicationLogs,
+    LogType::AuditLogs,
+];
+
+impl Domain {
+    fn from_sdk(d: &DomainStatus) -> Self {
+        let cluster = d.cluster_config();
+        let ebs = d.ebs_options().filter(|e| e.ebs_enabled() != Some(false));
+        let vpc = d.vpc_options();
+        let at_rest = d.encryption_at_rest_options();
+        let endpoints = d.domain_endpoint_options();
+        let mut nodes = vec![Nodes {
+            role: "Data nodes".into(),
+            instance_type: text(cluster.and_then(|c| c.instance_type()).map(|t| t.as_str())),
+            count: cluster.and_then(|c| c.instance_count()),
+        }];
+        if let Some(c) = cluster.filter(|c| c.dedicated_master_enabled() == Some(true)) {
+            nodes.push(Nodes {
+                role: "Dedicated master nodes".into(),
+                instance_type: text(c.dedicated_master_type().map(|t| t.as_str())),
+                count: c.dedicated_master_count(),
+            });
+        }
+        if let Some(c) = cluster.filter(|c| c.warm_enabled() == Some(true)) {
+            nodes.push(Nodes {
+                role: "UltraWarm nodes".into(),
+                instance_type: text(c.warm_type().map(|t| t.as_str())),
+                count: c.warm_count(),
+            });
+        }
+        let published = d.log_publishing_options();
+        let logs = LOG_ORDER
+            .iter()
+            .map(|kind| {
+                let option = published.and_then(|p| p.get(kind));
+                DomainLog {
+                    kind: log_kind(kind).into(),
+                    enabled: Some(option.and_then(|o| o.enabled()) == Some(true)),
+                    log_group_arn: text(option.and_then(|o| o.cloud_watch_logs_log_group_arn())),
+                }
+            })
+            .collect();
+        let endpoint = d
+            .endpoint()
+            .or_else(|| d.endpoints().and_then(|e| e.get("vpc")).map(String::as_str))
+            .or(d.endpoint_v2());
+        Self {
+            name: d.domain_name().to_string(),
+            id: d.domain_id().to_string(),
+            arn: d.arn().to_string(),
+            status: status(d),
+            version: text(d.engine_version()),
+            instance_type: nodes[0].instance_type.clone(),
+            instance_count: nodes[0].count,
+            volume_type: text(ebs.and_then(|e| e.volume_type()).map(|t| t.as_str())),
+            volume_size: ebs.and_then(|e| e.volume_size()),
+            iops: ebs.and_then(|e| e.iops()),
+            throughput: ebs.and_then(|e| e.throughput()),
+            endpoint: text(endpoint),
+            custom_endpoint: text(
+                endpoints
+                    .filter(|e| e.custom_endpoint_enabled() == Some(true))
+                    .and_then(|e| e.custom_endpoint()),
+            ),
+            vpc_id: text(vpc.and_then(|v| v.vpc_id())),
+            subnets: vpc.map(|v| v.subnet_ids().to_vec()).unwrap_or_default(),
+            security_groups: vpc
+                .map(|v| v.security_group_ids().to_vec())
+                .unwrap_or_default(),
+            zone_awareness: cluster.and_then(|c| c.zone_awareness_enabled()),
+            standby: cluster.and_then(|c| c.multi_az_with_standby_enabled()),
+            encryption_at_rest: at_rest.and_then(|e| e.enabled()),
+            kms_key: text(at_rest.and_then(|e| e.kms_key_id())),
+            node_to_node: d
+                .node_to_node_encryption_options()
+                .and_then(|n| n.enabled()),
+            enforce_https: endpoints.and_then(|e| e.enforce_https()),
+            tls_policy: text(
+                endpoints
+                    .and_then(|e| e.tls_security_policy())
+                    .map(|p| p.as_str()),
+            ),
+            fine_grained: d.advanced_security_options().and_then(|a| a.enabled()),
+            nodes,
+            logs,
+        }
+    }
+}
+
+pub struct OpenSearchClient {
+    config: AwsConfig,
+}
+
+impl OpenSearchClient {
+    pub fn new(config: AwsConfig) -> Self {
+        Self { config }
+    }
+
+    /// The domains `names`, in one DescribeDomains call.
+    async fn describe(&self, names: Vec<String>) -> Result<Vec<Domain>> {
+        let call = self
+            .config
+            .opensearch_client()
+            .describe_domains()
+            .set_domain_names(Some(names))
+            .send();
+        let out = bounded("OpenSearch DescribeDomains", call).await?;
+        Ok(out
+            .domain_status_list()
+            .iter()
+            .map(Domain::from_sdk)
+            .collect())
+    }
+
+    /// Every domain of the Region, by name.
+    pub async fn list_domains(&self) -> Result<Vec<Domain>> {
+        let call = self.config.opensearch_client().list_domain_names().send();
+        let out = bounded("OpenSearch ListDomainNames", call).await?;
+        let names: Vec<String> = out
+            .domain_names()
+            .iter()
+            .filter_map(|d| d.domain_name().map(str::to_string))
+            .collect();
+        let batches: Vec<Vec<Domain>> = stream::iter(names.chunks(BATCH).map(<[String]>::to_vec))
+            .map(|batch| self.describe(batch))
+            .buffer_unordered(CONCURRENCY)
+            .try_collect()
+            .await?;
+        let mut domains: Vec<Domain> = batches.into_iter().flatten().collect();
+        domains.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(domains)
+    }
+
+    /// The domain `name`, read fresh.
+    pub async fn domain(&self, name: &str) -> Result<Domain> {
+        let call = self
+            .config
+            .opensearch_client()
+            .describe_domain()
+            .domain_name(name)
+            .send();
+        let out = bounded("OpenSearch DescribeDomain", call).await?;
+        // The SDK fills in a status the response left out: one without a
+        // name is none.
+        out.domain_status()
+            .filter(|d| !d.domain_name().is_empty())
+            .map(Domain::from_sdk)
+            .ok_or_else(|| anyhow!("OpenSearch domain not found or not accessible: {name}"))
+    }
+
+    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        let call = self.config.opensearch_client().list_tags().arn(arn).send();
+        let out = section("OpenSearch ListTags", call).await?;
+        Ok(crate::tags::sorted(
+            out.tag_list().iter().map(|t| (t.key(), t.value())),
+        ))
+    }
+
+    /// The page of the domain `name` at `arn`: the domain, read again, and
+    /// its tags at once.
+    pub async fn domain_details(&self, name: &str, arn: &str) -> Result<DomainDetail> {
+        let (domain, tags) = tokio::join!(self.domain(name), self.tags(arn));
+        Ok(DomainDetail {
+            domain: domain?,
+            tags,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

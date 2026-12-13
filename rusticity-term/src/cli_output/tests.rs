@@ -289,6 +289,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::VpcEndpoints,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
+        Service::OpenSearchDomains,
         Service::WafWebAcls,
         Service::FirehoseStreams,
         Service::CodeBuildProjects,

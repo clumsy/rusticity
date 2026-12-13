@@ -98,6 +98,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
+        Service::OpenSearchDomains => Ok(Some(opensearch_domains(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -674,6 +675,23 @@ fn waf_web_acls(app: &App) -> Target {
         ),
     };
     view(operation, input, region, None)
+}
+
+// Domains table → list-domain-names. Entered domain: Tags → its tags;
+// else the domain itself. Never an index, a document or a change.
+fn opensearch_domains(app: &App) -> Target {
+    use crate::opensearch::Tab;
+    let Some(domain) = app.opensearch_state.view.as_ref() else {
+        return view("opensearch list-domain-names", json!({}), None, None);
+    };
+    let (operation, input) = match domain.tab {
+        Tab::Tags => ("opensearch list-tags", json!({ "ARN": domain.source.arn })),
+        Tab::Cluster | Tab::Logs => (
+            "opensearch describe-domain",
+            json!({ "DomainName": domain.source.name }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Firehose streams table → list-delivery-streams. Entered stream: Tags →

@@ -387,6 +387,10 @@ impl AwsConfig {
         aws_sdk_elasticache::Client::new(&self.sdk_config)
     }
 
+    pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
+        aws_sdk_opensearch::Client::new(&self.sdk_config)
+    }
+
     pub fn wafv2_client(&self) -> aws_sdk_wafv2::Client {
         aws_sdk_wafv2::Client::new(&self.sdk_config)
     }

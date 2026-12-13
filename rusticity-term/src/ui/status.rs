@@ -156,6 +156,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::OpenSearchDomains if app.opensearch_state.view.is_some() => "domain details",
+        Service::OpenSearchDomains => "domains",
         Service::WafWebAcls if app.waf_state.view.is_some() => "web ACL details",
         Service::WafWebAcls => "web ACLs",
         Service::FirehoseStreams if app.firehose_state.view.is_some() => "Firehose stream details",
@@ -472,6 +474,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::opensearch::detail_active(app)
             || crate::waf::detail_active(app)
             || crate::firehose::detail_active(app)
             || crate::codebuild::detail_active(app)
@@ -584,6 +587,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::OpenSearchDomains
                 | Service::WafWebAcls
                 | Service::FirehoseStreams
                 | Service::CodeBuildProjects

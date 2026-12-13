@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::CodeBuildProjects,
+            |a| fill(&mut a.codebuild_state.list.rows),
+            |a| a.codebuild_state.list.rows.selected,
+        ),
+        (
             Service::Ec2Volumes,
             |a| fill(&mut a.ebs_state.list.rows),
             |a| a.ebs_state.list.rows.selected,

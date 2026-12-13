@@ -96,6 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         ))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
+        Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
         Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
@@ -638,6 +639,25 @@ fn ebs_volumes(app: &App) -> Target {
         Tab::Attachments | Tab::Tags => "ec2 describe-volumes",
     };
     view(operation, ids, None, None)
+}
+
+// Build projects table → list-projects. Entered project: Build history →
+// its latest builds; Tags → the project itself. Never a start, a log or an
+// environment variable.
+fn codebuild_projects(app: &App) -> Target {
+    use crate::codebuild::Tab;
+    let Some(project) = app.codebuild_state.view.as_ref() else {
+        return view("codebuild list-projects", json!({}), None, None);
+    };
+    let name = &project.source.name;
+    let (operation, input) = match project.tab {
+        Tab::Builds => (
+            "codebuild list-builds-for-project",
+            json!({ "projectName": name, "sortOrder": "DESCENDING" }),
+        ),
+        Tab::Tags => ("codebuild batch-get-projects", json!({ "names": [name] })),
+    };
+    view(operation, input, None, None)
 }
 
 // Pipelines table → list-pipelines. Entered pipeline: Stages → its stage

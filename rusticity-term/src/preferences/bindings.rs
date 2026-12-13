@@ -53,6 +53,7 @@ enum Source {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    CodeBuildProjects,
     Ec2Volumes,
     CodePipelinePipelines,
     KinesisDataStreams,
@@ -213,6 +214,7 @@ impl Source {
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::SsmParameters => Self::SsmParameters,
             Service::CloudFrontDistributions => Self::CloudFrontDistributions,
+            Service::CodeBuildProjects => Self::CodeBuildProjects,
             Service::Ec2Volumes => Self::Ec2Volumes,
             Service::CodePipelinePipelines => Self::CodePipelinePipelines,
             Service::KinesisDataStreams => Self::KinesisDataStreams,
@@ -432,6 +434,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::CodeBuildProjects
             | Self::Ec2Volumes
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
@@ -569,6 +572,7 @@ impl Source {
             Self::VpcEndpoints => app.vpc_endpoints_state.list.rows.page_size,
             Self::SsmParameters => crate::ssm::table(app).page_size(),
             Self::CloudFrontDistributions => crate::cloudfront::table(app).page_size(),
+            Self::CodeBuildProjects => crate::codebuild::table(app).page_size(),
             Self::Ec2Volumes => crate::ebs::table(app).page_size(),
             Self::CodePipelinePipelines => crate::codepipeline::table(app).page_size(),
             Self::KinesisDataStreams => crate::kinesis::table(app).page_size(),
@@ -652,6 +656,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::CodeBuildProjects
             | Self::Ec2Volumes
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
@@ -734,6 +739,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::CodeBuildProjects
             | Self::Ec2Volumes
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
@@ -771,6 +777,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcEndpoints => Some(&app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table(app)),
+        Source::CodeBuildProjects => Some(crate::codebuild::table(app)),
         Source::Ec2Volumes => Some(crate::ebs::table(app)),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table(app)),
         Source::KinesisDataStreams => Some(crate::kinesis::table(app)),
@@ -802,6 +809,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+        Source::CodeBuildProjects => Some(crate::codebuild::table_mut(app)),
         Source::Ec2Volumes => Some(crate::ebs::table_mut(app)),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table_mut(app)),
         Source::KinesisDataStreams => Some(crate::kinesis::table_mut(app)),

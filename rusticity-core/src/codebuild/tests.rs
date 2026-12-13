@@ -1,0 +1,229 @@
+//! CodeBuild speaks RPC v2 CBOR: each reply is written here as JSON and
+//! encoded with `crate::test_cbor`.
+use crate::codebuild::{Project, ProjectBuild};
+use crate::config::AwsConfig;
+use crate::test_cbor::{cbor, ts};
+use crate::CodeBuildClient;
+use aws_smithy_http_client::test_util::infallible_client_fn;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+
+const WEB: &str = "arn:aws:codebuild:us-east-2:123456789012:project/web-build";
+
+fn contains(body: &[u8], text: &str) -> bool {
+    body.windows(text.len()).any(|w| w == text.as_bytes())
+}
+
+fn project(name: &str) -> Value {
+    json!({
+        "name": name, "arn": format!("arn:aws:codebuild:us-east-2:123456789012:project/{name}"),
+        "description": "Builds the site",
+        "source": {"type": "GITHUB", "location": "https://github.com/acme/web.git", "buildspec": "secret: in-line"},
+        "sourceVersion": "main",
+        "artifacts": {"type": "NO_ARTIFACTS"},
+        "environment": {"type": "LINUX_CONTAINER", "image": "aws/codebuild/standard:7.0",
+                        "computeType": "BUILD_GENERAL1_SMALL",
+                        "environmentVariables": [{"name": "TOKEN", "value": "hunter2", "type": "PLAINTEXT"}]},
+        "serviceRole": "arn:aws:iam::123456789012:role/codebuild",
+        "timeoutInMinutes": 60, "queuedTimeoutInMinutes": 480,
+        "encryptionKey": "arn:aws:kms:us-east-2:123456789012:alias/aws/s3",
+        "tags": [{"key": "team", "value": "web"}, {"key": "app", "value": "site"}],
+        "created": ts(1700000000), "lastModified": ts(1700003600),
+    })
+}
+
+/// `web-build` and `api-build`, over two pages.
+fn projects(body: &[u8]) -> Value {
+    if contains(body, "p2") {
+        json!({"projects": ["api-build"]})
+    } else {
+        json!({"projects": ["web-build"], "nextToken": "p2"})
+    }
+}
+
+fn batch(body: &[u8]) -> Value {
+    let found: Vec<Value> = ["web-build", "api-build"]
+        .iter()
+        .filter(|name| contains(body, name))
+        .map(|name| project(name))
+        .collect();
+    json!({"projects": found, "projectsNotFound": []})
+}
+
+fn builds() -> Value {
+    json!({"builds": [
+        {"id": "web-build:b1", "buildNumber": 41, "buildStatus": "SUCCEEDED", "sourceVersion": "main",
+         "resolvedSourceVersion": "1a2b3c", "initiator": "GitHub-Hookshot",
+         "startTime": ts(1700000000), "endTime": ts(1700000125)},
+        {"id": "web-build:b2", "buildNumber": 42, "buildStatus": "IN_PROGRESS", "sourceVersion": "main",
+         "initiator": "codepipeline/web", "startTime": ts(1700003600)},
+    ]})
+}
+
+fn denied(operation: &str) -> (u16, Value) {
+    (
+        400,
+        json!({"__type": "com.amazonaws.codebuild#AccessDeniedException",
+               "message": format!("User is not authorized to perform: codebuild:{operation}")}),
+    )
+}
+
+fn answer(operation: &str, body: &[u8]) -> (u16, Value) {
+    match operation {
+        "ListProjects" => (200, projects(body)),
+        "BatchGetProjects" => (200, batch(body)),
+        // Newest first.
+        "ListBuildsForProject" => (200, json!({"ids": ["web-build:b2", "web-build:b1"]})),
+        "BatchGetBuilds" => (200, builds()),
+        other => denied(other),
+    }
+}
+
+/// Each call's operation and request body, in order.
+type Calls = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// A client in us-east-2 that answers each operation with `respond`.
+fn client(respond: fn(&str, &[u8]) -> (u16, Value)) -> (CodeBuildClient, Calls) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let http = infallible_client_fn(move |request| {
+        let uri = request.uri().to_string();
+        let operation = uri
+            .rsplit("/operation/")
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let body = request.body().bytes().unwrap_or_default().to_vec();
+        log.lock().unwrap().push((operation.clone(), body.clone()));
+        let (status, reply) = respond(&operation, &body);
+        http::Response::builder()
+            .status(status)
+            .header("content-type", "application/cbor")
+            .header("smithy-protocol", "rpc-v2-cbor")
+            .body(cbor(reply))
+            .unwrap()
+    });
+    let sdk_config = aws_config::SdkConfig::builder()
+        .behavior_version(aws_config::BehaviorVersion::latest())
+        .region(aws_config::Region::new("us-east-2"))
+        .credentials_provider(aws_sdk_iam::config::SharedCredentialsProvider::new(
+            aws_sdk_iam::config::Credentials::new("test-key", "test-secret", None, None, "test"),
+        ))
+        .retry_config(aws_config::retry::RetryConfig::disabled())
+        .http_client(http)
+        .build();
+    let config = AwsConfig::from_sdk_config(sdk_config, "us-east-2", "123456789012");
+    (CodeBuildClient::new(config), seen)
+}
+
+fn expected_web() -> Project {
+    Project {
+        name: "web-build".into(),
+        arn: WEB.into(),
+        description: "Builds the site".into(),
+        source_type: "GITHUB".into(),
+        location: "https://github.com/acme/web.git".into(),
+        source_version: "main".into(),
+        image: "aws/codebuild/standard:7.0".into(),
+        compute_type: "BUILD_GENERAL1_SMALL".into(),
+        environment_type: "LINUX_CONTAINER".into(),
+        service_role: "arn:aws:iam::123456789012:role/codebuild".into(),
+        timeout_minutes: Some(60),
+        queued_timeout_minutes: Some(480),
+        artifacts_type: "NO_ARTIFACTS".into(),
+        encryption_key: "arn:aws:kms:us-east-2:123456789012:alias/aws/s3".into(),
+        created: "2023-11-14 22:13:20 (UTC)".into(),
+        modified: "2023-11-14 23:13:20 (UTC)".into(),
+        tags: vec![("app".into(), "site".into()), ("team".into(), "web".into())],
+    }
+}
+
+#[tokio::test]
+async fn projects_are_every_page_read_in_batches_by_name() {
+    let (codebuild, seen) = client(answer);
+    let projects = codebuild.list_projects().await.unwrap();
+    let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["api-build", "web-build"]);
+    assert_eq!(projects[1], expected_web());
+    let seen = seen.lock().unwrap().clone();
+    let operations: Vec<&str> = seen.iter().map(|(op, _)| op.as_str()).collect();
+    assert_eq!(
+        operations,
+        ["ListProjects", "ListProjects", "BatchGetProjects"],
+        "one batch"
+    );
+    assert!(
+        format!("{projects:?}").find("hunter2").is_none(),
+        "never an environment variable"
+    );
+}
+
+#[tokio::test]
+async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
+    let (codebuild, seen) = client(answer);
+    let detail = codebuild.project_details("web-build").await.unwrap();
+    assert_eq!(detail.project, expected_web());
+    assert_eq!(
+        detail.builds,
+        Ok(vec![
+            ProjectBuild {
+                id: "web-build:b2".into(),
+                number: Some(42),
+                status: "IN_PROGRESS".into(),
+                source_version: "main".into(),
+                initiator: "codepipeline/web".into(),
+                started: "2023-11-14 23:13:20 (UTC)".into(),
+                duration: None,
+            },
+            ProjectBuild {
+                id: "web-build:b1".into(),
+                number: Some(41),
+                status: "SUCCEEDED".into(),
+                source_version: "1a2b3c".into(),
+                initiator: "GitHub-Hookshot".into(),
+                started: "2023-11-14 22:13:20 (UTC)".into(),
+                duration: Some(125),
+            },
+        ])
+    );
+    let seen = seen.lock().unwrap().clone();
+    let mut operations: Vec<&str> = seen.iter().map(|(op, _)| op.as_str()).collect();
+    operations.sort();
+    assert_eq!(
+        operations,
+        ["BatchGetBuilds", "BatchGetProjects", "ListBuildsForProject"],
+        "never a start, a log or a report"
+    );
+    let list = seen
+        .iter()
+        .find(|(op, _)| op == "ListBuildsForProject")
+        .unwrap();
+    assert!(contains(&list.1, "DESCENDING"), "newest first");
+}
+
+#[tokio::test]
+async fn a_failed_build_read_keeps_the_page_and_a_missing_project_fails_it() {
+    let (codebuild, _) = client(|operation, body| match operation {
+        "ListBuildsForProject" => denied(operation),
+        _ => answer(operation, body),
+    });
+    let detail = codebuild.project_details("web-build").await.unwrap();
+    assert_eq!(detail.project.name, "web-build", "the rest stays");
+    let error = detail.builds.unwrap_err();
+    assert!(
+        error.starts_with("CodeBuild ListBuildsForProject"),
+        "{error}"
+    );
+    assert!(error.contains("not authorized"), "{error}");
+
+    let (codebuild, _) = client(answer);
+    let error = codebuild.project_details("gone").await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "CodeBuild project not found or not accessible: gone"
+    );
+
+    let (codebuild, _) = client(|operation, _| denied(operation));
+    let error = codebuild.list_projects().await.unwrap_err().to_string();
+    assert!(error.starts_with("CodeBuild ListProjects"), "{error}");
+}

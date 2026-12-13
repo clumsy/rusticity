@@ -428,6 +428,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
+        Service::CodeBuildProjects => spec_dyn(crate::codebuild::table(app)),
         Service::Ec2Volumes => spec_dyn(crate::ebs::table(app)),
         Service::CodePipelinePipelines => spec_dyn(crate::codepipeline::table(app)),
         Service::KinesisDataStreams => spec_dyn(crate::kinesis::table(app)),
@@ -644,6 +645,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcEndpoints
         | Service::SsmParameters
         | Service::CloudFrontDistributions
+        | Service::CodeBuildProjects
         | Service::Ec2Volumes
         | Service::CodePipelinePipelines
         | Service::KinesisDataStreams
@@ -669,6 +671,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+                Service::CodeBuildProjects => Some(crate::codebuild::table_mut(app)),
                 Service::Ec2Volumes => Some(crate::ebs::table_mut(app)),
                 Service::CodePipelinePipelines => Some(crate::codepipeline::table_mut(app)),
                 Service::KinesisDataStreams => Some(crate::kinesis::table_mut(app)),

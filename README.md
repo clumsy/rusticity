@@ -63,7 +63,7 @@ to know:
 
 ## Supported Services
 
-ACM · API Gateway · Bedrock · CloudFormation · CloudFront · CloudTrail · CodePipeline ·
+ACM · API Gateway · Bedrock · CloudFormation · CloudFront · CloudTrail · CodeBuild · CodePipeline ·
 CloudWatch (alarms, Logs, Logs Insights) · Cognito · Config · DynamoDB · EC2 (instances, load
 balancers, target groups, Auto Scaling groups, volumes) · ECR · ECS · EFS · EKS · ElastiCache · EventBridge · FSx · IAM · Kinesis · KMS ·
 Lambda · RDS · Resource Explorer · Route 53 · S3 · Secrets Manager · SNS · SQS ·

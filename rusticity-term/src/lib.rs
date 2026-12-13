@@ -35,6 +35,7 @@ pub mod iam;
 pub mod inventory;
 mod inventory_read;
 pub mod keymap;
+pub mod kinesis;
 pub mod kms;
 pub mod lambda;
 pub(crate) mod list_read;

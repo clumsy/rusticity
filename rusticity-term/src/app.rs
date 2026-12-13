@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub kinesis_state: crate::kinesis::State,
     pub cognito_state: crate::cognito::State,
     pub elasticache_state: crate::elasticache::State,
     pub autoscaling_state: crate::autoscaling::State,
@@ -421,6 +422,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    KinesisDataStreams,
     CognitoUserPools,
     ElastiCacheCaches,
     Ec2AutoScalingGroups,
@@ -474,6 +476,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::KinesisDataStreams => "Kinesis › Data streams",
             Service::CognitoUserPools => "Cognito › User pools",
             Service::ElastiCacheCaches => "ElastiCache › Caches",
             Service::Ec2AutoScalingGroups => "EC2 › Auto Scaling groups",
@@ -728,6 +731,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            kinesis_state: Default::default(),
             cognito_state: Default::default(),
             elasticache_state: Default::default(),
             autoscaling_state: Default::default(),
@@ -1066,6 +1070,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::kinesis::handle_action(self, &action)
             || crate::cognito::handle_action(self, &action)
             || crate::elasticache::handle_action(self, &action)
             || crate::autoscaling::handle_action(self, &action)
@@ -3005,6 +3010,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::KinesisDataStreams => parts.extend(crate::kinesis::breadcrumb(self)),
             Service::CognitoUserPools => parts.extend(crate::cognito::breadcrumb(self)),
             Service::ElastiCacheCaches => parts.extend(crate::elasticache::breadcrumb(self)),
             Service::Ec2AutoScalingGroups => parts.extend(crate::autoscaling::breadcrumb(self)),
@@ -3126,6 +3132,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::KinesisDataStreams => crate::kinesis::console_url(self),
             Service::CognitoUserPools => crate::cognito::console_url(self),
             Service::ElastiCacheCaches => crate::elasticache::console_url(self),
             Service::Ec2AutoScalingGroups => crate::autoscaling::console_url(self),
@@ -4234,6 +4241,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "Kinesis › Data streams" => Service::KinesisDataStreams,
                     "Cognito › User pools" => Service::CognitoUserPools,
                     "ElastiCache › Caches" => Service::ElastiCacheCaches,
                     "EC2 › Auto Scaling groups" => Service::Ec2AutoScalingGroups,
@@ -5201,6 +5209,7 @@ impl ServicePickerState {
                 "IAM › Users",
                 "IAM › Roles",
                 "IAM › User Groups",
+                "Kinesis › Data streams",
                 "KMS › Managed Keys",
                 "EFS › File Systems",
                 "FSx › File Systems",
@@ -5261,6 +5270,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "KinesisDataStreams" => Some(Service::KinesisDataStreams),
         "CognitoUserPools" => Some(Service::CognitoUserPools),
         "ElastiCacheCaches" => Some(Service::ElastiCacheCaches),
         "Ec2AutoScalingGroups" => Some(Service::Ec2AutoScalingGroups),

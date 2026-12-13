@@ -151,6 +151,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::KinesisDataStreams if app.kinesis_state.view.is_some() => "data stream details",
+        Service::KinesisDataStreams => "data streams",
         Service::CognitoUserPools if app.cognito_state.view.is_some() => "user pool details",
         Service::CognitoUserPools => "user pools",
         Service::ElastiCacheCaches if app.elasticache_state.view.is_some() => "cache details",
@@ -453,6 +455,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::kinesis::detail_active(app)
             || crate::cognito::detail_active(app)
             || crate::elasticache::detail_active(app)
             || crate::autoscaling::detail_active(app)
@@ -559,6 +562,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::KinesisDataStreams
                 | Service::CognitoUserPools
                 | Service::ElastiCacheCaches
                 | Service::Ec2AutoScalingGroups

@@ -97,6 +97,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
+        Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
         Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
         Service::ElastiCacheCaches => Ok(Some(elasticache_caches(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
@@ -620,6 +621,26 @@ fn cloudfront_distributions(app: &App) -> Target {
             None,
         ),
     }
+}
+
+// Data streams table → list-streams. Entered stream: Shards → its shards,
+// Enhanced fan-out → its consumers, Tags → its tags; never a record.
+fn kinesis_data_streams(app: &App) -> Target {
+    use crate::kinesis::Tab;
+    let Some(stream) = app.kinesis_state.view.as_ref() else {
+        return view("kinesis list-streams", json!({}), None, None);
+    };
+    let arn = &stream.source.arn;
+    let operation = match stream.tab {
+        Tab::Shards => "kinesis list-shards",
+        Tab::Consumers => "kinesis list-stream-consumers",
+        Tab::Tags => "kinesis list-tags-for-resource",
+    };
+    let input = match stream.tab {
+        Tab::Tags => json!({ "ResourceARN": arn }),
+        _ => json!({ "StreamARN": arn }),
+    };
+    view(operation, input, None, None)
 }
 
 // User pools table → list-user-pools. Entered pool: App clients → its

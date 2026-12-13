@@ -367,6 +367,10 @@ impl AwsConfig {
         aws_sdk_cognitoidentityprovider::Client::new(&self.sdk_config)
     }
 
+    pub fn kinesis_client(&self) -> aws_sdk_kinesis::Client {
+        aws_sdk_kinesis::Client::new(&self.sdk_config)
+    }
+
     pub fn elasticache_client(&self) -> aws_sdk_elasticache::Client {
         aws_sdk_elasticache::Client::new(&self.sdk_config)
     }

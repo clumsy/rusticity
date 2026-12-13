@@ -88,6 +88,7 @@ enum Snapshot {
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
     CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
+    KinesisDataStreams(Box<crate::kinesis::State>, ViewMode),
     CognitoUserPools(Box<crate::cognito::State>, ViewMode),
     ElastiCacheCaches(Box<crate::elasticache::State>, ViewMode),
     Ec2AutoScalingGroups(Box<crate::autoscaling::State>, ViewMode),
@@ -143,6 +144,7 @@ impl Snapshot {
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
             Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
+            Snapshot::KinesisDataStreams(..) => Service::KinesisDataStreams,
             Snapshot::CognitoUserPools(..) => Service::CognitoUserPools,
             Snapshot::ElastiCacheCaches(..) => Service::ElastiCacheCaches,
             Snapshot::Ec2AutoScalingGroups(..) => Service::Ec2AutoScalingGroups,
@@ -253,6 +255,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::CloudFrontDistributions => Snapshot::CloudFrontDistributions(
             Box::new(std::mem::take(&mut app.cloudfront_state)),
+            view_mode,
+        ),
+        Service::KinesisDataStreams => Snapshot::KinesisDataStreams(
+            Box::new(std::mem::take(&mut app.kinesis_state)),
             view_mode,
         ),
         Service::CognitoUserPools => {
@@ -433,6 +439,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::CloudFrontDistributions(s, vm) => {
             app.cloudfront_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::KinesisDataStreams(s, vm) => {
+            app.kinesis_state = *s;
             app.view_mode = vm;
         }
         Snapshot::CognitoUserPools(s, vm) => {
@@ -789,6 +799,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::SsmParameters => crate::ssm::request(app),
         Service::CloudFrontDistributions => crate::cloudfront::request(app),
+        Service::KinesisDataStreams => crate::kinesis::request(app),
         Service::CognitoUserPools => crate::cognito::request(app),
         Service::ElastiCacheCaches => crate::elasticache::request(app),
         Service::Ec2AutoScalingGroups => crate::autoscaling::request(app),
@@ -918,6 +929,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcEndpoints
             | Service::SsmParameters
             | Service::CloudFrontDistributions
+            | Service::KinesisDataStreams
             | Service::CognitoUserPools
             | Service::ElastiCacheCaches
             | Service::Ec2AutoScalingGroups
@@ -997,6 +1009,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
         Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
+        Service::KinesisDataStreams => app.kinesis_state.load_status(),
         Service::CognitoUserPools => app.cognito_state.load_status(),
         Service::ElastiCacheCaches => app.elasticache_state.load_status(),
         Service::Ec2AutoScalingGroups => app.autoscaling_state.load_status(),
@@ -1054,6 +1067,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
         Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
+        Snapshot::KinesisDataStreams(s, _) => s.load_status(),
         Snapshot::CognitoUserPools(s, _) => s.load_status(),
         Snapshot::ElastiCacheCaches(s, _) => s.load_status(),
         Snapshot::Ec2AutoScalingGroups(s, _) => s.load_status(),
@@ -1315,6 +1329,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
         Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
+        Service::KinesisDataStreams => crate::kinesis::poll(app).await,
         Service::CognitoUserPools => crate::cognito::poll(app).await,
         Service::ElastiCacheCaches => crate::elasticache::poll(app).await,
         Service::Ec2AutoScalingGroups => crate::autoscaling::poll(app).await,

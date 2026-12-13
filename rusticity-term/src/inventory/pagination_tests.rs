@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::KinesisDataStreams,
+            |a| fill(&mut a.kinesis_state.list.rows),
+            |a| a.kinesis_state.list.rows.selected,
+        ),
+        (
             Service::CognitoUserPools,
             |a| fill(&mut a.cognito_state.list.rows),
             |a| a.cognito_state.list.rows.selected,

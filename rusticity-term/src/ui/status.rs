@@ -9,12 +9,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
 
+/// The ` ⋮` after a key hint, dim as the column separators.
+fn hint_separator() -> Span<'static> {
+    Span::styled(" ⋮", crate::ui::styles::separator())
+}
+
 pub fn first_hint(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
     vec![
         Span::styled(key, red_text()),
         Span::raw(" "),
         Span::raw(action),
-        Span::raw(" ⋮"),
+        hint_separator(),
     ]
 }
 
@@ -24,7 +29,7 @@ pub fn hint(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
         Span::styled(key, red_text()),
         Span::raw(" "),
         Span::raw(action),
-        Span::raw(" ⋮"),
+        hint_separator(),
     ]
 }
 
@@ -1487,5 +1492,32 @@ mod dynamodb_hint_tests {
         assert!(status_text(&app, 80).contains("m retry load more"));
         app.dynamodb_state.items_cursor = None;
         assert!(!status_text(&app, 300).contains("load more"));
+    }
+}
+
+#[cfg(test)]
+mod hint_separator_tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn the_separators_between_key_hints_are_dim_and_the_keys_are_not() {
+        let mut spans = first_hint("↑↓", "select");
+        spans.extend(hint("⏎", "open"));
+        spans.extend(last_hint("q", "quit"));
+        let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text, "↑↓ select ⋮ ⏎ open ⋮ q quit");
+        let mut terminal = Terminal::new(TestBackend::new(40, 1)).unwrap();
+        terminal
+            .draw(|f| f.render_widget(Paragraph::new(Line::from(spans)), f.area()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let separators: Vec<bool> = (0..40)
+            .filter(|&x| buffer[(x, 0)].symbol() == "⋮")
+            .map(|x| buffer[(x, 0)].modifier.contains(Modifier::DIM))
+            .collect();
+        assert_eq!(separators, [true, true]);
+        assert!(!buffer[(0, 0)].modifier.contains(Modifier::DIM), "a key");
+        assert_eq!(buffer[(0, 0)].fg, red_text().fg.unwrap(), "keys stay red");
     }
 }

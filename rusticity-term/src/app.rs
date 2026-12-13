@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub waf_state: crate::waf::State,
     pub firehose_state: crate::firehose::State,
     pub codebuild_state: crate::codebuild::State,
     pub ebs_state: crate::ebs::State,
@@ -426,6 +427,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    WafWebAcls,
     FirehoseStreams,
     CodeBuildProjects,
     Ec2Volumes,
@@ -484,6 +486,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::WafWebAcls => "WAF › Web ACLs",
             Service::FirehoseStreams => "Firehose › Streams",
             Service::CodeBuildProjects => "CodeBuild › Build projects",
             Service::Ec2Volumes => "EC2 › Volumes",
@@ -743,6 +746,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            waf_state: Default::default(),
             firehose_state: Default::default(),
             codebuild_state: Default::default(),
             ebs_state: Default::default(),
@@ -1086,6 +1090,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::waf::handle_action(self, &action)
             || crate::firehose::handle_action(self, &action)
             || crate::codebuild::handle_action(self, &action)
             || crate::ebs::handle_action(self, &action)
@@ -3030,6 +3035,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::WafWebAcls => parts.extend(crate::waf::breadcrumb(self)),
             Service::FirehoseStreams => parts.extend(crate::firehose::breadcrumb(self)),
             Service::CodeBuildProjects => parts.extend(crate::codebuild::breadcrumb(self)),
             Service::Ec2Volumes => parts.extend(crate::ebs::breadcrumb(self)),
@@ -3156,6 +3162,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::WafWebAcls => crate::waf::console_url(self),
             Service::FirehoseStreams => crate::firehose::console_url(self),
             Service::CodeBuildProjects => crate::codebuild::console_url(self),
             Service::Ec2Volumes => crate::ebs::console_url(self),
@@ -4269,6 +4276,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "WAF › Web ACLs" => Service::WafWebAcls,
                     "Firehose › Streams" => Service::FirehoseStreams,
                     "CodeBuild › Build projects" => Service::CodeBuildProjects,
                     "EC2 › Volumes" => Service::Ec2Volumes,
@@ -5270,6 +5278,7 @@ impl ServicePickerState {
                 "VPC › Network ACLs",
                 "VPC › Security groups",
                 "VPC › Endpoints",
+                "WAF › Web ACLs",
             ],
         }
     }
@@ -5306,6 +5315,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "WafWebAcls" => Some(Service::WafWebAcls),
         "FirehoseStreams" => Some(Service::FirehoseStreams),
         "CodeBuildProjects" => Some(Service::CodeBuildProjects),
         "Ec2Volumes" => Some(Service::Ec2Volumes),

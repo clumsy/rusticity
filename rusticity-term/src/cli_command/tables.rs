@@ -98,6 +98,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
+        Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
         Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
@@ -640,6 +641,39 @@ fn ebs_volumes(app: &App) -> Target {
         Tab::Attachments | Tab::Tags => "ec2 describe-volumes",
     };
     view(operation, ids, None, None)
+}
+
+// Web ACLs table → list-web-acls of the Region. Entered web ACL: Rules →
+// the web ACL itself, Associated resources → its load balancers, Tags →
+// its tags; a CloudFront one in us-east-1. Never a change.
+fn waf_web_acls(app: &App) -> Target {
+    use crate::waf::Tab;
+    let Some(acl) = app.waf_state.view.as_ref() else {
+        let input = json!({ "Scope": rusticity_core::waf::REGIONAL });
+        return view("wafv2 list-web-acls", input, None, None);
+    };
+    let source = &acl.source;
+    let global = source.scope == rusticity_core::waf::CLOUDFRONT;
+    let region = global.then(|| "us-east-1".to_string());
+    let (operation, input) = match acl.tab {
+        Tab::Rules => (
+            "wafv2 get-web-acl",
+            json!({ "Name": source.name, "Scope": source.scope, "Id": source.id }),
+        ),
+        Tab::Resources if global => (
+            "cloudfront list-distributions-by-web-acl-id",
+            json!({ "WebACLId": source.arn }),
+        ),
+        Tab::Resources => (
+            "wafv2 list-resources-for-web-acl",
+            json!({ "WebACLArn": source.arn, "ResourceType": "APPLICATION_LOAD_BALANCER" }),
+        ),
+        Tab::Tags => (
+            "wafv2 list-tags-for-resource",
+            json!({ "ResourceARN": source.arn }),
+        ),
+    };
+    view(operation, input, region, None)
 }
 
 // Firehose streams table → list-delivery-streams. Entered stream: Tags →

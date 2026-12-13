@@ -298,6 +298,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "list-distributions",
         ),
         (Service::CodeBuildProjects, "codebuild", "list-projects"),
+        (Service::WafWebAcls, "wafv2", "list-web-acls"),
         (
             Service::FirehoseStreams,
             "firehose",

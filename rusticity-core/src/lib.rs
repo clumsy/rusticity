@@ -48,6 +48,7 @@ pub mod tags;
 mod test_cbor;
 pub mod types;
 pub mod vpc;
+pub mod waf;
 
 pub use acm::{AcmClient, Certificate};
 pub use alarms::{AlarmData, AlarmsClient, MetricStatsRequest, SubMetric};
@@ -89,3 +90,4 @@ pub use ssm::SsmClient;
 pub use stepfunctions::{ExecutionMetadata, StateMachineMetadata, StepFunctionsClient};
 pub use types::*;
 pub use vpc::VpcClient;
+pub use waf::{WafClient, WebAcl};

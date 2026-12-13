@@ -67,7 +67,7 @@ ACM · API Gateway · Bedrock · CloudFormation · CloudFront · CloudTrail · C
 CloudWatch (alarms, Logs, Logs Insights) · Cognito · Config · DynamoDB · EC2 (instances, load
 balancers, target groups, Auto Scaling groups, volumes) · ECR · ECS · EFS · EKS · ElastiCache · EventBridge · Firehose · FSx · IAM · Kinesis · KMS ·
 Lambda · RDS · Resource Explorer · Route 53 · S3 · Secrets Manager · SNS · SQS ·
-Step Functions · Systems Manager Parameter Store · VPC
+Step Functions · Systems Manager Parameter Store · VPC · WAF
 
 **Want another AWS service?** [Request it here](../../issues/new?template=feature_request.md) or upvote existing requests!
 

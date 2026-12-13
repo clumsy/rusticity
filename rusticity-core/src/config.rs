@@ -387,6 +387,18 @@ impl AwsConfig {
         aws_sdk_elasticache::Client::new(&self.sdk_config)
     }
 
+    pub fn wafv2_client(&self) -> aws_sdk_wafv2::Client {
+        aws_sdk_wafv2::Client::new(&self.sdk_config)
+    }
+
+    /// WAF for CloudFront answers only in us-east-1.
+    pub fn wafv2_global_client(&self) -> aws_sdk_wafv2::Client {
+        let config = aws_sdk_wafv2::config::Builder::from(&self.sdk_config)
+            .region(aws_config::Region::new("us-east-1"))
+            .build();
+        aws_sdk_wafv2::Client::from_conf(config)
+    }
+
     /// CloudFront is global: the SDK picks the partition's endpoint.
     pub fn cloudfront_client(&self) -> aws_sdk_cloudfront::Client {
         aws_sdk_cloudfront::Client::new(&self.sdk_config)

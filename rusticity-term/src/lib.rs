@@ -63,6 +63,7 @@ pub mod tags;
 pub mod text_viewer;
 pub mod ui;
 pub mod vpc;
+pub mod waf;
 
 pub use app::{
     App, DetailTab, EventColumn, EventFilterFocus, LogGroupColumn, Service, StreamSort, ViewMode,

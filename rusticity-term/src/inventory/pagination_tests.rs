@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::WafWebAcls,
+            |a| fill(&mut a.waf_state.list.rows),
+            |a| a.waf_state.list.rows.selected,
+        ),
+        (
             Service::FirehoseStreams,
             |a| fill(&mut a.firehose_state.list.rows),
             |a| a.firehose_state.list.rows.selected,

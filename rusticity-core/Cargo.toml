@@ -53,6 +53,7 @@ aws-sdk-sns = { workspace = true }
 aws-sdk-sqs = { workspace = true }
 aws-sdk-ssm = { workspace = true }
 aws-sdk-sts = { workspace = true }
+aws-sdk-wafv2 = { workspace = true }
 aws-smithy-types = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }

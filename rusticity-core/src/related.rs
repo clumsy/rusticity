@@ -107,6 +107,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::Parameter => {
                             ssm_parameter_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::Secret => secret_inner(config, source, tx.clone()).await,
                         ResourceKind::LoadBalancer => {
                             load_balancer_inner(config, source, tx.clone()).await
                         }
@@ -212,6 +213,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Fsx
             | ResourceKind::Database
             | ResourceKind::Parameter
+            | ResourceKind::Secret
             | ResourceKind::LoadBalancer
             | ResourceKind::Distribution
             | ResourceKind::Vpc
@@ -1177,6 +1179,39 @@ async fn ssm_parameter_inner(
         .await?;
     if let Some(key) = kms_key(&config, &parameter.key_id).await? {
         push(&tx, key).await;
+    }
+    Ok(false)
+}
+
+// ── Secrets Manager ──────────────────────────────────────────────────────────
+
+/// The key a secret with no key of its own is encrypted with.
+const SECRETS_MANAGER_KEY: &str = "alias/aws/secretsmanager";
+
+/// What a secret uses: the KMS key that encrypts it (see [`kms_key`]) and
+/// its rotation function. DescribeSecret only: the value is never read.
+async fn secret_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let id = if source.arn.is_empty() {
+        &source.id
+    } else {
+        &source.arn
+    };
+    let call = config
+        .secretsmanager_client()
+        .describe_secret()
+        .secret_id(id)
+        .send();
+    let secret = crate::call::bounded("Secrets Manager DescribeSecret", call).await?;
+    let key = secret.kms_key_id().unwrap_or(SECRETS_MANAGER_KEY);
+    if let Some(key) = kms_key(&config, key).await? {
+        push(&tx, key).await;
+    }
+    if let Some(function) = secret.rotation_lambda_arn().and_then(reference) {
+        push(&tx, function).await;
     }
     Ok(false)
 }

@@ -332,6 +332,22 @@ fn inventory_cli_lists_secrets_and_finder_keeps_full_arn_identity() {
     );
 }
 #[test]
+fn ctrl_l_reads_what_the_selected_secret_uses() {
+    let mut app = app();
+    assert!(crate::finder::State::related_available(&app));
+    let text = screen(&app, 220, 30);
+    assert!(
+        text.contains("^l related"),
+        "the status bar says so: {text}"
+    );
+    app.handle_action(Action::OpenRelatedResources);
+    assert_eq!(app.mode, Mode::ResourceFinder);
+    let source = app.resource_finder.related_source.clone().unwrap();
+    // The first row by name, by its full ARN.
+    let first = (ResourceKind::Secret, secret(0).arn);
+    assert_eq!((source.kind, source.id), first);
+}
+#[test]
 fn console_table_link_uses_active_region() {
     assert_eq!(
         console_url("us-east-1"),

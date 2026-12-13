@@ -1416,6 +1416,7 @@ async fn empty_source_id_rejected() {
 mod cloudfront;
 mod elb;
 mod pagination;
+mod secretsmanager;
 mod sqs;
 mod ssm;
 mod vpc;

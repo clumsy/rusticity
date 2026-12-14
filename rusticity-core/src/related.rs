@@ -131,6 +131,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             delivery_stream_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::WebAcl => web_acl_inner(config, source, tx.clone()).await,
+                        ResourceKind::OpenSearchDomain => {
+                            opensearch_domain_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -246,6 +249,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::BuildProject
             | ResourceKind::DeliveryStream
             | ResourceKind::WebAcl
+            | ResourceKind::OpenSearchDomain
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1198,6 +1202,55 @@ async fn delivery_stream_inner(
         if let Some(r) = reference(arn) {
             push(&tx, r).await;
         }
+    }
+    Ok(false)
+}
+
+// ── OpenSearch ─────────────────────────────────────────────────────────────────
+
+/// What a domain uses: its KMS key, VPC, subnets and security groups, the
+/// log groups it publishes to, its custom endpoint's certificate and the
+/// Cognito user pool Dashboards signs in with. Never an index, a document
+/// or its access policy.
+async fn opensearch_domain_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let domain = crate::opensearch::OpenSearchClient::new(config.clone())
+        .domain(&source.id)
+        .await?;
+    if let Some(r) = kms_key(&config, &domain.kms_key).await? {
+        push(&tx, r).await;
+    }
+    // A public domain has no VPC.
+    let mut found: Vec<Resource> = Vec::new();
+    if !domain.vpc_id.is_empty() {
+        found.extend(vpc_arn(&config, &domain.vpc_id));
+        for id in &domain.subnets {
+            found.extend(subnet_arn(&config, id));
+        }
+        for id in &domain.security_groups {
+            found.extend(security_group_arn(&config, id));
+        }
+    }
+    let mut arns: Vec<String> = Vec::new();
+    for log in domain.logs.iter().filter(|l| l.enabled == Some(true)) {
+        arns.push(log.log_group_arn.clone());
+    }
+    if !domain.user_pool_id.is_empty() {
+        let resource = format!("userpool/{}", domain.user_pool_id);
+        arns.push(arn_str(&config, "cognito-idp", &config.region, &resource));
+    }
+    arns.push(domain.certificate_arn.clone());
+    let mut seen = std::collections::HashSet::new();
+    for arn in arns {
+        if !arn.is_empty() && seen.insert(arn.clone()) {
+            found.extend(reference(&arn));
+        }
+    }
+    for r in found {
+        push(&tx, r).await;
     }
     Ok(false)
 }

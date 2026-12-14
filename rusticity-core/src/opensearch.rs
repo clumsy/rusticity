@@ -58,6 +58,8 @@ pub struct Domain {
     /// The public endpoint, else the VPC one; no scheme.
     pub endpoint: String,
     pub custom_endpoint: String,
+    /// The ACM certificate of the custom endpoint.
+    pub certificate_arn: String,
     pub vpc_id: String,
     pub subnets: Vec<String>,
     pub security_groups: Vec<String>,
@@ -69,6 +71,8 @@ pub struct Domain {
     pub enforce_https: Option<bool>,
     pub tls_policy: String,
     pub fine_grained: Option<bool>,
+    /// The Cognito user pool Dashboards signs in with, when on.
+    pub user_pool_id: String,
     pub nodes: Vec<Nodes>,
     /// In the console's order.
     pub logs: Vec<DomainLog>,
@@ -178,6 +182,11 @@ impl Domain {
                     .filter(|e| e.custom_endpoint_enabled() == Some(true))
                     .and_then(|e| e.custom_endpoint()),
             ),
+            certificate_arn: text(
+                endpoints
+                    .filter(|e| e.custom_endpoint_enabled() == Some(true))
+                    .and_then(|e| e.custom_endpoint_certificate_arn()),
+            ),
             vpc_id: text(vpc.and_then(|v| v.vpc_id())),
             subnets: vpc.map(|v| v.subnet_ids().to_vec()).unwrap_or_default(),
             security_groups: vpc
@@ -197,6 +206,11 @@ impl Domain {
                     .map(|p| p.as_str()),
             ),
             fine_grained: d.advanced_security_options().and_then(|a| a.enabled()),
+            user_pool_id: text(
+                d.cognito_options()
+                    .filter(|c| c.enabled() == Some(true))
+                    .and_then(|c| c.user_pool_id()),
+            ),
             nodes,
             logs,
         }

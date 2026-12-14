@@ -1432,6 +1432,7 @@ mod elasticache;
 mod elb;
 mod firehose;
 mod kinesis;
+mod opensearch;
 mod pagination;
 mod secretsmanager;
 mod sqs;

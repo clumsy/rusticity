@@ -74,6 +74,8 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         BuildProject => &["AWS::CodeBuild::Project"],
         DeliveryStream => &["AWS::KinesisFirehose::DeliveryStream"],
         WebAcl => &["AWS::WAFv2::WebACL"],
+        // Domains created before OpenSearch keep the Elasticsearch type.
+        OpenSearchDomain => &["AWS::OpenSearch::Domain", "AWS::Elasticsearch::Domain"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

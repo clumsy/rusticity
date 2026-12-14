@@ -355,6 +355,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // OpenSearch calls take the domain name.
+        (
+            resource(
+                OpenSearchDomain,
+                "logs",
+                "logs",
+                "arn:aws:es:us-east-2:123456789012:domain/logs",
+                "us-east-2",
+            ),
+            vec!["logs", "arn:aws:es:us-east-2:123456789012:domain/logs"],
+        ),
         // WAF calls take the web ACL ID.
         (
             resource(

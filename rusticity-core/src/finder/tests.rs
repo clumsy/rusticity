@@ -388,6 +388,26 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_opensearch_domain_arns_open_by_name() {
+    let arn = "arn:aws:es:us-east-2:123456789012:domain/logs";
+    let domain = Resource::from_arn(arn).unwrap();
+    assert_eq!(domain.kind, ResourceKind::OpenSearchDomain);
+    let found = (
+        domain.id.as_str(),
+        domain.arn.as_str(),
+        domain.region.as_str(),
+    );
+    assert_eq!(found, ("logs", arn, "us-east-2"));
+    let indexed = Resource::from_index("es:domain", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        domain,
+        "a Resource Explorer row opens the same"
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::OpenSearchDomain));
+}
+
+#[test]
 fn finder_web_acl_arns_open_by_id_with_their_name() {
     for (arn, region, resource_type) in [
         (

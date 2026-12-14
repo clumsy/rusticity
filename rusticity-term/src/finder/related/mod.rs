@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::OpenSearchDomains
         | Service::AthenaWorkgroups
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered domain, else the selected row.
+        Service::OpenSearchDomains => vpc_row(
+            ResourceKind::OpenSearchDomain,
+            page::selected::<crate::opensearch::Tables>(app),
+            |d| (&d.name, &d.name, &d.arn),
             region,
         ),
         // The entered web ACL, else the selected row; a CloudFront one lives

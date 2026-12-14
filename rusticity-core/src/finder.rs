@@ -80,6 +80,8 @@ pub enum ResourceKind {
     DeliveryStream,
     /// An AWS WAF web ACL, by ID; regional or for CloudFront.
     WebAcl,
+    /// An Amazon OpenSearch Service domain, by name.
+    OpenSearchDomain,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -114,7 +116,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 25] = [
+    pub const LINKED: [Self; 26] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -140,6 +142,7 @@ impl ResourceKind {
         Self::BuildProject,
         Self::DeliveryStream,
         Self::WebAcl,
+        Self::OpenSearchDomain,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -190,6 +193,7 @@ impl ResourceKind {
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
             Self::WebAcl => "wafv2",
+            Self::OpenSearchDomain => "opensearch",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -240,6 +244,7 @@ impl ResourceKind {
             Self::BuildProject => "Build project",
             Self::DeliveryStream => "Firehose stream",
             Self::WebAcl => "Web ACL",
+            Self::OpenSearchDomain => "OpenSearch domain",
             Self::Reference => "Reference",
         }
     }
@@ -295,6 +300,7 @@ impl ResourceKind {
             Self::BuildProject => "codebuild:project",
             Self::DeliveryStream => "firehose:deliverystream",
             Self::WebAcl => "wafv2:regional/webacl,wafv2:global/webacl",
+            Self::OpenSearchDomain => "es:domain",
             Self::Reference => "",
         }
     }

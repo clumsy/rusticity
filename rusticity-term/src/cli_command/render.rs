@@ -471,6 +471,7 @@ fn resource_command(
             "firehose describe-delivery-stream",
             json!({"DeliveryStreamName":id}),
         ),
+        OpenSearchDomain => ("opensearch describe-domain", json!({"DomainName":id})),
         WebAcl => (
             "wafv2 get-web-acl",
             json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),

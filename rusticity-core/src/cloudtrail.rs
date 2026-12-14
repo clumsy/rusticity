@@ -316,10 +316,10 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         // replication group or cluster ID, Cognito calls the user pool ID,
         // Kinesis calls the stream name, CodePipeline calls the pipeline name,
         // CodeBuild calls the project name, Firehose calls the stream name,
-        // WAF calls the web ACL ID.
+        // WAF calls the web ACL ID, OpenSearch calls the domain name.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
         | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache | UserPool
-        | DataStream | Pipeline | BuildProject | DeliveryStream | WebAcl => {
+        | DataStream | Pipeline | BuildProject | DeliveryStream | WebAcl | OpenSearchDomain => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

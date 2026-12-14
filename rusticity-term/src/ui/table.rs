@@ -430,6 +430,61 @@ const LEFT_MARK: &str = "« ";
 /// Columns hidden on its right.
 const RIGHT_MARK: &str = " »";
 
+/// A cell that reads as a number: digits with at most one decimal point,
+/// each part maybe with a unit (`3`, `0.90`, `100 GiB`, `4m 50s`, `500ms`,
+/// `2.05 KB`). Never a date, an ID with dashes, a version like `8.0.1` or a
+/// word.
+fn numeric(text: &str) -> bool {
+    let mut parts = text.split(' ').peekable();
+    let mut any = false;
+    while let Some(part) = parts.next() {
+        let digits = part.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+        let unit = &part[digits.len()..];
+        if digits.is_empty()
+            || !digits.starts_with(|c: char| c.is_ascii_digit())
+            || digits.matches('.').count() > 1
+            || !digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+            || digits.ends_with('.')
+        {
+            return false;
+        }
+        any = true;
+        // `100 GiB`: a unit on its own after the number.
+        if unit.is_empty() {
+            if let Some(next) = parts.peek() {
+                if !next.is_empty() && next.chars().all(|c| c.is_ascii_alphabetic() || c == '/') {
+                    parts.next();
+                }
+            }
+        }
+    }
+    any
+}
+
+/// The columns that show only numbers, right aligned as the console shows
+/// them: every value a number or empty, at least one a number. Never the
+/// first column, which holds the cursor.
+fn numeric_columns<T>(columns: &[Shown<'_, T>], items: &[&T]) -> Vec<bool> {
+    columns
+        .iter()
+        .enumerate()
+        .map(|(index, shown)| {
+            let mut any = false;
+            index > 0
+                && items.iter().all(|item| {
+                    let (text, _) = shown.column.render(item);
+                    let text = text.trim();
+                    if text.is_empty() || text == super::field::EMPTY {
+                        return true;
+                    }
+                    any = true;
+                    numeric(text)
+                })
+                && any
+        })
+        .collect()
+}
+
 /// A header cell: its separator, column scroll marks and sort arrow dim,
 /// as the column separators; its name as it is.
 pub fn header_line(text: String) -> Line<'static> {
@@ -442,6 +497,7 @@ pub fn header_line(text: String) -> Line<'static> {
         }
         None => text.as_str(),
     };
+
     if let Some(rest) = name.strip_prefix(LEFT_MARK) {
         spans.push(dim(LEFT_MARK));
         name = rest;
@@ -943,7 +999,25 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         .map(|shown| marks.labeled(&shown.column.name()))
         .collect();
 
-    // Headers with sort indicators
+    let widths = shown_constraints(&shown, config.sort_column, config.sort_direction);
+    // The cells a right-aligned column fills after its separator: a number
+    // column of a known width.
+    let numbers = numeric_columns(&shown, &config.items);
+    let aligned: Vec<Option<usize>> = numbers
+        .iter()
+        .zip(&widths)
+        .map(|(number, width)| match (number, width) {
+            (true, Constraint::Length(w)) => Some((*w as usize).saturating_sub(2)),
+            _ => None,
+        })
+        .collect();
+    let pad = |index: usize, text: &str| -> String {
+        let room = aligned[index].unwrap_or(0);
+        " ".repeat(room.saturating_sub(Line::raw(text).width()))
+    };
+
+    // Headers with sort indicators. They hold still while the rows read
+    // again, so they stay left aligned over right-aligned numbers.
     let header_cells = shown.iter().enumerate().map(|(index, column)| {
         let text = column.header(index, config.sort_column, config.sort_direction);
         Cell::from(header_line(text)).style(Style::default().add_modifier(Modifier::BOLD))
@@ -997,7 +1071,12 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                     }
                     Cell::from(Line::from(spans))
                 };
-                if i > 0 {
+                if i > 0 && aligned[i].is_some() {
+                    let mut cell = vec![separator(), Span::raw(pad(i, &content))];
+                    let style = super::field::value_style(&content, style);
+                    cell.extend(column_marks.spans(&content, style));
+                    Cell::from(Line::from(cell))
+                } else if i > 0 {
                     marked(separator(), &content)
                 } else {
                     // First column: render indent + cursor in white, rest in style
@@ -1074,8 +1153,6 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
             break;
         }
     }
-
-    let widths = shown_constraints(&shown, config.sort_column, config.sort_direction);
 
     let table = Table::new(all_rows, widths)
         .header(header)
@@ -1814,6 +1891,101 @@ mod separator_tests {
             assert!(!buffer[(x, 0)].modifier.contains(Modifier::DIM), "{top}");
         }
         assert_eq!(buffer[(at, 0)].fg, buffer[(at - 2, 0)].fg, "as the title");
+    }
+
+    #[test]
+    fn a_cell_reads_as_a_number_only_when_it_is_one() {
+        for text in [
+            "3",
+            "0.90",
+            "100 GiB",
+            "4m 50s",
+            "500ms",
+            "2.05 KB",
+            "1d 1h 1m 1s",
+            "75%",
+        ] {
+            assert!(numeric(text), "{text}");
+        }
+        for text in [
+            "web",
+            "8.0.1",
+            "2026-12-01 10:00:00 (UTC)",
+            "vol-0abc",
+            "gp3, 100 GiB",
+            "us-east-2a",
+            "",
+            "1.",
+            "Serverless, 4096 MB",
+        ] {
+            assert!(!numeric(text), "{text}");
+        }
+    }
+
+    struct Count;
+    impl Column<String> for Count {
+        fn name(&self) -> std::borrow::Cow<'_, str> {
+            "Count".into()
+        }
+        fn width(&self) -> u16 {
+            10
+        }
+        fn render(&self, item: &String) -> (String, Style) {
+            (
+                item.len().to_string().repeat(item.len() / 3 + 1),
+                Style::default(),
+            )
+        }
+    }
+
+    #[test]
+    fn a_number_column_is_right_aligned_and_a_text_column_is_not() {
+        let columns: Vec<Box<dyn Column<String>>> =
+            vec![Box::new(Named("a")), Box::new(Count), Box::new(Named("b"))];
+        let items = ["one".to_string(), "seven!".to_string()];
+        let mut terminal = Terminal::new(TestBackend::new(60, 6)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 0,
+                    expanded_index: None,
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Test".to_string(),
+                    area: f.area(),
+                    get_expanded_content: None,
+                    column_scroll: None,
+                    matches: Matches::none(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..60).map(|x| buffer[(x, y)].symbol()).collect() };
+        let (header, short, long) = (row(1), row(2), row(3));
+        // `33` and `666` end in the same cell, under the end of `Count`.
+        let end = |line: &str, needle: &str| {
+            line.find(needle)
+                .map(|at| line[..at].chars().count() + needle.chars().count())
+        };
+        assert_eq!(end(&short, "33"), end(&long, "666"), "{short}\n{long}");
+        // The text column stays left aligned.
+        let start =
+            |line: &str, needle: &str| line.find(needle).map(|at| line[..at].chars().count());
+        assert_eq!(
+            start(&short, "b-one").unwrap() - start(&header, "b").unwrap(),
+            0
+        );
+        // Its header stays where it is while the rows read again.
+        assert_eq!(
+            start(&header, "⋮ Count").map(|at| at + 2),
+            start(&header, "Count")
+        );
+        assert!(end(&header, "Count") < end(&long, "666"), "{header}");
     }
 
     #[test]

@@ -1011,6 +1011,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-organizations"
+version = "1.146.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4beb947fa9a1bc242c79a2ba9b5256ca8e3efd1d0840362ddd133e2bfd37f364"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-pipes"
 version = "1.129.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4090,6 +4113,7 @@ dependencies = [
  "aws-sdk-kms",
  "aws-sdk-lambda",
  "aws-sdk-opensearch",
+ "aws-sdk-organizations",
  "aws-sdk-pipes",
  "aws-sdk-rds",
  "aws-sdk-redshift",

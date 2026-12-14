@@ -53,6 +53,7 @@ enum Source {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
     SesIdentities,
@@ -223,6 +224,7 @@ impl Source {
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::SsmParameters => Self::SsmParameters,
             Service::CloudFrontDistributions => Self::CloudFrontDistributions,
+            Service::OrganizationsAccounts => Self::OrganizationsAccounts,
             Service::HyperPodClusters => Self::HyperPodClusters,
             Service::SageMakerEndpoints => Self::SageMakerEndpoints,
             Service::SesIdentities => Self::SesIdentities,
@@ -452,6 +454,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
             | Self::SesIdentities
@@ -599,6 +602,7 @@ impl Source {
             Self::VpcEndpoints => app.vpc_endpoints_state.list.rows.page_size,
             Self::SsmParameters => crate::ssm::table(app).page_size(),
             Self::CloudFrontDistributions => crate::cloudfront::table(app).page_size(),
+            Self::OrganizationsAccounts => crate::organizations::table(app).page_size(),
             Self::HyperPodClusters => crate::hyperpod::table(app).page_size(),
             Self::SageMakerEndpoints => crate::sagemaker::table(app).page_size(),
             Self::SesIdentities => crate::ses::table(app).page_size(),
@@ -692,6 +696,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
             | Self::SesIdentities
@@ -784,6 +789,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
             | Self::SesIdentities
@@ -831,6 +837,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcEndpoints => Some(&app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table(app)),
+        Source::OrganizationsAccounts => Some(crate::organizations::table(app)),
         Source::HyperPodClusters => Some(crate::hyperpod::table(app)),
         Source::SageMakerEndpoints => Some(crate::sagemaker::table(app)),
         Source::SesIdentities => Some(crate::ses::table(app)),
@@ -872,6 +879,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+        Source::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),
         Source::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),
         Source::SageMakerEndpoints => Some(crate::sagemaker::table_mut(app)),
         Source::SesIdentities => Some(crate::ses::table_mut(app)),

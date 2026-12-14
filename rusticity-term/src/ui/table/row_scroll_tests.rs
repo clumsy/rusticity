@@ -72,6 +72,7 @@ fn loaded(app: &mut App) {
     crate::vpc::endpoints::mark_loaded(app);
     crate::ssm::mark_loaded(app);
     crate::cloudfront::mark_loaded(app);
+    crate::organizations::mark_loaded(app);
     crate::hyperpod::mark_loaded(app);
     crate::sagemaker::mark_loaded(app);
     crate::ses::mark_loaded(app);

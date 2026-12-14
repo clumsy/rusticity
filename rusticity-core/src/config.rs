@@ -407,6 +407,15 @@ impl AwsConfig {
         aws_sdk_sesv2::Client::new(&self.sdk_config)
     }
 
+    /// Organizations answers in one Region of each partition.
+    pub fn organizations_client(&self) -> aws_sdk_organizations::Client {
+        let home = crate::organizations::home_region(&self.region);
+        let config = aws_sdk_organizations::config::Builder::from(&self.sdk_config)
+            .region(aws_config::Region::new(home))
+            .build();
+        aws_sdk_organizations::Client::from_conf(config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

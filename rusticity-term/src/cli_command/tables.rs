@@ -105,6 +105,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SesIdentities => Ok(Some(ses_identities(app))),
         Service::SageMakerEndpoints => Ok(Some(sagemaker_endpoints(app))),
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
+        Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -678,6 +679,30 @@ fn waf_web_acls(app: &App) -> Target {
         Tab::Tags => (
             "wafv2 list-tags-for-resource",
             json!({ "ResourceARN": source.arn }),
+        ),
+    };
+    view(operation, input, region, None)
+}
+
+// AWS accounts table → list-accounts, in the Region that answers for the
+// organization. Entered account: Policies → its service control policies;
+// Tags → its tags. Never a move, close, invite or attach.
+fn organizations_accounts(app: &App) -> Target {
+    use crate::organizations::Tab;
+    let home = rusticity_core::organizations::home_region(&app.aws.config.region);
+    let region = Some(home.to_string());
+    let Some(account) = app.organizations_state.view.as_ref() else {
+        return view("organizations list-accounts", json!({}), region, None);
+    };
+    let id = &account.source.id;
+    let (operation, input) = match account.tab {
+        Tab::Policies => (
+            "organizations list-policies-for-target",
+            json!({ "TargetId": id, "Filter": "SERVICE_CONTROL_POLICY" }),
+        ),
+        Tab::Tags => (
+            "organizations list-tags-for-resource",
+            json!({ "ResourceId": id }),
         ),
     };
     view(operation, input, region, None)

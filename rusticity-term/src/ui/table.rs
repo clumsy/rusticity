@@ -68,7 +68,7 @@ pub fn render_tree_table(
         .column_spacing(1)
         .block(
             rounded_block()
-                .title(title_line(&title, Style::default()))
+                .title(format_title(&title))
                 .border_style(border_style),
         );
 
@@ -432,20 +432,6 @@ const RIGHT_MARK: &str = " »";
 
 /// A header cell: its separator, column scroll marks and sort arrow dim,
 /// as the column separators; its name as it is.
-/// A table title as its border shows it: framed, in `style`, with its
-/// count, such as `(14)`, `(50+)` or `(_)`, dim as the column separators.
-pub fn title_line(title: &str, style: Style) -> Line<'static> {
-    let framed = format_title(title);
-    let Some((open, close)) = super::loading::count_at(&framed) else {
-        return Line::from(Span::styled(framed, style));
-    };
-    Line::from(vec![
-        Span::styled(framed[..open].to_string(), style),
-        Span::styled(framed[open..=close].to_string(), styles::separator()),
-        Span::styled(framed[close + 1..].to_string(), style),
-    ])
-}
-
 pub fn header_line(text: String) -> Line<'static> {
     let dim = |text: &str| Span::styled(text.to_string(), styles::separator());
     let mut spans = Vec::new();
@@ -1095,7 +1081,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         .header(header)
         .block(
             rounded_block()
-                .title(title_line(&config.title, title_style))
+                .title(Span::styled(format_title(&config.title), title_style))
                 .border_style(border_style),
         )
         .column_spacing(1)
@@ -1797,36 +1783,37 @@ mod separator_tests {
     }
 
     #[test]
-    fn a_title_count_is_dim_and_the_rest_keeps_its_style() {
-        let green = Style::default().fg(Color::Green);
-        let dim = styles::separator();
-        for (title, expected) in [
-            (
-                "Domains (2)",
-                vec![("─ Domains ", green), ("(2)", dim), (" ─", green)],
-            ),
-            (
-                "─ Resources (50+) ─",
-                vec![("─ Resources ", green), ("(50+)", dim), (" ─", green)],
-            ),
-            (
-                "Clusters (_)",
-                vec![("─ Clusters ", green), ("(_)", dim), (" ─", green)],
-            ),
-            ("Tags", vec![("─ Tags ─", green)]),
-            (
-                "Mount (us-east-2a)",
-                vec![("─ Mount (us-east-2a) ─", green)],
-            ),
-        ] {
-            let line = title_line(title, green);
-            let parts: Vec<(&str, Style)> = line
-                .spans
-                .iter()
-                .map(|s| (s.content.as_ref(), s.style))
-                .collect();
-            assert_eq!(parts, expected, "{title}");
+    fn a_title_count_is_plain_as_s3_shows_it() {
+        let columns: Vec<Box<dyn Column<String>>> = vec![Box::new(Named("a"))];
+        let items = ["one".to_string()];
+        let mut terminal = Terminal::new(TestBackend::new(40, 4)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 0,
+                    expanded_index: None,
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Domains (0)".to_string(),
+                    area: f.area(),
+                    get_expanded_content: None,
+                    column_scroll: None,
+                    matches: Matches::none(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let top: String = (0..40).map(|x| buffer[(x, 0)].symbol()).collect();
+        let at = top[..top.find("(0)").expect(&top)].chars().count() as u16;
+        for x in at..at + 3 {
+            assert!(!buffer[(x, 0)].modifier.contains(Modifier::DIM), "{top}");
         }
+        assert_eq!(buffer[(at, 0)].fg, buffer[(at - 2, 0)].fg, "as the title");
     }
 
     #[test]

@@ -123,7 +123,7 @@ fn group(g: &ReplicationGroup, clusters: &HashMap<String, &CacheCluster>) -> Cac
         at_rest_encryption: g.at_rest_encryption_enabled(),
         description: text(g.description()),
         endpoint: endpoint(g.configuration_endpoint().or(primary)),
-        created: crate::ec2::utc(g.replication_group_create_time()),
+        created: crate::time::utc(g.replication_group_create_time()),
         kms_key: text(g.kms_key_id()),
     }
 }
@@ -153,7 +153,7 @@ fn cluster(c: &CacheCluster) -> Cache {
         transit_encryption: c.transit_encryption_enabled(),
         at_rest_encryption: c.at_rest_encryption_enabled(),
         endpoint: endpoint(c.configuration_endpoint()),
-        created: crate::ec2::utc(c.cache_cluster_create_time()),
+        created: crate::time::utc(c.cache_cluster_create_time()),
         ..Default::default()
     }
 }

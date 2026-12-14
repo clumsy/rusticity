@@ -55,7 +55,7 @@ impl VpcEndpoint {
             service_name: text(endpoint.service_name()),
             endpoint_type: text(endpoint.vpc_endpoint_type().map(|t| t.as_str())),
             state: text(endpoint.state().map(|s| s.as_str())),
-            created: crate::ec2::utc(endpoint.creation_timestamp()),
+            created: crate::time::utc(endpoint.creation_timestamp()),
             arn: resource_arn(
                 partition,
                 region,

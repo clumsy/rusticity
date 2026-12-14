@@ -170,8 +170,8 @@ impl FirehoseStream {
                 String::new()
             },
             kms_key: text(encryption.and_then(|e| e.key_arn())),
-            created: crate::ec2::utc(d.create_timestamp()),
-            updated: crate::ec2::utc(d.last_update_timestamp()),
+            created: crate::time::utc(d.create_timestamp()),
+            updated: crate::time::utc(d.last_update_timestamp()),
             failure: text(d.failure_description().map(|f| f.details())),
         }
     }

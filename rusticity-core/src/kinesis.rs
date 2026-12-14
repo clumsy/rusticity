@@ -84,7 +84,7 @@ impl DataStream {
                 .stream_mode_details()
                 .map(|m| m.stream_mode().as_str().to_string())
                 .unwrap_or_default(),
-            created: crate::ec2::utc(s.stream_creation_timestamp()),
+            created: crate::time::utc(s.stream_creation_timestamp()),
         }
     }
 
@@ -97,7 +97,7 @@ impl DataStream {
                 .stream_mode_details()
                 .map(|m| m.stream_mode().as_str().to_string())
                 .unwrap_or_default(),
-            created: crate::ec2::utc(Some(s.stream_creation_timestamp())),
+            created: crate::time::utc(Some(s.stream_creation_timestamp())),
         }
     }
 }
@@ -216,7 +216,7 @@ impl KinesisClient {
                 name: c.consumer_name().to_string(),
                 arn: c.consumer_arn().to_string(),
                 status: c.consumer_status().as_str().to_string(),
-                created: crate::ec2::utc(Some(c.consumer_creation_timestamp())),
+                created: crate::time::utc(Some(c.consumer_creation_timestamp())),
             })
             .collect();
         consumers.sort_by(|a, b| a.name.cmp(&b.name));

@@ -1,16 +1,10 @@
 use crate::config::AwsConfig;
 use crate::metrics::{MetricQuery, MetricReader};
+use crate::time::utc;
 use anyhow::Result;
 use aws_sdk_cloudwatch::types::Statistic;
 
 pub mod detail;
-
-/// `2024-01-02 03:04:05 (UTC)`, the list and detail format; empty when absent.
-pub(crate) fn utc(time: Option<&aws_smithy_types::DateTime>) -> String {
-    time.and_then(|t| chrono::DateTime::from_timestamp(t.secs(), 0))
-        .map(|t| t.format("%Y-%m-%d %H:%M:%S (UTC)").to_string())
-        .unwrap_or_default()
-}
 
 #[derive(Clone, Debug)]
 pub struct Instance {

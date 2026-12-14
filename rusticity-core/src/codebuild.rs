@@ -89,8 +89,8 @@ impl Project {
             queued_timeout_minutes: p.queued_timeout_in_minutes(),
             artifacts_type: text(p.artifacts().map(|a| a.r#type().as_str())),
             encryption_key: text(p.encryption_key()),
-            created: crate::ec2::utc(p.created()),
-            modified: crate::ec2::utc(p.last_modified()),
+            created: crate::time::utc(p.created()),
+            modified: crate::time::utc(p.last_modified()),
             tags: crate::tags::sorted(p.tags().iter().map(|t| (t.key(), t.value()))),
         }
     }
@@ -108,7 +108,7 @@ impl ProjectBuild {
             status: text(b.build_status().map(|s| s.as_str())),
             source_version: text(b.resolved_source_version().or(b.source_version())),
             initiator: text(b.initiator()),
-            started: crate::ec2::utc(b.start_time()),
+            started: crate::time::utc(b.start_time()),
             duration,
         }
     }

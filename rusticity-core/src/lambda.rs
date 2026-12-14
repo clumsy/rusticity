@@ -1,23 +1,12 @@
 use crate::config::AwsConfig;
 use crate::metrics::{MetricQuery, MetricReader};
+use crate::time::{utc, utc_text};
 use anyhow::Result;
 
 pub use aws_sdk_cloudwatch::types::Statistic;
 
 pub mod detail;
 pub use detail::{LambdaFunctionDetail, LambdaLayerDetail};
-
-/// `2024-10-31 12:30:45 (UTC)` from the API form
-/// `2024-10-31T12:30:45.000+0000`; any other text as it is.
-pub(crate) fn lambda_time(s: &str) -> String {
-    if let Ok(dt) = chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.3f%z") {
-        dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-    } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-        dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-    } else {
-        s.to_string()
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct LambdaFunction {
@@ -85,7 +74,7 @@ impl LambdaClient {
                     let last_modified = func
                         .last_modified
                         .as_deref()
-                        .map(lambda_time)
+                        .map(utc_text)
                         .unwrap_or_default();
                     let function_name = func.function_name.unwrap_or_default();
 
@@ -161,16 +150,10 @@ impl LambdaClient {
                         arn: stack.stack_id.unwrap_or_default(),
                         description: stack.template_description.unwrap_or_default(),
                         status,
-                        last_modified: stack
+                        last_modified: utc(stack
                             .last_updated_time
                             .or(stack.creation_time)
-                            .map(|dt| {
-                                let timestamp = dt.secs();
-                                let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-                                    .unwrap_or_default();
-                                datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            })
-                            .unwrap_or_default(),
+                            .as_ref()),
                     });
                 }
             }
@@ -206,17 +189,7 @@ impl LambdaClient {
                     let last_modified = ver
                         .last_modified
                         .as_deref()
-                        .map(|s| {
-                            if let Ok(dt) =
-                                chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.3f%z")
-                            {
-                                dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-                                dt.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            } else {
-                                s.to_string()
-                            }
-                        })
+                        .map(utc_text)
                         .unwrap_or_default();
 
                     versions.push(LambdaVersion {
@@ -465,15 +438,6 @@ impl LambdaClient {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn lambda_times_use_the_list_format() {
-        assert_eq!(
-            super::lambda_time("2024-10-31T12:30:45.000+0000"),
-            "2024-10-31 12:30:45 (UTC)"
-        );
-        assert_eq!(super::lambda_time("not a time"), "not a time");
-    }
-
     #[test]
     fn test_invocations_metric_data_structure() {
         // Test that metric data is a vector of (timestamp, value) tuples

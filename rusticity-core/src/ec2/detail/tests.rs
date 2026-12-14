@@ -458,10 +458,3 @@ fn status_checks_keep_raw_values() {
     assert_eq!(c.instance, "impaired");
     assert_eq!(c.attached_ebs, "");
 }
-
-#[test]
-fn utc_matches_the_list_format() {
-    let time = aws_smithy_types::DateTime::from_secs(1_700_000_000);
-    assert_eq!(utc(Some(&time)), "2023-11-14 22:13:20 (UTC)");
-    assert_eq!(utc(None), "");
-}

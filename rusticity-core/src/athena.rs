@@ -87,7 +87,7 @@ impl QueryRun {
             state: text(status.and_then(|s| s.state()).map(|s| s.as_str())),
             statement_type: text(q.statement_type().map(|s| s.as_str())),
             database: text(q.query_execution_context().and_then(|c| c.database())),
-            submitted: crate::ec2::utc(status.and_then(|s| s.submission_date_time())),
+            submitted: crate::time::utc(status.and_then(|s| s.submission_date_time())),
             run_time_ms: statistics.and_then(|s| s.total_execution_time_in_millis()),
             data_scanned: statistics.and_then(|s| s.data_scanned_in_bytes()),
         }
@@ -130,7 +130,7 @@ impl AthenaClient {
                             state: text(w.state().map(|s| s.as_str())),
                             description: text(w.description()),
                             engine_version: engine(w.engine_version()),
-                            created: crate::ec2::utc(w.creation_time()),
+                            created: crate::time::utc(w.creation_time()),
                         }
                     })
                     .collect();
@@ -226,7 +226,7 @@ impl AthenaClient {
                 state: text(w.state().map(|s| s.as_str())),
                 description: text(w.description()),
                 engine_version: engine(configuration.and_then(|c| c.engine_version())),
-                created: crate::ec2::utc(w.creation_time()),
+                created: crate::time::utc(w.creation_time()),
             },
             output_location: text(results.and_then(|r| r.output_location())),
             encryption: text(encryption.map(|e| e.encryption_option().as_str())),

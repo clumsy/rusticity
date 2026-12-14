@@ -110,7 +110,7 @@ impl AutoScalingGroup {
             health_check_type: text(g.health_check_type()),
             health_check_grace: g.health_check_grace_period(),
             default_cooldown: g.default_cooldown(),
-            created: crate::ec2::utc(g.created_time()),
+            created: crate::time::utc(g.created_time()),
             subnets: g
                 .vpc_zone_identifier()
                 .unwrap_or_default()

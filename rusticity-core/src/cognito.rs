@@ -79,8 +79,8 @@ impl UserPool {
         Self {
             arn: arn(config, &id),
             name: text(p.name()),
-            created: crate::ec2::utc(p.creation_date()),
-            last_modified: crate::ec2::utc(p.last_modified_date()),
+            created: crate::time::utc(p.creation_date()),
+            last_modified: crate::time::utc(p.last_modified_date()),
             id,
         }
     }
@@ -90,8 +90,8 @@ impl UserPool {
             id: text(p.id()),
             name: text(p.name()),
             arn: text(p.arn()),
-            created: crate::ec2::utc(p.creation_date()),
-            last_modified: crate::ec2::utc(p.last_modified_date()),
+            created: crate::time::utc(p.creation_date()),
+            last_modified: crate::time::utc(p.last_modified_date()),
         }
     }
 }
@@ -213,8 +213,8 @@ impl CognitoClient {
                 description: text(g.description()),
                 precedence: g.precedence(),
                 role_arn: text(g.role_arn()),
-                created: crate::ec2::utc(g.creation_date()),
-                last_modified: crate::ec2::utc(g.last_modified_date()),
+                created: crate::time::utc(g.creation_date()),
+                last_modified: crate::time::utc(g.last_modified_date()),
             })
             .collect();
         // Lower precedence wins; a group without one comes last.

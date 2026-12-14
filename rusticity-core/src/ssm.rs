@@ -52,7 +52,7 @@ impl SsmParameter {
             data_type: text(parameter.data_type()),
             description: text(parameter.description()),
             version: parameter.version(),
-            last_modified: crate::ec2::utc(parameter.last_modified_date()),
+            last_modified: crate::time::utc(parameter.last_modified_date()),
             last_modified_user: text(parameter.last_modified_user()),
             key_id: text(parameter.key_id()),
             allowed_pattern: text(parameter.allowed_pattern()),

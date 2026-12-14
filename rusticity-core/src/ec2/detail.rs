@@ -5,8 +5,9 @@
 //! its own: the AMI, the termination and stop protection attributes, the
 //! credit specification, status checks, CloudWatch alarms and metrics,
 //! security group rules and the attached volumes. Never a mutating call.
-use super::{utc, Ec2Client};
+use super::Ec2Client;
 use crate::config::AwsConfig;
+use crate::time::utc;
 use anyhow::{anyhow, bail, Context, Result};
 use aws_sdk_ec2::types::{
     Filter, Instance, InstanceAttributeName, InstanceStatus, Reservation, SecurityGroupRule, Volume,

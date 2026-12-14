@@ -4,7 +4,8 @@
 //! for the runtime update mode, GetLayerVersionByArn for each layer and, for
 //! an alias, GetFunctionUrlConfig. Only the configuration read is required;
 //! each other part fails on its own. Never a mutating call.
-use super::{lambda_time, LambdaClient};
+use super::LambdaClient;
+use crate::time::utc_text;
 use anyhow::{anyhow, Result};
 use std::time::Duration;
 
@@ -200,7 +201,7 @@ impl LambdaClient {
                 .and_then(|r| r.runtime_version_arn())
                 .unwrap_or_default()
                 .into(),
-            last_modified: config.last_modified().map(lambda_time).unwrap_or_default(),
+            last_modified: config.last_modified().map(utc_text).unwrap_or_default(),
             application: tags
                 .map(|out| out.tags().and_then(|t| t.get(STACK_TAG)).cloned())
                 .map_err(|e| format!("{e:#}")),

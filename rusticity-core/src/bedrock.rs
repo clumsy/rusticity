@@ -91,8 +91,8 @@ macro_rules! model_from {
             lifecycle: lifecycle
                 .map(|l| l.status().as_str().to_string())
                 .unwrap_or_default(),
-            legacy_time: crate::ec2::utc(lifecycle.and_then(|l| l.legacy_time())),
-            end_of_life_time: crate::ec2::utc(lifecycle.and_then(|l| l.end_of_life_time())),
+            legacy_time: crate::time::utc(lifecycle.and_then(|l| l.legacy_time())),
+            end_of_life_time: crate::time::utc(lifecycle.and_then(|l| l.end_of_life_time())),
             arn: m.model_arn().to_string(),
         }
     }};

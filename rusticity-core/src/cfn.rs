@@ -1,4 +1,5 @@
 use crate::config::AwsConfig;
+use crate::time::utc;
 use anyhow::Result;
 
 #[derive(Clone, Debug)]
@@ -58,49 +59,19 @@ impl CloudFormationClient {
                             .stack_status
                             .map(|s| s.as_str().to_string())
                             .unwrap_or_default(),
-                        created_time: stack
-                            .creation_time
-                            .map(|dt| {
-                                let timestamp = dt.secs();
-                                let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-                                    .unwrap_or_default();
-                                datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            })
-                            .unwrap_or_default(),
-                        updated_time: stack
-                            .last_updated_time
-                            .map(|dt| {
-                                let timestamp = dt.secs();
-                                let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-                                    .unwrap_or_default();
-                                datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            })
-                            .unwrap_or_default(),
-                        deleted_time: stack
-                            .deletion_time
-                            .map(|dt| {
-                                let timestamp = dt.secs();
-                                let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-                                    .unwrap_or_default();
-                                datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            })
-                            .unwrap_or_default(),
+                        created_time: utc(stack.creation_time.as_ref()),
+                        updated_time: utc(stack.last_updated_time.as_ref()),
+                        deleted_time: utc(stack.deletion_time.as_ref()),
                         drift_status: stack
                             .drift_information
                             .as_ref()
                             .and_then(|d| d.stack_drift_status.as_ref())
                             .map(|s| format!("{:?}", s))
                             .unwrap_or_default(),
-                        last_drift_check_time: stack
+                        last_drift_check_time: utc(stack
                             .drift_information
                             .and_then(|d| d.last_check_timestamp)
-                            .map(|dt| {
-                                let timestamp = dt.secs();
-                                let datetime = chrono::DateTime::from_timestamp(timestamp, 0)
-                                    .unwrap_or_default();
-                                datetime.format("%Y-%m-%d %H:%M:%S (UTC)").to_string()
-                            })
-                            .unwrap_or_default(),
+                            .as_ref()),
                         status_reason: stack.stack_status_reason.unwrap_or_default(),
                         description: stack.template_description.unwrap_or_default(),
                         root_stack: stack.root_id.unwrap_or_default(),
@@ -271,11 +242,7 @@ impl CloudFormationClient {
                     .and_then(|m| m.logical_id_hierarchy())
                     .unwrap_or("")
                     .to_string(),
-                last_updated: resource
-                    .last_updated_timestamp()
-                    .and_then(|t| chrono::DateTime::from_timestamp(t.secs(), 0))
-                    .map(|t| t.format("%Y-%m-%d %H:%M:%S (UTC)").to_string())
-                    .unwrap_or_default(),
+                last_updated: utc(resource.last_updated_timestamp()),
             });
         }
         resources.sort_by(|a, b| a.logical_id.cmp(&b.logical_id));

@@ -49,6 +49,7 @@ pub mod tags;
 #[cfg(test)]
 mod test_cbor;
 mod text;
+mod time;
 pub mod types;
 pub mod vpc;
 pub mod waf;

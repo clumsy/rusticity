@@ -64,7 +64,7 @@ impl Distribution {
             status: d.status().into(),
             enabled: d.enabled(),
             // The SDK fills a missing time with the epoch; never show it.
-            last_modified: crate::ec2::utc(Some(d.last_modified_time()).filter(|t| t.secs() > 0)),
+            last_modified: crate::time::utc(Some(d.last_modified_time()).filter(|t| t.secs() > 0)),
             price_class: d.price_class().as_str().into(),
             http_version: d.http_version().as_str().into(),
             ipv6: d.is_ipv6_enabled(),
@@ -246,7 +246,7 @@ impl DistributionDetail {
             comment: config.map(|c| c.comment()).unwrap_or_default().into(),
             status: d.status().into(),
             enabled: config.is_some_and(|c| c.enabled()),
-            last_modified: crate::ec2::utc(Some(d.last_modified_time()).filter(|t| t.secs() > 0)),
+            last_modified: crate::time::utc(Some(d.last_modified_time()).filter(|t| t.secs() > 0)),
             price_class: text(config.and_then(|c| c.price_class()).map(|p| p.as_str())),
             http_version: text(config.and_then(|c| c.http_version()).map(|h| h.as_str())),
             ipv6: config.and_then(|c| c.is_ipv6_enabled()).unwrap_or_default(),

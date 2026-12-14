@@ -237,8 +237,8 @@ impl NatGateway {
             primary_network_interface: field(NatGatewayAddress::network_interface_id),
             vpc_id: gateway.vpc_id().unwrap_or_default().into(),
             subnet_id: gateway.subnet_id().unwrap_or_default().into(),
-            created: crate::ec2::utc(gateway.create_time()),
-            deleted: crate::ec2::utc(gateway.delete_time()),
+            created: crate::time::utc(gateway.create_time()),
+            deleted: crate::time::utc(gateway.delete_time()),
             arn: resource_arn(partition, region, owner, "natgateway", &nat_gateway_id),
             nat_gateway_id,
         }

@@ -92,7 +92,7 @@ impl Volume {
             throughput: v.throughput(),
             state: text(v.state().map(|s| s.as_str())),
             zone: text(v.availability_zone()),
-            created: crate::ec2::utc(v.create_time()),
+            created: crate::time::utc(v.create_time()),
             encrypted: v.encrypted(),
             kms_key: text(v.kms_key_id()),
             snapshot: text(v.snapshot_id()),
@@ -104,7 +104,7 @@ impl Volume {
                     instance: text(a.instance_id()),
                     device: text(a.device()),
                     state: text(a.state().map(|s| s.as_str())),
-                    attached: crate::ec2::utc(a.attach_time()),
+                    attached: crate::time::utc(a.attach_time()),
                     delete_on_termination: a.delete_on_termination(),
                 })
                 .collect(),

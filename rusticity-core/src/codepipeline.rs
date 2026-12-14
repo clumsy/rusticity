@@ -99,8 +99,8 @@ impl Pipeline {
             pipeline_type: text(p.pipeline_type().map(|t| t.as_str())),
             execution_mode: text(p.execution_mode().map(|m| m.as_str())),
             version: p.version(),
-            created: crate::ec2::utc(p.created()),
-            updated: crate::ec2::utc(p.updated()),
+            created: crate::time::utc(p.created()),
+            updated: crate::time::utc(p.updated()),
             name,
         }
     }
@@ -131,8 +131,8 @@ impl PipelineExecution {
                     .map(|t| t.as_str()),
             ),
             source_revisions,
-            started: crate::ec2::utc(e.start_time()),
-            updated: crate::ec2::utc(e.last_update_time()),
+            started: crate::time::utc(e.start_time()),
+            updated: crate::time::utc(e.last_update_time()),
         }
     }
 }
@@ -244,8 +244,8 @@ impl CodePipelineClient {
             pipeline_type: text(declaration.pipeline_type().map(|t| t.as_str())),
             execution_mode: text(declaration.execution_mode().map(|m| m.as_str())),
             version: declaration.version(),
-            created: crate::ec2::utc(metadata.and_then(|m| m.created())),
-            updated: crate::ec2::utc(metadata.and_then(|m| m.updated())),
+            created: crate::time::utc(metadata.and_then(|m| m.created())),
+            updated: crate::time::utc(metadata.and_then(|m| m.updated())),
         };
         let actions = state.map(|states| {
             let mut actions = Vec::new();
@@ -269,7 +269,7 @@ impl CodePipelineClient {
                         run_order: action.run_order(),
                         status: text(latest.and_then(|l| l.status()).map(|s| s.as_str())),
                         summary: text(latest.and_then(|l| l.summary())),
-                        last_change: crate::ec2::utc(latest.and_then(|l| l.last_status_change())),
+                        last_change: crate::time::utc(latest.and_then(|l| l.last_status_change())),
                     });
                 }
             }

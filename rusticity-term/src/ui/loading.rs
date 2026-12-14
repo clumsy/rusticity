@@ -48,22 +48,25 @@ pub(crate) fn render(
     true
 }
 
+/// Where the count of a table title is, from its `(` to its `)`: `(14)`,
+/// `(50+)`, or `(_)` while it reads. None for a title with no count.
+pub(crate) fn count_at(title: &str) -> Option<(usize, usize)> {
+    let open = title.rfind('(')?;
+    let close = open + title[open..].find(')')?;
+    let count = &title[open + 1..close];
+    let digits = count.trim_end_matches('+');
+    let number = !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+    (number || count == "_").then_some((open, close))
+}
+
 /// The title of a table with no fresh rows: its count, such as `(14)` or
 /// `(50+)`, becomes `(_)` and the rest stays as it is, so the title keeps its
 /// shape while the table reads again. A title with no count is kept.
 pub(crate) fn unread_title(title: &str) -> String {
-    let Some(open) = title.rfind('(') else {
-        return title.to_string();
-    };
-    let Some(len) = title[open..].find(')') else {
-        return title.to_string();
-    };
-    let count = &title[open + 1..open + len];
-    let digits = count.trim_end_matches('+');
-    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
-        return title.to_string();
+    match count_at(title) {
+        Some((open, close)) => format!("{}(_){}", &title[..open], &title[close + 1..]),
+        None => title.to_string(),
     }
-    format!("{}(_){}", &title[..open], &title[open + len + 1..])
 }
 
 /// Keep the normal table border and column headers while replacing only its

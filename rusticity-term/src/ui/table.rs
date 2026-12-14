@@ -68,7 +68,7 @@ pub fn render_tree_table(
         .column_spacing(1)
         .block(
             rounded_block()
-                .title(format_title(&title))
+                .title(title_line(&title, Style::default()))
                 .border_style(border_style),
         );
 
@@ -432,6 +432,20 @@ const RIGHT_MARK: &str = " »";
 
 /// A header cell: its separator, column scroll marks and sort arrow dim,
 /// as the column separators; its name as it is.
+/// A table title as its border shows it: framed, in `style`, with its
+/// count, such as `(14)`, `(50+)` or `(_)`, dim as the column separators.
+pub fn title_line(title: &str, style: Style) -> Line<'static> {
+    let framed = format_title(title);
+    let Some((open, close)) = super::loading::count_at(&framed) else {
+        return Line::from(Span::styled(framed, style));
+    };
+    Line::from(vec![
+        Span::styled(framed[..open].to_string(), style),
+        Span::styled(framed[open..=close].to_string(), styles::separator()),
+        Span::styled(framed[close + 1..].to_string(), style),
+    ])
+}
+
 pub fn header_line(text: String) -> Line<'static> {
     let dim = |text: &str| Span::styled(text.to_string(), styles::separator());
     let mut spans = Vec::new();
@@ -1077,7 +1091,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
         .header(header)
         .block(
             rounded_block()
-                .title(Span::styled(format_title(&config.title), title_style))
+                .title(title_line(&config.title, title_style))
                 .border_style(border_style),
         )
         .column_spacing(1)
@@ -1715,6 +1729,39 @@ mod separator_tests {
         let line = header_line("⋮ « Size ↓ »".to_string());
         let parts: Vec<&str> = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(parts, ["⋮ ", "« ", "Size", " ↓", " »"]);
+    }
+
+    #[test]
+    fn a_title_count_is_dim_and_the_rest_keeps_its_style() {
+        let green = Style::default().fg(Color::Green);
+        let dim = styles::separator();
+        for (title, expected) in [
+            (
+                "Domains (2)",
+                vec![("─ Domains ", green), ("(2)", dim), (" ─", green)],
+            ),
+            (
+                "─ Resources (50+) ─",
+                vec![("─ Resources ", green), ("(50+)", dim), (" ─", green)],
+            ),
+            (
+                "Clusters (_)",
+                vec![("─ Clusters ", green), ("(_)", dim), (" ─", green)],
+            ),
+            ("Tags", vec![("─ Tags ─", green)]),
+            (
+                "Mount (us-east-2a)",
+                vec![("─ Mount (us-east-2a) ─", green)],
+            ),
+        ] {
+            let line = title_line(title, green);
+            let parts: Vec<(&str, Style)> = line
+                .spans
+                .iter()
+                .map(|s| (s.content.as_ref(), s.style))
+                .collect();
+            assert_eq!(parts, expected, "{title}");
+        }
     }
 
     #[test]

@@ -84,6 +84,8 @@ pub enum ResourceKind {
     OpenSearchDomain,
     /// An Amazon Athena workgroup, by name.
     Workgroup,
+    /// An AWS Glue ETL job, by name.
+    GlueJob,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -118,7 +120,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 27] = [
+    pub const LINKED: [Self; 28] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -146,6 +148,7 @@ impl ResourceKind {
         Self::WebAcl,
         Self::OpenSearchDomain,
         Self::Workgroup,
+        Self::GlueJob,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -198,6 +201,7 @@ impl ResourceKind {
             Self::WebAcl => "wafv2",
             Self::OpenSearchDomain => "opensearch",
             Self::Workgroup => "athena",
+            Self::GlueJob => "glue",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -250,6 +254,7 @@ impl ResourceKind {
             Self::WebAcl => "Web ACL",
             Self::OpenSearchDomain => "OpenSearch domain",
             Self::Workgroup => "Workgroup",
+            Self::GlueJob => "Glue job",
             Self::Reference => "Reference",
         }
     }
@@ -307,6 +312,7 @@ impl ResourceKind {
             Self::WebAcl => "wafv2:regional/webacl,wafv2:global/webacl",
             Self::OpenSearchDomain => "es:domain",
             Self::Workgroup => "athena:workgroup",
+            Self::GlueJob => "glue:job",
             Self::Reference => "",
         }
     }

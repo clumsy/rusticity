@@ -388,6 +388,27 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_glue_job_arns_open_by_name() {
+    let arn = "arn:aws:glue:us-east-2:123456789012:job/nightly-etl";
+    let job = Resource::from_arn(arn).unwrap();
+    assert_eq!(job.kind, ResourceKind::GlueJob);
+    let found = (job.id.as_str(), job.arn.as_str(), job.region.as_str());
+    assert_eq!(found, ("nightly-etl", arn, "us-east-2"));
+    let indexed = Resource::from_index("glue:job", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        job,
+        "a Resource Explorer row opens the same"
+    );
+    let connection = "arn:aws:glue:us-east-2:123456789012:connection/warehouse";
+    assert_eq!(
+        Resource::from_arn(connection).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::GlueJob));
+}
+
+#[test]
 fn finder_athena_workgroup_arns_open_by_name() {
     let arn = "arn:aws:athena:us-east-2:123456789012:workgroup/primary";
     let workgroup = Resource::from_arn(arn).unwrap();

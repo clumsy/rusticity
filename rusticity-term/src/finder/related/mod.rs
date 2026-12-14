@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::GlueJobs
         | Service::RedshiftClusters
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered job, else the selected row.
+        Service::GlueJobs => vpc_row(
+            ResourceKind::GlueJob,
+            page::selected::<crate::glue::Tables>(app),
+            |j| (&j.name, &j.name, &j.arn),
             region,
         ),
         // The entered workgroup, else the selected row.

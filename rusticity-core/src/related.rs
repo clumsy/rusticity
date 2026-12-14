@@ -137,6 +137,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::Workgroup => {
                             workgroup_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::GlueJob => glue_job_inner(config, source, tx.clone()).await,
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -254,6 +255,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::WebAcl
             | ResourceKind::OpenSearchDomain
             | ResourceKind::Workgroup
+            | ResourceKind::GlueJob
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1206,6 +1208,50 @@ async fn delivery_stream_inner(
         if let Some(r) = reference(arn) {
             push(&tx, r).await;
         }
+    }
+    Ok(false)
+}
+
+// ── Glue ───────────────────────────────────────────────────────────────────────
+
+/// What a Glue job uses: the role it runs with, the bucket of its script,
+/// the connections it opens and its security configuration. Never an
+/// argument, since arguments can hold secrets.
+async fn glue_job_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let job = crate::glue::GlueClient::new(config.clone())
+        .job(&source.id)
+        .await?;
+    let mut arns: Vec<String> = vec![job.role.clone()];
+    let bucket = job
+        .script_location
+        .strip_prefix("s3://")
+        .and_then(|path| path.split('/').next())
+        .filter(|name| !name.is_empty());
+    if let Some(name) = bucket {
+        arns.push(format!(
+            "arn:{}:s3:::{name}",
+            crate::arn::partition(&config)
+        ));
+    }
+    for name in &job.connections {
+        arns.push(arn_str(
+            &config,
+            "glue",
+            &config.region,
+            &format!("connection/{name}"),
+        ));
+    }
+    if !job.security_configuration.is_empty() {
+        let resource = format!("securityConfiguration/{}", job.security_configuration);
+        arns.push(arn_str(&config, "glue", &config.region, &resource));
+    }
+    let found: Vec<Resource> = arns.iter().filter_map(|arn| reference(arn)).collect();
+    for r in found {
+        push(&tx, r).await;
     }
     Ok(false)
 }

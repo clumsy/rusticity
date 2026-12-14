@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // Glue calls take the job name.
+        (
+            resource(
+                GlueJob,
+                "nightly-etl",
+                "nightly-etl",
+                "arn:aws:glue:us-east-2:123456789012:job/nightly-etl",
+                "us-east-2",
+            ),
+            vec![
+                "nightly-etl",
+                "arn:aws:glue:us-east-2:123456789012:job/nightly-etl",
+            ],
+        ),
         // Athena calls take the workgroup name.
         (
             resource(

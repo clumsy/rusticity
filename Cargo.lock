@@ -1167,6 +1167,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-sagemaker"
+version = "1.263.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22a22a2da5eb22e68d2af705b734de5b5df4a8bf637d81c270125d6881ea2861"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-schemas"
 version = "1.126.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4073,6 +4096,7 @@ dependencies = [
  "aws-sdk-resourceexplorer2",
  "aws-sdk-route53",
  "aws-sdk-s3",
+ "aws-sdk-sagemaker",
  "aws-sdk-schemas",
  "aws-sdk-secretsmanager",
  "aws-sdk-sesv2",

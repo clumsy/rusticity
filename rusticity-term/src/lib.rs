@@ -53,6 +53,7 @@ pub mod redshift;
 pub mod resource_explorer;
 pub mod route53;
 pub mod s3;
+pub mod sagemaker;
 pub mod secretsmanager;
 pub mod ses;
 pub mod session;

@@ -399,6 +399,10 @@ impl AwsConfig {
         aws_sdk_redshift::Client::new(&self.sdk_config)
     }
 
+    pub fn sagemaker_client(&self) -> aws_sdk_sagemaker::Client {
+        aws_sdk_sagemaker::Client::new(&self.sdk_config)
+    }
+
     pub fn sesv2_client(&self) -> aws_sdk_sesv2::Client {
         aws_sdk_sesv2::Client::new(&self.sdk_config)
     }

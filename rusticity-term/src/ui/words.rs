@@ -26,6 +26,20 @@ pub fn sentence(raw: &str) -> String {
     spaced(&raw.to_lowercase())
 }
 
+/// `raw` with a space before each capital after the first, then
+/// [`sentence`]d: `InService` as `In service`, `UpdateRollbackFailed` as
+/// `Update rollback failed`.
+pub fn camel(raw: &str) -> String {
+    let mut spaced = String::with_capacity(raw.len() + 4);
+    for (at, c) in raw.char_indices() {
+        if at > 0 && c.is_uppercase() {
+            spaced.push(' ');
+        }
+        spaced.push(c);
+    }
+    sentence(&spaced)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,6 +61,14 @@ mod tests {
         assert_eq!(spaced("create-failed"), "Create failed");
         assert_eq!(spaced("ipv4.only"), "Ipv4 only");
         assert_eq!(spaced("STANDARD_IA"), "STANDARD IA");
+    }
+
+    #[test]
+    fn camel_case_reads_as_words() {
+        assert_eq!(camel("InService"), "In service");
+        assert_eq!(camel("UpdateRollbackFailed"), "Update rollback failed");
+        assert_eq!(camel("Failed"), "Failed");
+        assert_eq!(camel(""), "");
     }
 
     #[test]

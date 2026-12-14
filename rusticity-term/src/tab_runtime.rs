@@ -88,6 +88,7 @@ enum Snapshot {
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
     CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
+    SageMakerEndpoints(Box<crate::sagemaker::State>, ViewMode),
     SesIdentities(Box<crate::ses::State>, ViewMode),
     RedshiftClusters(Box<crate::redshift::State>, ViewMode),
     GlueJobs(Box<crate::glue::State>, ViewMode),
@@ -154,6 +155,7 @@ impl Snapshot {
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
             Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
+            Snapshot::SageMakerEndpoints(..) => Service::SageMakerEndpoints,
             Snapshot::SesIdentities(..) => Service::SesIdentities,
             Snapshot::RedshiftClusters(..) => Service::RedshiftClusters,
             Snapshot::GlueJobs(..) => Service::GlueJobs,
@@ -275,6 +277,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::CloudFrontDistributions => Snapshot::CloudFrontDistributions(
             Box::new(std::mem::take(&mut app.cloudfront_state)),
+            view_mode,
+        ),
+        Service::SageMakerEndpoints => Snapshot::SageMakerEndpoints(
+            Box::new(std::mem::take(&mut app.sagemaker_state)),
             view_mode,
         ),
         Service::SesIdentities => {
@@ -492,6 +498,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::CloudFrontDistributions(s, vm) => {
             app.cloudfront_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::SageMakerEndpoints(s, vm) => {
+            app.sagemaker_state = *s;
             app.view_mode = vm;
         }
         Snapshot::SesIdentities(s, vm) => {
@@ -892,6 +902,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::SsmParameters => crate::ssm::request(app),
         Service::CloudFrontDistributions => crate::cloudfront::request(app),
+        Service::SageMakerEndpoints => crate::sagemaker::request(app),
         Service::SesIdentities => crate::ses::request(app),
         Service::RedshiftClusters => crate::redshift::request(app),
         Service::GlueJobs => crate::glue::request(app),
@@ -1032,6 +1043,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcEndpoints
             | Service::SsmParameters
             | Service::CloudFrontDistributions
+            | Service::SageMakerEndpoints
             | Service::SesIdentities
             | Service::RedshiftClusters
             | Service::GlueJobs
@@ -1122,6 +1134,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
         Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
+        Service::SageMakerEndpoints => app.sagemaker_state.load_status(),
         Service::SesIdentities => app.ses_state.load_status(),
         Service::RedshiftClusters => app.redshift_state.load_status(),
         Service::GlueJobs => app.glue_state.load_status(),
@@ -1190,6 +1203,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
         Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
+        Snapshot::SageMakerEndpoints(s, _) => s.load_status(),
         Snapshot::SesIdentities(s, _) => s.load_status(),
         Snapshot::RedshiftClusters(s, _) => s.load_status(),
         Snapshot::GlueJobs(s, _) => s.load_status(),
@@ -1462,6 +1476,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
         Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
+        Service::SageMakerEndpoints => crate::sagemaker::poll(app).await,
         Service::SesIdentities => crate::ses::poll(app).await,
         Service::RedshiftClusters => crate::redshift::poll(app).await,
         Service::GlueJobs => crate::glue::poll(app).await,

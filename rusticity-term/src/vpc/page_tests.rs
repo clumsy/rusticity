@@ -159,6 +159,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::glue::Tables>(&mut app),
         poll_size::<crate::redshift::Tables>(&mut app),
         poll_size::<crate::ses::Tables>(&mut app),
+        poll_size::<crate::sagemaker::Tables>(&mut app),
         poll_size::<crate::waf::Tables>(&mut app),
     ];
     for size in sizes {

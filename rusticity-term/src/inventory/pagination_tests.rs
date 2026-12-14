@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::SageMakerEndpoints,
+            |a| fill(&mut a.sagemaker_state.list.rows),
+            |a| a.sagemaker_state.list.rows.selected,
+        ),
+        (
             Service::SesIdentities,
             |a| fill(&mut a.ses_state.list.rows),
             |a| a.ses_state.list.rows.selected,

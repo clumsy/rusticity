@@ -14,6 +14,26 @@ fn hint_separator() -> Span<'static> {
     Span::styled(" ⋮", crate::ui::styles::separator())
 }
 
+/// The version at the right of the status bar: the `⋮` before it dim, as
+/// the key hint separators; each letter of `name` in a turning color.
+fn version_spans(name: &str, seed: usize) -> Vec<Span<'static>> {
+    const COLORS: [Color; 6] = [
+        Color::Red,
+        Color::Green,
+        Color::Yellow,
+        Color::Blue,
+        Color::Magenta,
+        Color::Cyan,
+    ];
+    let letters = name.chars().enumerate().map(|(i, c)| {
+        let color = COLORS[(seed + i) % COLORS.len()];
+        Span::styled(c.to_string(), Style::default().fg(color))
+    });
+    std::iter::once(Span::styled("⋮ ", crate::ui::styles::separator()))
+        .chain(letters)
+        .collect()
+}
+
 pub fn first_hint(key: &'static str, action: &'static str) -> Vec<Span<'static>> {
     vec![
         Span::styled(key, red_text()),
@@ -1025,25 +1045,9 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
     // Build version string
     let version = env!("CARGO_PKG_VERSION");
     let commit = option_env!("GIT_HASH").unwrap_or("unknown");
-    let version_text = format!("⋮ RUSTICITY v{} (#{})", version, commit);
-
-    let colors = [
-        Color::Red,
-        Color::Green,
-        Color::Yellow,
-        Color::Blue,
-        Color::Magenta,
-        Color::Cyan,
-    ];
-    let seed = millis as usize;
-    let version_spans: Vec<Span> = version_text
-        .chars()
-        .enumerate()
-        .map(|(i, c)| {
-            let color = colors[(seed + i) % colors.len()];
-            Span::styled(c.to_string(), Style::default().fg(color))
-        })
-        .collect();
+    let name = format!("RUSTICITY v{} (#{})", version, commit);
+    let version_text = format!("⋮ {name}");
+    let version_spans = version_spans(&name, millis as usize);
 
     // When loading, prepend "Loading… <spinner>" in yellow to the version line
     let right_line = if is_loading {
@@ -1511,6 +1515,18 @@ mod dynamodb_hint_tests {
 mod hint_separator_tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn the_separator_before_the_version_is_dim_and_its_letters_are_not() {
+        let spans = version_spans("RUSTICITY v1", 0);
+        let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text, "⋮ RUSTICITY v1");
+        assert_eq!(spans[0].style, crate::ui::styles::separator());
+        assert!(spans[1..]
+            .iter()
+            .all(|s| s.style.fg.is_some() && !s.style.add_modifier.contains(Modifier::DIM)));
+        assert_ne!(spans[1].style.fg, spans[2].style.fg, "turning colors");
+    }
 
     #[test]
     fn the_separators_between_key_hints_are_dim_and_the_keys_are_not() {

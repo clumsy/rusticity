@@ -51,6 +51,16 @@ pub fn regional(config: &AwsConfig, service: &str, resource: &str) -> String {
     format(config, service, &config.region, resource)
 }
 
+/// The ARN of the S3 bucket `location` names: `bucket`, `bucket/key` or
+/// `s3://bucket/key`, in the partition in use; empty when it names none.
+pub fn bucket(config: &AwsConfig, location: &str) -> String {
+    let path = location.strip_prefix("s3://").unwrap_or(location);
+    match path.split('/').next() {
+        Some(name) if !name.is_empty() => format!("arn:{}:s3:::{name}", partition(config)),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,6 +95,18 @@ mod tests {
         let role = "arn:aws-us-gov:iam::123456789012:role/admin";
         assert_eq!(partition(&config("us-east-1", "", role)), "aws-us-gov");
         assert_eq!(partition(&config("cn-north-1", "", "")), "aws-cn");
+    }
+
+    #[test]
+    fn a_bucket_arn_reads_a_name_a_path_or_an_s3_url() {
+        let aws = config("us-east-2", "123456789012", "");
+        for location in ["logs", "logs/2024/", "s3://logs/2024/a.py", "s3://logs"] {
+            assert_eq!(bucket(&aws, location), "arn:aws:s3:::logs", "{location}");
+        }
+        assert_eq!(bucket(&aws, ""), "");
+        assert_eq!(bucket(&aws, "s3://"), "");
+        let china = config("cn-north-1", "123456789012", "");
+        assert_eq!(bucket(&china, "s3://logs/a"), "arn:aws-cn:s3:::logs");
     }
 
     #[test]

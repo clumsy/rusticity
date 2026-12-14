@@ -1065,9 +1065,7 @@ async fn build_project_inner(
                 found.push(arn.and_then(|a| reference(&a)));
             }
             "S3" => {
-                let bucket = location.split('/').next().filter(|b| !b.is_empty());
-                let partition = crate::arn::partition(&config);
-                found.push(bucket.and_then(|b| reference(&format!("arn:{partition}:s3:::{b}"))));
+                found.push(reference(&crate::arn::bucket(&config, location)));
             }
             _ => {}
         }
@@ -1103,7 +1101,7 @@ async fn pipeline_inner(
         );
     };
     let region = config.region.clone();
-    let bucket = |name: &str| format!("arn:{}:s3:::{name}", crate::arn::partition(&config));
+    let bucket = |name: &str| crate::arn::bucket(&config, name);
     let regional = |service: &str, resource: &str| arn_str(&config, service, &region, resource);
     let mut found: Vec<Resource> = Vec::new();
     let mut add = |resource: Option<Resource>| {
@@ -1225,18 +1223,10 @@ async fn glue_job_inner(
     let job = crate::glue::GlueClient::new(config.clone())
         .job(&source.id)
         .await?;
-    let mut arns: Vec<String> = vec![job.role.clone()];
-    let bucket = job
-        .script_location
-        .strip_prefix("s3://")
-        .and_then(|path| path.split('/').next())
-        .filter(|name| !name.is_empty());
-    if let Some(name) = bucket {
-        arns.push(format!(
-            "arn:{}:s3:::{name}",
-            crate::arn::partition(&config)
-        ));
-    }
+    let mut arns: Vec<String> = vec![
+        job.role.clone(),
+        crate::arn::bucket(&config, &job.script_location),
+    ];
     for name in &job.connections {
         arns.push(arn_str(
             &config,
@@ -1272,16 +1262,10 @@ async fn workgroup_inner(
     if let Some(r) = kms_key(&config, &settings.kms_key).await? {
         push(&tx, r).await;
     }
-    let bucket = settings
-        .output_location
-        .strip_prefix("s3://")
-        .and_then(|path| path.split('/').next())
-        .filter(|name| !name.is_empty())
-        .map(|name| format!("arn:{}:s3:::{name}", crate::arn::partition(&config)));
-    let found: Vec<Resource> = bucket
-        .into_iter()
-        .chain([settings.execution_role])
-        .filter_map(|arn| reference(&arn))
+    let bucket = crate::arn::bucket(&config, &settings.output_location);
+    let found: Vec<Resource> = [bucket, settings.execution_role]
+        .iter()
+        .filter_map(|arn| reference(arn))
         .collect();
     for r in found {
         push(&tx, r).await;
@@ -1701,7 +1685,7 @@ async fn distribution_inner(
             .filter(|id| id.starts_with("arn:"))
             .map(str::to_string),
     );
-    let bucket = |name: &str| format!("arn:{}:s3:::{name}", crate::arn::partition(&config));
+    let bucket = |name: &str| crate::arn::bucket(&config, name);
     let mut balancers = Vec::new();
     for origin in d.origins().map(|o| o.items()).unwrap_or_default() {
         let domain = origin.domain_name();

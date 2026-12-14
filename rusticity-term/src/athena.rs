@@ -65,9 +65,9 @@ pub(crate) const STATES: Palette = Palette {
     bad: &["Disabled", "Failed", "Cancelled"],
 };
 
-/// `1.25 sec` of 1250 ms, as the console writes it.
+/// `1s` of 1250 ms, as every duration column writes it.
 fn run_time(ms: Option<i64>) -> String {
-    ms.map(|ms| format!("{:.2} sec", ms as f64 / 1000.0))
+    ms.map(crate::common::format_duration_millis)
         .unwrap_or_default()
 }
 

@@ -109,9 +109,9 @@ fn projects_show_the_console_columns_by_name() {
         "{text}"
     );
     assert_eq!(source("NO_SOURCE"), "No source");
-    assert_eq!(duration(125), "2 minutes 5 seconds");
-    assert_eq!(duration(45), "45 seconds");
-    assert_eq!(duration(120), "2 minutes");
+    assert_eq!(duration(125), "2m 5s");
+    assert_eq!(duration(45), "45s");
+    assert_eq!(duration(120), "2m");
     assert_eq!(STATES.style("Succeeded").fg, Some(Color::Green));
     assert_eq!(STATES.style("In progress").fg, Some(Color::Yellow));
     assert_eq!(STATES.style("Failed").fg, Some(Color::Red));
@@ -228,7 +228,7 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
         text.contains("Build history ⋮ Tags") && text.contains("Build history (2)"),
         "{text}"
     );
-    assert!(text.contains("2 minutes 5 seconds"), "{text}");
+    assert!(text.contains("2m 5s"), "{text}");
     let view = app.codebuild_state.view.as_ref().unwrap();
     let order: Vec<_> = view.builds.filtered().iter().map(|b| b.number).collect();
     assert_eq!(order, [Some(10), Some(9)], "newest first, 10 after 9");

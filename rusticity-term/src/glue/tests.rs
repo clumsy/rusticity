@@ -244,7 +244,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     let order: Vec<_> = view.runs.filtered().iter().map(|r| r.id.clone()).collect();
     assert_eq!(order, ["jr_new", "jr_old"], "latest first");
     assert!(
-        text.contains("290 sec") && text.contains("Running"),
+        text.contains("4m 50s") && text.contains("Running"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);

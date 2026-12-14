@@ -56,7 +56,7 @@ pub(crate) const RUN_COLUMNS: Spec<GlueJobRun> = &[
     ("Trigger", |r| r.trigger.clone()),
     ("End time", |r| r.completed.clone()),
     ("Execution time", |r| {
-        number::unit(Some(r.execution_time), "sec")
+        crate::common::format_duration_seconds(r.execution_time)
     }),
     ("Worker type", |r| r.worker_type.clone()),
     ("Workers", |r| number::count(r.workers)),

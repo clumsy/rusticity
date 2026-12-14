@@ -75,20 +75,9 @@ fn source(raw: &str) -> String {
     }
 }
 
-/// `125` as `2 minutes 5 seconds`, an hour or more as
-/// [`crate::ui::format_duration`] writes it.
+/// `125` as `2m 5s`, as every duration column writes it.
 fn duration(seconds: i64) -> String {
-    let seconds = seconds.max(0) as u64;
-    if !(60..3600).contains(&seconds) || seconds.is_multiple_of(60) {
-        return crate::ui::format_duration(seconds);
-    }
-    let (minutes, rest) = (seconds / 60, seconds % 60);
-    let plural = |n: u64| if n == 1 { "" } else { "s" };
-    format!(
-        "{minutes} minute{} {rest} second{}",
-        plural(minutes),
-        plural(rest)
-    )
+    crate::common::format_duration_seconds(seconds.clamp(0, i64::from(i32::MAX)) as i32)
 }
 
 /// Succeeded green; running yellow; failed red.

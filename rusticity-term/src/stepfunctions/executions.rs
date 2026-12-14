@@ -42,35 +42,10 @@ fn is_express(machine: &StateMachineMetadata) -> bool {
 /// Human-readable execution duration. `None` (no stop date yet, or the service
 /// omitted it) renders as "-" — never a fabricated "elapsed since now" value.
 fn format_duration(duration_millis: Option<u64>) -> String {
-    let Some(ms) = duration_millis else {
-        return "-".into();
-    };
-    if ms < 1000 {
-        return format!("{ms}ms");
+    match duration_millis {
+        Some(ms) => crate::common::format_duration_millis(ms.min(i64::MAX as u64) as i64),
+        None => "-".into(),
     }
-    let secs = ms / 1000;
-    let days = secs / 86400;
-    let hours = (secs % 86400) / 3600;
-    let minutes = (secs % 3600) / 60;
-    let seconds = secs % 60;
-    let mut parts = Vec::new();
-    if days > 0 {
-        parts.push(format!("{days}d"));
-    }
-    if hours > 0 {
-        parts.push(format!("{hours}h"));
-    }
-    if minutes > 0 {
-        parts.push(format!("{minutes}m"));
-    }
-    if seconds > 0 {
-        parts.push(format!("{seconds}s"));
-    }
-    if parts.is_empty() {
-        // A whole number of seconds with no higher unit (e.g. exactly 1000ms).
-        parts.push(format!("{seconds}s"));
-    }
-    parts.join(" ")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

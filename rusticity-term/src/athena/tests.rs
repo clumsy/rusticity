@@ -249,8 +249,13 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         .map(|q| q.id.clone())
         .collect();
     assert_eq!(order, ["q-new", "q-old"], "latest first");
+    let (_, run_time) = QUERY_COLUMNS
+        .iter()
+        .find(|(id, _)| *id == "Run time")
+        .unwrap();
+    assert_eq!(run_time(view.queries.filtered()[0]), "1s", "1250 ms");
     assert!(
-        text.contains("1.25 sec") && text.contains("2.05 KB") && text.contains("Running"),
+        text.contains("2.05 KB") && text.contains("Running"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);

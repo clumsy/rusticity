@@ -105,6 +105,15 @@ pub fn format_memory_mb(mb: i32) -> String {
     }
 }
 
+/// A run time the API gives in milliseconds, as a duration column shows it:
+/// `500ms` under a second, else [`format_duration_seconds`] (`1m 26s`).
+pub fn format_duration_millis(ms: i64) -> String {
+    if ms < 1000 {
+        return format!("{}ms", ms.max(0));
+    }
+    format_duration_seconds((ms / 1000).min(i64::from(i32::MAX)) as i32)
+}
+
 pub fn format_duration_seconds(seconds: i32) -> String {
     if seconds == 0 {
         return "0s".to_string();
@@ -557,6 +566,15 @@ mod tests {
         assert_eq!(format_bytes(1_500_000), "1.50 MB");
         assert_eq!(format_bytes(1_500_000_000), "1.50 GB");
         assert_eq!(format_bytes(1_500_000_000_000), "1.50 TB");
+    }
+
+    #[test]
+    fn a_run_time_in_milliseconds_reads_as_the_duration_column_writes_it() {
+        assert_eq!(format_duration_millis(500), "500ms");
+        assert_eq!(format_duration_millis(0), "0ms");
+        assert_eq!(format_duration_millis(1250), "1s");
+        assert_eq!(format_duration_millis(86_000), "1m 26s");
+        assert_eq!(format_duration_millis(90_061_000), "1d 1h 1m 1s");
     }
 
     #[test]

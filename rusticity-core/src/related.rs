@@ -287,6 +287,20 @@ async fn push(tx: &mpsc::Sender<SearchUpdate>, mut resource: Resource) {
     let _ = tx.send(SearchUpdate::Results(vec![resource])).await;
 }
 
+/// Push the resource each ARN names, in order and once each; an empty or
+/// repeated ARN is skipped.
+async fn push_arns(tx: &mpsc::Sender<SearchUpdate>, arns: Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let found: Vec<Resource> = arns
+        .into_iter()
+        .filter(|arn| !arn.is_empty() && seen.insert(arn.clone()))
+        .filter_map(|arn| reference(&arn))
+        .collect();
+    for r in found {
+        push(tx, r).await;
+    }
+}
+
 /// Build a Reference from an ARN string.
 fn reference(arn: &str) -> Option<Resource> {
     if arn.is_empty() {
@@ -1194,23 +1208,14 @@ async fn delivery_stream_inner(
     if let Some(r) = kms_key(&config, &stream.kms_key).await? {
         push(&tx, r).await;
     }
-    let mut arns: Vec<&str> = vec![stream.source.as_str()];
+    let mut arns: Vec<String> = vec![stream.source.clone()];
     for destination in &stream.destinations {
-        arns.push(&destination.role_arn);
+        arns.push(destination.role_arn.clone());
         if destination.target.starts_with("arn:") {
-            arns.push(&destination.target);
+            arns.push(destination.target.clone());
         }
     }
-    let mut seen: Vec<&str> = Vec::new();
-    for arn in arns.into_iter().filter(|a| !a.is_empty()) {
-        if seen.contains(&arn) {
-            continue;
-        }
-        seen.push(arn);
-        if let Some(r) = reference(arn) {
-            push(&tx, r).await;
-        }
-    }
+    push_arns(&tx, arns).await;
     Ok(false)
 }
 
@@ -1255,10 +1260,10 @@ async fn redshift_cluster_inner(
             let _ = tx.send(SearchUpdate::Warning(warning)).await;
         }
     }
-    found.extend(arns.iter().filter_map(|arn| reference(arn)));
     for r in found {
         push(&tx, r).await;
     }
+    push_arns(&tx, arns).await;
     Ok(partial)
 }
 
@@ -1291,10 +1296,7 @@ async fn glue_job_inner(
         let resource = format!("securityConfiguration/{}", job.security_configuration);
         arns.push(arn_str(&config, "glue", &config.region, &resource));
     }
-    let found: Vec<Resource> = arns.iter().filter_map(|arn| reference(arn)).collect();
-    for r in found {
-        push(&tx, r).await;
-    }
+    push_arns(&tx, arns).await;
     Ok(false)
 }
 
@@ -1315,13 +1317,7 @@ async fn workgroup_inner(
         push(&tx, r).await;
     }
     let bucket = crate::arn::bucket(&config, &settings.output_location);
-    let found: Vec<Resource> = [bucket, settings.execution_role]
-        .iter()
-        .filter_map(|arn| reference(arn))
-        .collect();
-    for r in found {
-        push(&tx, r).await;
-    }
+    push_arns(&tx, vec![bucket, settings.execution_role]).await;
     Ok(false)
 }
 
@@ -1362,15 +1358,10 @@ async fn opensearch_domain_inner(
         arns.push(arn_str(&config, "cognito-idp", &config.region, &resource));
     }
     arns.push(domain.certificate_arn.clone());
-    let mut seen = std::collections::HashSet::new();
-    for arn in arns {
-        if !arn.is_empty() && seen.insert(arn.clone()) {
-            found.extend(reference(&arn));
-        }
-    }
     for r in found {
         push(&tx, r).await;
     }
+    push_arns(&tx, arns).await;
     Ok(false)
 }
 
@@ -1407,14 +1398,7 @@ async fn web_acl_inner(
         }
     }
     arns.extend(detail.rules.into_iter().map(|r| r.reference));
-    let mut seen = std::collections::HashSet::new();
-    for arn in arns {
-        if !arn.is_empty() && seen.insert(arn.clone()) {
-            if let Some(r) = reference(&arn) {
-                push(&tx, r).await;
-            }
-        }
-    }
+    push_arns(&tx, arns).await;
     Ok(partial)
 }
 
@@ -1809,14 +1793,7 @@ async fn distribution_inner(
         }
     }
     arns.extend(lambdas);
-    let mut seen = std::collections::HashSet::new();
-    for arn in arns {
-        if seen.insert(arn.clone()) {
-            if let Some(r) = reference(&arn) {
-                push(&tx, r).await;
-            }
-        }
-    }
+    push_arns(&tx, arns).await;
     Ok(false)
 }
 

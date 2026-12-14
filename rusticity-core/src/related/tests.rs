@@ -1422,6 +1422,29 @@ async fn empty_source_id_rejected() {
     assert!(warnings.iter().any(|w| w.contains("empty id")));
 }
 
+#[tokio::test]
+async fn arns_push_in_order_once_each_and_empty_ones_not_at_all() {
+    let (tx, mut rx) = mpsc::channel(16);
+    let role = "arn:aws:iam::123456789012:role/app";
+    let bucket = "arn:aws:s3:::logs";
+    let arns = ["", role, bucket, role, ""].map(String::from).to_vec();
+    push_arns(&tx, arns).await;
+    drop(tx);
+    let mut found = Vec::new();
+    while let Some(update) = rx.recv().await {
+        if let SearchUpdate::Results(rows) = update {
+            found.extend(rows.into_iter().map(|r| (r.kind, r.id)));
+        }
+    }
+    assert_eq!(
+        found,
+        [
+            (ResourceKind::Role, "app".to_string()),
+            (ResourceKind::Bucket, "logs".to_string()),
+        ]
+    );
+}
+
 mod athena;
 mod autoscaling;
 mod cloudfront;

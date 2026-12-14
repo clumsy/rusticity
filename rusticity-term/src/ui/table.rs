@@ -432,18 +432,6 @@ const RIGHT_MARK: &str = " »";
 
 /// A header cell: its separator, column scroll marks and sort arrow dim,
 /// as the column separators; its name as it is.
-/// What every time in a cell ends with.
-const UTC: &str = " (UTC)";
-
-/// A cell's text and the ` (UTC)` it ends with, which shows dim as the
-/// column separators; the text alone when it is no time.
-fn time_zone(text: &str) -> (&str, &str) {
-    match text.strip_suffix(UTC) {
-        Some(body) if !body.is_empty() => (body, UTC),
-        _ => (text, ""),
-    }
-}
-
 /// A table title as its border shows it: framed, in `style`, with its
 /// count, such as `(14)`, `(50+)` or `(_)`, dim as the column separators.
 pub fn title_line(title: &str, style: Style) -> Line<'static> {
@@ -1016,7 +1004,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                 let marked = |prefix: Span<'static>, text: &str| {
                     let mut spans = vec![prefix];
                     let style = super::field::value_style(text, style);
-                    let (body, zone) = time_zone(text);
+                    let (body, zone) = super::field::time_zone(text);
                     spans.extend(column_marks.spans(body, style));
                     if !zone.is_empty() {
                         spans.push(Span::styled(zone.to_string(), styles::separator()));
@@ -1759,8 +1747,6 @@ mod separator_tests {
             !buffer[(utc, 3)].modifier.contains(Modifier::DIM),
             "a text that is only the zone is no time: {alone}"
         );
-        assert_eq!(time_zone("1 (UTC)"), ("1", " (UTC)"));
-        assert_eq!(time_zone("Created"), ("Created", ""));
     }
 
     #[test]

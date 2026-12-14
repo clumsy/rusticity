@@ -19,6 +19,18 @@ pub fn value_style(text: &str, style: Style) -> Style {
     }
 }
 
+/// What every time ends with.
+const UTC: &str = " (UTC)";
+
+/// A value and the ` (UTC)` it ends with, which a field or cell shows dim
+/// as the column separators; the value alone when it is no time.
+pub fn time_zone(text: &str) -> (&str, &str) {
+    match text.strip_suffix(UTC) {
+        Some(body) if !body.is_empty() => (body, UTC),
+        _ => (text, ""),
+    }
+}
+
 /// `name` and its ": ", styled as every field label.
 pub fn label(name: &str) -> Span<'static> {
     Span::styled(format!("{name}: "), styles::label())
@@ -35,7 +47,12 @@ pub fn line(label: &str, value: impl Into<String>, style: Style) -> Line<'static
     };
     let name = label.trim_end_matches(": ").trim_end_matches(':');
     let style = value_style(&value, style);
-    Line::from(vec![self::label(name), Span::styled(value, style)])
+    let (body, zone) = time_zone(&value);
+    let mut spans = vec![self::label(name), Span::styled(body.to_string(), style)];
+    if !zone.is_empty() {
+        spans.push(Span::styled(zone.to_string(), styles::separator()));
+    }
+    Line::from(spans)
 }
 
 /// "Label: value", the value in the color `color(label, text)` names, or
@@ -78,6 +95,28 @@ mod tests {
         assert_eq!(span.style, styles::label());
         assert!(span.style.add_modifier.contains(Modifier::DIM));
         assert!(!span.style.add_modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn the_zone_after_a_time_is_dim_and_the_time_keeps_its_style() {
+        let green = Style::default().fg(Color::Green);
+        let line = line("Created", "2026-12-01 10:00:00 (UTC)", green);
+        let parts: Vec<(&str, Style)> = line
+            .spans
+            .iter()
+            .map(|s| (s.content.as_ref(), s.style))
+            .collect();
+        assert_eq!(
+            parts[1..],
+            [
+                ("2026-12-01 10:00:00", green),
+                (" (UTC)", styles::separator())
+            ]
+        );
+        assert_eq!(text(&line), "Created: 2026-12-01 10:00:00 (UTC)");
+        assert_eq!(time_zone("1 (UTC)"), ("1", " (UTC)"));
+        assert_eq!(time_zone(" (UTC)"), (" (UTC)", ""), "no time before it");
+        assert_eq!(time_zone("Created"), ("Created", ""));
     }
 
     #[test]

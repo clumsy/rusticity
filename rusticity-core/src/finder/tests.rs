@@ -388,6 +388,31 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_sagemaker_endpoint_arns_open_by_name() {
+    let arn = "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn";
+    let endpoint = Resource::from_arn(arn).unwrap();
+    assert_eq!(endpoint.kind, ResourceKind::SageMakerEndpoint);
+    let found = (
+        endpoint.id.as_str(),
+        endpoint.arn.as_str(),
+        endpoint.region.as_str(),
+    );
+    assert_eq!(found, ("churn", arn, "us-east-2"));
+    let indexed = Resource::from_index("sagemaker:endpoint", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        endpoint,
+        "a Resource Explorer row opens the same"
+    );
+    let config = "arn:aws:sagemaker:us-east-2:123456789012:endpoint-config/churn-config";
+    assert_eq!(
+        Resource::from_arn(config).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::SageMakerEndpoint));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");

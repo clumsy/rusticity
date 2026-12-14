@@ -1460,6 +1460,7 @@ mod kinesis;
 mod opensearch;
 mod pagination;
 mod redshift;
+mod sagemaker;
 mod secretsmanager;
 mod ses;
 mod sqs;

@@ -422,7 +422,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::Workgroup
         | ResourceKind::GlueJob
         | ResourceKind::RedshiftCluster
-        | ResourceKind::SesIdentity => {
+        | ResourceKind::SesIdentity
+        | ResourceKind::SageMakerEndpoint => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

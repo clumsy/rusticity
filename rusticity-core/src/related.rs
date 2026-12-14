@@ -144,6 +144,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::SesIdentity => {
                             ses_identity_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::SageMakerEndpoint => {
+                            sagemaker_endpoint_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -264,6 +267,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::GlueJob
             | ResourceKind::RedshiftCluster
             | ResourceKind::SesIdentity
+            | ResourceKind::SageMakerEndpoint
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1221,6 +1225,77 @@ async fn delivery_stream_inner(
     }
     push_arns(&tx, arns).await;
     Ok(false)
+}
+
+// ── SageMaker ──────────────────────────────────────────────────────────────────
+
+/// The ECR repository an image URI names, by ARN:
+/// `123456789012.dkr.ecr.us-east-2.amazonaws.com/repo@sha256:…` or `…:tag`.
+fn ecr_repository(config: &AwsConfig, image: &str) -> Option<String> {
+    let (host, path) = image.split_once('/')?;
+    let mut parts = host.split('.');
+    let account = parts.next()?;
+    if parts.next()? != "dkr" || parts.next()? != "ecr" {
+        return None;
+    }
+    let region = parts.next()?;
+    let repository = path.split(['@', ':']).next().filter(|r| !r.is_empty())?;
+    let partition = crate::arn::partition(config);
+    Some(format!(
+        "arn:{partition}:ecr:{region}:{account}:repository/{repository}"
+    ))
+}
+
+/// What an endpoint uses: its endpoint configuration and the models it
+/// serves, the role they run with, the KMS key, subnets and security
+/// groups, the ECR repositories of its images and the buckets it captures
+/// data and asynchronous results to. A configuration that cannot be read
+/// warns and leaves the rest. Never an invoke.
+async fn sagemaker_endpoint_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let detail = crate::sagemaker::SageMakerClient::new(config.clone())
+        .endpoint_details(&source.id)
+        .await?;
+    let mut partial = false;
+    let mut found: Vec<Resource> = Vec::new();
+    let mut arns: Vec<String> = Vec::new();
+    match &detail.config {
+        Ok(c) => {
+            if let Some(r) = kms_key(&config, &c.kms_key).await? {
+                found.push(r);
+            }
+            arns.push(c.arn.clone());
+            arns.push(c.execution_role.clone());
+            for id in &c.subnets {
+                found.extend(subnet_arn(&config, id));
+            }
+            for id in &c.security_groups {
+                found.extend(security_group_arn(&config, id));
+            }
+            arns.push(crate::arn::bucket(&config, &c.async_output));
+            arns.push(crate::arn::bucket(&config, &c.async_failure));
+        }
+        Err(warning) => {
+            partial = true;
+            let _ = tx.send(SearchUpdate::Warning(warning.clone())).await;
+        }
+    }
+    for variant in &detail.variants {
+        if !variant.model.is_empty() {
+            let resource = format!("model/{}", variant.model.to_ascii_lowercase());
+            arns.push(arn_str(&config, "sagemaker", &config.region, &resource));
+        }
+        arns.extend(ecr_repository(&config, &variant.image));
+    }
+    arns.push(crate::arn::bucket(&config, &detail.capture_destination));
+    for r in found {
+        push(&tx, r).await;
+    }
+    push_arns(&tx, arns).await;
+    Ok(partial)
 }
 
 // ── SES ────────────────────────────────────────────────────────────────────────

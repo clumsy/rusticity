@@ -496,6 +496,7 @@ fn resource_command(
             json!({"ClusterIdentifier":id}),
         ),
         SesIdentity => ("sesv2 get-email-identity", json!({"EmailIdentity":id})),
+        SageMakerEndpoint => ("sagemaker describe-endpoint", json!({"EndpointName":id})),
         WebAcl => (
             "wafv2 get-web-acl",
             json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),

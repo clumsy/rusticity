@@ -90,6 +90,8 @@ pub enum ResourceKind {
     RedshiftCluster,
     /// An Amazon SES identity, a domain or an email address, by name.
     SesIdentity,
+    /// A SageMaker AI endpoint, by name.
+    SageMakerEndpoint,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -124,7 +126,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 30] = [
+    pub const LINKED: [Self; 31] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -155,6 +157,7 @@ impl ResourceKind {
         Self::GlueJob,
         Self::RedshiftCluster,
         Self::SesIdentity,
+        Self::SageMakerEndpoint,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -210,6 +213,7 @@ impl ResourceKind {
             Self::GlueJob => "glue",
             Self::RedshiftCluster => "redshift",
             Self::SesIdentity => "ses",
+            Self::SageMakerEndpoint => "sagemaker",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -265,6 +269,7 @@ impl ResourceKind {
             Self::GlueJob => "Glue job",
             Self::RedshiftCluster => "Redshift cluster",
             Self::SesIdentity => "SES identity",
+            Self::SageMakerEndpoint => "SageMaker endpoint",
             Self::Reference => "Reference",
         }
     }
@@ -325,6 +330,7 @@ impl ResourceKind {
             Self::GlueJob => "glue:job",
             Self::RedshiftCluster => "redshift:cluster",
             Self::SesIdentity => "ses:identity",
+            Self::SageMakerEndpoint => "sagemaker:endpoint",
             Self::Reference => "",
         }
     }

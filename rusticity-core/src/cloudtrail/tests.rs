@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // SageMaker calls take the endpoint name.
+        (
+            resource(
+                SageMakerEndpoint,
+                "churn",
+                "churn",
+                "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
+                "us-east-2",
+            ),
+            vec![
+                "churn",
+                "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
+            ],
+        ),
         // SES calls take the identity.
         (
             resource(

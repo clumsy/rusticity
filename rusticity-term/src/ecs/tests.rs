@@ -56,7 +56,7 @@ fn press(app: &mut App, key: KeyCode) {
 }
 
 fn screen(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(200, 30)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(220, 30)).unwrap();
     terminal.draw(|f| crate::ui::render(f, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)

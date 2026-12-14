@@ -574,7 +574,7 @@ pub(crate) fn render<T: 'static>(
                 move |row: &T| {
                     let text = value(&cell(row));
                     let color = style(&text);
-                    (text, color)
+                    (ui::palette::dotted(text, color), color)
                 },
             )) as Box<dyn Column<T>>
         })

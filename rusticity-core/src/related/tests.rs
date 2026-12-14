@@ -1461,6 +1461,7 @@ mod opensearch;
 mod pagination;
 mod redshift;
 mod secretsmanager;
+mod ses;
 mod sqs;
 mod ssm;
 mod vpc;

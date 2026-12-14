@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::SesIdentities
         | Service::SageMakerEndpoints
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered identity, else the selected row.
+        Service::SesIdentities => vpc_row(
+            ResourceKind::SesIdentity,
+            page::selected::<crate::ses::Tables>(app),
+            |i| (&i.name, &i.name, &i.arn),
             region,
         ),
         // The entered cluster, else the selected row.

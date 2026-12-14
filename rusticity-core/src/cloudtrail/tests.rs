@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // SES calls take the identity.
+        (
+            resource(
+                SesIdentity,
+                "example.com",
+                "example.com",
+                "arn:aws:ses:us-east-2:123456789012:identity/example.com",
+                "us-east-2",
+            ),
+            vec![
+                "example.com",
+                "arn:aws:ses:us-east-2:123456789012:identity/example.com",
+            ],
+        ),
         // Redshift calls take the cluster identifier.
         (
             resource(

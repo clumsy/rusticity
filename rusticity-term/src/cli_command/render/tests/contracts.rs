@@ -408,6 +408,7 @@ fn view_targets() -> Vec<Target> {
             "glue get-job" | "glue get-job-runs" => json!({"JobName":"nightly-etl"}),
             "redshift describe-logging-status" => json!({"ClusterIdentifier":"warehouse"}),
             "sesv2 get-email-identity" => json!({"EmailIdentity":"example.com"}),
+            "sesv2 get-configuration-set-event-destinations" => json!({"ConfigurationSetName":"default"}),
             "sagemaker describe-endpoint" => json!({"EndpointName":"churn"}),
             "sagemaker describe-endpoint-config" => json!({"EndpointConfigName":"churn-config"}),
             "sagemaker list-tags" => json!({"ResourceArn":"arn:aws:sagemaker:us-east-1:123456789012:endpoint/churn"}),

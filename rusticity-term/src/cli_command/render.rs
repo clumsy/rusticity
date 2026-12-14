@@ -204,6 +204,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "sesv2 list-email-identities",
     "sesv2 get-email-identity",
     "sesv2 list-tags-for-resource",
+    "sesv2 get-configuration-set-event-destinations",
     "redshift describe-clusters",
     "redshift describe-logging-status",
     "glue get-jobs",
@@ -491,6 +492,7 @@ fn resource_command(
             "redshift describe-clusters",
             json!({"ClusterIdentifier":id}),
         ),
+        SesIdentity => ("sesv2 get-email-identity", json!({"EmailIdentity":id})),
         WebAcl => (
             "wafv2 get-web-acl",
             json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),

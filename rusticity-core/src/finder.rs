@@ -88,6 +88,8 @@ pub enum ResourceKind {
     GlueJob,
     /// An Amazon Redshift provisioned cluster, by identifier.
     RedshiftCluster,
+    /// An Amazon SES identity, a domain or an email address, by name.
+    SesIdentity,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -122,7 +124,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 29] = [
+    pub const LINKED: [Self; 30] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -152,6 +154,7 @@ impl ResourceKind {
         Self::Workgroup,
         Self::GlueJob,
         Self::RedshiftCluster,
+        Self::SesIdentity,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -206,6 +209,7 @@ impl ResourceKind {
             Self::Workgroup => "athena",
             Self::GlueJob => "glue",
             Self::RedshiftCluster => "redshift",
+            Self::SesIdentity => "ses",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -260,6 +264,7 @@ impl ResourceKind {
             Self::Workgroup => "Workgroup",
             Self::GlueJob => "Glue job",
             Self::RedshiftCluster => "Redshift cluster",
+            Self::SesIdentity => "SES identity",
             Self::Reference => "Reference",
         }
     }
@@ -319,6 +324,7 @@ impl ResourceKind {
             Self::Workgroup => "athena:workgroup",
             Self::GlueJob => "glue:job",
             Self::RedshiftCluster => "redshift:cluster",
+            Self::SesIdentity => "ses:identity",
             Self::Reference => "",
         }
     }

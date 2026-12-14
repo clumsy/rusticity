@@ -95,7 +95,7 @@ async fn a_pool_names_its_triggers_key_roles_and_identity_once_each() {
             (ResourceKind::Function, SIGN_UP),
             (ResourceKind::Function, TOKEN),
             (ResourceKind::Role, SMS_ROLE),
-            (ResourceKind::Reference, SES),
+            (ResourceKind::SesIdentity, SES),
             (ResourceKind::Role, ADMINS),
         ],
         "a trigger or role used twice shows once"

@@ -1,8 +1,10 @@
 //! Read-only Amazon SES identities, as the console Identities list and
 //! identity page show them: ListEmailIdentities, every page; then
-//! GetEmailIdentity for one, with its DKIM records and tags. No message is
-//! ever sent or read, and no sending authorization policy is shown.
-use crate::call::bounded;
+//! GetEmailIdentity for one, with its DKIM records and tags; related
+//! resources also read where its configuration set sends events
+//! (GetConfigurationSetEventDestinations). No message is ever sent or
+//! read, and no sending authorization policy is shown.
+use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -104,6 +106,37 @@ impl SesClient {
         .await?;
         identities.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(identities)
+    }
+
+    /// Where the configuration set `name` sends events, by ARN: SNS topics,
+    /// Firehose streams and the roles they write with, event buses and
+    /// Pinpoint projects. CloudWatch destinations name no resource.
+    pub async fn event_destinations(&self, name: &str) -> std::result::Result<Vec<String>, String> {
+        let call = self
+            .config
+            .sesv2_client()
+            .get_configuration_set_event_destinations()
+            .configuration_set_name(name)
+            .send();
+        let out = section("SES GetConfigurationSetEventDestinations", call).await?;
+        let mut arns = Vec::new();
+        for d in out.event_destinations() {
+            arns.extend(d.sns_destination().map(|s| s.topic_arn().to_string()));
+            if let Some(f) = d.kinesis_firehose_destination() {
+                arns.push(f.delivery_stream_arn().to_string());
+                arns.push(f.iam_role_arn().to_string());
+            }
+            arns.extend(
+                d.event_bridge_destination()
+                    .map(|e| e.event_bus_arn().to_string()),
+            );
+            arns.extend(
+                d.pinpoint_destination()
+                    .and_then(|p| p.application_arn())
+                    .map(str::to_string),
+            );
+        }
+        Ok(arns)
     }
 
     /// The page of the identity `name`: its verification, DKIM, MAIL FROM

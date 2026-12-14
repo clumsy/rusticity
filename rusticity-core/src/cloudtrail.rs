@@ -318,11 +318,11 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         // CodeBuild calls the project name, Firehose calls the stream name,
         // WAF calls the web ACL ID, OpenSearch calls the domain name, Athena
         // calls the workgroup name, Glue calls the job name, Redshift calls
-        // the cluster identifier.
+        // the cluster identifier, SES calls the identity.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
         | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache | UserPool
         | DataStream | Pipeline | BuildProject | DeliveryStream | WebAcl | OpenSearchDomain
-        | Workgroup | GlueJob | RedshiftCluster => {
+        | Workgroup | GlueJob | RedshiftCluster | SesIdentity => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

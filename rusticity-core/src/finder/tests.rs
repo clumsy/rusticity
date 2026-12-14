@@ -388,6 +388,33 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_ses_identity_arns_open_by_name() {
+    for name in ["example.com", "ops@example.org"] {
+        let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");
+        let identity = Resource::from_arn(&arn).unwrap();
+        assert_eq!(identity.kind, ResourceKind::SesIdentity, "{arn}");
+        let found = (
+            identity.id.as_str(),
+            identity.arn.as_str(),
+            identity.region.as_str(),
+        );
+        assert_eq!(found, (name, arn.as_str(), "us-east-2"));
+        let indexed = Resource::from_index("ses:identity", &arn, "us-east-2");
+        assert_eq!(
+            indexed.unwrap(),
+            identity,
+            "a Resource Explorer row opens the same"
+        );
+    }
+    let set = "arn:aws:ses:us-east-2:123456789012:configuration-set/default";
+    assert_eq!(
+        Resource::from_arn(set).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::SesIdentity));
+}
+
+#[test]
 fn finder_redshift_cluster_arns_open_by_identifier() {
     let arn = "arn:aws:redshift:us-east-2:123456789012:cluster:warehouse";
     let cluster = Resource::from_arn(arn).unwrap();

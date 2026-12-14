@@ -141,6 +141,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::RedshiftCluster => {
                             redshift_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::SesIdentity => {
+                            ses_identity_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -260,6 +263,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Workgroup
             | ResourceKind::GlueJob
             | ResourceKind::RedshiftCluster
+            | ResourceKind::SesIdentity
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1217,6 +1221,71 @@ async fn delivery_stream_inner(
     }
     push_arns(&tx, arns).await;
     Ok(false)
+}
+
+// ── SES ────────────────────────────────────────────────────────────────────────
+
+/// The public hosted zone that holds `domain`, or the nearest domain above
+/// it, where its DKIM and MAIL FROM records go.
+async fn hosted_zone_of(config: &AwsConfig, domain: &str) -> Result<Option<String>> {
+    let labels: Vec<&str> = domain.trim_end_matches('.').split('.').collect();
+    // Never a top-level domain alone.
+    for start in 0..labels.len().saturating_sub(1) {
+        let name = format!("{}.", labels[start..].join("."));
+        let call = config
+            .route53_client()
+            .list_hosted_zones_by_name()
+            .dns_name(&name)
+            .max_items(1)
+            .send();
+        let out = crate::call::bounded("Route 53 ListHostedZonesByName", call).await?;
+        let zone = out.hosted_zones().iter().find(|z| {
+            z.name().eq_ignore_ascii_case(&name) && !z.config().is_some_and(|c| c.private_zone())
+        });
+        if let Some(zone) = zone {
+            let id = zone.id().trim_start_matches("/hostedzone/");
+            let partition = crate::arn::partition(config);
+            return Ok(Some(format!("arn:{partition}:route53:::hostedzone/{id}")));
+        }
+    }
+    Ok(None)
+}
+
+/// What an identity uses: its configuration set and where that set sends
+/// events (SNS topics, Firehose streams and their roles, event buses), and
+/// the Route 53 hosted zone that holds its DNS records. A part that cannot
+/// be read warns and leaves the rest. Never a message or a policy.
+async fn ses_identity_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let client = crate::ses::SesClient::new(config.clone());
+    let detail = client.identity_details(&source.id).await?;
+    let mut partial = false;
+    let mut arns: Vec<String> = Vec::new();
+    let set = detail.configuration_set.clone();
+    if !set.is_empty() {
+        let resource = format!("configuration-set/{set}");
+        arns.push(arn_str(&config, "ses", &config.region, &resource));
+        match client.event_destinations(&set).await {
+            Ok(found) => arns.extend(found),
+            Err(warning) => {
+                partial = true;
+                let _ = tx.send(SearchUpdate::Warning(warning)).await;
+            }
+        }
+    }
+    let domain = source.id.rsplit('@').next().unwrap_or_default().to_string();
+    match hosted_zone_of(&config, &domain).await {
+        Ok(zone) => arns.extend(zone),
+        Err(error) => {
+            partial = true;
+            let _ = tx.send(SearchUpdate::Warning(format!("{error:#}"))).await;
+        }
+    }
+    push_arns(&tx, arns).await;
+    Ok(partial)
 }
 
 // ── Redshift ───────────────────────────────────────────────────────────────────

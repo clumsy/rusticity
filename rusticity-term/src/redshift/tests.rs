@@ -128,6 +128,17 @@ fn clusters_show_the_console_columns_by_identifier() {
             cluster.id
         );
     }
+    let mut app = app;
+    app.redshift_state.list.rows.items[1].storage_mb = Some(524_288);
+    app.redshift_state.list.sort = crate::sort::Choice {
+        column: Some("Total storage"),
+        direction: crate::common::SortDirection::Desc,
+    };
+    assert_eq!(
+        names(&app),
+        ["warehouse", "analytics"],
+        "4096 GiB before 512 GiB"
+    );
     assert_eq!(STATES.style("Available").fg, Some(Color::Green));
     assert_eq!(STATES.style("Resizing").fg, Some(Color::Yellow));
     assert_eq!(STATES.style("Hardware failure").fg, Some(Color::Red));

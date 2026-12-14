@@ -109,6 +109,7 @@ fn projects_show_the_console_columns_by_name() {
         "{text}"
     );
     assert_eq!(source("NO_SOURCE"), "No source");
+    let duration = |s| crate::ui::duration::seconds(Some(s));
     assert_eq!(duration(125), "2m 5s");
     assert_eq!(duration(45), "45s");
     assert_eq!(duration(120), "2m");

@@ -56,7 +56,7 @@ pub(crate) const RUN_COLUMNS: Spec<GlueJobRun> = &[
     ("Trigger", |r| r.trigger.clone()),
     ("End time", |r| r.completed.clone()),
     ("Execution time", |r| {
-        crate::common::format_duration_seconds(r.execution_time)
+        crate::ui::duration::seconds(Some(i64::from(r.execution_time)))
     }),
     ("Worker type", |r| r.worker_type.clone()),
     ("Workers", |r| number::count(r.workers)),
@@ -178,10 +178,14 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             // Latest first, as the console lists them.
-            runs: Table::new(RUN_COLUMNS).sorted_by(crate::sort::SortOrder::new(
-                "Start time",
-                crate::common::SortDirection::Desc,
-            )),
+            runs: Table::new(RUN_COLUMNS)
+                .sorting("Execution time", |r| {
+                    crate::ui::duration::sort_key(Some(i64::from(r.execution_time)))
+                })
+                .sorted_by(crate::sort::SortOrder::new(
+                    "Start time",
+                    crate::common::SortDirection::Desc,
+                )),
             tags: Table::new(TAG_COLUMNS),
         }
     }

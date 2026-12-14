@@ -243,6 +243,20 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     let view = app.glue_state.view.as_ref().unwrap();
     let order: Vec<_> = view.runs.filtered().iter().map(|r| r.id.clone()).collect();
     assert_eq!(order, ["jr_new", "jr_old"], "latest first");
+    let view = app.glue_state.view.as_mut().unwrap();
+    view.runs.rows.items[0].execution_time = 50;
+    view.runs.sort = crate::sort::Choice {
+        column: Some("Execution time"),
+        direction: crate::common::SortDirection::Asc,
+    };
+    let order: Vec<_> = view
+        .runs
+        .filtered()
+        .iter()
+        .map(|r| r.execution_time)
+        .collect();
+    assert_eq!(order, [50, 290], "50s before 4m 50s");
+    view.runs.sort = Default::default();
     assert!(
         text.contains("4m 50s") && text.contains("Running"),
         "{text}"

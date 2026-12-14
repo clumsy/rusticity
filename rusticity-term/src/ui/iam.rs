@@ -1,8 +1,7 @@
 use crate::app::{App, ViewMode};
 use crate::column_filter;
 use crate::common::{
-    filter_by_field, format_duration_seconds, render_pagination_text, CyclicEnum, InputFocus,
-    SortDirection,
+    filter_by_field, render_pagination_text, CyclicEnum, InputFocus, SortDirection,
 };
 use crate::iam::page::Part;
 use crate::iam::{
@@ -812,10 +811,8 @@ pub fn render_role_detail(frame: &mut Frame, app: &App, area: Rect) {
             .iter()
             .find(|r| r.role_name == *role_name)
         {
-            let formatted_duration = role
-                .max_session_duration
-                .map(format_duration_seconds)
-                .unwrap_or_default();
+            let formatted_duration =
+                crate::ui::duration::seconds(role.max_session_duration.map(i64::from));
 
             render_summary(
                 frame,

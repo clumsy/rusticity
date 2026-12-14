@@ -43,7 +43,7 @@ fn is_express(machine: &StateMachineMetadata) -> bool {
 /// omitted it) renders as "-" — never a fabricated "elapsed since now" value.
 fn format_duration(duration_millis: Option<u64>) -> String {
     match duration_millis {
-        Some(ms) => crate::common::format_duration_millis(ms.min(i64::MAX as u64) as i64),
+        Some(ms) => crate::ui::duration::millis(Some(ms.min(i64::MAX as u64) as i64)),
         None => "-".into(),
     }
 }

@@ -220,6 +220,7 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<RedshiftCluster> {
         list::table(COLUMNS, SHOWN, "Cluster")
+            .sorting("Total storage", |c| number::sort_key(c.storage_mb))
     }
 
     fn id(row: &RedshiftCluster) -> &str {

@@ -55,7 +55,7 @@ pub(crate) const BUILD_COLUMNS: Spec<ProjectBuild> = &[
     ("Source version", |b| b.source_version.clone()),
     ("Submitter", |b| b.initiator.clone()),
     ("Started", |b| b.started.clone()),
-    ("Duration", |b| b.duration.map(duration).unwrap_or_default()),
+    ("Duration", |b| crate::ui::duration::seconds(b.duration)),
     ("Build ID", |b| b.id.clone()),
 ];
 
@@ -73,11 +73,6 @@ fn source(raw: &str) -> String {
         "NO_SOURCE" => "No source".into(),
         other => words::sentence(other),
     }
-}
-
-/// `125` as `2m 5s`, as every duration column writes it.
-fn duration(seconds: i64) -> String {
-    crate::common::format_duration_seconds(seconds.clamp(0, i64::from(i32::MAX)) as i32)
 }
 
 /// Succeeded green; running yellow; failed red.
@@ -189,6 +184,7 @@ impl page::Page for Tables {
             // Newest first.
             builds: Table::new(BUILD_COLUMNS)
                 .sorting("Build number", |b| number::sort_key(b.number))
+                .sorting("Duration", |b| crate::ui::duration::sort_key(b.duration))
                 .sorted_by(crate::sort::SortOrder::new(
                     "Build number",
                     crate::common::SortDirection::Desc,

@@ -249,6 +249,24 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         .map(|q| q.id.clone())
         .collect();
     assert_eq!(order, ["q-new", "q-old"], "latest first");
+    let view = app.athena_state.view.as_mut().unwrap();
+    view.queries.rows.items[0].run_time_ms = Some(50_000);
+    view.queries.rows.items[1].run_time_ms = Some(290_000);
+    view.queries.sort = crate::sort::Choice {
+        column: Some("Run time"),
+        direction: crate::common::SortDirection::Asc,
+    };
+    let order: Vec<_> = view
+        .queries
+        .filtered()
+        .iter()
+        .map(|q| q.run_time_ms)
+        .collect();
+    assert_eq!(order, [Some(50_000), Some(290_000)], "50s before 4m 50s");
+    view.queries.rows.items[0].run_time_ms = Some(1250);
+    view.queries.rows.items[1].run_time_ms = Some(1250);
+    view.queries.sort = Default::default();
+    let view = app.athena_state.view.as_ref().unwrap();
     let (_, run_time) = QUERY_COLUMNS
         .iter()
         .find(|(id, _)| *id == "Run time")

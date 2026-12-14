@@ -52,7 +52,7 @@ pub(crate) const QUERY_COLUMNS: Spec<QueryRun> = &[
     ("Status", |q| words::sentence(&q.state)),
     ("Statement type", |q| q.statement_type.clone()),
     ("Database", |q| q.database.clone()),
-    ("Run time", |q| run_time(q.run_time_ms)),
+    ("Run time", |q| crate::ui::duration::millis(q.run_time_ms)),
     ("Data scanned", |q| {
         q.data_scanned.map(format_bytes).unwrap_or_default()
     }),
@@ -64,12 +64,6 @@ pub(crate) const STATES: Palette = Palette {
     busy: &["Queued", "Running"],
     bad: &["Disabled", "Failed", "Cancelled"],
 };
-
-/// `1s` of 1250 ms, as every duration column writes it.
-fn run_time(ms: Option<i64>) -> String {
-    ms.map(crate::common::format_duration_millis)
-        .unwrap_or_default()
-}
 
 /// The console words of an encryption option, `Disabled` when off.
 fn encryption(option: &str) -> String {
@@ -180,10 +174,13 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             // Latest first, as the console lists them.
-            queries: Table::new(QUERY_COLUMNS).sorted_by(crate::sort::SortOrder::new(
-                "Submitted",
-                crate::common::SortDirection::Desc,
-            )),
+            queries: Table::new(QUERY_COLUMNS)
+                .sorting("Run time", |q| crate::ui::duration::sort_key(q.run_time_ms))
+                .sorting("Data scanned", |q| number::sort_key(q.data_scanned))
+                .sorted_by(crate::sort::SortOrder::new(
+                    "Submitted",
+                    crate::common::SortDirection::Desc,
+                )),
             tags: Table::new(TAG_COLUMNS),
         }
     }

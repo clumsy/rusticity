@@ -432,6 +432,18 @@ const RIGHT_MARK: &str = " »";
 
 /// A header cell: its separator, column scroll marks and sort arrow dim,
 /// as the column separators; its name as it is.
+/// What every time in a cell ends with.
+const UTC: &str = " (UTC)";
+
+/// A cell's text and the ` (UTC)` it ends with, which shows dim as the
+/// column separators; the text alone when it is no time.
+fn time_zone(text: &str) -> (&str, &str) {
+    match text.strip_suffix(UTC) {
+        Some(body) if !body.is_empty() => (body, UTC),
+        _ => (text, ""),
+    }
+}
+
 /// A table title as its border shows it: framed, in `style`, with its
 /// count, such as `(14)`, `(50+)` or `(_)`, dim as the column separators.
 pub fn title_line(title: &str, style: Style) -> Line<'static> {
@@ -1004,7 +1016,11 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                 let marked = |prefix: Span<'static>, text: &str| {
                     let mut spans = vec![prefix];
                     let style = super::field::value_style(text, style);
-                    spans.extend(column_marks.spans(text, style));
+                    let (body, zone) = time_zone(text);
+                    spans.extend(column_marks.spans(body, style));
+                    if !zone.is_empty() {
+                        spans.push(Span::styled(zone.to_string(), styles::separator()));
+                    }
                     Cell::from(Line::from(spans))
                 };
                 if i > 0 {
@@ -1682,6 +1698,69 @@ mod separator_tests {
             buffer[(3, 1)].modifier.contains(Modifier::BOLD),
             "headers stay bold"
         );
+    }
+
+    struct Created;
+    impl Column<String> for Created {
+        fn name(&self) -> std::borrow::Cow<'_, str> {
+            "Created".into()
+        }
+        fn width(&self) -> u16 {
+            28
+        }
+        fn render(&self, item: &String) -> (String, Style) {
+            (item.clone(), Style::default())
+        }
+    }
+
+    #[test]
+    fn the_zone_after_a_time_is_dim_and_the_time_is_not() {
+        let columns: Vec<Box<dyn Column<String>>> = vec![Box::new(Named("a")), Box::new(Created)];
+        let items = ["2026-12-01 10:00:00 (UTC)".to_string(), "(UTC)".to_string()];
+        let mut terminal = Terminal::new(TestBackend::new(60, 6)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 0,
+                    expanded_index: None,
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Test".to_string(),
+                    area: f.area(),
+                    get_expanded_content: None,
+                    column_scroll: None,
+                    matches: Matches::none(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..60).map(|x| buffer[(x, y)].symbol()).collect() };
+        let text = row(2);
+        let date = text.find("2026").expect(&text);
+        let at = |needle: &str| text[..text.find(needle).unwrap()].chars().count() as u16;
+        assert!(date > 0);
+        assert!(
+            !buffer[(at("2026"), 2)].modifier.contains(Modifier::DIM),
+            "{text}"
+        );
+        assert!(!buffer[(at("10:00"), 2)].modifier.contains(Modifier::DIM));
+        assert!(
+            buffer[(at("UTC"), 2)].modifier.contains(Modifier::DIM),
+            "{text}"
+        );
+        let alone = row(3);
+        let utc = alone[..alone.find("UTC").expect(&alone)].chars().count() as u16;
+        assert!(
+            !buffer[(utc, 3)].modifier.contains(Modifier::DIM),
+            "a text that is only the zone is no time: {alone}"
+        );
+        assert_eq!(time_zone("1 (UTC)"), ("1", " (UTC)"));
+        assert_eq!(time_zone("Created"), ("Created", ""));
     }
 
     #[test]

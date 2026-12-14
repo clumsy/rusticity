@@ -1,0 +1,205 @@
+use super::{ClusterNode, InstanceGroup};
+use crate::config::AwsConfig;
+use crate::SageMakerClient;
+use aws_smithy_http_client::test_util::infallible_client_fn;
+use std::sync::{Arc, Mutex};
+
+const TRAIN: &str = "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123";
+const EKS: &str = "arn:aws:eks:us-east-2:123456789012:cluster/ml";
+const ROLE: &str = "arn:aws:iam::123456789012:role/hyperpod-exec";
+
+fn clusters(body: &str) -> String {
+    if body.contains(r#""NextToken":"t2""#) {
+        format!(
+            r#"{{"ClusterSummaries":[{{"ClusterArn":"{TRAIN}","ClusterName":"train","CreationTime":1700000000,"ClusterStatus":"InService"}}]}}"#
+        )
+    } else {
+        r#"{"ClusterSummaries":[{"ClusterArn":"arn:aws:sagemaker:us-east-2:123456789012:cluster/def456","ClusterName":"eval",
+"CreationTime":1700000000,"ClusterStatus":"Failed"}],"NextToken":"t2"}"#
+            .into()
+    }
+}
+
+fn cluster() -> String {
+    format!(
+        r#"{{"ClusterArn":"{TRAIN}","ClusterName":"train","ClusterStatus":"InService","CreationTime":1700000000,
+"InstanceGroups":[
+ {{"CurrentCount":2,"TargetCount":4,"InstanceGroupName":"workers","InstanceType":"ml.p5.48xlarge",
+  "LifeCycleConfig":{{"SourceS3Uri":"s3://hp-scripts/lifecycle","OnCreate":"on_create.sh"}},
+  "ExecutionRole":"{ROLE}","ThreadsPerCore":1,"Status":"Updating"}}
+],
+"VpcConfig":{{"SecurityGroupIds":["sg-0hp"],"Subnets":["subnet-0a"]}},
+"Orchestrator":{{"Eks":{{"ClusterArn":"{EKS}"}}}},"NodeRecovery":"Automatic"}}"#
+    )
+}
+
+fn nodes(body: &str) -> String {
+    if body.contains(r#""NextToken":"n2""#) {
+        r#"{"ClusterNodeSummaries":[{"InstanceGroupName":"workers","InstanceId":"i-0b","InstanceType":"ml.p5.48xlarge",
+"LaunchTime":1700000600,"InstanceStatus":{"Status":"Pending","Message":"booting"}}]}"#
+            .into()
+    } else {
+        r#"{"ClusterNodeSummaries":[{"InstanceGroupName":"workers","InstanceId":"i-0a","InstanceType":"ml.p5.48xlarge",
+"LaunchTime":1700000000,"InstanceStatus":{"Status":"Running"},"PrivateDnsHostname":"ip-10-0-0-1.ec2.internal"}],"NextToken":"n2"}"#
+            .into()
+    }
+}
+
+fn denied(operation: &str) -> (u16, String) {
+    (
+        400,
+        format!(
+            r#"{{"__type":"AccessDeniedException","Message":"User is not authorized to perform: sagemaker:{operation}"}}"#
+        ),
+    )
+}
+
+fn answer(operation: &str, body: &str) -> (u16, String) {
+    match operation {
+        "ListClusters" => (200, clusters(body)),
+        "DescribeCluster" => (200, cluster()),
+        "ListClusterNodes" => (200, nodes(body)),
+        "ListTags" => (200, r#"{"Tags":[{"Key":"team","Value":"ml"}]}"#.into()),
+        other => denied(other),
+    }
+}
+
+type Respond = fn(&str, &str) -> (u16, String);
+
+/// A client in us-east-2 that answers each operation and body with
+/// `respond`; it records each call as `operation body`.
+fn client(respond: Respond) -> (SageMakerClient, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let http = infallible_client_fn(move |request| {
+        let operation = request
+            .headers()
+            .get("x-amz-target")
+            .and_then(|t| t.to_str().ok())
+            .and_then(|t| t.strip_prefix("SageMaker."))
+            .unwrap_or_default()
+            .to_string();
+        let body = std::str::from_utf8(request.body().bytes().unwrap_or_default())
+            .unwrap_or_default()
+            .to_string();
+        log.lock().unwrap().push(format!("{operation} {body}"));
+        let (status, answer) = respond(&operation, &body);
+        http::Response::builder()
+            .status(status)
+            .header("content-type", "application/x-amz-json-1.1")
+            .body(answer)
+            .unwrap()
+    });
+    let sdk_config = aws_config::SdkConfig::builder()
+        .behavior_version(aws_config::BehaviorVersion::latest())
+        .region(aws_config::Region::new("us-east-2"))
+        .credentials_provider(aws_sdk_iam::config::SharedCredentialsProvider::new(
+            aws_sdk_iam::config::Credentials::new("test-key", "test-secret", None, None, "test"),
+        ))
+        .retry_config(aws_config::retry::RetryConfig::disabled())
+        .http_client(http)
+        .build();
+    let config = AwsConfig::from_sdk_config(sdk_config, "us-east-2", "123456789012");
+    (SageMakerClient::new(config), seen)
+}
+
+#[tokio::test]
+async fn clusters_are_every_page_by_name() {
+    let (sagemaker, seen) = client(answer);
+    let clusters = sagemaker.list_clusters().await.unwrap();
+    let names: Vec<&str> = clusters.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["eval", "train"]);
+    assert_eq!(clusters[1].arn, TRAIN);
+    assert_eq!(clusters[1].status, "InService");
+    assert_eq!(clusters[1].created, "2023-11-14 22:13:20 (UTC)");
+    assert_eq!(clusters[0].status, "Failed");
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
+    let (sagemaker, seen) = client(answer);
+    let detail = sagemaker.cluster_details("train").await.unwrap();
+    assert_eq!(detail.cluster.arn, TRAIN);
+    assert_eq!(detail.orchestrator, "EKS");
+    assert_eq!(detail.eks_cluster, EKS);
+    assert_eq!(detail.node_recovery, "Automatic");
+    assert_eq!(detail.subnets, ["subnet-0a"]);
+    assert_eq!(detail.security_groups, ["sg-0hp"]);
+    assert_eq!(
+        detail.groups,
+        [InstanceGroup {
+            name: "workers".into(),
+            instance_type: "ml.p5.48xlarge".into(),
+            current: Some(2),
+            target: Some(4),
+            status: "Updating".into(),
+            execution_role: ROLE.into(),
+            lifecycle_scripts: "s3://hp-scripts/lifecycle".into(),
+        }]
+    );
+    let nodes = detail.nodes.clone().unwrap();
+    assert_eq!(nodes.len(), 2, "every page");
+    assert_eq!(
+        nodes[0],
+        ClusterNode {
+            instance_id: "i-0a".into(),
+            group: "workers".into(),
+            instance_type: "ml.p5.48xlarge".into(),
+            status: "Running".into(),
+            launched: "2023-11-14 22:13:20 (UTC)".into(),
+            private_dns: "ip-10-0-0-1.ec2.internal".into(),
+        }
+    );
+    assert_eq!(nodes[1].status, "Pending");
+    assert_eq!(detail.tags, Ok(vec![("team".into(), "ml".into())]));
+    let seen = seen.lock().unwrap().clone();
+    let tags = seen.iter().find(|c| c.starts_with("ListTags")).unwrap();
+    assert!(tags.contains(TRAIN), "{tags}");
+    assert!(
+        seen.iter()
+            .all(|c| c.starts_with("Describe") || c.starts_with("List")),
+        "read-only: {seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
+    let (sagemaker, _) = client(|operation, body| match operation {
+        "ListClusterNodes" | "ListTags" => denied(operation),
+        _ => answer(operation, body),
+    });
+    let detail = sagemaker.cluster_details("train").await.unwrap();
+    assert_eq!(detail.groups.len(), 1, "the rest stays");
+    let error = detail.nodes.unwrap_err();
+    assert!(error.starts_with("SageMaker ListClusterNodes"), "{error}");
+    let error = detail.tags.unwrap_err();
+    assert!(error.starts_with("SageMaker ListTags"), "{error}");
+
+    let (sagemaker, _) = client(|operation, _| denied(operation));
+    let error = sagemaker.list_clusters().await.unwrap_err().to_string();
+    assert!(
+        error.starts_with("SageMaker ListClusters") && error.contains("not authorized"),
+        "{error}"
+    );
+    let error = sagemaker
+        .cluster_details("train")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.starts_with("SageMaker DescribeCluster"), "{error}");
+
+    let (sagemaker, _) = client(|operation, body| match operation {
+        "DescribeCluster" => (200, "{}".into()),
+        _ => answer(operation, body),
+    });
+    let error = sagemaker
+        .cluster_details("gone")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not found or not accessible: gone"),
+        "{error}"
+    );
+}

@@ -176,6 +176,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::HyperPodClusters if app.hyperpod_state.view.is_some() => "cluster details",
+        Service::HyperPodClusters => "clusters",
         Service::SageMakerEndpoints if app.sagemaker_state.view.is_some() => "endpoint details",
         Service::SageMakerEndpoints => "endpoints",
         Service::SesIdentities if app.ses_state.view.is_some() => "identity details",
@@ -504,6 +506,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::hyperpod::detail_active(app)
             || crate::sagemaker::detail_active(app)
             || crate::ses::detail_active(app)
             || crate::redshift::detail_active(app)
@@ -622,6 +625,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::HyperPodClusters
                 | Service::SageMakerEndpoints
                 | Service::SesIdentities
                 | Service::RedshiftClusters

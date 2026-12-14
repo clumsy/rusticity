@@ -428,6 +428,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcEndpoints => spec_dyn(&app.vpc_endpoints_state.list),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
+        Service::HyperPodClusters => spec_dyn(crate::hyperpod::table(app)),
         Service::SageMakerEndpoints => spec_dyn(crate::sagemaker::table(app)),
         Service::SesIdentities => spec_dyn(crate::ses::table(app)),
         Service::RedshiftClusters => spec_dyn(crate::redshift::table(app)),
@@ -653,6 +654,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcEndpoints
         | Service::SsmParameters
         | Service::CloudFrontDistributions
+        | Service::HyperPodClusters
         | Service::SageMakerEndpoints
         | Service::SesIdentities
         | Service::RedshiftClusters
@@ -687,6 +689,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+                Service::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),
                 Service::SageMakerEndpoints => Some(crate::sagemaker::table_mut(app)),
                 Service::SesIdentities => Some(crate::ses::table_mut(app)),
                 Service::RedshiftClusters => Some(crate::redshift::table_mut(app)),

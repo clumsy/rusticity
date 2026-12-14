@@ -289,6 +289,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::VpcEndpoints,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
+        Service::HyperPodClusters,
         Service::SageMakerEndpoints,
         Service::SesIdentities,
         Service::RedshiftClusters,

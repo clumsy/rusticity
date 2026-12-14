@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::HyperPodClusters,
+            |a| fill(&mut a.hyperpod_state.list.rows),
+            |a| a.hyperpod_state.list.rows.selected,
+        ),
+        (
             Service::SageMakerEndpoints,
             |a| fill(&mut a.sagemaker_state.list.rows),
             |a| a.sagemaker_state.list.rows.selected,

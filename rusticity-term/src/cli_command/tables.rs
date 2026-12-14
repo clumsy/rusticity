@@ -104,6 +104,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::RedshiftClusters => Ok(Some(redshift_clusters(app))),
         Service::SesIdentities => Ok(Some(ses_identities(app))),
         Service::SageMakerEndpoints => Ok(Some(sagemaker_endpoints(app))),
+        Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -680,6 +681,28 @@ fn waf_web_acls(app: &App) -> Target {
         ),
     };
     view(operation, input, region, None)
+}
+
+// HyperPod clusters table → list-clusters. Entered cluster: Nodes → its
+// nodes; Tags → its tags; else the cluster itself. Never a node action.
+fn hyperpod_clusters(app: &App) -> Target {
+    use crate::hyperpod::Tab;
+    let Some(cluster) = app.hyperpod_state.view.as_ref() else {
+        return view("sagemaker list-clusters", json!({}), None, None);
+    };
+    let source = &cluster.source;
+    let (operation, input) = match cluster.tab {
+        Tab::Groups => (
+            "sagemaker describe-cluster",
+            json!({ "ClusterName": source.name }),
+        ),
+        Tab::Nodes => (
+            "sagemaker list-cluster-nodes",
+            json!({ "ClusterName": source.name }),
+        ),
+        Tab::Tags => ("sagemaker list-tags", json!({ "ResourceArn": source.arn })),
+    };
+    view(operation, input, None, None)
 }
 
 // Endpoints table → list-endpoints. Entered endpoint: Variants → the

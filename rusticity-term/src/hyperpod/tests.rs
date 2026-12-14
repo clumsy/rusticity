@@ -1,0 +1,297 @@
+//! App-level tests for SageMaker › HyperPod clusters: registration, the
+//! console columns, filter, fresh-only refresh and failure, console and
+//! CLI; then the cluster page: Details from the fresh read only, the
+//! Instance groups, Nodes and Tags tabs, and a failed section or page read.
+//! No test makes an AWS request.
+use super::*;
+use crate::app::{App, Service};
+use crate::async_read::ReadStatus;
+use crate::keymap::{handle_key, Action, Mode};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{backend::TestBackend, Terminal};
+
+const TRAIN: &str = "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123";
+
+fn train() -> HyperPodCluster {
+    HyperPodCluster {
+        name: "train".into(),
+        arn: TRAIN.into(),
+        status: "InService".into(),
+        created: "2026-12-01 10:00:00 (UTC)".into(),
+    }
+}
+
+fn eval() -> HyperPodCluster {
+    HyperPodCluster {
+        name: "eval".into(),
+        arn: "arn:aws:sagemaker:us-east-2:123456789012:cluster/def456".into(),
+        status: "RollingBack".into(),
+        created: "2026-12-02 10:00:00 (UTC)".into(),
+    }
+}
+
+fn app() -> App {
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
+    app.current_service = Service::HyperPodClusters;
+    app.service_selected = true;
+    app.mode = Mode::Normal;
+    app.hyperpod_state.list.rows.items = vec![train(), eval()].into();
+    mark_loaded(&mut app);
+    app
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    let action = handle_key(KeyEvent::new(key, KeyModifiers::NONE), app.mode).unwrap();
+    app.handle_action(action);
+}
+
+fn screen(app: &App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(200, 50)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn names(app: &App) -> Vec<String> {
+    let list = &app.hyperpod_state.list;
+    list.filtered().iter().map(|c| c.name.clone()).collect()
+}
+
+#[test]
+fn the_list_follows_sagemaker_endpoints_in_the_picker_and_opens_a_reading_tab() {
+    let app = App::new_without_client("beta".into(), None);
+    let services = &app.service_picker.services;
+    let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
+    assert_eq!(
+        at("SageMaker › HyperPod clusters"),
+        at("SageMaker › Endpoints") + 1
+    );
+    assert_eq!(
+        Service::HyperPodClusters.name(),
+        "SageMaker › HyperPod clusters"
+    );
+
+    let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.mode = Mode::ServicePicker;
+    app.service_picker.filter = "hyperpod".into();
+    app.handle_action(Action::Select);
+    assert_eq!(app.current_service, Service::HyperPodClusters);
+    crate::tab_runtime::sync_active(&mut app);
+    let id = app.tabs[app.current_tab].id;
+    let status = crate::tab_runtime::status_for(&app, id);
+    assert!(matches!(status, ReadStatus::Loading { .. }), "{status:?}");
+    assert_eq!(app.breadcrumbs(), "SageMaker > HyperPod clusters");
+}
+
+#[test]
+fn clusters_show_the_console_columns_by_name() {
+    let app = app();
+    let model = crate::preferences::bindings::model_for(&app, Service::HyperPodClusters);
+    let columns: Vec<_> = model.columns().map(|c| c.id.to_string()).collect();
+    assert_eq!(columns.len(), COLUMNS.len(), "every column");
+    assert_eq!(app.hyperpod_state.list.visible, SHOWN);
+    assert_eq!(names(&app), ["eval", "train"], "by name");
+    let text = screen(&app);
+    assert!(
+        text.contains("HyperPod clusters (2)") && text.contains("Name ↑"),
+        "{text}"
+    );
+    assert!(
+        text.contains("In service") && text.contains("Rolling back"),
+        "{text}"
+    );
+    assert_eq!(STATES.style("In service").fg, Some(Color::Green));
+    assert_eq!(STATES.style("Rolling back").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("Failed").fg, Some(Color::Red));
+}
+
+#[test]
+fn the_filter_matches_every_column_and_column_terms() {
+    let mut app = app();
+    app.hyperpod_state.list.rows.filter = "rolling".into();
+    assert_eq!(names(&app), ["eval"]);
+    app.hyperpod_state.list.rows.filter = "cluster/abc123".into();
+    assert_eq!(names(&app), ["train"], "hidden columns match too");
+    app.hyperpod_state.list.rows.filter = "status:in service".into();
+    assert_eq!(names(&app), ["train"]);
+}
+
+#[tokio::test]
+async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
+    let mut app = app();
+    app.handle_action(Action::Refresh);
+    assert!(app.hyperpod_state.list.rows.items.is_empty());
+    let scope = scope(&app);
+    let state = &mut app.hyperpod_state;
+    let what = "HyperPod clusters read";
+    let denied = async { Err(anyhow::anyhow!("AccessDenied: sagemaker:ListClusters")) };
+    state.drive(&scope, what, denied).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    assert_eq!(state.load_status(), ReadStatus::Failed);
+    let text = screen(&app);
+    assert!(
+        text.contains("sagemaker:ListClusters") && !text.contains("Rolling back"),
+        "{text}"
+    );
+}
+
+#[test]
+fn ctrl_o_y_and_ctrl_y_follow_the_list() {
+    let app = app();
+    let url = "https://us-east-2.console.aws.amazon.com/sagemaker/home?region=us-east-2#/cluster-management";
+    assert_eq!(app.get_console_url(), url);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(line.starts_with("aws sagemaker list-clusters "), "{line}");
+}
+
+/// The page read of `train`: fresh values the row does not have.
+fn detail() -> HyperPodClusterDetail {
+    HyperPodClusterDetail {
+        cluster: train(),
+        failure: String::new(),
+        orchestrator: "EKS".into(),
+        eks_cluster: "arn:aws:eks:us-east-2:123456789012:cluster/ml".into(),
+        node_recovery: "Automatic".into(),
+        cluster_role: String::new(),
+        subnets: vec!["subnet-0a".into()],
+        security_groups: vec!["sg-0hp".into()],
+        groups: vec![
+            InstanceGroup {
+                name: "workers".into(),
+                instance_type: "ml.p5.48xlarge".into(),
+                current: Some(2),
+                target: Some(4),
+                status: "Updating".into(),
+                execution_role: "arn:aws:iam::123456789012:role/hyperpod-exec".into(),
+                lifecycle_scripts: "s3://hp-scripts/lifecycle".into(),
+            },
+            InstanceGroup {
+                name: "controller".into(),
+                instance_type: "ml.m5.xlarge".into(),
+                current: Some(1),
+                target: Some(1),
+                status: "InService".into(),
+                ..Default::default()
+            },
+        ],
+        nodes: Ok(vec![ClusterNode {
+            instance_id: "i-0a".into(),
+            group: "workers".into(),
+            instance_type: "ml.p5.48xlarge".into(),
+            status: "Running".into(),
+            launched: "2026-12-01 10:05:00 (UTC)".into(),
+            private_dns: "ip-10-0-0-1.ec2.internal".into(),
+        }]),
+        tags: Ok(vec![("team".into(), "ml".into())]),
+    }
+}
+
+/// The page of `train`, its read finished with `result`. Boxed: the app is
+/// large, and a test future holding several overflows the stack.
+async fn entered(result: Result<HyperPodClusterDetail, String>) -> Box<App> {
+    let mut app = Box::new(app());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "hyperpod:cluster:train");
+    let view = app.hyperpod_state.view.as_mut().expect("Enter opens it");
+    let what = "HyperPod cluster read failed";
+    let read = || async move { result.map(Box::new) };
+    let (started, _) = view.read.drive(&scope, what, read).await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(Box::pin(poll(&mut app)).await);
+    app
+}
+
+#[tokio::test]
+async fn the_details_and_tabs_show_the_fresh_read() {
+    let mut app = entered(Ok(detail())).await;
+    assert_eq!(app.breadcrumbs(), "SageMaker > HyperPod clusters > train");
+    let text = screen(&app);
+    for field in [
+        "Name: train",
+        "Status: In service",
+        "Orchestrator: EKS",
+        "EKS cluster: arn:aws:eks:us-east-2:123456789012:cluster/ml",
+        "Node recovery: Automatic",
+        "Subnets: subnet-0a",
+        "Instances: 3",
+        "Cluster role: -",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    assert!(
+        text.contains("Instance groups ⋮ Nodes ⋮ Tags") && text.contains("Instance groups (2)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("ml.p5.48xlarge") && text.contains("Updating"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Nodes (1)") && text.contains("ip-10-0-0-1.ec2.internal"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
+}
+
+#[tokio::test]
+async fn a_page_shows_only_the_name_until_its_read_is_in() {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let text = screen(&app);
+    assert!(text.contains("Name: train"), "{text}");
+    assert!(text.contains("Status: …"), "nothing from the row: {text}");
+}
+
+#[tokio::test]
+async fn failed_nodes_leave_the_page_and_a_failed_read_fails_it() {
+    let mut app = entered(Ok(HyperPodClusterDetail {
+        nodes: Err("SageMaker ListClusterNodes: AccessDenied".into()),
+        ..detail()
+    }))
+    .await;
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("ListClusterNodes"), "{text}");
+    assert!(text.contains("Orchestrator: EKS"), "the details stay");
+
+    let denied = "AccessDenied: sagemaker:DescribeCluster";
+    let app = entered(Err(denied.into())).await;
+    let text = screen(&app);
+    assert!(text.contains("Orchestrator: unavailable"), "{text}");
+    assert!(!text.contains("ml.p5.48xlarge"));
+}
+
+#[tokio::test]
+async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_cluster() {
+    let mut app = entered(Ok(detail())).await;
+    let url = "https://us-east-2.console.aws.amazon.com/sagemaker/home?region=us-east-2#/cluster-management/train";
+    assert_eq!(app.get_console_url(), url);
+    assert_eq!(selected_arn(&app).as_deref(), Some(TRAIN));
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    for (operation, input) in [
+        ("describe-cluster", r#""ClusterName":"train""#.to_string()),
+        ("list-cluster-nodes", r#""ClusterName":"train""#.to_string()),
+        ("list-tags", format!(r#""ResourceArn":"{TRAIN}""#)),
+    ] {
+        let text = line(&app);
+        let start = format!("aws sagemaker {operation} ");
+        assert!(text.starts_with(&start) && text.contains(&input), "{text}");
+        press(&mut app, KeyCode::Tab);
+    }
+}

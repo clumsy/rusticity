@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub hyperpod_state: crate::hyperpod::State,
     pub sagemaker_state: crate::sagemaker::State,
     pub ses_state: crate::ses::State,
     pub redshift_state: crate::redshift::State,
@@ -433,6 +434,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    HyperPodClusters,
     SageMakerEndpoints,
     SesIdentities,
     RedshiftClusters,
@@ -498,6 +500,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::HyperPodClusters => "SageMaker › HyperPod clusters",
             Service::SageMakerEndpoints => "SageMaker › Endpoints",
             Service::SesIdentities => "SES › Identities",
             Service::RedshiftClusters => "Redshift › Clusters",
@@ -764,6 +767,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            hyperpod_state: Default::default(),
             sagemaker_state: Default::default(),
             ses_state: Default::default(),
             redshift_state: Default::default(),
@@ -1114,6 +1118,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::hyperpod::handle_action(self, &action)
             || crate::sagemaker::handle_action(self, &action)
             || crate::ses::handle_action(self, &action)
             || crate::redshift::handle_action(self, &action)
@@ -3065,6 +3070,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::HyperPodClusters => parts.extend(crate::hyperpod::breadcrumb(self)),
             Service::SageMakerEndpoints => parts.extend(crate::sagemaker::breadcrumb(self)),
             Service::SesIdentities => parts.extend(crate::ses::breadcrumb(self)),
             Service::RedshiftClusters => parts.extend(crate::redshift::breadcrumb(self)),
@@ -3198,6 +3204,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::HyperPodClusters => crate::hyperpod::console_url(self),
             Service::SageMakerEndpoints => crate::sagemaker::console_url(self),
             Service::SesIdentities => crate::ses::console_url(self),
             Service::RedshiftClusters => crate::redshift::console_url(self),
@@ -4318,6 +4325,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "SageMaker › HyperPod clusters" => Service::HyperPodClusters,
                     "SageMaker › Endpoints" => Service::SageMakerEndpoints,
                     "SES › Identities" => Service::SesIdentities,
                     "Redshift › Clusters" => Service::RedshiftClusters,
@@ -5317,6 +5325,7 @@ impl ServicePickerState {
                 "Route 53 › Hosted zones",
                 "S3 › Buckets",
                 "SageMaker › Endpoints",
+                "SageMaker › HyperPod clusters",
                 "Secrets Manager › Secrets",
                 "SES › Identities",
                 "Step Functions › State machines",
@@ -5369,6 +5378,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "HyperPodClusters" => Some(Service::HyperPodClusters),
         "SageMakerEndpoints" => Some(Service::SageMakerEndpoints),
         "SesIdentities" => Some(Service::SesIdentities),
         "RedshiftClusters" => Some(Service::RedshiftClusters),

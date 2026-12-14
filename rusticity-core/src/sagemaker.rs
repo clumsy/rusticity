@@ -2,13 +2,16 @@
 //! and endpoint page show them: ListEndpoints, every page; then
 //! DescribeEndpoint for one, with its endpoint configuration
 //! (DescribeEndpointConfig) and its tags (ListTags), each failing on its
-//! own. No model is ever invoked, and nothing changes.
+//! own. No model is ever invoked, and nothing changes. HyperPod clusters
+//! are read by the same client, see [`hyperpod`].
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
+
+pub mod hyperpod;
 
 /// The most endpoints one ListEndpoints call returns.
 const PAGE_SIZE: i32 = 100;
@@ -159,7 +162,11 @@ impl SageMakerClient {
         Ok((config, variants))
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    /// The tags of the SageMaker resource `arn`, every page.
+    pub(crate) async fn tags(
+        &self,
+        arn: &str,
+    ) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.sagemaker_client();
         let what = "SageMaker ListTags";
         let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |token| {

@@ -410,6 +410,7 @@ fn view_targets() -> Vec<Target> {
             "sesv2 get-email-identity" => json!({"EmailIdentity":"example.com"}),
             "sesv2 get-configuration-set-event-destinations" => json!({"ConfigurationSetName":"default"}),
             "sagemaker describe-endpoint" => json!({"EndpointName":"churn"}),
+            "sagemaker describe-cluster" | "sagemaker list-cluster-nodes" => json!({"ClusterName":"train"}),
             "sagemaker describe-endpoint-config" => json!({"EndpointConfigName":"churn-config"}),
             "sagemaker list-tags" => json!({"ResourceArn":"arn:aws:sagemaker:us-east-1:123456789012:endpoint/churn"}),
             "sesv2 list-tags-for-resource" => json!({"ResourceArn":"arn:aws:ses:us-east-1:123456789012:identity/example.com"}),

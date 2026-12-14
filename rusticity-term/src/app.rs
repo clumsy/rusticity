@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub ses_state: crate::ses::State,
     pub redshift_state: crate::redshift::State,
     pub glue_state: crate::glue::State,
     pub athena_state: crate::athena::State,
@@ -431,6 +432,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    SesIdentities,
     RedshiftClusters,
     GlueJobs,
     AthenaWorkgroups,
@@ -494,6 +496,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::SesIdentities => "SES › Identities",
             Service::RedshiftClusters => "Redshift › Clusters",
             Service::GlueJobs => "Glue › ETL jobs",
             Service::AthenaWorkgroups => "Athena › Workgroups",
@@ -758,6 +761,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            ses_state: Default::default(),
             redshift_state: Default::default(),
             glue_state: Default::default(),
             athena_state: Default::default(),
@@ -1106,6 +1110,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::ses::handle_action(self, &action)
             || crate::redshift::handle_action(self, &action)
             || crate::glue::handle_action(self, &action)
             || crate::athena::handle_action(self, &action)
@@ -3055,6 +3060,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::SesIdentities => parts.extend(crate::ses::breadcrumb(self)),
             Service::RedshiftClusters => parts.extend(crate::redshift::breadcrumb(self)),
             Service::GlueJobs => parts.extend(crate::glue::breadcrumb(self)),
             Service::AthenaWorkgroups => parts.extend(crate::athena::breadcrumb(self)),
@@ -3186,6 +3192,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::SesIdentities => crate::ses::console_url(self),
             Service::RedshiftClusters => crate::redshift::console_url(self),
             Service::GlueJobs => crate::glue::console_url(self),
             Service::AthenaWorkgroups => crate::athena::console_url(self),
@@ -4304,6 +4311,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "SES › Identities" => Service::SesIdentities,
                     "Redshift › Clusters" => Service::RedshiftClusters,
                     "Glue › ETL jobs" => Service::GlueJobs,
                     "Athena › Workgroups" => Service::AthenaWorkgroups,
@@ -5301,6 +5309,7 @@ impl ServicePickerState {
                 "Route 53 › Hosted zones",
                 "S3 › Buckets",
                 "Secrets Manager › Secrets",
+                "SES › Identities",
                 "Step Functions › State machines",
                 "SNS › Topics",
                 "SQS › Queues",
@@ -5351,6 +5360,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "SesIdentities" => Some(Service::SesIdentities),
         "RedshiftClusters" => Some(Service::RedshiftClusters),
         "GlueJobs" => Some(Service::GlueJobs),
         "AthenaWorkgroups" => Some(Service::AthenaWorkgroups),

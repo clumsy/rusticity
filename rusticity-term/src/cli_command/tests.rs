@@ -302,6 +302,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::AthenaWorkgroups, "athena", "list-work-groups"),
         (Service::GlueJobs, "glue", "get-jobs"),
         (Service::RedshiftClusters, "redshift", "describe-clusters"),
+        (Service::SesIdentities, "sesv2", "list-email-identities"),
         (
             Service::OpenSearchDomains,
             "opensearch",

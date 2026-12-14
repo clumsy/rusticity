@@ -102,6 +102,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::AthenaWorkgroups => Ok(Some(athena_workgroups(app))),
         Service::GlueJobs => Ok(Some(glue_jobs(app))),
         Service::RedshiftClusters => Ok(Some(redshift_clusters(app))),
+        Service::SesIdentities => Ok(Some(ses_identities(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -678,6 +679,27 @@ fn waf_web_acls(app: &App) -> Target {
         ),
     };
     view(operation, input, region, None)
+}
+
+// Identities table → list-email-identities. Entered identity: Tags → its
+// tags; else the identity itself. Never a message or a policy.
+fn ses_identities(app: &App) -> Target {
+    use crate::ses::Tab;
+    let Some(identity) = app.ses_state.view.as_ref() else {
+        return view("sesv2 list-email-identities", json!({}), None, None);
+    };
+    let source = &identity.source;
+    let (operation, input) = match identity.tab {
+        Tab::Records => (
+            "sesv2 get-email-identity",
+            json!({ "EmailIdentity": source.name }),
+        ),
+        Tab::Tags => (
+            "sesv2 list-tags-for-resource",
+            json!({ "ResourceArn": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Clusters table → describe-clusters. Entered cluster: Audit logging → its

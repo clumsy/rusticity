@@ -52,6 +52,7 @@ aws-sdk-route53 = { workspace = true }
 aws-sdk-schemas = { workspace = true }
 aws-sdk-s3 = { workspace = true }
 aws-sdk-secretsmanager = { workspace = true }
+aws-sdk-sesv2 = { workspace = true }
 aws-sdk-sfn = { workspace = true }
 aws-sdk-sns = { workspace = true }
 aws-sdk-sqs = { workspace = true }

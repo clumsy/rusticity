@@ -54,6 +54,7 @@ pub mod resource_explorer;
 pub mod route53;
 pub mod s3;
 pub mod secretsmanager;
+pub mod ses;
 pub mod session;
 pub mod sns;
 pub mod sort;

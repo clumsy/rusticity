@@ -399,6 +399,10 @@ impl AwsConfig {
         aws_sdk_redshift::Client::new(&self.sdk_config)
     }
 
+    pub fn sesv2_client(&self) -> aws_sdk_sesv2::Client {
+        aws_sdk_sesv2::Client::new(&self.sdk_config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

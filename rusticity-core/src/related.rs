@@ -138,6 +138,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             workgroup_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::GlueJob => glue_job_inner(config, source, tx.clone()).await,
+                        ResourceKind::RedshiftCluster => {
+                            redshift_cluster_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -256,6 +259,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::OpenSearchDomain
             | ResourceKind::Workgroup
             | ResourceKind::GlueJob
+            | ResourceKind::RedshiftCluster
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1208,6 +1212,54 @@ async fn delivery_stream_inner(
         }
     }
     Ok(false)
+}
+
+// ── Redshift ───────────────────────────────────────────────────────────────────
+
+/// What a cluster uses: its KMS key, VPC and security groups, the IAM roles
+/// it can assume, the secret that holds its admin password and where it
+/// writes its audit logs. A logging status that cannot be read warns and
+/// leaves the rest. Never a password, query or data.
+async fn redshift_cluster_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let client = crate::redshift::RedshiftClient::new(config.clone());
+    let (cluster, logging) = tokio::join!(client.cluster(&source.id), client.logging(&source.id));
+    let cluster = cluster?;
+    if let Some(r) = kms_key(&config, &cluster.kms_key).await? {
+        push(&tx, r).await;
+    }
+    let mut found: Vec<Resource> = Vec::new();
+    if !cluster.vpc_id.is_empty() {
+        found.extend(vpc_arn(&config, &cluster.vpc_id));
+    }
+    for id in &cluster.security_groups {
+        found.extend(security_group_arn(&config, id));
+    }
+    let mut arns: Vec<String> = cluster.roles.iter().map(|r| r.arn.clone()).collect();
+    arns.push(cluster.password_secret.clone());
+    let mut partial = false;
+    match logging {
+        Ok(logging) if logging.enabled && logging.destination == "cloudwatch" => {
+            for kind in &logging.exports {
+                let name = format!("/aws/redshift/cluster/{}/{kind}", cluster.id);
+                arns.push(log_group_arn(&config, &name));
+            }
+        }
+        Ok(logging) if logging.enabled => arns.push(crate::arn::bucket(&config, &logging.bucket)),
+        Ok(_) => {}
+        Err(warning) => {
+            partial = true;
+            let _ = tx.send(SearchUpdate::Warning(warning)).await;
+        }
+    }
+    found.extend(arns.iter().filter_map(|arn| reference(arn)));
+    for r in found {
+        push(&tx, r).await;
+    }
+    Ok(partial)
 }
 
 // ── Glue ───────────────────────────────────────────────────────────────────────

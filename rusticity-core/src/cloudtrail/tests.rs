@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // Redshift calls take the cluster identifier.
+        (
+            resource(
+                RedshiftCluster,
+                "warehouse",
+                "warehouse",
+                "arn:aws:redshift:us-east-2:123456789012:cluster:warehouse",
+                "us-east-2",
+            ),
+            vec![
+                "warehouse",
+                "arn:aws:redshift:us-east-2:123456789012:cluster:warehouse",
+            ],
+        ),
         // Glue calls take the job name.
         (
             resource(

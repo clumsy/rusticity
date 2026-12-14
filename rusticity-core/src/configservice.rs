@@ -78,6 +78,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         OpenSearchDomain => &["AWS::OpenSearch::Domain", "AWS::Elasticsearch::Domain"],
         Workgroup => &["AWS::Athena::WorkGroup"],
         GlueJob => &["AWS::Glue::Job"],
+        RedshiftCluster => &["AWS::Redshift::Cluster"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

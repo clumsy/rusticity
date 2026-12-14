@@ -388,6 +388,31 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_redshift_cluster_arns_open_by_identifier() {
+    let arn = "arn:aws:redshift:us-east-2:123456789012:cluster:warehouse";
+    let cluster = Resource::from_arn(arn).unwrap();
+    assert_eq!(cluster.kind, ResourceKind::RedshiftCluster);
+    let found = (
+        cluster.id.as_str(),
+        cluster.arn.as_str(),
+        cluster.region.as_str(),
+    );
+    assert_eq!(found, ("warehouse", arn, "us-east-2"));
+    let indexed = Resource::from_index("redshift:cluster", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        cluster,
+        "a Resource Explorer row opens the same"
+    );
+    let user = "arn:aws:redshift:us-east-2:123456789012:dbuser:warehouse/admin";
+    assert_eq!(
+        Resource::from_arn(user).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::RedshiftCluster));
+}
+
+#[test]
 fn finder_glue_job_arns_open_by_name() {
     let arn = "arn:aws:glue:us-east-2:123456789012:job/nightly-etl";
     let job = Resource::from_arn(arn).unwrap();

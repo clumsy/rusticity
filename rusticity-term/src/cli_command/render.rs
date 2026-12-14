@@ -483,6 +483,10 @@ fn resource_command(
         OpenSearchDomain => ("opensearch describe-domain", json!({"DomainName":id})),
         Workgroup => ("athena get-work-group", json!({"WorkGroup":id})),
         GlueJob => ("glue get-job", json!({"JobName":id})),
+        RedshiftCluster => (
+            "redshift describe-clusters",
+            json!({"ClusterIdentifier":id}),
+        ),
         WebAcl => (
             "wafv2 get-web-acl",
             json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),

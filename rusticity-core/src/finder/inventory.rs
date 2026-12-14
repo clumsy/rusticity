@@ -420,7 +420,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::WebAcl
         | ResourceKind::OpenSearchDomain
         | ResourceKind::Workgroup
-        | ResourceKind::GlueJob => {
+        | ResourceKind::GlueJob
+        | ResourceKind::RedshiftCluster => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

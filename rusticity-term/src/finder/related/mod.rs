@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::RedshiftClusters
         | Service::SesIdentities
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered cluster, else the selected row.
+        Service::RedshiftClusters => vpc_row(
+            ResourceKind::RedshiftCluster,
+            page::selected::<crate::redshift::Tables>(app),
+            |c| (&c.id, &c.id, &c.arn),
             region,
         ),
         // The entered job, else the selected row.

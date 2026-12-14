@@ -1436,6 +1436,7 @@ mod glue;
 mod kinesis;
 mod opensearch;
 mod pagination;
+mod redshift;
 mod secretsmanager;
 mod sqs;
 mod ssm;

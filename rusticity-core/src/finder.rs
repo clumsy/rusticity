@@ -86,6 +86,8 @@ pub enum ResourceKind {
     Workgroup,
     /// An AWS Glue ETL job, by name.
     GlueJob,
+    /// An Amazon Redshift provisioned cluster, by identifier.
+    RedshiftCluster,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -120,7 +122,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 28] = [
+    pub const LINKED: [Self; 29] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -149,6 +151,7 @@ impl ResourceKind {
         Self::OpenSearchDomain,
         Self::Workgroup,
         Self::GlueJob,
+        Self::RedshiftCluster,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -202,6 +205,7 @@ impl ResourceKind {
             Self::OpenSearchDomain => "opensearch",
             Self::Workgroup => "athena",
             Self::GlueJob => "glue",
+            Self::RedshiftCluster => "redshift",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -255,6 +259,7 @@ impl ResourceKind {
             Self::OpenSearchDomain => "OpenSearch domain",
             Self::Workgroup => "Workgroup",
             Self::GlueJob => "Glue job",
+            Self::RedshiftCluster => "Redshift cluster",
             Self::Reference => "Reference",
         }
     }
@@ -313,6 +318,7 @@ impl ResourceKind {
             Self::OpenSearchDomain => "es:domain",
             Self::Workgroup => "athena:workgroup",
             Self::GlueJob => "glue:job",
+            Self::RedshiftCluster => "redshift:cluster",
             Self::Reference => "",
         }
     }
@@ -394,7 +400,8 @@ impl Resource {
             ResourceKind::Database
             | ResourceKind::Function
             | ResourceKind::Alarm
-            | ResourceKind::Cache => tail.split_once(':')?.1,
+            | ResourceKind::Cache
+            | ResourceKind::RedshiftCluster => tail.split_once(':')?.1,
             // The random suffix makes same-named secrets distinct, so display the
             // full `Name-AbCdEf` (strip only the `secret:` prefix, never the suffix).
             ResourceKind::Secret => tail.strip_prefix("secret:")?,

@@ -1,0 +1,426 @@
+//! Redshift › Clusters: the Amazon Redshift provisioned clusters of the
+//! Region on the shared spec table, then one cluster with its Details and
+//! its Nodes, Audit logging, IAM roles and Tags tabs. Enter opens a cluster;
+//! one read fills the page, its audit logging failing on its own, see
+//! `rusticity_core::redshift::RedshiftClusterDetail`. No password, query or
+//! data is ever read, and nothing changes. The list and page behavior is
+//! shared, see `crate::vpc::page`.
+use crate::{
+    app::{App, Service},
+    async_read::ReadStatus,
+    common::CyclicEnum,
+    console::ConsoleUrl,
+    elb::{
+        keys,
+        view::{fresh, tab_table},
+        TagRow, TAG_COLUMNS,
+    },
+    keymap::Action,
+    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    ui::{flag, number, palette::Palette, words},
+    vpc::{list, page},
+};
+use ratatui::prelude::*;
+use rusticity_core::{
+    redshift::{
+        AuditLogging, RedshiftCluster, RedshiftClusterDetail, RedshiftNode, RedshiftRole, LOG_TYPES,
+    },
+    AwsConfig, RedshiftClient,
+};
+
+/// The console columns the list reads, then more from the cluster.
+pub(crate) const COLUMNS: Spec<RedshiftCluster> = &[
+    ("Cluster", |c| c.id.clone()),
+    ("Status", |c| words::sentence(&c.status)),
+    ("Availability", |c| c.availability.clone()),
+    ("Node type", |c| c.node_type.clone()),
+    ("Nodes", |c| number::count(c.nodes)),
+    ("Total storage", storage),
+    ("Endpoint", |c| c.endpoint.clone()),
+    ("Version", |c| c.version.clone()),
+    ("Created", |c| c.created.clone()),
+    ("VPC", |c| c.vpc_id.clone()),
+    ("ARN", |c| c.arn.clone()),
+];
+
+/// The columns shown until Preferences changes them, as the console shows.
+const SHOWN: &[&str] = &[
+    "Cluster",
+    "Status",
+    "Node type",
+    "Nodes",
+    "Total storage",
+    "Created",
+];
+
+/// The Nodes columns.
+pub(crate) const NODE_COLUMNS: Spec<RedshiftNode> = &[
+    ("Node role", |n| n.role.clone()),
+    ("Private IP address", |n| n.private_ip.clone()),
+    ("Public IP address", |n| n.public_ip.clone()),
+];
+
+/// One audit log of a cluster, as the Audit logging tab lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LogRow {
+    pub kind: &'static str,
+    pub enabled: bool,
+    pub destination: String,
+}
+
+/// The Audit logging columns.
+pub(crate) const LOG_COLUMNS: Spec<LogRow> = &[
+    ("Log type", |l| l.kind.into()),
+    ("Status", |l| flag::enabled(Some(l.enabled))),
+    ("Destination", |l| l.destination.clone()),
+];
+
+/// The IAM roles columns.
+pub(crate) const ROLE_COLUMNS: Spec<RedshiftRole> = &[
+    ("Role ARN", |r| r.arn.clone()),
+    ("Status", |r| words::sentence(&r.status)),
+    ("Default", |r| flag::yes_no(Some(r.default))),
+];
+
+/// Available green; changing yellow; broken red.
+pub(crate) const STATES: Palette = Palette {
+    good: &["Available"],
+    busy: &[
+        "Creating",
+        "Modifying",
+        "Resizing",
+        "Rebooting",
+        "Pausing",
+        "Resuming",
+        "Deleting",
+        "Maintenance",
+    ],
+    bad: &[
+        "Hardware failure",
+        "Storage full",
+        "Incompatible network",
+        "Incompatible parameters",
+        "Incompatible restore",
+        "Unavailable",
+        "Failed",
+    ],
+};
+
+/// `4096 GiB` of 4194304 MiB.
+fn storage(c: &RedshiftCluster) -> String {
+    number::unit(c.storage_mb.map(|mb| mb / 1024), "GiB")
+}
+
+/// The console name of a log type.
+fn log_name(kind: &str) -> &'static str {
+    match kind {
+        "connectionlog" => "Connection log",
+        "userlog" => "User log",
+        "useractivitylog" => "User activity log",
+        _ => "",
+    }
+}
+
+/// Each audit log and where it goes: to S3, every log; to CloudWatch Logs,
+/// the ones exported.
+pub(crate) fn log_rows(logging: &AuditLogging) -> Vec<LogRow> {
+    LOG_TYPES
+        .iter()
+        .map(|kind| {
+            let enabled = logging.enabled
+                && (logging.destination != "cloudwatch"
+                    || logging.exports.iter().any(|e| e == kind));
+            let destination = match logging.destination.as_str() {
+                _ if !enabled => String::new(),
+                "cloudwatch" => "CloudWatch Logs".into(),
+                _ => format!("s3://{}/{}", logging.bucket, logging.prefix),
+            };
+            LogRow {
+                kind: log_name(kind),
+                enabled,
+                destination,
+            }
+        })
+        .collect()
+}
+
+/// Console tabs, below the fixed Details.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Nodes,
+    Logging,
+    Roles,
+    Tags,
+}
+
+impl CyclicEnum for Tab {
+    const ALL: &'static [Self] = &[Self::Nodes, Self::Logging, Self::Roles, Self::Tags];
+}
+
+impl Tab {
+    const NAMES: &'static [&'static str] = &["Nodes", "Audit logging", "IAM roles", "Tags"];
+}
+
+/// The tables of an entered cluster.
+pub struct Tables {
+    pub tab: Tab,
+    pub(crate) nodes: Table<RedshiftNode>,
+    pub(crate) logs: Table<LogRow>,
+    pub(crate) roles: Table<RedshiftRole>,
+    pub(crate) tags: Table<TagRow>,
+}
+
+/// The entered cluster.
+pub type View = page::View<Tables>;
+/// Embedded at `app.redshift_state`.
+pub type State = page::State<Tables>;
+
+impl page::Page for Tables {
+    type Row = RedshiftCluster;
+    type Detail = RedshiftClusterDetail;
+
+    const SERVICE: Service = Service::RedshiftClusters;
+    const ROOT: &'static str = "Redshift";
+    const LIST_KEY: &'static str = "inventory:redshift-clusters";
+    const READ_PREFIX: &'static str = "redshift";
+    const KIND: &'static str = "cluster";
+    const TITLE: &'static str = "Clusters";
+    const LIST_TEXTS: Texts<'static> = Texts {
+        title: "Clusters",
+        placeholder: "Search clusters",
+        no_items: "No Redshift clusters in this Region.",
+    };
+    const LIST_READ: &'static str = "Redshift clusters read";
+    const PAGE_READ: &'static str = "Redshift cluster read failed";
+
+    /// The console, or the page of `entered`.
+    fn console(region: &str, entered: Option<&RedshiftCluster>) -> String {
+        let route = match entered {
+            Some(c) => format!("cluster-details?cluster={}", c.id),
+            None => "clusters".into(),
+        };
+        ConsoleUrl::regional(region, "/redshiftv2/home")
+            .query("region", region)
+            .fragment(route)
+            .finish()
+    }
+
+    fn state(app: &App) -> &State {
+        &app.redshift_state
+    }
+
+    fn state_mut(app: &mut App) -> &mut State {
+        &mut app.redshift_state
+    }
+
+    fn split(app: &mut App, selected: Option<String>) -> (&mut State, Keys<'_>) {
+        keys!(app, redshift_state, selected)
+    }
+
+    fn list_table() -> Table<RedshiftCluster> {
+        list::table(COLUMNS, SHOWN, "Cluster")
+    }
+
+    fn id(row: &RedshiftCluster) -> &str {
+        &row.id
+    }
+
+    fn arn(row: &RedshiftCluster) -> &str {
+        &row.arn
+    }
+
+    async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<RedshiftCluster>> {
+        RedshiftClient::new(config).list_clusters().await
+    }
+
+    fn read_page(
+        config: AwsConfig,
+        row: &RedshiftCluster,
+    ) -> impl std::future::Future<Output = anyhow::Result<RedshiftClusterDetail>> + Send + 'static
+    {
+        let id = row.id.clone();
+        async move { RedshiftClient::new(config).cluster_details(&id).await }
+    }
+
+    fn new() -> Self {
+        Self {
+            tab: Tab::default(),
+            nodes: Table::new(NODE_COLUMNS),
+            // In the order the cluster writes them.
+            logs: Table::new(LOG_COLUMNS).sorting("Log type", |l| {
+                let at = LOG_TYPES.iter().position(|k| log_name(k) == l.kind);
+                number::sort_key(at.map(|at| at as i64))
+            }),
+            roles: Table::new(ROLE_COLUMNS),
+            tags: Table::new(TAG_COLUMNS),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.nodes.clear();
+        self.logs.clear();
+        self.roles.clear();
+        self.tags.clear();
+    }
+
+    /// A failed logging read fills no rows: its error shows instead.
+    fn fill(&mut self, d: &RedshiftClusterDetail) {
+        self.nodes.rows.items = d.cluster.cluster_nodes.clone().into();
+        let logs = d.logging.as_ref().map(log_rows).unwrap_or_default();
+        self.logs.rows.items = logs.into();
+        self.roles.rows.items = d.cluster.roles.clone().into();
+        self.tags.rows.items = crate::elb::tag_rows(&d.cluster.tags).into();
+    }
+
+    fn table(&self) -> &dyn AnyTable {
+        match self.tab {
+            Tab::Nodes => &self.nodes,
+            Tab::Logging => &self.logs,
+            Tab::Roles => &self.roles,
+            Tab::Tags => &self.tags,
+        }
+    }
+
+    fn table_mut(&mut self) -> &mut dyn AnyTable {
+        match self.tab {
+            Tab::Nodes => &mut self.nodes,
+            Tab::Logging => &mut self.logs,
+            Tab::Roles => &mut self.roles,
+            Tab::Tags => &mut self.tags,
+        }
+    }
+
+    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
+        match self.tab {
+            Tab::Nodes => crate::spec_table::input(&mut self.nodes, keys, action),
+            Tab::Logging => crate::spec_table::input(&mut self.logs, keys, action),
+            Tab::Roles => crate::spec_table::input(&mut self.roles, keys, action),
+            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
+        }
+    }
+
+    fn move_tab(&mut self, forward: bool) {
+        self.tab = self.tab.step(forward);
+    }
+
+    fn tabs(&self) -> (&'static [&'static str], usize) {
+        (Tab::NAMES, self.tab as usize)
+    }
+
+    fn section_error<'a>(&self, d: &'a RedshiftClusterDetail) -> Option<&'a str> {
+        match self.tab {
+            Tab::Logging => d.logging.as_ref().err().map(String::as_str),
+            Tab::Nodes | Tab::Roles | Tab::Tags => None,
+        }
+    }
+
+    fn list_style(text: &str) -> Style {
+        STATES.style(text)
+    }
+
+    fn fields(
+        source: &RedshiftCluster,
+        detail: Option<&RedshiftClusterDetail>,
+        status: ReadStatus,
+    ) -> Vec<(&'static str, String)> {
+        fields(source, detail, status)
+    }
+
+    fn render(
+        &self,
+        frame: &mut Frame,
+        app: &App,
+        status: ReadStatus,
+        error: Option<&str>,
+        section: Option<&str>,
+        area: Rect,
+    ) {
+        match self.tab {
+            Tab::Nodes => {
+                let texts = Texts {
+                    title: "Nodes",
+                    placeholder: "Filter nodes",
+                    no_items: "This cluster lists no nodes.",
+                };
+                let table = &self.nodes;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Logging => {
+                let texts = Texts {
+                    title: "Audit logging",
+                    placeholder: "Filter logs",
+                    no_items: "This cluster writes no audit logs.",
+                };
+                let table = &self.logs;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Roles => {
+                let texts = Texts {
+                    title: "IAM roles",
+                    placeholder: "Filter roles",
+                    no_items: "This cluster can assume no IAM role.",
+                };
+                let table = &self.roles;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Tags => {
+                let texts = Texts {
+                    title: "Tags",
+                    placeholder: "Filter tags",
+                    no_items: "No tags are associated with this cluster.",
+                };
+                let table = &self.tags;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+        }
+    }
+}
+
+crate::vpc::page::surface!(Tables, scope, handle_action);
+
+/// The Details pane. The identifier comes from the entered row; every other
+/// field only from the fresh read.
+pub(crate) fn fields(
+    source: &RedshiftCluster,
+    detail: Option<&RedshiftClusterDetail>,
+    status: ReadStatus,
+) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    let f =
+        |read: fn(&RedshiftCluster) -> String| fresh(status, detail, |d| value(&read(&d.cluster)));
+    vec![
+        ("Cluster identifier", value(&source.id)),
+        ("Status", f(|c| words::sentence(&c.status))),
+        ("Availability", f(|c| c.availability.clone())),
+        ("ARN", f(|c| c.arn.clone())),
+        ("Node type", f(|c| c.node_type.clone())),
+        ("Number of nodes", f(|c| number::count(c.nodes))),
+        ("Total storage", f(storage)),
+        ("Cluster version", f(|c| c.version.clone())),
+        ("Database name", f(|c| c.database.clone())),
+        ("Endpoint", f(|c| c.endpoint.clone())),
+        ("VPC", f(|c| c.vpc_id.clone())),
+        ("Subnet group", f(|c| c.subnet_group.clone())),
+        ("Availability Zone", f(|c| c.zone.clone())),
+        ("Security groups", f(|c| c.security_groups.join(", "))),
+        ("Publicly accessible", f(|c| flag::yes_no(c.public))),
+        ("Encrypted", f(|c| flag::yes_no(c.encrypted))),
+        ("KMS key", f(|c| c.kms_key.clone())),
+        (
+            "Enhanced VPC routing",
+            f(|c| flag::enabled(c.enhanced_vpc_routing)),
+        ),
+        ("Multi-AZ", f(|c| c.multi_az.clone())),
+        (
+            "Snapshot retention",
+            f(|c| number::unit(c.snapshot_retention, "days")),
+        ),
+        ("Maintenance window", f(|c| c.maintenance_window.clone())),
+        ("Admin password secret", f(|c| c.password_secret.clone())),
+        ("Created", f(|c| c.created.clone())),
+    ]
+}
+
+#[cfg(test)]
+mod tests;

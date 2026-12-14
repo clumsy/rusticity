@@ -301,6 +301,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::WafWebAcls, "wafv2", "list-web-acls"),
         (Service::AthenaWorkgroups, "athena", "list-work-groups"),
         (Service::GlueJobs, "glue", "get-jobs"),
+        (Service::RedshiftClusters, "redshift", "describe-clusters"),
         (
             Service::OpenSearchDomains,
             "opensearch",

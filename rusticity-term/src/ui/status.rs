@@ -176,6 +176,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::RedshiftClusters if app.redshift_state.view.is_some() => "cluster details",
+        Service::RedshiftClusters => "clusters",
         Service::GlueJobs if app.glue_state.view.is_some() => "job details",
         Service::GlueJobs => "jobs",
         Service::AthenaWorkgroups if app.athena_state.view.is_some() => "workgroup details",
@@ -498,6 +500,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::redshift::detail_active(app)
             || crate::glue::detail_active(app)
             || crate::athena::detail_active(app)
             || crate::opensearch::detail_active(app)
@@ -613,6 +616,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::RedshiftClusters
                 | Service::GlueJobs
                 | Service::AthenaWorkgroups
                 | Service::OpenSearchDomains

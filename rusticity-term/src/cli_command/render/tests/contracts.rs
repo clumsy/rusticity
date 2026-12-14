@@ -406,6 +406,7 @@ fn view_targets() -> Vec<Target> {
             "opensearch describe-domain" => json!({"DomainName":"logs"}),
             "athena get-work-group" | "athena list-query-executions" => json!({"WorkGroup":"primary"}),
             "glue get-job" | "glue get-job-runs" => json!({"JobName":"nightly-etl"}),
+            "redshift describe-logging-status" => json!({"ClusterIdentifier":"warehouse"}),
             "glue get-tags" => json!({"ResourceArn":"arn:aws:glue:us-east-1:123456789012:job/nightly-etl"}),
             "athena batch-get-query-execution" => json!({"QueryExecutionIds":["a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"]}),
             "athena list-tags-for-resource" => json!({"ResourceARN":"arn:aws:athena:us-east-1:123456789012:workgroup/primary"}),

@@ -197,6 +197,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "wafv2 list-resources-for-web-acl",
     "wafv2 list-tags-for-resource",
     "cloudfront list-distributions-by-web-acl-id",
+    "redshift describe-clusters",
+    "redshift describe-logging-status",
     "glue get-jobs",
     "glue get-job",
     "glue get-job-runs",

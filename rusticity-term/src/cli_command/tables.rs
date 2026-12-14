@@ -101,6 +101,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::OpenSearchDomains => Ok(Some(opensearch_domains(app))),
         Service::AthenaWorkgroups => Ok(Some(athena_workgroups(app))),
         Service::GlueJobs => Ok(Some(glue_jobs(app))),
+        Service::RedshiftClusters => Ok(Some(redshift_clusters(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -677,6 +678,21 @@ fn waf_web_acls(app: &App) -> Target {
         ),
     };
     view(operation, input, region, None)
+}
+
+// Clusters table → describe-clusters. Entered cluster: Audit logging → its
+// logging status; else the cluster itself. Never a password or a query.
+fn redshift_clusters(app: &App) -> Target {
+    use crate::redshift::Tab;
+    let Some(cluster) = app.redshift_state.view.as_ref() else {
+        return view("redshift describe-clusters", json!({}), None, None);
+    };
+    let id = json!({ "ClusterIdentifier": cluster.source.id });
+    let operation = match cluster.tab {
+        Tab::Logging => "redshift describe-logging-status",
+        Tab::Nodes | Tab::Roles | Tab::Tags => "redshift describe-clusters",
+    };
+    view(operation, id, None, None)
 }
 
 // ETL jobs table → get-jobs. Entered job: Runs → its latest runs; Tags →

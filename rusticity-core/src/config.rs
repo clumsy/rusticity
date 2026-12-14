@@ -395,6 +395,10 @@ impl AwsConfig {
         aws_sdk_glue::Client::new(&self.sdk_config)
     }
 
+    pub fn redshift_client(&self) -> aws_sdk_redshift::Client {
+        aws_sdk_redshift::Client::new(&self.sdk_config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

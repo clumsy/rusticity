@@ -46,6 +46,7 @@ aws-sdk-lambda = { workspace = true }
 aws-sdk-pipes = { workspace = true }
 aws-sdk-opensearch = { workspace = true }
 aws-sdk-rds = { workspace = true }
+aws-sdk-redshift = { workspace = true }
 aws-sdk-resourceexplorer2 = { workspace = true }
 aws-sdk-route53 = { workspace = true }
 aws-sdk-schemas = { workspace = true }

@@ -219,6 +219,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::RedshiftClusters,
+            |a| fill(&mut a.redshift_state.list.rows),
+            |a| a.redshift_state.list.rows.selected,
+        ),
+        (
             Service::GlueJobs,
             |a| fill(&mut a.glue_state.list.rows),
             |a| a.glue_state.list.rows.selected,

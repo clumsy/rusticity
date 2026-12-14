@@ -53,6 +53,7 @@ enum Source {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    RedshiftClusters,
     GlueJobs,
     AthenaWorkgroups,
     OpenSearchDomains,
@@ -219,6 +220,7 @@ impl Source {
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::SsmParameters => Self::SsmParameters,
             Service::CloudFrontDistributions => Self::CloudFrontDistributions,
+            Service::RedshiftClusters => Self::RedshiftClusters,
             Service::GlueJobs => Self::GlueJobs,
             Service::AthenaWorkgroups => Self::AthenaWorkgroups,
             Service::OpenSearchDomains => Self::OpenSearchDomains,
@@ -444,6 +446,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::RedshiftClusters
             | Self::GlueJobs
             | Self::AthenaWorkgroups
             | Self::OpenSearchDomains
@@ -587,6 +590,7 @@ impl Source {
             Self::VpcEndpoints => app.vpc_endpoints_state.list.rows.page_size,
             Self::SsmParameters => crate::ssm::table(app).page_size(),
             Self::CloudFrontDistributions => crate::cloudfront::table(app).page_size(),
+            Self::RedshiftClusters => crate::redshift::table(app).page_size(),
             Self::GlueJobs => crate::glue::table(app).page_size(),
             Self::AthenaWorkgroups => crate::athena::table(app).page_size(),
             Self::OpenSearchDomains => crate::opensearch::table(app).page_size(),
@@ -676,6 +680,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::RedshiftClusters
             | Self::GlueJobs
             | Self::AthenaWorkgroups
             | Self::OpenSearchDomains
@@ -764,6 +769,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::RedshiftClusters
             | Self::GlueJobs
             | Self::AthenaWorkgroups
             | Self::OpenSearchDomains
@@ -807,6 +813,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcEndpoints => Some(&app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table(app)),
+        Source::RedshiftClusters => Some(crate::redshift::table(app)),
         Source::GlueJobs => Some(crate::glue::table(app)),
         Source::AthenaWorkgroups => Some(crate::athena::table(app)),
         Source::OpenSearchDomains => Some(crate::opensearch::table(app)),
@@ -844,6 +851,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcEndpoints => Some(&mut app.vpc_endpoints_state.list),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+        Source::RedshiftClusters => Some(crate::redshift::table_mut(app)),
         Source::GlueJobs => Some(crate::glue::table_mut(app)),
         Source::AthenaWorkgroups => Some(crate::athena::table_mut(app)),
         Source::OpenSearchDomains => Some(crate::opensearch::table_mut(app)),

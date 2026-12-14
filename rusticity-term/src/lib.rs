@@ -49,6 +49,7 @@ pub mod opensearch;
 pub mod picker;
 pub mod preferences;
 pub mod rds;
+pub mod redshift;
 pub mod resource_explorer;
 pub mod route53;
 pub mod s3;

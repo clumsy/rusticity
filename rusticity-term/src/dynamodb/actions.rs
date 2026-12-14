@@ -259,11 +259,7 @@ fn cycle_dropdown(app: &mut App, forward: bool) {
     let index_count = current_table(app).map(|t| t.index_count() + 1).unwrap_or(1);
     let focus = app.dynamodb_state.input_focus;
     if focus == ITEM_OPERATION {
-        app.dynamodb_state.item_operation = if forward {
-            app.dynamodb_state.item_operation.next()
-        } else {
-            app.dynamodb_state.item_operation.prev()
-        };
+        app.dynamodb_state.item_operation = app.dynamodb_state.item_operation.step(forward);
     } else if focus == ITEM_INDEX {
         let current = app.dynamodb_state.item_index;
         app.dynamodb_state.item_index = if forward {
@@ -272,11 +268,7 @@ fn cycle_dropdown(app: &mut App, forward: bool) {
             (current + index_count - 1) % index_count
         };
     } else if focus == ITEM_PROJECTION {
-        app.dynamodb_state.item_projection = if forward {
-            app.dynamodb_state.item_projection.next()
-        } else {
-            app.dynamodb_state.item_projection.prev()
-        };
+        app.dynamodb_state.item_projection = app.dynamodb_state.item_projection.step(forward);
     } else {
         return;
     }

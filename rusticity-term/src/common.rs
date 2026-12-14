@@ -412,6 +412,16 @@ pub trait CyclicEnum: Copy + PartialEq + Sized + 'static {
         let idx = Self::ALL.iter().position(|x| x == self).unwrap_or(0);
         Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
     }
+
+    /// The next value, or the one before when not `forward`: one Tab or
+    /// Shift+Tab, wrapping at either end.
+    fn step(&self, forward: bool) -> Self {
+        if forward {
+            self.next()
+        } else {
+            self.prev()
+        }
+    }
 }
 
 #[derive(PartialEq)]
@@ -500,6 +510,25 @@ pub fn render_filter_area(frame: &mut Frame, config: FilterAreaConfig) {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Three {
+        A,
+        B,
+        C,
+    }
+
+    impl CyclicEnum for Three {
+        const ALL: &'static [Self] = &[Self::A, Self::B, Self::C];
+    }
+
+    #[test]
+    fn a_step_goes_forward_or_back_and_wraps_at_either_end() {
+        assert_eq!(Three::A.step(true), Three::B);
+        assert_eq!(Three::C.step(true), Three::A);
+        assert_eq!(Three::B.step(false), Three::A);
+        assert_eq!(Three::A.step(false), Three::C);
+    }
 
     #[test]
     fn test_format_timestamp() {

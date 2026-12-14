@@ -447,11 +447,7 @@ impl page::Page for Tables {
     }
 
     fn move_tab(&mut self, forward: bool) {
-        self.tab = if forward {
-            self.tab.next()
-        } else {
-            self.tab.prev()
-        };
+        self.tab = self.tab.step(forward);
     }
 
     fn tabs(&self) -> (&'static [&'static str], usize) {
@@ -466,11 +462,7 @@ impl page::Page for Tables {
         if self.tab != Tab::Compute {
             return false;
         }
-        self.compute = if forward {
-            self.compute.next()
-        } else {
-            self.compute.prev()
-        };
+        self.compute = self.compute.step(forward);
         true
     }
 

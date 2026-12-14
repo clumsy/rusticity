@@ -234,6 +234,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::DeliveryStream => "firehose",
         ResourceKind::WebAcl => "wafv2",
         ResourceKind::OpenSearchDomain => "es",
+        ResourceKind::Workgroup => "athena",
         // Not bookmarkable; encode_kind() rejects it before this is reached.
         ResourceKind::Reference => "",
     }
@@ -290,6 +291,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::DeliveryStream => "firehose_stream",
         ResourceKind::WebAcl => "waf_web_acl",
         ResourceKind::OpenSearchDomain => "opensearch_domain",
+        ResourceKind::Workgroup => "athena_workgroup",
         // No page to open: not bookmarkable.
         ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
             return None
@@ -346,6 +348,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "firehose_stream" => ResourceKind::DeliveryStream,
         "waf_web_acl" => ResourceKind::WebAcl,
         "opensearch_domain" => ResourceKind::OpenSearchDomain,
+        "athena_workgroup" => ResourceKind::Workgroup,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -974,6 +977,12 @@ mod tests {
                 "arn:aws:es:us-east-2:123456789012:domain/logs",
                 "us-east-2",
             ),
+            ResourceKind::Workgroup => (
+                "primary",
+                "primary",
+                "arn:aws:athena:us-east-2:123456789012:workgroup/primary",
+                "us-east-2",
+            ),
             // Global: no Region in the ARN.
             ResourceKind::Distribution => (
                 "E1WEB",
@@ -1024,7 +1033,7 @@ mod tests {
         // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 46);
+        assert_eq!(all.len(), 47);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

@@ -418,7 +418,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::BuildProject
         | ResourceKind::DeliveryStream
         | ResourceKind::WebAcl
-        | ResourceKind::OpenSearchDomain => {
+        | ResourceKind::OpenSearchDomain
+        | ResourceKind::Workgroup => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

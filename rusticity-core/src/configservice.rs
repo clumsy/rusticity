@@ -76,6 +76,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         WebAcl => &["AWS::WAFv2::WebACL"],
         // Domains created before OpenSearch keep the Elasticsearch type.
         OpenSearchDomain => &["AWS::OpenSearch::Domain", "AWS::Elasticsearch::Domain"],
+        Workgroup => &["AWS::Athena::WorkGroup"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

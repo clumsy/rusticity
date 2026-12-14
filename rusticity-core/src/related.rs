@@ -134,6 +134,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::OpenSearchDomain => {
                             opensearch_domain_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::Workgroup => {
+                            workgroup_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -250,6 +253,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::DeliveryStream
             | ResourceKind::WebAcl
             | ResourceKind::OpenSearchDomain
+            | ResourceKind::Workgroup
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1202,6 +1206,39 @@ async fn delivery_stream_inner(
         if let Some(r) = reference(arn) {
             push(&tx, r).await;
         }
+    }
+    Ok(false)
+}
+
+// ── Athena ─────────────────────────────────────────────────────────────────────
+
+/// What a workgroup uses: the bucket its results go to, the KMS key that
+/// encrypts them and the role its calculations run with. Never a query's
+/// text or a result.
+async fn workgroup_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let (_, settings) = crate::athena::AthenaClient::new(config.clone())
+        .workgroup(&source.id)
+        .await?;
+    if let Some(r) = kms_key(&config, &settings.kms_key).await? {
+        push(&tx, r).await;
+    }
+    let bucket = settings
+        .output_location
+        .strip_prefix("s3://")
+        .and_then(|path| path.split('/').next())
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("arn:{}:s3:::{name}", crate::arn::partition(&config)));
+    let found: Vec<Resource> = bucket
+        .into_iter()
+        .chain([settings.execution_role])
+        .filter_map(|arn| reference(&arn))
+        .collect();
+    for r in found {
+        push(&tx, r).await;
     }
     Ok(false)
 }

@@ -388,6 +388,26 @@ fn finder_target_group_arns_open_by_arn_with_their_name() {
 }
 
 #[test]
+fn finder_athena_workgroup_arns_open_by_name() {
+    let arn = "arn:aws:athena:us-east-2:123456789012:workgroup/primary";
+    let workgroup = Resource::from_arn(arn).unwrap();
+    assert_eq!(workgroup.kind, ResourceKind::Workgroup);
+    let found = (
+        workgroup.id.as_str(),
+        workgroup.arn.as_str(),
+        workgroup.region.as_str(),
+    );
+    assert_eq!(found, ("primary", arn, "us-east-2"));
+    let indexed = Resource::from_index("athena:workgroup", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        workgroup,
+        "a Resource Explorer row opens the same"
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Workgroup));
+}
+
+#[test]
 fn finder_opensearch_domain_arns_open_by_name() {
     let arn = "arn:aws:es:us-east-2:123456789012:domain/logs";
     let domain = Resource::from_arn(arn).unwrap();

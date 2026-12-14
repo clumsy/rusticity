@@ -303,23 +303,29 @@ pub(crate) fn fields(
         ("ARN", f(|d| d.workgroup.arn.clone())),
         ("Engine version", f(|d| d.workgroup.engine_version.clone())),
         ("Creation time", f(|d| d.workgroup.created.clone())),
-        ("Query result location", f(|d| d.output_location.clone())),
-        ("Encryption", f(|d| encryption(&d.encryption))),
-        ("KMS key", f(|d| d.kms_key.clone())),
+        (
+            "Query result location",
+            f(|d| d.settings.output_location.clone()),
+        ),
+        ("Encryption", f(|d| encryption(&d.settings.encryption))),
+        ("KMS key", f(|d| d.settings.kms_key.clone())),
         (
             "Override client-side settings",
-            f(|d| flag::yes_no(d.enforce)),
+            f(|d| flag::yes_no(d.settings.enforce)),
         ),
         (
             "Publish query metrics to CloudWatch",
-            f(|d| flag::yes_no(d.metrics)),
+            f(|d| flag::yes_no(d.settings.metrics)),
         ),
-        ("Requester pays", f(|d| flag::enabled(d.requester_pays))),
+        (
+            "Requester pays",
+            f(|d| flag::enabled(d.settings.requester_pays)),
+        ),
         (
             "Data limit per query",
-            f(|d| d.scan_limit.map(format_bytes).unwrap_or_default()),
+            f(|d| d.settings.scan_limit.map(format_bytes).unwrap_or_default()),
         ),
-        ("Execution role", f(|d| d.execution_role.clone())),
+        ("Execution role", f(|d| d.settings.execution_role.clone())),
         (
             "Recent queries",
             f(|d| number::count(d.queries.as_ref().ok().map(Vec::len))),

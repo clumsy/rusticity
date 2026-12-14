@@ -47,10 +47,9 @@ pub struct QueryRun {
     pub data_scanned: Option<i64>,
 }
 
-/// The page of one workgroup.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkgroupDetail {
-    pub workgroup: Workgroup,
+/// The settings of one workgroup.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkgroupSettings {
     /// The S3 location results go to.
     pub output_location: String,
     /// `SSE_S3`, `SSE_KMS` or `CSE_KMS`; empty when off.
@@ -64,6 +63,13 @@ pub struct WorkgroupDetail {
     pub scan_limit: Option<i64>,
     /// The IAM role Spark calculations run with.
     pub execution_role: String,
+}
+
+/// The page of one workgroup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkgroupDetail {
+    pub workgroup: Workgroup,
+    pub settings: WorkgroupSettings,
     /// Latest first; the error alone when a read failed.
     pub queries: std::result::Result<Vec<QueryRun>, String>,
     /// Sorted by key; the error alone when the read failed.
@@ -196,22 +202,15 @@ impl AthenaClient {
         Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 
-    /// The page of the workgroup `name`: the workgroup, its recent queries
-    /// and its tags at once.
-    pub async fn workgroup_details(&self, name: &str) -> Result<WorkgroupDetail> {
-        let arn = self.arn(name);
+    /// The workgroup `name` and its settings, read fresh.
+    pub async fn workgroup(&self, name: &str) -> Result<(Workgroup, WorkgroupSettings)> {
         let call = self
             .config
             .athena_client()
             .get_work_group()
             .work_group(name)
             .send();
-        let (out, queries, tags) = tokio::join!(
-            bounded("Athena GetWorkGroup", call),
-            self.queries(name),
-            self.tags(&arn)
-        );
-        let out = out?;
+        let out = bounded("Athena GetWorkGroup", call).await?;
         let w = out
             .work_group()
             .filter(|w| !w.name().is_empty())
@@ -219,15 +218,15 @@ impl AthenaClient {
         let configuration = w.configuration();
         let results = configuration.and_then(|c| c.result_configuration());
         let encryption = results.and_then(|r| r.encryption_configuration());
-        Ok(WorkgroupDetail {
-            workgroup: Workgroup {
-                name: w.name().to_string(),
-                arn,
-                state: text(w.state().map(|s| s.as_str())),
-                description: text(w.description()),
-                engine_version: engine(configuration.and_then(|c| c.engine_version())),
-                created: crate::time::utc(w.creation_time()),
-            },
+        let workgroup = Workgroup {
+            name: w.name().to_string(),
+            arn: self.arn(name),
+            state: text(w.state().map(|s| s.as_str())),
+            description: text(w.description()),
+            engine_version: engine(configuration.and_then(|c| c.engine_version())),
+            created: crate::time::utc(w.creation_time()),
+        };
+        let settings = WorkgroupSettings {
             output_location: text(results.and_then(|r| r.output_location())),
             encryption: text(encryption.map(|e| e.encryption_option().as_str())),
             kms_key: text(encryption.and_then(|e| e.kms_key())),
@@ -236,6 +235,20 @@ impl AthenaClient {
             requester_pays: configuration.and_then(|c| c.requester_pays_enabled()),
             scan_limit: configuration.and_then(|c| c.bytes_scanned_cutoff_per_query()),
             execution_role: text(configuration.and_then(|c| c.execution_role())),
+        };
+        Ok((workgroup, settings))
+    }
+
+    /// The page of the workgroup `name`: the workgroup, its recent queries
+    /// and its tags at once.
+    pub async fn workgroup_details(&self, name: &str) -> Result<WorkgroupDetail> {
+        let arn = self.arn(name);
+        let (read, queries, tags) =
+            tokio::join!(self.workgroup(name), self.queries(name), self.tags(&arn));
+        let (workgroup, settings) = read?;
+        Ok(WorkgroupDetail {
+            workgroup,
+            settings,
             queries,
             tags,
         })

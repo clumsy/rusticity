@@ -66,6 +66,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::DeliveryStream
         | ResourceKind::WebAcl
         | ResourceKind::OpenSearchDomain
+        | ResourceKind::Workgroup
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -172,6 +173,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::DeliveryStream => Service::FirehoseStreams,
         ResourceKind::WebAcl => Service::WafWebAcls,
         ResourceKind::OpenSearchDomain => Service::OpenSearchDomains,
+        ResourceKind::Workgroup => Service::AthenaWorkgroups,
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
@@ -652,6 +654,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::OpenSearchDomain => {
             vpc::page::request_focus::<crate::opensearch::Tables>(app, &resource.id)
         }
+        ResourceKind::Workgroup => {
+            vpc::page::request_focus::<crate::athena::Tables>(app, &resource.id)
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -689,6 +694,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::DeliveryStream
                 | ResourceKind::WebAcl
                 | ResourceKind::OpenSearchDomain
+                | ResourceKind::Workgroup
         ))
 }
 

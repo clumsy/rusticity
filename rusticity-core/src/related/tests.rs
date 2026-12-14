@@ -1422,6 +1422,7 @@ async fn empty_source_id_rejected() {
     assert!(warnings.iter().any(|w| w.contains("empty id")));
 }
 
+mod athena;
 mod autoscaling;
 mod cloudfront;
 mod codebuild;

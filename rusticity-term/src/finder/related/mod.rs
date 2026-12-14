@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::AthenaWorkgroups
         | Service::GlueJobs
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -125,6 +124,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered workgroup, else the selected row.
+        Service::AthenaWorkgroups => vpc_row(
+            ResourceKind::Workgroup,
+            page::selected::<crate::athena::Tables>(app),
+            |w| (&w.name, &w.name, &w.arn),
             region,
         ),
         // The entered domain, else the selected row.

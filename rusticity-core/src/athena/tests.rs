@@ -145,12 +145,18 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
     let detail = athena.workgroup_details("primary").await.unwrap();
     assert_eq!(detail.workgroup.description, "Default");
     assert_eq!(detail.workgroup.engine_version, "Athena engine version 3");
-    assert_eq!(detail.output_location, "s3://athena-results/primary/");
-    assert_eq!(detail.encryption, "SSE_KMS");
-    assert_eq!(detail.kms_key, "arn:aws:kms:us-east-2:123456789012:key/k1");
-    assert_eq!(detail.enforce, Some(true));
-    assert_eq!(detail.metrics, Some(false));
-    assert_eq!(detail.scan_limit, Some(10737418240));
+    assert_eq!(
+        detail.settings.output_location,
+        "s3://athena-results/primary/"
+    );
+    assert_eq!(detail.settings.encryption, "SSE_KMS");
+    assert_eq!(
+        detail.settings.kms_key,
+        "arn:aws:kms:us-east-2:123456789012:key/k1"
+    );
+    assert_eq!(detail.settings.enforce, Some(true));
+    assert_eq!(detail.settings.metrics, Some(false));
+    assert_eq!(detail.settings.scan_limit, Some(10737418240));
     let queries = detail.queries.clone().unwrap();
     assert_eq!(
         queries,
@@ -206,7 +212,7 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
     });
     let detail = athena.workgroup_details("primary").await.unwrap();
     assert_eq!(
-        detail.output_location, "s3://athena-results/primary/",
+        detail.settings.output_location, "s3://athena-results/primary/",
         "the rest stays"
     );
     let error = detail.queries.unwrap_err();

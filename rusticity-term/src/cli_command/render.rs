@@ -476,6 +476,7 @@ fn resource_command(
             json!({"DeliveryStreamName":id}),
         ),
         OpenSearchDomain => ("opensearch describe-domain", json!({"DomainName":id})),
+        Workgroup => ("athena get-work-group", json!({"WorkGroup":id})),
         WebAcl => (
             "wafv2 get-web-acl",
             json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),

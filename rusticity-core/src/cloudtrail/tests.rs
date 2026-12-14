@@ -355,6 +355,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // Athena calls take the workgroup name.
+        (
+            resource(
+                Workgroup,
+                "primary",
+                "primary",
+                "arn:aws:athena:us-east-2:123456789012:workgroup/primary",
+                "us-east-2",
+            ),
+            vec![
+                "primary",
+                "arn:aws:athena:us-east-2:123456789012:workgroup/primary",
+            ],
+        ),
         // OpenSearch calls take the domain name.
         (
             resource(

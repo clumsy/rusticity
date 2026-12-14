@@ -1422,6 +1422,31 @@ async fn empty_source_id_rejected() {
     assert!(warnings.iter().any(|w| w.contains("empty id")));
 }
 
+#[test]
+fn a_network_is_its_vpc_then_subnets_then_security_groups() {
+    let config = test_config(|_| unreachable!());
+    let found: Vec<(ResourceKind, String)> = network(
+        &config,
+        Some("vpc-0a"),
+        ["subnet-0a", "", "subnet-0b"],
+        ["sg-0a"],
+    )
+    .into_iter()
+    .map(|r| (r.kind, r.id))
+    .collect();
+    assert_eq!(
+        found,
+        [
+            (ResourceKind::Vpc, "vpc-0a".to_string()),
+            (ResourceKind::Subnet, "subnet-0a".to_string()),
+            (ResourceKind::Subnet, "subnet-0b".to_string()),
+            (ResourceKind::SecurityGroup, "sg-0a".to_string()),
+        ],
+        "an empty ID names nothing"
+    );
+    assert!(network(&config, Some(""), [], []).is_empty());
+}
+
 #[tokio::test]
 async fn arns_push_in_order_once_each_and_empty_ones_not_at_all() {
     let (tx, mut rx) = mpsc::channel(16);

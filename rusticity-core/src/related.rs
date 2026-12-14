@@ -351,6 +351,28 @@ fn log_group_arn(config: &AwsConfig, name: &str) -> String {
     )
 }
 
+/// The network a resource sits in, as its related resources: its VPC, then
+/// its subnets, then its security groups, by ID. An empty ID names nothing.
+fn network<'a>(
+    config: &AwsConfig,
+    vpc: Option<&str>,
+    subnets: impl IntoIterator<Item = &'a str>,
+    groups: impl IntoIterator<Item = &'a str>,
+) -> Vec<Resource> {
+    let vpc = vpc
+        .filter(|id| !id.is_empty())
+        .and_then(|id| vpc_arn(config, id));
+    let subnets = subnets
+        .into_iter()
+        .filter(|id| !id.is_empty())
+        .filter_map(|id| subnet_arn(config, id));
+    let groups = groups
+        .into_iter()
+        .filter(|id| !id.is_empty())
+        .filter_map(|id| security_group_arn(config, id));
+    vpc.into_iter().chain(subnets).chain(groups).collect()
+}
+
 fn vpc_arn(config: &AwsConfig, id: &str) -> Option<Resource> {
     Resource::from_arn(&arn_str(
         config,
@@ -594,20 +616,10 @@ async fn lambda_config_inner(
         }
     }
     if let Some(vpc) = resp.vpc_config() {
-        for subnet_id in vpc.subnet_ids() {
-            if let Some(r) = subnet_arn(&config, subnet_id) {
-                push(&tx, r).await;
-            }
-        }
-        for sg_id in vpc.security_group_ids() {
-            if let Some(r) = security_group_arn(&config, sg_id) {
-                push(&tx, r).await;
-            }
-        }
-        if let Some(vpc_id) = vpc.vpc_id() {
-            if let Some(r) = vpc_arn(&config, vpc_id) {
-                push(&tx, r).await;
-            }
+        let subnets = vpc.subnet_ids().iter().map(String::as_str);
+        let groups = vpc.security_group_ids().iter().map(String::as_str);
+        for r in network(&config, vpc.vpc_id(), subnets, groups) {
+            push(&tx, r).await;
         }
     }
     for layer in resp.layers() {
@@ -807,22 +819,12 @@ async fn ec2_instance_inner(
 
     for reservation in resp.reservations() {
         for instance in reservation.instances() {
-            if let Some(vpc_id) = instance.vpc_id() {
-                if let Some(r) = vpc_arn(&config, vpc_id) {
-                    push(&tx, r).await;
-                }
-            }
-            if let Some(subnet_id) = instance.subnet_id() {
-                if let Some(r) = subnet_arn(&config, subnet_id) {
-                    push(&tx, r).await;
-                }
-            }
-            for sg in instance.security_groups() {
-                if let Some(sg_id) = sg.group_id() {
-                    if let Some(r) = security_group_arn(&config, sg_id) {
-                        push(&tx, r).await;
-                    }
-                }
+            let groups = instance
+                .security_groups()
+                .iter()
+                .filter_map(|g| g.group_id());
+            for r in network(&config, instance.vpc_id(), instance.subnet_id(), groups) {
+                push(&tx, r).await;
             }
             if let Some(iip) = instance.iam_instance_profile() {
                 if let Some(arn) = iip.arn() {
@@ -909,18 +911,10 @@ async fn load_balancer_inner(
     else {
         anyhow::bail!("ELB DescribeLoadBalancers did not return {arn}");
     };
-    if let Some(r) = lb.vpc_id().and_then(|id| vpc_arn(&config, id)) {
+    let subnets = lb.availability_zones().iter().filter_map(|z| z.subnet_id());
+    let groups = lb.security_groups().iter().map(String::as_str);
+    for r in network(&config, lb.vpc_id(), subnets, groups) {
         push(&tx, r).await;
-    }
-    for zone in lb.availability_zones() {
-        if let Some(r) = zone.subnet_id().and_then(|id| subnet_arn(&config, id)) {
-            push(&tx, r).await;
-        }
-    }
-    for group in lb.security_groups() {
-        if let Some(r) = security_group_arn(&config, group) {
-            push(&tx, r).await;
-        }
     }
     let listeners = client
         .describe_listeners()
@@ -1066,10 +1060,13 @@ async fn build_project_inner(
     }
     let mut found: Vec<Option<Resource>> = vec![project.service_role().and_then(reference)];
     if let Some(vpc) = project.vpc_config() {
-        found.push(vpc.vpc_id().and_then(|id| vpc_arn(&config, id)));
-        found.extend(vpc.subnets().iter().map(|id| subnet_arn(&config, id)));
-        let groups = vpc.security_group_ids().iter();
-        found.extend(groups.map(|id| security_group_arn(&config, id)));
+        let subnets = vpc.subnets().iter().map(String::as_str);
+        let groups = vpc.security_group_ids().iter().map(String::as_str);
+        found.extend(
+            network(&config, vpc.vpc_id(), subnets, groups)
+                .into_iter()
+                .map(Some),
+        );
     }
     let logs = project.logs_config().and_then(|l| l.cloud_watch_logs());
     if logs.is_some_and(|l| l.status().as_str() == "ENABLED") {
@@ -1269,12 +1266,9 @@ async fn sagemaker_endpoint_inner(
             }
             arns.push(c.arn.clone());
             arns.push(c.execution_role.clone());
-            for id in &c.subnets {
-                found.extend(subnet_arn(&config, id));
-            }
-            for id in &c.security_groups {
-                found.extend(security_group_arn(&config, id));
-            }
+            let subnets = c.subnets.iter().map(String::as_str);
+            let groups = c.security_groups.iter().map(String::as_str);
+            found.extend(network(&config, None, subnets, groups));
             arns.push(crate::arn::bucket(&config, &c.async_output));
             arns.push(crate::arn::bucket(&config, &c.async_failure));
         }
@@ -1380,13 +1374,8 @@ async fn redshift_cluster_inner(
     if let Some(r) = kms_key(&config, &cluster.kms_key).await? {
         push(&tx, r).await;
     }
-    let mut found: Vec<Resource> = Vec::new();
-    if !cluster.vpc_id.is_empty() {
-        found.extend(vpc_arn(&config, &cluster.vpc_id));
-    }
-    for id in &cluster.security_groups {
-        found.extend(security_group_arn(&config, id));
-    }
+    let groups = cluster.security_groups.iter().map(String::as_str);
+    let found = network(&config, Some(cluster.vpc_id.as_str()), [], groups);
     let mut arns: Vec<String> = cluster.roles.iter().map(|r| r.arn.clone()).collect();
     arns.push(cluster.password_secret.clone());
     let mut partial = false;
@@ -1485,13 +1474,9 @@ async fn opensearch_domain_inner(
     // A public domain has no VPC.
     let mut found: Vec<Resource> = Vec::new();
     if !domain.vpc_id.is_empty() {
-        found.extend(vpc_arn(&config, &domain.vpc_id));
-        for id in &domain.subnets {
-            found.extend(subnet_arn(&config, id));
-        }
-        for id in &domain.security_groups {
-            found.extend(security_group_arn(&config, id));
-        }
+        let subnets = domain.subnets.iter().map(String::as_str);
+        let groups = domain.security_groups.iter().map(String::as_str);
+        found = network(&config, Some(domain.vpc_id.as_str()), subnets, groups);
     }
     let mut arns: Vec<String> = Vec::new();
     for log in domain.logs.iter().filter(|l| l.enabled == Some(true)) {
@@ -1751,26 +1736,18 @@ async fn cache_inner(
             .send();
         let out = crate::call::bounded("ElastiCache DescribeCacheSubnetGroups", call).await?;
         for group in out.cache_subnet_groups() {
-            if let Some(r) = group.vpc_id().and_then(|id| vpc_arn(&config, id)) {
+            let subnets = group.subnets().iter().filter_map(|s| s.subnet_identifier());
+            for r in network(&config, group.vpc_id(), subnets, []) {
                 push(&tx, r).await;
-            }
-            for subnet in group.subnets() {
-                if let Some(r) = subnet
-                    .subnet_identifier()
-                    .and_then(|id| subnet_arn(&config, id))
-                {
-                    push(&tx, r).await;
-                }
             }
         }
     }
-    for group in cluster.security_groups() {
-        if let Some(r) = group
-            .security_group_id()
-            .and_then(|id| security_group_arn(&config, id))
-        {
-            push(&tx, r).await;
-        }
+    let groups = cluster
+        .security_groups()
+        .iter()
+        .filter_map(|g| g.security_group_id());
+    for r in network(&config, None, [], groups) {
+        push(&tx, r).await;
     }
     if let Some(r) = cluster
         .notification_configuration()
@@ -2150,15 +2127,9 @@ async fn fsx_filesystem_inner(
                 push(&tx, r).await;
             }
         }
-        if let Some(vpc_id) = fs.vpc_id() {
-            if let Some(r) = vpc_arn(&config, vpc_id) {
-                push(&tx, r).await;
-            }
-        }
-        for subnet_id in fs.subnet_ids() {
-            if let Some(r) = subnet_arn(&config, subnet_id) {
-                push(&tx, r).await;
-            }
+        let subnets = fs.subnet_ids().iter().map(String::as_str);
+        for r in network(&config, fs.vpc_id(), subnets, []) {
+            push(&tx, r).await;
         }
         for nic_id in fs.network_interface_ids() {
             if let Some(r) = network_interface_arn(&config, nic_id) {
@@ -2200,28 +2171,20 @@ async fn rds_instance_inner(
                 push(&tx, r).await;
             }
         }
-        // DB subnet group → VPC + subnets
-        if let Some(dsg) = db.db_subnet_group() {
-            if let Some(vpc_id) = dsg.vpc_id() {
-                if let Some(r) = vpc_arn(&config, vpc_id) {
-                    push(&tx, r).await;
-                }
-            }
-            for subnet in dsg.subnets() {
-                if let Some(subnet_id) = subnet.subnet_identifier() {
-                    if let Some(r) = subnet_arn(&config, subnet_id) {
-                        push(&tx, r).await;
-                    }
-                }
-            }
-        }
-        // VPC security groups
-        for sg in db.vpc_security_groups() {
-            if let Some(sg_id) = sg.vpc_security_group_id() {
-                if let Some(r) = security_group_arn(&config, sg_id) {
-                    push(&tx, r).await;
-                }
-            }
+        // DB subnet group → VPC + subnets, then the VPC security groups.
+        let group = db.db_subnet_group();
+        let subnets = group
+            .map(|g| g.subnets())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|s| s.subnet_identifier());
+        let groups = db
+            .vpc_security_groups()
+            .iter()
+            .filter_map(|g| g.vpc_security_group_id());
+        let found = network(&config, group.and_then(|g| g.vpc_id()), subnets, groups);
+        for r in found {
+            push(&tx, r).await;
         }
     }
     Ok(false)

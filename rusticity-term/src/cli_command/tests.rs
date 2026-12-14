@@ -300,6 +300,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::CodeBuildProjects, "codebuild", "list-projects"),
         (Service::WafWebAcls, "wafv2", "list-web-acls"),
         (Service::AthenaWorkgroups, "athena", "list-work-groups"),
+        (Service::GlueJobs, "glue", "get-jobs"),
         (
             Service::OpenSearchDomains,
             "opensearch",

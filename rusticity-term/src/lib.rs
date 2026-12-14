@@ -36,6 +36,7 @@ pub mod eventbridge;
 pub mod finder;
 pub mod firehose;
 pub mod fsx;
+pub mod glue;
 pub mod iam;
 pub mod inventory;
 mod inventory_read;

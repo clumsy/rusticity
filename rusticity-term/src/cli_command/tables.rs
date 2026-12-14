@@ -100,6 +100,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
         Service::OpenSearchDomains => Ok(Some(opensearch_domains(app))),
         Service::AthenaWorkgroups => Ok(Some(athena_workgroups(app))),
+        Service::GlueJobs => Ok(Some(glue_jobs(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
         Service::CognitoUserPools => Ok(Some(cognito_user_pools(app))),
@@ -676,6 +677,21 @@ fn waf_web_acls(app: &App) -> Target {
         ),
     };
     view(operation, input, region, None)
+}
+
+// ETL jobs table → get-jobs. Entered job: Runs → its latest runs; Tags →
+// its tags. Never an argument, a script or a run.
+fn glue_jobs(app: &App) -> Target {
+    use crate::glue::Tab;
+    let Some(job) = app.glue_state.view.as_ref() else {
+        return view("glue get-jobs", json!({}), None, None);
+    };
+    let source = &job.source;
+    let (operation, input) = match job.tab {
+        Tab::Runs => ("glue get-job-runs", json!({ "JobName": source.name })),
+        Tab::Tags => ("glue get-tags", json!({ "ResourceArn": source.arn })),
+    };
+    view(operation, input, None, None)
 }
 
 // Workgroups table → list-work-groups. Entered workgroup: Recent queries →

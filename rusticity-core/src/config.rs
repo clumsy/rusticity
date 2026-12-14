@@ -391,6 +391,10 @@ impl AwsConfig {
         aws_sdk_athena::Client::new(&self.sdk_config)
     }
 
+    pub fn glue_client(&self) -> aws_sdk_glue::Client {
+        aws_sdk_glue::Client::new(&self.sdk_config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

@@ -602,6 +602,8 @@ fn resource_command(
         ),
         BuildProject => ("codebuild batch-get-projects", json!({"names":[id]})),
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
+        Image => ("ec2 describe-images", json!({"ImageIds":[id]})),
+        Snapshot => ("ec2 describe-snapshots", json!({"SnapshotIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),

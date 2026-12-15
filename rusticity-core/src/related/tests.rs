@@ -931,6 +931,30 @@ fn from_arn_ec2_volume_opens_by_id() {
 }
 
 #[test]
+fn from_arn_ec2_image_and_snapshot_open_by_id_without_an_account() {
+    for (arn, kind, id, index) in [
+        (
+            "arn:aws:ec2:us-east-1::image/ami-0web",
+            ResourceKind::Image,
+            "ami-0web",
+            "ec2:image",
+        ),
+        (
+            "arn:aws:ec2:us-east-1::snapshot/snap-0data",
+            ResourceKind::Snapshot,
+            "snap-0data",
+            "ec2:snapshot",
+        ),
+    ] {
+        let r = Resource::from_arn(arn).unwrap();
+        assert_eq!((r.kind, r.id.as_str(), r.arn.as_str()), (kind, id, arn));
+        let indexed = Resource::from_index(index, arn, "us-east-1").unwrap();
+        assert_eq!(indexed, r, "a Resource Explorer row opens the same");
+        assert!(!ResourceKind::ALL.contains(&kind));
+    }
+}
+
+#[test]
 fn from_arn_invalid_returns_none() {
     assert!(Resource::from_arn("not-an-arn").is_none());
     assert!(Resource::from_arn("arn:aws").is_none());
@@ -1481,6 +1505,7 @@ mod codedeploy;
 mod codepipeline;
 mod cognito;
 mod ebs;
+mod ec2images;
 mod elasticache;
 mod elb;
 mod firehose;

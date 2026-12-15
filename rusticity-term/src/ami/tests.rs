@@ -8,6 +8,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 fn image(id: &str, name: &str, state: &str) -> Image {
     Image {
@@ -314,4 +315,76 @@ async fn a_page_shows_only_the_id_and_name_until_its_read_is_in() {
     let text = screen(&app);
     assert!(text.contains("AMI ID: ami-0web"), "{text}");
     assert!(!text.contains("Description: the web tier"), "{text}");
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn amis_are_bookmarkable_and_targets_of_event_history_and_related() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for mut app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.arn.as_str()
+            ),
+            (
+                ResourceKind::Image,
+                "ami-0web",
+                "web",
+                "arn:aws:ec2:us-east-2::image/ami-0web"
+            ),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(&app));
+        let (_, names, region) = crate::cloudtrail::history::target(&app).unwrap();
+        assert_eq!(names, ["ami-0web"], "EC2 calls take the ID");
+        assert_eq!(region, "us-east-2");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(screen(&app).contains("^l related"));
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[tokio::test]
+async fn an_arn_without_an_account_opens_its_page_once_the_list_is_in() {
+    let arn = "arn:aws:ec2:us-east-2::image/ami-0web";
+    let target = Resource::from_arn(arn).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Image, "ami-0web")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::Ec2Images);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.ami_state.pending.as_deref(), Some("ami-0web"));
+    let scope = scope(&app);
+    let state = &mut app.ami_state;
+    let what = "EC2 AMIs read";
+    let rows = vec![image("ami-0old", "", "pending"), web()];
+    state.drive(&scope, what, async { Ok(rows) }).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.ami_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, "ami-0web");
+    assert_eq!(app.ami_state.list.rows.items.len(), 1, "only its row");
 }

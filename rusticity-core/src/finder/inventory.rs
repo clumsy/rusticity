@@ -420,6 +420,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::CodeDeployApplication
         | ResourceKind::MskCluster
         | ResourceKind::Volume
+        | ResourceKind::Image
+        | ResourceKind::Snapshot
         | ResourceKind::BuildProject
         | ResourceKind::DeliveryStream
         | ResourceKind::WebAcl

@@ -8,6 +8,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 fn snapshot(id: &str, name: &str, state: &str, gib: i32) -> Snapshot {
     Snapshot {
@@ -274,4 +275,76 @@ async fn a_failed_permissions_read_leaves_the_details_and_tags() {
     );
     press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("team"));
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn snapshots_are_bookmarkable_and_targets_of_event_history_and_related() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for mut app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.arn.as_str()
+            ),
+            (
+                ResourceKind::Snapshot,
+                "snap-0data",
+                "data",
+                "arn:aws:ec2:us-east-2::snapshot/snap-0data"
+            ),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(&app));
+        let (_, names, region) = crate::cloudtrail::history::target(&app).unwrap();
+        assert_eq!(names, ["snap-0data"], "EC2 calls take the ID");
+        assert_eq!(region, "us-east-2");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(screen(&app).contains("^l related"));
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[tokio::test]
+async fn an_arn_without_an_account_opens_its_page_once_the_list_is_in() {
+    let arn = "arn:aws:ec2:us-east-2::snapshot/snap-0data";
+    let target = Resource::from_arn(arn).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::Snapshot, "snap-0data")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::Ec2Snapshots);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.snapshots_state.pending.as_deref(), Some("snap-0data"));
+    let scope = scope(&app);
+    let state = &mut app.snapshots_state;
+    let what = "EC2 snapshots read";
+    let rows = vec![snapshot("snap-0small", "", "pending", 8), data()];
+    state.drive(&scope, what, async { Ok(rows) }).await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.snapshots_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, "snap-0data");
+    assert_eq!(app.snapshots_state.list.rows.items.len(), 1, "only its row");
 }

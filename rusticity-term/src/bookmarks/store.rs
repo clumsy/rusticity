@@ -234,7 +234,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::CodeArtifactRepository => "codeartifact",
         ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::MskCluster => "kafka",
-        ResourceKind::Volume => "ec2",
+        ResourceKind::Volume | ResourceKind::Image | ResourceKind::Snapshot => "ec2",
         ResourceKind::BuildProject => "codebuild",
         ResourceKind::DeliveryStream => "firehose",
         ResourceKind::WebAcl => "wafv2",
@@ -303,6 +303,8 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::MskCluster => "msk_cluster",
         ResourceKind::Volume => "ebs_volume",
+        ResourceKind::Image => "ec2_image",
+        ResourceKind::Snapshot => "ebs_snapshot",
         ResourceKind::BuildProject => "codebuild_project",
         ResourceKind::DeliveryStream => "firehose_stream",
         ResourceKind::WebAcl => "waf_web_acl",
@@ -371,6 +373,8 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "msk_cluster" => ResourceKind::MskCluster,
         "ebs_volume" => ResourceKind::Volume,
+        "ec2_image" => ResourceKind::Image,
+        "ebs_snapshot" => ResourceKind::Snapshot,
         "codebuild_project" => ResourceKind::BuildProject,
         "firehose_stream" => ResourceKind::DeliveryStream,
         "waf_web_acl" => ResourceKind::WebAcl,
@@ -1016,6 +1020,18 @@ mod tests {
                 "arn:aws:ec2:us-east-2:123456789012:volume/vol-0data",
                 "us-east-2",
             ),
+            ResourceKind::Image => (
+                "ami-0web",
+                "web",
+                "arn:aws:ec2:us-east-2::image/ami-0web",
+                "us-east-2",
+            ),
+            ResourceKind::Snapshot => (
+                "snap-0data",
+                "data",
+                "arn:aws:ec2:us-east-2::snapshot/snap-0data",
+                "us-east-2",
+            ),
             ResourceKind::BuildProject => (
                 "web-build",
                 "web-build",
@@ -1142,7 +1158,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 60);
+        assert_eq!(all.len(), 62);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

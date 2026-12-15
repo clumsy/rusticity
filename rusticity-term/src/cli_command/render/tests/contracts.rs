@@ -34,6 +34,8 @@ fn targets() -> Vec<Target> {
             ResourceKind::LogGroup => "/aws/lambda/test",
             ResourceKind::HostedZone => "Z0123456789ABCDEFGHIJ",
             ResourceKind::Volume => "vol-0123456789abcdef0",
+            ResourceKind::Image => "ami-0123456789abcdef0",
+            ResourceKind::Snapshot => "snap-0123456789abcdef0",
             ResourceKind::CodeArtifactRepository => "acme/web",
             _ => "selected-resource",
         };

@@ -139,6 +139,8 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
+                        ResourceKind::Image => image_inner(config, source, tx.clone()).await,
+                        ResourceKind::Snapshot => snapshot_inner(config, source, tx.clone()).await,
                         ResourceKind::BuildProject => {
                             build_project_inner(config, source, tx.clone()).await
                         }
@@ -288,6 +290,8 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
             | ResourceKind::Volume
+            | ResourceKind::Image
+            | ResourceKind::Snapshot
             | ResourceKind::BuildProject
             | ResourceKind::DeliveryStream
             | ResourceKind::WebAcl
@@ -320,7 +324,10 @@ async fn push(tx: &mpsc::Sender<SearchUpdate>, mut resource: Resource) {
         return;
     }
     if resource.arn.split(':').nth(4) == Some("")
-        && !matches!(resource.kind, ResourceKind::Bucket | ResourceKind::Api)
+        && !matches!(
+            resource.kind,
+            ResourceKind::Bucket | ResourceKind::Api | ResourceKind::Image | ResourceKind::Snapshot
+        )
     {
         resource.arn.clear();
     }
@@ -908,6 +915,77 @@ async fn volume_inner(
             .then(|| Resource::from_arn(&arn))
             .flatten()
         {
+            push(&tx, r).await;
+        }
+    }
+    Ok(false)
+}
+
+/// The ARN of an AMI or a snapshot, which has no account in it.
+fn accountless_arn(config: &AwsConfig, resource: &str) -> Option<Resource> {
+    Resource::from_arn(&crate::ami::accountless(config, resource))
+}
+
+/// What an AMI uses: the snapshots behind its block devices and their KMS
+/// keys. The source ID is the AMI ID.
+async fn image_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let image = crate::ami::AmiClient::new(config.clone())
+        .image(&source.id)
+        .await?;
+    let mut keys = Vec::new();
+    for device in &image.devices {
+        if device.snapshot.is_empty() {
+            continue;
+        }
+        if let Some(r) = accountless_arn(&config, &format!("snapshot/{}", device.snapshot)) {
+            push(&tx, r).await;
+        }
+        if !device.kms_key.is_empty() && !keys.contains(&device.kms_key) {
+            keys.push(device.kms_key.clone());
+        }
+    }
+    for key in keys {
+        if let Some(r) = kms_key(&config, &key).await? {
+            push(&tx, r).await;
+        }
+    }
+    Ok(false)
+}
+
+/// What a snapshot uses and what uses it: its volume, its KMS key and the
+/// AMIs of the account built from it (from one read of the AMIs list). The
+/// source ID is the snapshot ID.
+async fn snapshot_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let snapshot = crate::snapshots::SnapshotClient::new(config.clone())
+        .snapshot(&source.id)
+        .await?;
+    if let Some(r) = (!snapshot.volume.is_empty())
+        .then(|| volume_arn(&config, &snapshot.volume))
+        .flatten()
+    {
+        push(&tx, r).await;
+    }
+    if !snapshot.kms_key.is_empty() {
+        if let Some(r) = kms_key(&config, &snapshot.kms_key).await? {
+            push(&tx, r).await;
+        }
+    }
+    let images = crate::ami::AmiClient::new(config.clone())
+        .list_images()
+        .await?;
+    for image in images
+        .iter()
+        .filter(|i| i.devices.iter().any(|d| d.snapshot == snapshot.id))
+    {
+        if let Some(r) = accountless_arn(&config, &format!("image/{}", image.id)) {
             push(&tx, r).await;
         }
     }

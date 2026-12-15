@@ -355,6 +355,27 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["vol-0data"],
         ),
+        // So do the AMI and snapshot calls; neither ARN has an account.
+        (
+            resource(
+                Image,
+                "ami-0web",
+                "web",
+                "arn:aws:ec2:us-east-2::image/ami-0web",
+                "us-east-2",
+            ),
+            vec!["ami-0web"],
+        ),
+        (
+            resource(
+                Snapshot,
+                "snap-0data",
+                "data",
+                "arn:aws:ec2:us-east-2::snapshot/snap-0data",
+                "us-east-2",
+            ),
+            vec!["snap-0data"],
+        ),
         // SageMaker calls take the endpoint name.
         (
             resource(

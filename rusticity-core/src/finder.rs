@@ -74,6 +74,10 @@ pub enum ResourceKind {
     Pipeline,
     /// An EBS volume, by ID.
     Volume,
+    /// An AMI the account owns, by ID; its ARN has no account.
+    Image,
+    /// An EBS snapshot the account owns, by ID; its ARN has no account.
+    Snapshot,
     /// A CodeBuild build project, by name.
     BuildProject,
     /// An Amazon Data Firehose stream, by name.
@@ -145,7 +149,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 38] = [
+    pub const LINKED: [Self; 40] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -168,6 +172,8 @@ impl ResourceKind {
         Self::DataStream,
         Self::Pipeline,
         Self::Volume,
+        Self::Image,
+        Self::Snapshot,
         Self::BuildProject,
         Self::DeliveryStream,
         Self::WebAcl,
@@ -235,7 +241,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
-            Self::Volume => "ec2",
+            Self::Volume | Self::Image | Self::Snapshot => "ec2",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
             Self::WebAcl => "wafv2",
@@ -297,6 +303,8 @@ impl ResourceKind {
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
             Self::Volume => "Volume",
+            Self::Image => "AMI",
+            Self::Snapshot => "Snapshot",
             Self::BuildProject => "Build project",
             Self::DeliveryStream => "Firehose stream",
             Self::WebAcl => "Web ACL",
@@ -365,6 +373,8 @@ impl ResourceKind {
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
             Self::Volume => "ec2:volume",
+            Self::Image => "ec2:image",
+            Self::Snapshot => "ec2:snapshot",
             Self::BuildProject => "codebuild:project",
             Self::DeliveryStream => "firehose:deliverystream",
             Self::WebAcl => "wafv2:regional/webacl,wafv2:global/webacl",

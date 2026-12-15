@@ -46,8 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::Ec2Images
-        | Service::Ec2Snapshots
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -126,6 +124,20 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::Volume,
             page::selected::<crate::ebs::Tables>(app),
             |v| (&v.id, &v.name, &v.arn),
+            region,
+        ),
+        // The entered AMI, else the selected row; its ID opens it.
+        Service::Ec2Images => vpc_row(
+            ResourceKind::Image,
+            page::selected::<crate::ami::Tables>(app),
+            |i| (&i.id, &i.name, &i.arn),
+            region,
+        ),
+        // The entered snapshot, else the selected row; its ID opens it.
+        Service::Ec2Snapshots => vpc_row(
+            ResourceKind::Snapshot,
+            page::selected::<crate::snapshots::Tables>(app),
+            |s| (&s.id, &s.name, &s.arn),
             region,
         ),
         // The entered endpoint, else the selected row.

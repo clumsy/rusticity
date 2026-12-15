@@ -67,6 +67,8 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::CodeDeployApplication
         | ResourceKind::MskCluster
         | ResourceKind::Volume
+        | ResourceKind::Image
+        | ResourceKind::Snapshot
         | ResourceKind::BuildProject
         | ResourceKind::DeliveryStream
         | ResourceKind::WebAcl
@@ -185,6 +187,8 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::CodeDeployApplication => Service::CodeDeployApplications,
         ResourceKind::MskCluster => Service::MskClusters,
         ResourceKind::Volume => Service::Ec2Volumes,
+        ResourceKind::Image => Service::Ec2Images,
+        ResourceKind::Snapshot => Service::Ec2Snapshots,
         ResourceKind::BuildProject => Service::CodeBuildProjects,
         ResourceKind::DeliveryStream => Service::FirehoseStreams,
         ResourceKind::WebAcl => Service::WafWebAcls,
@@ -689,6 +693,10 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             vpc::page::request_focus::<crate::msk::Tables>(app, &resource.id)
         }
         ResourceKind::Volume => vpc::page::request_focus::<crate::ebs::Tables>(app, &resource.id),
+        ResourceKind::Image => vpc::page::request_focus::<crate::ami::Tables>(app, &resource.id),
+        ResourceKind::Snapshot => {
+            vpc::page::request_focus::<crate::snapshots::Tables>(app, &resource.id)
+        }
         ResourceKind::BuildProject => {
             vpc::page::request_focus::<crate::codebuild::Tables>(app, &resource.id)
         }
@@ -755,6 +763,8 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::CodeDeployApplication
                 | ResourceKind::MskCluster
                 | ResourceKind::Volume
+                | ResourceKind::Image
+                | ResourceKind::Snapshot
                 | ResourceKind::BuildProject
                 | ResourceKind::DeliveryStream
                 | ResourceKind::WebAcl

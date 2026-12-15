@@ -180,6 +180,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "lambda list-event-source-mappings",
     "stepfunctions list-state-machines",
     "stepfunctions list-executions",
+    "stepfunctions describe-state-machine",
     "sns list-topics",
     "sns list-subscriptions-by-topic",
     "sns get-topic-attributes",

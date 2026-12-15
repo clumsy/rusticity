@@ -127,12 +127,35 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
 
 // ── Step Functions ─────────────────────────────────────────────────────────
 // Top inventory → list-state-machines (EXPRESS machines included; no selection
-// needed). Entered machine → list-executions scoped to the parent ARN, but only
-// for STANDARD machines — EXPRESS execution history is not listable, so that is
-// an explicit error rather than a silent fall-through.
+// needed). Entered machine → the Definition tab describes it; the Executions
+// tab lists executions scoped to the parent ARN, but only for STANDARD machines
+// — EXPRESS execution history is not listable, so that is an explicit error
+// rather than a silent fall-through.
 fn step_functions(app: &App) -> Result<Option<Target>, String> {
+    use crate::stepfunctions::machine::Tab;
     let executions = &app.stepfunctions_state.executions;
     if let Some(machine) = &executions.machine {
+        let region = machine
+            .arn
+            .split(':')
+            .nth(3)
+            .unwrap_or_default()
+            .to_string();
+        let scope = Some(scope_resource(
+            ResourceKind::StateMachine,
+            &machine.name,
+            &machine.arn,
+            &region,
+        ));
+        // The Definition tab is the machine itself, Express or not.
+        if executions.tables.tab == Tab::Definition {
+            return Ok(Some(view(
+                "stepfunctions describe-state-machine",
+                json!({ "stateMachineArn": machine.arn }),
+                None,
+                scope,
+            )));
+        }
         if machine.machine_type != "STANDARD" {
             return Err(
                 "Execution listing is supported only for Standard workflows; EXPRESS execution \
@@ -140,22 +163,11 @@ fn step_functions(app: &App) -> Result<Option<Target>, String> {
                     .into(),
             );
         }
-        let region = machine
-            .arn
-            .split(':')
-            .nth(3)
-            .unwrap_or_default()
-            .to_string();
         return Ok(Some(view(
             "stepfunctions list-executions",
             json!({ "stateMachineArn": machine.arn }),
             None,
-            Some(scope_resource(
-                ResourceKind::StateMachine,
-                &machine.name,
-                &machine.arn,
-                &region,
-            )),
+            scope,
         )));
     }
     Ok(Some(view(

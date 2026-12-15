@@ -29,6 +29,8 @@ pub struct StateMachineDetail {
     pub encryption_type: String,
     pub kms_key: String,
     pub revision_id: String,
+    /// The Amazon States Language definition, as the service holds it.
+    pub definition: String,
 }
 
 impl StepFunctionsClient {
@@ -76,6 +78,7 @@ impl StepFunctionsClient {
                 .unwrap_or_default()
                 .into(),
             revision_id: out.revision_id().unwrap_or_default().into(),
+            definition: out.definition().into(),
         })
     }
 }

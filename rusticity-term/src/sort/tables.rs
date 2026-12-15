@@ -428,6 +428,8 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::stepfunctions::default_sort(),
             )
         }
+        // The States table of an entered machine.
+        Service::StepFunctionsStateMachines => spec_dyn(crate::stepfunctions::machine::table(app)?),
         Service::Ec2LoadBalancers => spec_dyn(crate::elb::load_balancers::table(app)?),
         Service::Ec2TargetGroups => spec_dyn(crate::elb::target_groups::table(app)?),
         Service::VpcSubnets => spec_dyn(crate::vpc::subnets::table(app)),
@@ -656,6 +658,15 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         Service::SnsTopics => {
             toggle_choice(&mut app.sns_state.sort);
             app.sns_state.topics.reset();
+        }
+        Service::StepFunctionsStateMachines
+            if app.stepfunctions_state.executions.machine.is_some() =>
+        {
+            let Some(table) = crate::stepfunctions::machine::table_mut(app) else {
+                return false;
+            };
+            table.toggle_sort(value);
+            table.reset();
         }
         Service::StepFunctionsStateMachines => {
             toggle_choice(&mut app.stepfunctions_state.sort);

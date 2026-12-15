@@ -209,6 +209,8 @@ pub struct State {
     read: AsyncRead<Vec<ExecutionMetadata>>,
     /// `DescribeStateMachine` of the entered machine, which fills Details.
     pub(crate) detail: Option<DetailRead<StateMachineDetail>>,
+    /// The tab on screen and what the machine read filled in the others.
+    pub(crate) tables: super::machine::Tables,
 }
 impl Default for State {
     fn default() -> Self {
@@ -221,6 +223,7 @@ impl Default for State {
             error: None,
             read: AsyncRead::default(),
             detail: None,
+            tables: Default::default(),
         }
     }
 }
@@ -387,6 +390,9 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         }
         return false;
     }
+    if let Some(handled) = tab_action(app, action) {
+        return handled;
+    }
     if app.mode == Mode::Normal {
         match action {
             Action::GoBack => {
@@ -452,8 +458,91 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     )
 }
 
+/// Keys of the tabs beside Executions: Tab and Shift+Tab, the definition
+/// viewer and the States table. `None` leaves the key to the Executions tab
+/// and to the keys every tab shares (Esc, Ctrl+R).
+fn tab_action(app: &mut App, action: &Action) -> Option<bool> {
+    use super::machine::{Part, Tab};
+    use crate::common::CyclicEnum;
+    let tables = &app.stepfunctions_state.executions.tables;
+    let (tab, part) = (tables.tab, tables.part);
+    if tab == Tab::Definition
+        && part == Part::Json
+        && crate::text_viewer::handle_action(app, action)
+    {
+        return Some(true);
+    }
+    let tables = &mut app.stepfunctions_state.executions.tables;
+    if app.mode == Mode::Normal {
+        match action {
+            Action::NextDetailTab | Action::PrevDetailTab => {
+                tables.tab = tab.step(*action == Action::NextDetailTab);
+                app.page_input.clear();
+                return Some(true);
+            }
+            Action::NextTableFocus | Action::PrevTableFocus if tab == Tab::Definition => {
+                tables.part = part.step(*action == Action::NextTableFocus);
+                return Some(true);
+            }
+            Action::GoBack | Action::Refresh => return None,
+            _ => {}
+        }
+    }
+    if tab == Tab::Executions {
+        return None;
+    }
+    if part == Part::Json {
+        return Some(definition_key(app, action));
+    }
+    let arn = app
+        .stepfunctions_state
+        .executions
+        .machine
+        .as_ref()
+        .map(|machine| machine.arn.clone());
+    let keys = crate::spec_table::Keys {
+        mode: &mut app.mode,
+        page_input: &mut app.page_input,
+        error_message: &mut app.error_message,
+        error_scroll: &mut app.error_scroll,
+        clipboard: &app.clipboard,
+        selected_arn: crate::spec_table::on_yank(action, || arn),
+    };
+    let tables = &mut app.stepfunctions_state.executions.tables;
+    Some(crate::spec_table::input(&mut tables.states, keys, action))
+}
+
+/// The scroll keys of the definition and `y`; the viewer took its own.
+fn definition_key(app: &mut App, action: &Action) -> bool {
+    let tables = &mut app.stepfunctions_state.executions.tables;
+    let last = tables.definition.lines().count().saturating_sub(1);
+    match action {
+        Action::NextItem => tables.definition_scroll = (tables.definition_scroll + 1).min(last),
+        Action::PrevItem => tables.definition_scroll = tables.definition_scroll.saturating_sub(1),
+        Action::PageDown | Action::ScrollDown => {
+            tables.definition_scroll = (tables.definition_scroll + 10).min(last)
+        }
+        Action::PageUp | Action::ScrollUp => {
+            tables.definition_scroll = tables.definition_scroll.saturating_sub(10)
+        }
+        Action::Yank => {
+            let text = tables.definition.clone();
+            if text.is_empty() {
+                app.clipboard.report_failure("No definition read");
+            } else {
+                app.clipboard.request_text(&text);
+            }
+        }
+        // A document: the filter keys have nothing to filter.
+        Action::StartFilter => {}
+        _ => return false,
+    }
+    true
+}
+
 /// Drop the shown Details and queue the read again.
 fn refresh_detail(app: &mut App) {
+    app.stepfunctions_state.executions.tables.clear();
     let Some(machine) = app.stepfunctions_state.executions.machine.clone() else {
         return;
     };
@@ -478,9 +567,16 @@ async fn poll_detail(app: &mut App, machine: &StateMachineMetadata) -> bool {
             .map(Box::new)
             .map_err(|e| format!("{e:#}"))
     });
-    let (moved, _) = detail
+    let (moved, arrived) = detail
         .drive(&scope, "State machine read failed", || read)
         .await;
+    if arrived {
+        let state = &mut app.stepfunctions_state.executions;
+        state.tables.clear();
+        if let Some(detail) = state.detail.as_ref().and_then(|d| d.detail()) {
+            state.tables.fill(detail);
+        }
+    }
     moved
 }
 
@@ -577,13 +673,13 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         super::machine::fields(machine, detail, status),
         super::machine::color,
     );
-    let sections = Layout::vertical([
-        Constraint::Length(summary.height(area.width)),
-        Constraint::Min(0),
-    ])
-    .split(area);
-    summary.render_fill(frame, sections[0]);
-    let mut body = sections[1];
+    let tabs: Vec<(&str, usize)> = super::machine::Tab::NAMES
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (*name, i))
+        .collect();
+    let selected = state.tables.tab as usize;
+    let mut body = crate::elb::view::frame_detail(frame, summary, &tabs, selected, area);
     // A failed Details read says why, above the tab; the tab stays usable.
     if let Some(error) = state.detail.as_ref().and_then(|read| read.error()) {
         let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(body);
@@ -593,7 +689,14 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         );
         body = parts[1];
     }
+    match state.tables.tab {
+        super::machine::Tab::Executions => render_executions(frame, app, body),
+        super::machine::Tab::Definition => super::machine::render_definition(frame, app, body),
+    }
+}
 
+fn render_executions(frame: &mut Frame, app: &App, body: Rect) {
+    let state = &app.stepfunctions_state.executions;
     // Express: explicit unsupported notice; the executions table is not shown
     // and no request was ever issued.
     if state.unsupported() {

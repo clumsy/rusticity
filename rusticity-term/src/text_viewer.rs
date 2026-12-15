@@ -64,6 +64,7 @@ enum Kind {
     IamPolicyDocument,
     CfnTemplate,
     CloudTrailEvent,
+    SfnDefinition,
 }
 
 fn kind(app: &App) -> Option<Kind> {
@@ -150,6 +151,11 @@ fn kind(app: &App) -> Option<Kind> {
         {
             Kind::CloudTrailEvent
         }
+        Service::StepFunctionsStateMachines
+            if crate::stepfunctions::machine::viewer_text(app).is_some() =>
+        {
+            Kind::SfnDefinition
+        }
         _ => return None,
     })
 }
@@ -179,6 +185,7 @@ fn text(app: &App, kind: Kind) -> &str {
             .as_ref()
             .map(|event| event.cloud_trail_event_json.as_str())
             .unwrap_or_default(),
+        Kind::SfnDefinition => crate::stepfunctions::machine::viewer_text(app).unwrap_or_default(),
     }
 }
 
@@ -193,6 +200,7 @@ fn scroll_mut(app: &mut App, kind: Kind) -> Option<&mut usize> {
         Kind::IamPolicyDocument => &mut app.iam_state.policy_scroll,
         Kind::CfnTemplate => &mut app.cfn_state.template_scroll,
         Kind::CloudTrailEvent => &mut app.cloudtrail_state.event_json_scroll,
+        Kind::SfnDefinition => &mut app.stepfunctions_state.executions.tables.definition_scroll,
     })
 }
 
@@ -238,6 +246,13 @@ fn identity(app: &App, kind: Kind) -> String {
             .current_event
             .as_ref()
             .map(|event| event.event_id.clone())
+            .unwrap_or_default(),
+        Kind::SfnDefinition => app
+            .stepfunctions_state
+            .executions
+            .machine
+            .as_ref()
+            .map(|machine| machine.arn.clone())
             .unwrap_or_default(),
     };
     format!("{tab}:{kind:?}:{resource}")

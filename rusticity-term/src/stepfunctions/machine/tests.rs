@@ -7,6 +7,10 @@ use crate::{
 };
 use ratatui::{backend::TestBackend, Terminal};
 
+const DEFINITION: &str = r#"{"StartAt":"Charge","States":{
+  "Charge":{"Type":"Task","Resource":"arn:aws:lambda:us-east-1:123456789012:function:charge","Next":"Notify"},
+  "Notify":{"Type":"Task","Resource":"arn:aws:states:::sns:publish","End":true}}}"#;
+
 const ARN: &str = "arn:aws:states:us-east-1:123456789012:stateMachine:orders";
 
 fn row() -> StateMachineMetadata {
@@ -34,6 +38,7 @@ fn detail() -> StateMachineDetail {
         encryption_type: "CUSTOMER_MANAGED_KMS_KEY".into(),
         kms_key: "arn:aws:kms:us-east-1:123456789012:key/k".into(),
         revision_id: "rev-1".into(),
+        definition: DEFINITION.into(),
     }
 }
 
@@ -62,7 +67,9 @@ pub(super) fn screen(app: &App) -> String {
 
 fn seed(app: &mut App, detail: StateMachineDetail) {
     let scope = ReadScope::from_app(app, format!("stepfunctions:machine:{ARN}"));
-    app.stepfunctions_state.executions.detail = Some(DetailRead::ready(scope, detail));
+    let state = &mut app.stepfunctions_state.executions;
+    state.tables.fill(&detail);
+    state.detail = Some(DetailRead::ready(scope, detail));
 }
 
 #[test]
@@ -120,4 +127,71 @@ fn an_unconfigured_machine_shows_dashes_not_made_up_values() {
     ] {
         assert!(screen.contains(text), "missing {text:?}");
     }
+}
+
+#[test]
+fn tab_opens_the_definition_as_pretty_json_in_the_order_written() {
+    let mut app = app();
+    seed(&mut app, detail());
+    assert!(screen(&app).contains("Executions") && screen(&app).contains("Definition"));
+    app.handle_action(Action::NextDetailTab);
+    let screen = screen(&app);
+    assert!(screen.contains("\"StartAt\": \"Charge\""), "{screen}");
+    assert!(screen.contains("\"Resource\": \"arn:aws:lambda"));
+    assert!(screen.contains("/ search"));
+    app.handle_action(Action::PrevDetailTab);
+    assert_eq!(
+        app.stepfunctions_state.executions.tables.tab,
+        Tab::Executions
+    );
+}
+
+#[test]
+fn f_shows_the_states_with_the_lambda_task_visible_in_definition_order() {
+    let mut app = app();
+    seed(&mut app, detail());
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::NextTableFocus);
+    let screen = screen(&app);
+    for text in ["State name", "Type", "Resource", "Next/End", "States (2)"] {
+        assert!(screen.contains(text), "missing {text:?}");
+    }
+    let charge = screen.find("Charge").unwrap();
+    let notify = screen.rfind("Notify").unwrap();
+    assert!(charge < notify);
+    assert!(screen.contains("arn:aws:lambda:us-east-1:123456789012:function:charge"));
+    assert!(screen.contains("arn:aws:states:::sns:publish"));
+}
+
+#[test]
+fn the_definition_scrolls_and_the_states_table_has_its_own_preferences() {
+    let mut app = app();
+    seed(&mut app, detail());
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::NextItem);
+    assert_eq!(
+        app.stepfunctions_state.executions.tables.definition_scroll,
+        1
+    );
+    assert!(table(&app).is_none());
+    app.handle_action(Action::NextTableFocus);
+    assert!(table(&app).is_some());
+    assert_eq!(table(&app).unwrap().columns().0.len(), 4);
+}
+
+#[test]
+fn the_definition_tab_commands_describe_the_machine_even_when_express() {
+    let mut app = app();
+    app.handle_action(Action::NextDetailTab);
+    let cmd = crate::cli_command::invocation(&app).unwrap();
+    assert_eq!(&cmd.args[..2], ["stepfunctions", "describe-state-machine"]);
+    app.stepfunctions_state
+        .executions
+        .machine
+        .as_mut()
+        .unwrap()
+        .machine_type = "EXPRESS".into();
+    assert!(crate::cli_command::invocation(&app).is_ok());
+    app.handle_action(Action::PrevDetailTab);
+    assert!(crate::cli_command::invocation(&app).is_err());
 }

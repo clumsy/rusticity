@@ -366,7 +366,12 @@ impl StepFunctionsClient {
     }
 }
 
+mod definition;
 mod machine;
+pub use definition::{
+    call_targets as definition_targets, pretty as pretty_definition, states as definition_states,
+    StateRow,
+};
 pub use machine::StateMachineDetail;
 
 #[cfg(test)]

@@ -621,13 +621,11 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
     } else if app.mode == Mode::Normal
         && (crate::sns::subscriptions::active(app) || crate::stepfunctions::executions::active(app))
     {
-        let mut hints = if crate::sns::subscriptions::active(app) {
-            let mut hints = first_hint("⇤⇥", "tabs");
-            hints.extend(hint("↑↓", "select"));
-            hints
-        } else {
-            first_hint("↑↓", "select")
-        };
+        let mut hints = first_hint("⇤⇥", "tabs");
+        if let Some(label) = crate::stepfunctions::machine::table_focus_hint(app) {
+            hints.extend(hint("f/F", label));
+        }
+        hints.extend(hint("↑↓", "select"));
         hints.extend(hint("⏎/←→", "expand"));
         hints.extend(hint("i", "filter"));
         hints.extend(hint("p", "preferences"));

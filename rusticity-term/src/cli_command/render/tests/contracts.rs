@@ -336,7 +336,7 @@ fn installed_aws_cli_accepts_every_generated_command() {
 fn view_targets() -> Vec<Target> {
     super::super::VIEW_OPERATIONS.iter().map(|&operation| {
         let input = match operation {
-            "stepfunctions list-executions" => json!({"stateMachineArn":"arn:aws:states:us-east-1:123456789012:stateMachine:orders"}),
+            "stepfunctions list-executions" | "stepfunctions describe-state-machine" => json!({"stateMachineArn":"arn:aws:states:us-east-1:123456789012:stateMachine:orders"}),
             "sns list-subscriptions-by-topic" | "sns get-topic-attributes" => json!({"TopicArn":"arn:aws:sns:us-east-1:123456789012:orders"}),
             "sns list-tags-for-resource" | "sns get-data-protection-policy" => json!({"ResourceArn":"arn:aws:sns:us-east-1:123456789012:orders"}),
             "sqs list-queue-tags" => json!({"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/orders"}),

@@ -9,7 +9,7 @@ async fn the_details_pane_reads_one_describe_state_machine() {
         assert_eq!(target, "DescribeStateMachine");
         json!({
             "stateMachineArn": ARN, "name": "orders", "status": "ACTIVE", "type": "STANDARD",
-            "definition": "{}", "roleArn": "arn:aws:iam::123456789012:role/sfn",
+            "definition": "{\"StartAt\":\"A\"}", "roleArn": "arn:aws:iam::123456789012:role/sfn",
             "creationDate": 1_700_000_000, "description": "Takes orders", "revisionId": "rev-1",
             "tracingConfiguration": {"enabled": true},
             "loggingConfiguration": {"level": "ERROR", "includeExecutionData": true,
@@ -33,6 +33,7 @@ async fn the_details_pane_reads_one_describe_state_machine() {
     assert_eq!(d.encryption_type, "CUSTOMER_MANAGED_KMS_KEY");
     assert_eq!(d.kms_key, "arn:aws:kms:us-east-1:123456789012:key/k");
     assert_eq!(d.revision_id, "rev-1");
+    assert_eq!(d.definition, r#"{"StartAt":"A"}"#);
     assert_eq!(d.description, "Takes orders");
     assert_eq!(calls.lock().unwrap().len(), 1);
 }

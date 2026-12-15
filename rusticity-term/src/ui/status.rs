@@ -807,7 +807,17 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             hints.extend(last_hint("q", "quit"));
             hints
         } else if app.ecr_state.current_repository.is_some() {
-            let mut hints = first_hint("⏎", "image details");
+            let on_images = crate::ecr::page::tab(app) == crate::ecr::page::RepoTab::Images;
+            let mut hints = if crate::ecr::page::applicable(app) {
+                let mut hints = first_hint("⇤⇥", "tabs");
+                hints.extend(hint(
+                    "⏎",
+                    if on_images { "image details" } else { "expand" },
+                ));
+                hints
+            } else {
+                first_hint("⏎", "image details")
+            };
             hints.extend(hint("↑↓", "scroll"));
             hints.extend(hint("←→", "toggle"));
             hints.extend(hint("⎋", "back"));

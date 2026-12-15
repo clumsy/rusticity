@@ -1090,6 +1090,9 @@ impl App {
         if crate::cli_command::handle_action(self, &action) {
             return;
         }
+        if crate::ecr::page::handle_action(self, &action) {
+            return;
+        }
         if crate::ecr::scan::handle_action(self, &action) {
             return;
         }

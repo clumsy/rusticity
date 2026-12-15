@@ -351,8 +351,10 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
 }
 
 pub async fn poll(app: &mut App) -> bool {
+    // The repository page shares this poll, so the main loop stays as it is.
+    let page = crate::ecr::page::poll(app).await;
     if app.ecr_state.scan.view.is_none() {
-        return false;
+        return page;
     }
     if !active(app) || app.ecr_state.scan.scope != scope(app) {
         app.ecr_state.scan = State::default();
@@ -360,7 +362,7 @@ pub async fn poll(app: &mut App) -> bool {
         return true;
     }
     let state = &mut app.ecr_state.scan;
-    let mut changed = false;
+    let mut changed = page;
     if let Some(tab) = state.pending.take() {
         let config = app.aws.config.clone();
         let repo = app.ecr_state.current_repository.clone().unwrap();

@@ -25,6 +25,7 @@ pub struct State {
     pub images: TableState<EcrImage>,
     pub input_focus: InputFocus,
     pub scan: crate::ecr::scan::State,
+    pub page: crate::ecr::page::State,
 }
 
 impl Default for State {
@@ -49,6 +50,7 @@ impl State {
             images: TableState::new(),
             input_focus: InputFocus::Filter,
             scan: crate::ecr::scan::State::default(),
+            page: crate::ecr::page::State::default(),
         }
     }
 }
@@ -108,8 +110,17 @@ pub fn render_repositories(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
     if app.ecr_state.current_repository.is_some() {
-        if !crate::ecr::scan::render(frame, app, area) {
-            render_images(frame, app, area);
+        if crate::ecr::scan::render(frame, app, area) {
+            return;
+        }
+        if !crate::ecr::page::applicable(app) {
+            return render_images(frame, app, area);
+        }
+        let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(area);
+        crate::ecr::page::ribbon(frame, app, parts[0]);
+        match crate::ecr::page::tab(app) {
+            crate::ecr::page::RepoTab::Images => render_images(frame, app, parts[1]),
+            _ => crate::ecr::page::render(frame, app, parts[1]),
         }
     } else {
         render_repository_list(frame, app, area);

@@ -382,6 +382,8 @@ fn view_targets() -> Vec<Target> {
             "ec2 describe-network-interfaces" | "ec2 describe-volumes" => json!({"Filters":[{"Name":"attachment.instance-id","Values":["i-0123456789abcdef0"]}]}),
             "s3api list-buckets" => json!({"MaxBuckets":10000}),
             "s3api list-objects-v2" | "s3api list-object-versions" => json!({"Bucket":"test-bucket","Prefix":"folder/","Delimiter":"/"}),
+            "ecr get-repository-policy" | "ecr get-lifecycle-policy" => json!({"repositoryName":"team/repo"}),
+            "ecr list-tags-for-resource" => json!({"resourceArn":"arn:aws:ecr:us-east-1:123456789012:repository/team/repo"}),
             "ecr describe-images" | "ecr-public describe-images" => json!({"repositoryName":"team/repo"}),
             "ecr list-image-referrers" => json!({"repositoryName":"team/repo","subjectId":{"imageDigest":format!("sha256:{}", "a".repeat(64))}}),
             "ecr describe-image-scan-findings" | "ecr describe-image-replication-status" | "ecr describe-image-signing-status" => json!({"repositoryName":"team/repo","imageId":{"imageDigest":format!("sha256:{}", "a".repeat(64))}}),

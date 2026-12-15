@@ -1,4 +1,5 @@
 pub mod detail;
+pub mod repository;
 pub mod scan;
 use crate::config::AwsConfig;
 use anyhow::Result;

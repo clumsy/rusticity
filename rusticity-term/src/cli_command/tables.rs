@@ -1763,6 +1763,33 @@ fn ecr(app: &App) -> Result<Option<Target>, String> {
         };
     }
 
+    // The repository page's own sections.
+    let name = json!({ "repositoryName": repository });
+    let section = match crate::ecr::page::tab(app) {
+        crate::ecr::page::RepoTab::Images => None,
+        crate::ecr::page::RepoTab::Details => Some((
+            "ecr describe-repositories",
+            json!({ "repositoryNames": [repository] }),
+        )),
+        crate::ecr::page::RepoTab::Permissions => Some(("ecr get-repository-policy", name)),
+        crate::ecr::page::RepoTab::Lifecycle => Some(("ecr get-lifecycle-policy", name)),
+        crate::ecr::page::RepoTab::Tags => {
+            let arn = app
+                .ecr_state
+                .repositories
+                .items
+                .iter()
+                .find(|r| r.name == repository)
+                .map(|r| r.arn.clone())
+                .filter(|arn| !arn.is_empty())
+                .ok_or("Refresh the repository list to load its ARN")?;
+            Some(("ecr list-tags-for-resource", json!({ "resourceArn": arn })))
+        }
+    };
+    if let Some((operation, input)) = section {
+        return Ok(Some(view(operation, input, None, None)));
+    }
+
     // The images table for the entered repository (no image opened).
     Ok(Some(view(
         "ecr describe-images",

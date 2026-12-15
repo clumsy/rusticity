@@ -123,7 +123,7 @@ fn marks_keep_whole_characters() {
 fn cluster(name: &str) -> EcsCluster {
     EcsCluster {
         name: name.into(),
-        arn: format!("arn:aws:ecs:us-east-1:123456789012:cluster/{name}"),
+        // No ARN: the ARN column holds `cluster` too and the filter reads it.
         status: "ACTIVE".into(),
         active_services: 1,
         ..Default::default()

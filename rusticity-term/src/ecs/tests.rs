@@ -42,6 +42,7 @@ fn app() -> App {
             container_instances: 4,
             container_insights: "enhanced".into(),
             capacity_providers: vec!["FARGATE".into(), "FARGATE_SPOT".into()],
+            strategy: vec![("FARGATE".into(), 1, 4), ("FARGATE_SPOT".into(), 0, 1)],
             ..cluster("batch")
         },
     ]
@@ -127,8 +128,12 @@ fn clusters_show_the_console_columns_by_name() {
         "CloudWatch monitoring",
         "Capacity provider strategy",
     ];
-    assert_eq!(columns, console, "the console columns, in console order");
-    assert_eq!(app.ecs_state.list.visible, console, "all shown");
+    let more = ["Status", "ARN"];
+    assert_eq!(columns, [&console[..], &more[..]].concat(), "console order");
+    assert_eq!(
+        app.ecs_state.list.visible, console,
+        "the rest in Preferences"
+    );
     assert_eq!(names(&app), ["batch", "web"]);
     let text = screen(&app);
     assert!(
@@ -151,7 +156,11 @@ fn clusters_show_the_console_columns_by_name() {
             "Container Insights with enhanced observability",
         ),
         ("Capacity provider strategy", web, "No default found"),
-        ("Capacity provider strategy", batch, "FARGATE, FARGATE_SPOT"),
+        (
+            "Capacity provider strategy",
+            batch,
+            "FARGATE (base 1, weight 4), FARGATE_SPOT (base 0, weight 1)",
+        ),
     ] {
         assert_eq!(
             cell(column, cluster),
@@ -171,6 +180,9 @@ fn a_cluster_with_no_monitoring_setting_says_nothing() {
         ..Default::default()
     };
     assert_eq!(cell("CloudWatch monitoring", &off), "Default");
+    let web = cluster("web");
+    assert_eq!(cell("Status", &web), "Active");
+    assert_eq!(cell("ARN", &web), web.arn);
 }
 
 #[test]
@@ -232,7 +244,9 @@ fn right_expands_a_row_and_enter_opens_the_cluster() {
     let mut app = app();
     press(&mut app, KeyCode::Right);
     assert_eq!(app.ecs_state.list.rows.expanded_item, Some(0));
-    assert!(screen(&app).contains("Capacity provider strategy: FARGATE, FARGATE_SPOT"));
+    assert!(screen(&app).contains(
+        "Capacity provider strategy: FARGATE (base 1, weight 4), FARGATE_SPOT (base 0, weight 1)"
+    ));
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     let view = app.ecs_state.view.as_ref().expect("the cluster page");
@@ -280,6 +294,8 @@ fn detail() -> EcsClusterDetail {
             pending_tasks: 1,
             container_instances: 1,
             container_insights: "enabled".into(),
+            default_namespace: "internal".into(),
+            strategy: vec![("FARGATE".into(), 0, 1)],
             ..cluster("web")
         },
         draining_services: Some(1),
@@ -332,6 +348,7 @@ fn detail() -> EcsClusterDetail {
                 auto_scaling_group: "arn:aws:autoscaling:us-east-2:123456789012:autoScalingGroup:1111:autoScalingGroupName/web-asg-group".into(),
                 managed_scaling: "ENABLED".into(),
                 managed_termination_protection: "DISABLED".into(),
+                managed_draining: "ENABLED".into(),
                 base: Some(1),
                 weight: Some(2),
             },
@@ -380,6 +397,8 @@ async fn cluster_overview_shows_the_fresh_read_in_console_order() {
             "Registered container instances",
             "Services",
             "Tasks",
+            "Default namespace",
+            "Default capacity provider strategy",
         ]
     );
     let text = screen(&app);
@@ -390,6 +409,8 @@ async fn cluster_overview_shows_the_fresh_read_in_console_order() {
         "Registered container instances: 1",
         "Services: 1 Draining | 2 Active",
         "Tasks: 1 Pending | 3 Running",
+        "Default namespace: internal",
+        "Default capacity provider strategy: FARGATE (base 0, weight 1)",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }

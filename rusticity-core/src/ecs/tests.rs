@@ -17,6 +17,7 @@ const DESCRIBED: &str = r#"{"clusters":[{"clusterName":"web",
  "activeServicesCount":3,"runningTasksCount":8,"pendingTasksCount":1,
  "registeredContainerInstancesCount":2,
  "settings":[{"name":"containerInsights","value":"enhanced"}],
+ "serviceConnectDefaults":{"namespace":"internal"},
  "defaultCapacityProviderStrategy":[{"capacityProvider":"FARGATE","weight":1,"base":0},
   {"capacityProvider":"FARGATE_SPOT","weight":4}]},
  {"clusterName":"batch",
@@ -104,6 +105,8 @@ async fn every_page_of_clusters_reads_with_its_settings() {
             container_instances: 2,
             container_insights: "enhanced".into(),
             capacity_providers: vec!["FARGATE".into(), "FARGATE_SPOT".into()],
+            strategy: vec![("FARGATE".into(), 0, 1), ("FARGATE_SPOT".into(), 0, 4)],
+            default_namespace: "internal".into(),
         }
     );
     // A setting or strategy the API did not return stays unread.
@@ -194,7 +197,7 @@ const SERVICES_2: &str =
     r#"{"serviceArns":["arn:aws:ecs:us-east-1:123456789012:service/web/worker"]}"#;
 
 /// `api` deploys again on Fargate; `worker` drains on a capacity provider.
-const DESCRIBED_SERVICES: &str = r#"{"services":[{"serviceName":"api",
+const DESCRIBED_SERVICES: &str = r#"{"services":[{"serviceName":"api","platformVersion":"1.4.0",
  "serviceArn":"arn:aws:ecs:us-east-1:123456789012:service/web/api","status":"ACTIVE",
  "schedulingStrategy":"REPLICA","desiredCount":2,"runningCount":2,"pendingCount":0,
  "launchType":"FARGATE",
@@ -230,7 +233,7 @@ const PROVIDERS: &str = r#"{"capacityProviders":[{"name":"FARGATE","status":"ACT
  "autoScalingGroupProvider":{
   "autoScalingGroupArn":"arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:1111:autoScalingGroupName/web-asg",
   "managedScaling":{"status":"ENABLED","targetCapacity":100},
-  "managedTerminationProtection":"DISABLED"}}],"failures":[]}"#;
+  "managedTerminationProtection":"DISABLED","managedDraining":"ENABLED"}}],"failures":[]}"#;
 
 const INSTANCES: &str = r#"{"containerInstanceArns":["arn:aws:ecs:us-east-1:123456789012:container-instance/web/ci1"]}"#;
 
@@ -294,6 +297,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
                 capacity_providers: vec![],
                 task_definition: "arn:aws:ecs:us-east-1:123456789012:task-definition/api:7".into(),
                 last_deployment: "IN_PROGRESS".into(),
+                platform_version: "1.4.0".into(),
             },
             EcsService {
                 name: "worker".into(),
@@ -308,6 +312,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
                 task_definition: "arn:aws:ecs:us-east-1:123456789012:task-definition/worker:3"
                     .into(),
                 last_deployment: String::new(),
+                platform_version: String::new(),
             },
         ],
         "the primary deployment, not the one before it"
@@ -355,6 +360,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
                 auto_scaling_group: "arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:1111:autoScalingGroupName/web-asg".into(),
                 managed_scaling: "ENABLED".into(),
                 managed_termination_protection: "DISABLED".into(),
+                managed_draining: "ENABLED".into(),
                 base: Some(1),
                 weight: Some(2),
             },

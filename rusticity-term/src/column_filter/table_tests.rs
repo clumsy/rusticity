@@ -70,6 +70,7 @@ fn a_term_keeps_rows_whose_column_holds_it_and_marks_only_that_column() {
         arn: format!("arn:aws:ecs:us-east-2:123456789012:cluster/{name}"),
         status: "ACTIVE".into(),
         capacity_providers: providers.iter().map(|p| p.to_string()).collect(),
+        strategy: providers.iter().map(|p| (p.to_string(), 0, 1)).collect(),
         ..Default::default()
     };
     let mut app = app(Service::EcsClusters);

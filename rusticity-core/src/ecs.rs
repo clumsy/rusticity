@@ -36,6 +36,10 @@ pub struct EcsCluster {
     pub container_insights: String,
     /// The capacity providers of its default capacity provider strategy.
     pub capacity_providers: Vec<String>,
+    /// Each of them with its base and weight, in strategy order.
+    pub strategy: Vec<(String, i32, i32)>,
+    /// The Service Connect default namespace; empty when it has none.
+    pub default_namespace: String,
 }
 
 impl EcsCluster {
@@ -61,6 +65,16 @@ impl EcsCluster {
                 .iter()
                 .map(|item| item.capacity_provider().to_string())
                 .collect(),
+            strategy: cluster
+                .default_capacity_provider_strategy()
+                .iter()
+                .map(|i| (i.capacity_provider().to_string(), i.base(), i.weight()))
+                .collect(),
+            default_namespace: text(
+                cluster
+                    .service_connect_defaults()
+                    .and_then(|d| d.namespace()),
+            ),
         }
     }
 }
@@ -88,6 +102,8 @@ pub struct EcsService {
     /// `IN_PROGRESS` or `FAILED`; empty when its deployment controller
     /// reports none.
     pub last_deployment: String,
+    /// `LATEST`, `1.4.0`; empty when the service has none.
+    pub platform_version: String,
 }
 
 impl EcsService {
@@ -121,6 +137,7 @@ impl EcsService {
                 .and_then(|d| d.rollout_state())
                 .map(|s| s.as_str().to_string())
                 .unwrap_or_default(),
+            platform_version: text(service.platform_version()),
         }
     }
 }
@@ -183,6 +200,8 @@ pub struct CapacityProvider {
     /// `ENABLED` or `DISABLED`; empty without an Auto Scaling group.
     pub managed_scaling: String,
     pub managed_termination_protection: String,
+    /// `ENABLED` or `DISABLED`; empty without an Auto Scaling group.
+    pub managed_draining: String,
     /// Its base and weight in the default capacity provider strategy of the
     /// cluster; None when it is not in that strategy.
     pub base: Option<i32>,
@@ -525,6 +544,10 @@ async fn capacity_providers(
                     .unwrap_or_default(),
                 managed_termination_protection: group
                     .and_then(|g| g.managed_termination_protection())
+                    .map(|s| s.as_str().to_string())
+                    .unwrap_or_default(),
+                managed_draining: group
+                    .and_then(|g| g.managed_draining())
                     .map(|s| s.as_str().to_string())
                     .unwrap_or_default(),
                 base: place.map(|(_, base, _)| *base),

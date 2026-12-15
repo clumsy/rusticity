@@ -33,13 +33,33 @@ pub(crate) const COLUMNS: Spec<EcsCluster> = &[
         monitoring(&c.container_insights)
     }),
     ("Capacity provider strategy", |c| {
-        if c.capacity_providers.is_empty() {
+        if c.strategy.is_empty() {
             "No default found".into()
         } else {
-            c.capacity_providers.join(", ")
+            strategy(&c.strategy)
         }
     }),
+    ("Status", |c| named(&c.status)),
+    ("ARN", |c| c.arn.clone()),
 ];
+
+/// The columns the console shows, before Preferences changes them.
+const SHOWN: &[&str] = &[
+    "Cluster",
+    "Services",
+    "Tasks",
+    "Container instances",
+    "CloudWatch monitoring",
+    "Capacity provider strategy",
+];
+
+/// `FARGATE (base 1, weight 4)`, one per provider.
+fn strategy(items: &[(String, i32, i32)]) -> String {
+    let each = |(name, base, weight): &(String, i32, i32)| {
+        format!("{name} (base {base}, weight {weight})")
+    };
+    items.iter().map(each).collect::<Vec<_>>().join(", ")
+}
 
 fn tasks(c: &EcsCluster) -> String {
     format!("{} Pending | {} Running", c.pending_tasks, c.running_tasks)
@@ -107,6 +127,7 @@ pub(crate) const SERVICE_COLUMNS: Spec<EcsService> = &[
     ("Capacity provider strategy", |s| {
         s.capacity_providers.join(", ")
     }),
+    ("Platform version", |s| s.platform_version.clone()),
 ];
 
 pub(crate) const TASK_COLUMNS: Spec<EcsTask> = &[
@@ -142,6 +163,7 @@ pub(crate) const PROVIDER_COLUMNS: Spec<CapacityProvider> = &[
     ("Managed termination protection", |p| {
         named(&p.managed_termination_protection)
     }),
+    ("Managed draining", |p| named(&p.managed_draining)),
     ("Base", |p| crate::ui::number::count(p.base)),
     ("Weight", |p| crate::ui::number::count(p.weight)),
 ];
@@ -261,8 +283,7 @@ impl page::Page for Tables {
     }
 
     fn list_table() -> Table<EcsCluster> {
-        let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::table(COLUMNS, &all, "Cluster")
+        list::table(COLUMNS, SHOWN, "Cluster")
     }
 
     fn id(row: &EcsCluster) -> &str {
@@ -467,6 +488,11 @@ pub(crate) fn fields(
             }),
         ),
         ("Tasks", c(tasks)),
+        ("Default namespace", c(|c| c.default_namespace.clone())),
+        (
+            "Default capacity provider strategy",
+            c(|c| strategy(&c.strategy)),
+        ),
     ]
 }
 

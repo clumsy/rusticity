@@ -105,6 +105,8 @@ enum Snapshot {
     FirehoseStreams(Box<crate::firehose::State>, ViewMode),
     CodeBuildProjects(Box<crate::codebuild::State>, ViewMode),
     Ec2Volumes(Box<crate::ebs::State>, ViewMode),
+    Ec2Images(Box<crate::ami::State>, ViewMode),
+    Ec2Snapshots(Box<crate::snapshots::State>, ViewMode),
     CodePipelinePipelines(Box<crate::codepipeline::State>, ViewMode),
     KinesisDataStreams(Box<crate::kinesis::State>, ViewMode),
     CognitoUserPools(Box<crate::cognito::State>, ViewMode),
@@ -179,6 +181,8 @@ impl Snapshot {
             Snapshot::FirehoseStreams(..) => Service::FirehoseStreams,
             Snapshot::CodeBuildProjects(..) => Service::CodeBuildProjects,
             Snapshot::Ec2Volumes(..) => Service::Ec2Volumes,
+            Snapshot::Ec2Images(..) => Service::Ec2Images,
+            Snapshot::Ec2Snapshots(..) => Service::Ec2Snapshots,
             Snapshot::CodePipelinePipelines(..) => Service::CodePipelinePipelines,
             Snapshot::KinesisDataStreams(..) => Service::KinesisDataStreams,
             Snapshot::CognitoUserPools(..) => Service::CognitoUserPools,
@@ -352,6 +356,13 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         Service::Ec2Volumes => {
             Snapshot::Ec2Volumes(Box::new(std::mem::take(&mut app.ebs_state)), view_mode)
         }
+        Service::Ec2Images => {
+            Snapshot::Ec2Images(Box::new(std::mem::take(&mut app.ami_state)), view_mode)
+        }
+        Service::Ec2Snapshots => Snapshot::Ec2Snapshots(
+            Box::new(std::mem::take(&mut app.snapshots_state)),
+            view_mode,
+        ),
         Service::CodePipelinePipelines => Snapshot::CodePipelinePipelines(
             Box::new(std::mem::take(&mut app.codepipeline_state)),
             view_mode,
@@ -606,6 +617,14 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::Ec2Volumes(s, vm) => {
             app.ebs_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::Ec2Images(s, vm) => {
+            app.ami_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::Ec2Snapshots(s, vm) => {
+            app.snapshots_state = *s;
             app.view_mode = vm;
         }
         Snapshot::CodePipelinePipelines(s, vm) => {
@@ -990,6 +1009,8 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::FirehoseStreams => crate::firehose::request(app),
         Service::CodeBuildProjects => crate::codebuild::request(app),
         Service::Ec2Volumes => crate::ebs::request(app),
+        Service::Ec2Images => crate::ami::request(app),
+        Service::Ec2Snapshots => crate::snapshots::request(app),
         Service::CodePipelinePipelines => crate::codepipeline::request(app),
         Service::KinesisDataStreams => crate::kinesis::request(app),
         Service::CognitoUserPools => crate::cognito::request(app),
@@ -1140,6 +1161,8 @@ fn is_managed(service: Service) -> bool {
             | Service::FirehoseStreams
             | Service::CodeBuildProjects
             | Service::Ec2Volumes
+            | Service::Ec2Images
+            | Service::Ec2Snapshots
             | Service::CodePipelinePipelines
             | Service::KinesisDataStreams
             | Service::CognitoUserPools
@@ -1238,6 +1261,8 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::FirehoseStreams => app.firehose_state.load_status(),
         Service::CodeBuildProjects => app.codebuild_state.load_status(),
         Service::Ec2Volumes => app.ebs_state.load_status(),
+        Service::Ec2Images => app.ami_state.load_status(),
+        Service::Ec2Snapshots => app.snapshots_state.load_status(),
         Service::CodePipelinePipelines => app.codepipeline_state.load_status(),
         Service::KinesisDataStreams => app.kinesis_state.load_status(),
         Service::CognitoUserPools => app.cognito_state.load_status(),
@@ -1314,6 +1339,8 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::FirehoseStreams(s, _) => s.load_status(),
         Snapshot::CodeBuildProjects(s, _) => s.load_status(),
         Snapshot::Ec2Volumes(s, _) => s.load_status(),
+        Snapshot::Ec2Images(s, _) => s.load_status(),
+        Snapshot::Ec2Snapshots(s, _) => s.load_status(),
         Snapshot::CodePipelinePipelines(s, _) => s.load_status(),
         Snapshot::KinesisDataStreams(s, _) => s.load_status(),
         Snapshot::CognitoUserPools(s, _) => s.load_status(),
@@ -1617,6 +1644,8 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::FirehoseStreams => crate::firehose::poll(app).await,
         Service::CodeBuildProjects => crate::codebuild::poll(app).await,
         Service::Ec2Volumes => crate::ebs::poll(app).await,
+        Service::Ec2Images => crate::ami::poll(app).await,
+        Service::Ec2Snapshots => crate::snapshots::poll(app).await,
         Service::CodePipelinePipelines => crate::codepipeline::poll(app).await,
         Service::KinesisDataStreams => crate::kinesis::poll(app).await,
         Service::CognitoUserPools => crate::cognito::poll(app).await,

@@ -305,6 +305,16 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.ebs_state.list.rows.selected,
         ),
         (
+            Service::Ec2Images,
+            |a| fill(&mut a.ami_state.list.rows),
+            |a| a.ami_state.list.rows.selected,
+        ),
+        (
+            Service::Ec2Snapshots,
+            |a| fill(&mut a.snapshots_state.list.rows),
+            |a| a.snapshots_state.list.rows.selected,
+        ),
+        (
             Service::CodePipelinePipelines,
             |a| fill(&mut a.codepipeline_state.list.rows),
             |a| a.codepipeline_state.list.rows.selected,

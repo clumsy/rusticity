@@ -1,4 +1,5 @@
 pub mod acm;
+pub mod ami;
 pub mod apig;
 pub mod app;
 mod async_read;
@@ -65,6 +66,7 @@ pub mod sagemaker;
 pub mod secretsmanager;
 pub mod ses;
 pub mod session;
+pub mod snapshots;
 pub mod sns;
 pub mod sort;
 pub(crate) mod spec_table;

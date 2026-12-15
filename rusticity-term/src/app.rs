@@ -176,6 +176,8 @@ pub struct App {
     pub firehose_state: crate::firehose::State,
     pub codebuild_state: crate::codebuild::State,
     pub ebs_state: crate::ebs::State,
+    pub ami_state: crate::ami::State,
+    pub snapshots_state: crate::snapshots::State,
     pub codepipeline_state: crate::codepipeline::State,
     pub kinesis_state: crate::kinesis::State,
     pub cognito_state: crate::cognito::State,
@@ -459,6 +461,8 @@ pub enum Service {
     FirehoseStreams,
     CodeBuildProjects,
     Ec2Volumes,
+    Ec2Images,
+    Ec2Snapshots,
     CodePipelinePipelines,
     KinesisDataStreams,
     CognitoUserPools,
@@ -531,6 +535,8 @@ impl Service {
             Service::FirehoseStreams => "Firehose › Streams",
             Service::CodeBuildProjects => "CodeBuild › Build projects",
             Service::Ec2Volumes => "EC2 › Volumes",
+            Service::Ec2Images => "EC2 › AMIs",
+            Service::Ec2Snapshots => "EC2 › Snapshots",
             Service::CodePipelinePipelines => "CodePipeline › Pipelines",
             Service::KinesisDataStreams => "Kinesis › Data streams",
             Service::CognitoUserPools => "Cognito › User pools",
@@ -804,6 +810,8 @@ impl App {
             firehose_state: Default::default(),
             codebuild_state: Default::default(),
             ebs_state: Default::default(),
+            ami_state: Default::default(),
+            snapshots_state: Default::default(),
             codepipeline_state: Default::default(),
             kinesis_state: Default::default(),
             cognito_state: Default::default(),
@@ -1166,6 +1174,8 @@ impl App {
             || crate::firehose::handle_action(self, &action)
             || crate::codebuild::handle_action(self, &action)
             || crate::ebs::handle_action(self, &action)
+            || crate::ami::handle_action(self, &action)
+            || crate::snapshots::handle_action(self, &action)
             || crate::codepipeline::handle_action(self, &action)
             || crate::kinesis::handle_action(self, &action)
             || crate::cognito::handle_action(self, &action)
@@ -3131,6 +3141,8 @@ impl App {
             Service::FirehoseStreams => parts.extend(crate::firehose::breadcrumb(self)),
             Service::CodeBuildProjects => parts.extend(crate::codebuild::breadcrumb(self)),
             Service::Ec2Volumes => parts.extend(crate::ebs::breadcrumb(self)),
+            Service::Ec2Images => parts.extend(crate::ami::breadcrumb(self)),
+            Service::Ec2Snapshots => parts.extend(crate::snapshots::breadcrumb(self)),
             Service::CodePipelinePipelines => parts.extend(crate::codepipeline::breadcrumb(self)),
             Service::KinesisDataStreams => parts.extend(crate::kinesis::breadcrumb(self)),
             Service::CognitoUserPools => parts.extend(crate::cognito::breadcrumb(self)),
@@ -3271,6 +3283,8 @@ impl App {
             Service::FirehoseStreams => crate::firehose::console_url(self),
             Service::CodeBuildProjects => crate::codebuild::console_url(self),
             Service::Ec2Volumes => crate::ebs::console_url(self),
+            Service::Ec2Images => crate::ami::console_url(self),
+            Service::Ec2Snapshots => crate::snapshots::console_url(self),
             Service::CodePipelinePipelines => crate::codepipeline::console_url(self),
             Service::KinesisDataStreams => crate::kinesis::console_url(self),
             Service::CognitoUserPools => crate::cognito::console_url(self),
@@ -4398,6 +4412,8 @@ impl App {
                     "Firehose › Streams" => Service::FirehoseStreams,
                     "CodeBuild › Build projects" => Service::CodeBuildProjects,
                     "EC2 › Volumes" => Service::Ec2Volumes,
+                    "EC2 › AMIs" => Service::Ec2Images,
+                    "EC2 › Snapshots" => Service::Ec2Snapshots,
                     "CodePipeline › Pipelines" => Service::CodePipelinePipelines,
                     "Kinesis › Data streams" => Service::KinesisDataStreams,
                     "Cognito › User pools" => Service::CognitoUserPools,
@@ -5458,6 +5474,8 @@ impl ServicePickerState {
                 "EC2 › Target groups",
                 "EC2 › Auto Scaling groups",
                 "EC2 › Volumes",
+                "EC2 › AMIs",
+                "EC2 › Snapshots",
                 "ECR › Repositories",
                 "ECS › Clusters",
                 "EKS › Clusters",
@@ -5553,6 +5571,8 @@ fn session_service(name: &str) -> Option<Service> {
         "FirehoseStreams" => Some(Service::FirehoseStreams),
         "CodeBuildProjects" => Some(Service::CodeBuildProjects),
         "Ec2Volumes" => Some(Service::Ec2Volumes),
+        "Ec2Images" => Some(Service::Ec2Images),
+        "Ec2Snapshots" => Some(Service::Ec2Snapshots),
         "CodePipelinePipelines" => Some(Service::CodePipelinePipelines),
         "KinesisDataStreams" => Some(Service::KinesisDataStreams),
         "CognitoUserPools" => Some(Service::CognitoUserPools),

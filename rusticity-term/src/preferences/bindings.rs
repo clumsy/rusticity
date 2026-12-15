@@ -74,6 +74,8 @@ enum Source {
     FirehoseStreams,
     CodeBuildProjects,
     Ec2Volumes,
+    Ec2Images,
+    Ec2Snapshots,
     CodePipelinePipelines,
     KinesisDataStreams,
     CognitoUserPools,
@@ -275,6 +277,8 @@ impl Source {
             Service::FirehoseStreams => Self::FirehoseStreams,
             Service::CodeBuildProjects => Self::CodeBuildProjects,
             Service::Ec2Volumes => Self::Ec2Volumes,
+            Service::Ec2Images => Self::Ec2Images,
+            Service::Ec2Snapshots => Self::Ec2Snapshots,
             Service::CodePipelinePipelines => Self::CodePipelinePipelines,
             Service::KinesisDataStreams => Self::KinesisDataStreams,
             Service::CognitoUserPools => Self::CognitoUserPools,
@@ -513,6 +517,8 @@ impl Source {
             | Self::FirehoseStreams
             | Self::CodeBuildProjects
             | Self::Ec2Volumes
+            | Self::Ec2Images
+            | Self::Ec2Snapshots
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
             | Self::CognitoUserPools
@@ -670,6 +676,8 @@ impl Source {
             Self::FirehoseStreams => crate::firehose::table(app).page_size(),
             Self::CodeBuildProjects => crate::codebuild::table(app).page_size(),
             Self::Ec2Volumes => crate::ebs::table(app).page_size(),
+            Self::Ec2Images => crate::ami::table(app).page_size(),
+            Self::Ec2Snapshots => crate::snapshots::table(app).page_size(),
             Self::CwFilters => crate::cw::filters::table(app)
                 .map(|t| t.page_size())
                 .expect("cw filters source"),
@@ -777,6 +785,8 @@ impl Source {
             | Self::FirehoseStreams
             | Self::CodeBuildProjects
             | Self::Ec2Volumes
+            | Self::Ec2Images
+            | Self::Ec2Snapshots
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
             | Self::CognitoUserPools
@@ -878,6 +888,8 @@ impl Source {
             | Self::FirehoseStreams
             | Self::CodeBuildProjects
             | Self::Ec2Volumes
+            | Self::Ec2Images
+            | Self::Ec2Snapshots
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
             | Self::CognitoUserPools
@@ -934,6 +946,8 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::FirehoseStreams => Some(crate::firehose::table(app)),
         Source::CodeBuildProjects => Some(crate::codebuild::table(app)),
         Source::Ec2Volumes => Some(crate::ebs::table(app)),
+        Source::Ec2Images => Some(crate::ami::table(app)),
+        Source::Ec2Snapshots => Some(crate::snapshots::table(app)),
         Source::SfnMachineTab => crate::stepfunctions::machine::table(app),
         Source::CwFilters => crate::cw::filters::table(app),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table(app)),
@@ -984,6 +998,8 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::FirehoseStreams => Some(crate::firehose::table_mut(app)),
         Source::CodeBuildProjects => Some(crate::codebuild::table_mut(app)),
         Source::Ec2Volumes => Some(crate::ebs::table_mut(app)),
+        Source::Ec2Images => Some(crate::ami::table_mut(app)),
+        Source::Ec2Snapshots => Some(crate::snapshots::table_mut(app)),
         Source::SfnMachineTab => crate::stepfunctions::machine::table_mut(app),
         Source::CwFilters => crate::cw::filters::table_mut(app),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table_mut(app)),

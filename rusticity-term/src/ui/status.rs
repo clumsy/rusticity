@@ -227,7 +227,11 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::CodeBuildProjects if app.codebuild_state.view.is_some() => "build project details",
         Service::CodeBuildProjects => "build projects",
         Service::Ec2Volumes if app.ebs_state.view.is_some() => "volume details",
+        Service::Ec2Images if app.ami_state.view.is_some() => "AMI details",
+        Service::Ec2Snapshots if app.snapshots_state.view.is_some() => "snapshot details",
         Service::Ec2Volumes => "volumes",
+        Service::Ec2Images => "AMIs",
+        Service::Ec2Snapshots => "snapshots",
         Service::CodePipelinePipelines if app.codepipeline_state.view.is_some() => {
             "pipeline details"
         }
@@ -560,6 +564,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::firehose::detail_active(app)
             || crate::codebuild::detail_active(app)
             || crate::ebs::detail_active(app)
+            || crate::ami::detail_active(app)
+            || crate::snapshots::detail_active(app)
             || crate::codepipeline::detail_active(app)
             || crate::kinesis::detail_active(app)
             || crate::cognito::detail_active(app)
@@ -688,6 +694,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::FirehoseStreams
                 | Service::CodeBuildProjects
                 | Service::Ec2Volumes
+                | Service::Ec2Images
+                | Service::Ec2Snapshots
                 | Service::CodePipelinePipelines
                 | Service::KinesisDataStreams
                 | Service::CognitoUserPools

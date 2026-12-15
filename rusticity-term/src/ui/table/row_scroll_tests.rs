@@ -89,6 +89,8 @@ fn loaded(app: &mut App) {
     crate::firehose::mark_loaded(app);
     crate::codebuild::mark_loaded(app);
     crate::ebs::mark_loaded(app);
+    crate::ami::mark_loaded(app);
+    crate::snapshots::mark_loaded(app);
     crate::codepipeline::mark_loaded(app);
     crate::kinesis::mark_loaded(app);
     crate::cognito::mark_loaded(app);

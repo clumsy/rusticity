@@ -438,6 +438,10 @@ fn view_targets() -> Vec<Target> {
             | "autoscaling describe-scaling-activities"
             | "autoscaling describe-instance-refreshes" => json!({"AutoScalingGroupName":"web"}),
             "ec2 describe-volume-status" => json!({"VolumeIds":["vol-0123456789abcdef0"]}),
+            "ec2 describe-images" => json!({"Owners":["self"]}),
+            "ec2 describe-image-attribute" => json!({"ImageId":"ami-0123456789abcdef0","Attribute":"launchPermission"}),
+            "ec2 describe-snapshots" => json!({"OwnerIds":["self"]}),
+            "ec2 describe-snapshot-attribute" => json!({"SnapshotId":"snap-0123456789abcdef0","Attribute":"createVolumePermission"}),
             "codepipeline get-pipeline" | "codepipeline get-pipeline-state" => json!({"name":"web"}),
             "codebuild batch-get-projects" => json!({"names":["web-build"]}),
             "wafv2 list-web-acls" => json!({"Scope":"REGIONAL"}),

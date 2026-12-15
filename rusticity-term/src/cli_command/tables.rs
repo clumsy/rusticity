@@ -107,6 +107,8 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::KinesisDataStreams => Ok(Some(kinesis_data_streams(app))),
         Service::Ec2AutoScalingGroups => Ok(Some(autoscaling_groups(app))),
         Service::Ec2Volumes => Ok(Some(ebs_volumes(app))),
+        Service::Ec2Images => Ok(Some(ec2_images(app))),
+        Service::Ec2Snapshots => Ok(Some(ec2_snapshots(app))),
         Service::ElastiCacheCaches => Ok(Some(elasticache_caches(app))),
         Service::VpcElasticIps => Ok(Some(elastic_ips(app))),
         Service::BedrockFoundationModels => Ok(Some(foundation_models(app))),
@@ -858,6 +860,63 @@ fn ebs_volumes(app: &App) -> Target {
         Tab::Attachments | Tab::Tags => "ec2 describe-volumes",
     };
     view(operation, ids, None, None)
+}
+
+// AMIs table → describe-images of the AMIs the account owns. Entered AMI:
+// Permissions → who may launch it; else the AMI itself.
+fn ec2_images(app: &App) -> Target {
+    use crate::ami::Tab;
+    let Some(image) = app.ami_state.view.as_ref() else {
+        return view(
+            "ec2 describe-images",
+            json!({ "Owners": ["self"] }),
+            None,
+            None,
+        );
+    };
+    match image.tab {
+        Tab::Permissions => view(
+            "ec2 describe-image-attribute",
+            json!({ "ImageId": image.source.id, "Attribute": "launchPermission" }),
+            None,
+            None,
+        ),
+        Tab::Storage | Tab::Tags => view(
+            "ec2 describe-images",
+            json!({ "ImageIds": [image.source.id] }),
+            None,
+            None,
+        ),
+    }
+}
+
+// Snapshots table → describe-snapshots of the snapshots the account owns.
+// Entered snapshot: Permissions → who may create a volume from it; else the
+// snapshot itself.
+fn ec2_snapshots(app: &App) -> Target {
+    use crate::snapshots::Tab;
+    let Some(snapshot) = app.snapshots_state.view.as_ref() else {
+        return view(
+            "ec2 describe-snapshots",
+            json!({ "OwnerIds": ["self"] }),
+            None,
+            None,
+        );
+    };
+    match snapshot.tab {
+        Tab::Permissions => view(
+            "ec2 describe-snapshot-attribute",
+            json!({ "SnapshotId": snapshot.source.id, "Attribute": "createVolumePermission" }),
+            None,
+            None,
+        ),
+        Tab::Tags => view(
+            "ec2 describe-snapshots",
+            json!({ "SnapshotIds": [snapshot.source.id] }),
+            None,
+            None,
+        ),
+    }
 }
 
 // Web ACLs table → list-web-acls of the Region. Entered web ACL: Rules →

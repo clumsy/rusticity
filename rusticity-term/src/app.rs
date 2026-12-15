@@ -322,6 +322,8 @@ pub struct CloudWatchAlarmsState {
     pub(crate) inventory: crate::inventory_read::OwnedInventory<Alarm>,
     /// The chart read of the entered alarm.
     pub(crate) metrics: Option<crate::elb::DetailRead<Vec<(i64, f64)>>>,
+    /// The History and Tags tabs of the entered alarm.
+    pub(crate) tabs: crate::cw::alarm_tabs::State,
 }
 
 #[derive(Debug, Clone)]
@@ -1146,6 +1148,7 @@ impl App {
             || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
             || crate::cw::filters::handle_action(self, &action)
+            || crate::cw::alarm_tabs::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
             || crate::hyperpod::handle_action(self, &action)
             || crate::sagemaker::handle_action(self, &action)
@@ -5393,6 +5396,7 @@ impl CloudWatchAlarmsState {
             input_focus: InputFocus::Filter,
             inventory: Default::default(),
             metrics: None,
+            tabs: Default::default(),
         }
     }
 }

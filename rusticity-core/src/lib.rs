@@ -64,7 +64,7 @@ pub mod vpc;
 pub mod waf;
 
 pub use acm::{AcmClient, Certificate};
-pub use alarms::{AlarmData, AlarmsClient, MetricStatsRequest, SubMetric};
+pub use alarms::{AlarmData, AlarmHistoryItem, AlarmsClient, MetricStatsRequest, SubMetric};
 pub use apig::ApiGatewayClient;
 pub use athena::AthenaClient;
 pub use autoscaling::{AutoScalingClient, AutoScalingGroup};

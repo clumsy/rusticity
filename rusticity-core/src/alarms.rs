@@ -66,6 +66,20 @@ pub struct AlarmData {
     pub actions_suppressed_reason: String,
 }
 
+/// One entry of an alarm's history, newest first as the API returns them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AlarmHistoryItem {
+    /// `2024-01-02 03:04:05 (UTC)`.
+    pub timestamp: String,
+    /// `ConfigurationUpdate`, `StateUpdate` or `Action`.
+    pub item_type: String,
+    pub summary: String,
+    /// The JSON the API keeps with the entry; empty when none.
+    pub data: String,
+    /// The contributor of a contributor-insights alarm; empty otherwise.
+    pub contributor: String,
+}
+
 /// Parameters for a simple GetMetricStatistics call.
 pub struct MetricStatsRequest<'a> {
     pub namespace: &'a str,
@@ -80,6 +94,53 @@ pub struct MetricStatsRequest<'a> {
 impl AlarmsClient {
     pub fn new(config: AwsConfig) -> Self {
         Self { config }
+    }
+
+    /// The newest alarm history entries of `alarm`: one DescribeAlarmHistory
+    /// page of up to 100.
+    // shortcut: the first page only; page on when the console's older
+    // history is needed.
+    pub async fn alarm_history(&self, alarm: &str) -> Result<Vec<AlarmHistoryItem>> {
+        let response = crate::call::bounded(
+            "CloudWatch DescribeAlarmHistory",
+            self.config
+                .cloudwatch_client()
+                .describe_alarm_history()
+                .alarm_name(alarm)
+                .max_records(100)
+                .send(),
+        )
+        .await?;
+        Ok(response
+            .alarm_history_items()
+            .iter()
+            .map(|item| AlarmHistoryItem {
+                timestamp: crate::time::utc(item.timestamp()),
+                item_type: item
+                    .history_item_type()
+                    .map(|t| t.as_str().to_string())
+                    .unwrap_or_default(),
+                summary: item.history_summary().unwrap_or("").to_string(),
+                data: item.history_data().unwrap_or("").to_string(),
+                contributor: item.alarm_contributor_id().unwrap_or("").to_string(),
+            })
+            .collect())
+    }
+
+    /// The tags of the alarm `arn`, by key.
+    pub async fn alarm_tags(&self, arn: &str) -> Result<Vec<(String, String)>> {
+        let response = crate::call::bounded(
+            "CloudWatch ListTagsForResource",
+            self.config
+                .cloudwatch_client()
+                .list_tags_for_resource()
+                .resource_arn(arn)
+                .send(),
+        )
+        .await?;
+        Ok(crate::tags::sorted(
+            response.tags().iter().map(|tag| (tag.key(), tag.value())),
+        ))
     }
 
     /// Every metric and composite alarm of the Region, over all

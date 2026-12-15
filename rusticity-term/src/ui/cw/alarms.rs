@@ -261,9 +261,9 @@ fn format_comparison(
     )
 }
 
-/// The alarm page: metric, state, chart and the Details pane. The console
-/// tabs (Tags, Mute rules, Actions, History, Parent alarms) are not read, so
-/// there is no tab ribbon.
+/// The alarm page: metric, state, chart, then the Details, History and Tags
+/// tabs. The console's Mute rules and Parent alarms tabs are not read; the
+/// Actions are fields of Details.
 fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
     let state = &app.alarms_state;
     let alarm_name = state.current_alarm.as_ref().unwrap();
@@ -289,15 +289,16 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
     // Cap chart_height to 20 to avoid blank space below the chart.
     let chart_height = total_height.saturating_sub(20).clamp(14, 20) as u16;
     let detail_height = total_height
-        .saturating_sub(2 + chart_height as usize)
+        .saturating_sub(3 + chart_height as usize)
         .max(8) as u16;
 
     let chunks = vertical(
         [
-            Constraint::Length(1),             // header: metric name
-            Constraint::Length(1),             // state tabs + threshold
-            Constraint::Length(chart_height),  // chart
-            Constraint::Length(detail_height), // Details pane
+            Constraint::Length(1),            // header: metric name
+            Constraint::Length(1),            // state tabs + threshold
+            Constraint::Length(chart_height), // chart
+            Constraint::Length(1),            // tabs
+            Constraint::Min(detail_height),   // tab content
         ],
         area,
     );
@@ -405,8 +406,18 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
         crate::ui::monitoring::render_monitoring_tab(frame, chunks[2], &[chart], &[], &[], &[], 0);
     }
 
-    // ── Details pane ──────────────────────────────────────────────────────────
-    render_alarm_details_tab(frame, alarm, effective_period, chunks[3]);
+    // ── Tabs ──────────────────────────────────────────────────────────────────
+    let tabs: Vec<_> = crate::cw::alarm_tabs::Tab::ALL
+        .iter()
+        .map(|tab| (tab.name(), *tab))
+        .collect();
+    crate::ui::render_tabs(frame, chunks[3], &tabs, &state.tabs.tab);
+    match state.tabs.tab {
+        crate::cw::alarm_tabs::Tab::Details => {
+            render_alarm_details_tab(frame, alarm, effective_period, chunks[4])
+        }
+        _ => crate::cw::alarm_tabs::render(frame, app, chunks[4]),
+    }
 }
 
 /// The Details fields past the ones every alarm has; one the read did not
@@ -1036,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn test_alarm_page_has_no_tab_ribbon() {
+    fn test_alarm_page_has_a_details_history_tags_ribbon() {
         use crate::app::{App, Service};
         use ratatui::{backend::TestBackend, Terminal};
         let mut app = App::new_without_client("default".to_string(), None);
@@ -1053,10 +1064,11 @@ mod tests {
             .chunks(120)
             .map(|row| row.iter().map(|c| c.symbol()).collect())
             .collect();
-        assert_eq!(
-            lines.iter().filter(|l| l.contains("Details")).count(),
-            1,
-            "Details is only the pane title, not also a tab"
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("Details") && l.contains("History") && l.contains("Tags")),
+            "the ribbon names the tabs"
         );
         assert!(
             lines.iter().any(|l| l.contains("╭─ Details ")),

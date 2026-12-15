@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod alarm_inventory;
+pub mod alarm_tabs;
 pub mod alarms;
 pub mod filters;
 pub mod insights;

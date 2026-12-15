@@ -167,6 +167,7 @@ pub fn alarms_collapse_row(app: &mut App) {
 pub fn alarms_go_back(app: &mut App) {
     app.alarms_state.current_alarm = None;
     app.alarms_state.metrics = None;
+    app.alarms_state.tabs.clear();
     app.view_mode = ViewMode::List;
     app.update_current_tab_breadcrumb();
 }

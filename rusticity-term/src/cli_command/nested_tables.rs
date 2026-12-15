@@ -239,9 +239,29 @@ fn insights() -> Result<Option<Target>, String> {
 
 fn alarms(app: &App) -> Result<Option<Target>, String> {
     let state = &app.alarms_state;
-    // An alarm page is open: its Details pane is not a collection table.
-    if state.current_alarm.is_some() {
-        return Ok(None);
+    // An alarm page is open: its Details pane is not a collection table;
+    // its History and Tags tabs are.
+    if let Some(name) = &state.current_alarm {
+        use crate::cw::alarm_tabs::Tab;
+        let arn = state
+            .table
+            .items
+            .iter()
+            .find(|alarm| &alarm.name == name)
+            .map(|alarm| alarm.alarm_arn.clone())
+            .unwrap_or_default();
+        return match state.tabs.tab {
+            Tab::Details => Ok(None),
+            Tab::History => Ok(Some(view(
+                "cloudwatch describe-alarm-history",
+                json!({ "AlarmName": name }),
+            ))),
+            Tab::Tags if arn.is_empty() => Err("Refresh the alarm to load its ARN".into()),
+            Tab::Tags => Ok(Some(view(
+                "cloudwatch list-tags-for-resource",
+                json!({ "ResourceARN": arn }),
+            ))),
+        };
     }
     // Top inventory: the alarms table. The "In alarm" tab is the same
     // describe-alarms narrowed by state; keep that server-side scope.

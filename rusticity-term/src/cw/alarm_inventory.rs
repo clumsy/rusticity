@@ -193,6 +193,7 @@ async fn poll_list(app: &mut App) -> bool {
             // AWS context changed: no entered alarm may outlive its rows.
             state.current_alarm = None;
             state.metrics = None;
+            state.tabs.clear();
             true
         }
     }

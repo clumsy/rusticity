@@ -1,6 +1,8 @@
 //! Elastic IP addresses as the VPC console lists them. Two read-only calls in
 //! parallel: DescribeAddresses (one call, it has no pages) for the addresses
-//! and DescribeAddressesAttribute for their reverse DNS records. Nothing is
+//! and DescribeAddressesAttribute for their reverse DNS records. The page of
+//! one address adds DescribeNetworkInterfaces for its public DNS name and
+//! DescribeNatGateways for the NAT gateway that holds it. Nothing is
 //! changed.
 use super::{name_tag, resource_arn, VpcClient};
 use anyhow::{anyhow, Result};
@@ -40,6 +42,12 @@ pub struct ElasticIpDetail {
     pub address: ElasticIp,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
+    /// The public DNS name of its network interface, empty with none; or
+    /// why it is unavailable.
+    pub public_dns: Result<String, String>,
+    /// The NAT gateway that holds the address, empty with none; or why it
+    /// is unavailable.
+    pub nat_gateway_id: Result<String, String>,
 }
 
 impl VpcClient {
@@ -150,7 +158,62 @@ impl VpcClient {
             _ => "Unavailable".into(),
         };
         let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
-        Ok(ElasticIpDetail { address, tags })
+        let (public_dns, nat_gateway_id) = tokio::join!(
+            self.public_dns(&address.network_interface_id),
+            self.nat_gateway_of(allocation_id),
+        );
+        Ok(ElasticIpDetail {
+            address,
+            tags,
+            public_dns,
+            nat_gateway_id,
+        })
+    }
+
+    /// The public DNS name of the network interface `id`; empty without one.
+    async fn public_dns(&self, id: &str) -> Result<String, String> {
+        if id.is_empty() {
+            return Ok(String::new());
+        }
+        let read = self
+            .config
+            .ec2_client()
+            .describe_network_interfaces()
+            .network_interface_ids(id)
+            .send();
+        let described = crate::call::section("EC2 DescribeNetworkInterfaces", read).await?;
+        Ok(described
+            .network_interfaces()
+            .iter()
+            .find(|n| n.network_interface_id() == Some(id))
+            .and_then(|n| n.association())
+            .and_then(|a| a.public_dns_name())
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// The NAT gateway whose addresses hold `allocation_id`, from every NAT
+    /// gateway in the Region (the API filters them by no allocation).
+    async fn nat_gateway_of(&self, allocation_id: &str) -> Result<String, String> {
+        let read = self
+            .config
+            .ec2_client()
+            .describe_nat_gateways()
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let gateways = crate::call::section("EC2 DescribeNatGateways", read).await?;
+        Ok(gateways
+            .iter()
+            .find(|g| {
+                g.nat_gateway_addresses()
+                    .iter()
+                    .any(|a| a.allocation_id() == Some(allocation_id))
+            })
+            .and_then(|g| g.nat_gateway_id())
+            .unwrap_or_default()
+            .to_string())
     }
 }
 

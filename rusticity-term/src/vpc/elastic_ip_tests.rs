@@ -187,6 +187,8 @@ fn detail() -> ElasticIpDetail {
             ("Name".into(), "web-ip".into()),
             ("team".into(), "web".into()),
         ],
+        public_dns: Ok("ec2-198-51-100-10.us-east-2.compute.amazonaws.com".into()),
+        nat_gateway_id: Err("EC2 DescribeNatGateways: denied".into()),
     }
 }
 
@@ -226,10 +228,7 @@ fn enter_opens_the_address_and_shows_only_what_is_read() {
         !text.contains("i-1") && text.contains("…"),
         "the list row is not the fresh read: {text}"
     );
-    // Not read, so not shown.
-    for hidden in ["Public DNS", "NAT Gateway ID"] {
-        assert!(!text.contains(hidden), "{hidden}");
-    }
+    assert!(text.contains("Public DNS: …") && text.contains("NAT Gateway ID: …"));
 }
 
 #[tokio::test]
@@ -245,6 +244,8 @@ async fn the_summary_and_tags_show_the_fresh_read_with_no_ribbon() {
         "Private IP address: 10.0.1.5",
         "Network interface ID: eni-1",
         "Network interface owner account ID: 123456789012",
+        "Public DNS: ec2-198-51-100-10.us-east-2.compute.amazonaws.com",
+        "NAT Gateway ID: unavailable",
         "Address pool: Amazon",
         "Network border group: us-east-2",
     ] {

@@ -134,9 +134,35 @@ const ONE: &str = "<DescribeAddressesResponse><addressesSet>\
 <tagSet><item><key>team</key><value>web</value></item><item><key>Name</key><value>web-ip</value></item></tagSet>\
 </item></addressesSet></DescribeAddressesResponse>";
 
+const INTERFACE: &str = "<DescribeNetworkInterfacesResponse><networkInterfaceSet><item>\
+<networkInterfaceId>eni-1</networkInterfaceId><association><publicIp>198.51.100.7</publicIp>\
+<publicDnsName>ec2-198-51-100-7.compute-1.amazonaws.com</publicDnsName></association>\
+</item></networkInterfaceSet></DescribeNetworkInterfacesResponse>";
+
+/// nat-2 holds eipalloc-a; nat-1 another address.
+const NATS: &str = "<DescribeNatGatewaysResponse><natGatewaySet>\
+<item><natGatewayId>nat-1</natGatewayId><natGatewayAddressSet><item><allocationId>eipalloc-z</allocationId></item></natGatewayAddressSet></item>\
+<item><natGatewayId>nat-2</natGatewayId><natGatewayAddressSet><item><allocationId>eipalloc-a</allocationId></item></natGatewayAddressSet></item>\
+</natGatewaySet></DescribeNatGatewaysResponse>";
+
+/// The page reads beyond the address: its interface and the NAT gateways.
+fn extra(body: &str) -> Option<(u16, &'static str)> {
+    if body.contains("Action=DescribeNetworkInterfaces&") {
+        assert!(body.contains("NetworkInterfaceId.1=eni-1"), "{body}");
+        Some((200, INTERFACE))
+    } else if body.contains("Action=DescribeNatGateways&") {
+        Some((200, NATS))
+    } else {
+        None
+    }
+}
+
 #[tokio::test]
 async fn one_address_reads_with_its_record_tags_scope_and_pool() {
     let detail = client(|body| {
+        if let Some(answer) = extra(body) {
+            return answer;
+        }
         assert!(body.contains("AllocationId.1=eipalloc-a"), "scoped: {body}");
         if body.contains("Action=DescribeAddressesAttribute&") {
             (200, RECORDS_1)
@@ -162,11 +188,46 @@ async fn one_address_reads_with_its_record_tags_scope_and_pool() {
             ("team".to_string(), "web".to_string())
         ]
     );
+    assert_eq!(
+        detail.public_dns.as_deref(),
+        Ok("ec2-198-51-100-7.compute-1.amazonaws.com")
+    );
+    assert_eq!(detail.nat_gateway_id.as_deref(), Ok("nat-2"));
+}
+
+#[tokio::test]
+async fn a_denied_interface_or_nat_read_marks_only_its_field() {
+    let detail = client(|body| {
+        if body.contains("Action=DescribeNetworkInterfaces&")
+            || body.contains("Action=DescribeNatGateways&")
+        {
+            (403, DENIED)
+        } else if body.contains("Action=DescribeAddressesAttribute&") {
+            (200, RECORDS_1)
+        } else {
+            (200, ONE)
+        }
+    })
+    .elastic_ip_details("eipalloc-a")
+    .await
+    .unwrap();
+    assert!(detail
+        .public_dns
+        .unwrap_err()
+        .contains("DescribeNetworkInterfaces"));
+    assert!(detail
+        .nat_gateway_id
+        .unwrap_err()
+        .contains("DescribeNatGateways"));
+    assert_eq!(detail.address.reverse_dns, "web.example.com.");
 }
 
 #[tokio::test]
 async fn a_denied_record_marks_only_it_and_a_missing_address_fails() {
     let detail = client(|body| {
+        if let Some(answer) = extra(body) {
+            return answer;
+        }
         if body.contains("Action=DescribeAddressesAttribute&") {
             (403, DENIED)
         } else {

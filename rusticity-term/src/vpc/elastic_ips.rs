@@ -186,9 +186,18 @@ fn pool_label(pool: &str) -> String {
     }
 }
 
+/// A field one extra read fills: its value, or `unavailable` when that read
+/// failed.
+fn section_value(read: &Result<String, String>) -> String {
+    match read {
+        Ok(text) => crate::spec_table::value(text),
+        Err(_) => "unavailable".into(),
+    }
+}
+
 /// The Summary pane, in console order. The allocation ID comes from the
-/// entered row; every other field only from the fresh read. Type, Public DNS
-/// and NAT gateway ID are not read, so they are not shown.
+/// entered row; every other field only from the fresh read, Public DNS and
+/// NAT Gateway ID each from its own.
 pub(crate) fn fields(
     source: &ElasticIp,
     detail: Option<&ElasticIpDetail>,
@@ -212,6 +221,14 @@ pub(crate) fn fields(
         (
             "Network interface owner account ID",
             f(|a| value(&a.network_interface_owner_id)),
+        ),
+        (
+            "Public DNS",
+            fresh(status, detail, |d| section_value(&d.public_dns)),
+        ),
+        (
+            "NAT Gateway ID",
+            fresh(status, detail, |d| section_value(&d.nat_gateway_id)),
         ),
         ("Address pool", f(|a| value(&pool_label(&a.address_pool)))),
         (

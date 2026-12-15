@@ -82,6 +82,21 @@ pub(crate) fn alarm_rows(data: Vec<AlarmData>) -> Vec<Alarm> {
             treat_missing_data: d.treat_missing_data,
             evaluate_low_sample_percentile: d.evaluate_low_sample_percentile,
             sub_metrics: d.sub_metrics,
+            state_transitioned: d.state_transitioned,
+            configuration_updated: d.configuration_updated,
+            evaluation_state: d.evaluation_state,
+            unit: d.unit,
+            threshold_metric_id: d.threshold_metric_id,
+            evaluation_interval: d.evaluation_interval,
+            alarm_actions: d.alarm_actions,
+            ok_actions: d.ok_actions,
+            insufficient_data_actions: d.insufficient_data_actions,
+            alarm_rule: d.alarm_rule,
+            actions_suppressor: d.actions_suppressor,
+            actions_suppressor_wait_period: d.actions_suppressor_wait_period,
+            actions_suppressor_extension_period: d.actions_suppressor_extension_period,
+            actions_suppressed_by: d.actions_suppressed_by,
+            actions_suppressed_reason: d.actions_suppressed_reason,
         })
         .collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name));

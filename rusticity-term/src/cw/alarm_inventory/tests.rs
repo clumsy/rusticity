@@ -43,6 +43,7 @@ fn data(name: &str) -> AlarmData {
         treat_missing_data: String::new(),
         evaluate_low_sample_percentile: String::new(),
         sub_metrics: Vec::new(),
+        ..Default::default()
     }
 }
 

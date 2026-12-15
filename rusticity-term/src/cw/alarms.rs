@@ -53,6 +53,22 @@ pub struct Alarm {
     pub evaluate_low_sample_percentile: String,
     /// Non-empty for metric math alarms.
     pub sub_metrics: Vec<rusticity_core::SubMetric>,
+    pub state_transitioned: String,
+    pub configuration_updated: String,
+    pub evaluation_state: String,
+    pub unit: String,
+    pub threshold_metric_id: String,
+    pub evaluation_interval: u32,
+    pub alarm_actions: Vec<String>,
+    pub ok_actions: Vec<String>,
+    pub insufficient_data_actions: Vec<String>,
+    /// The rule of a composite alarm; empty for a metric alarm.
+    pub alarm_rule: String,
+    pub actions_suppressor: String,
+    pub actions_suppressor_wait_period: Option<i32>,
+    pub actions_suppressor_extension_period: Option<i32>,
+    pub actions_suppressed_by: String,
+    pub actions_suppressed_reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

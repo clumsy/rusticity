@@ -227,7 +227,7 @@ fn alarms(app: &App) -> Result<Option<Target>, String> {
     }
     // Top inventory: the alarms table. The "In alarm" tab is the same
     // describe-alarms narrowed by state; keep that server-side scope.
-    let mut input = json!({});
+    let mut input = json!({"AlarmTypes": ["MetricAlarm", "CompositeAlarm"]});
     if state.alarm_tab == AlarmTab::InAlarm {
         input["StateValue"] = json!("ALARM");
     }

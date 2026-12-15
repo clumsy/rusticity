@@ -179,7 +179,10 @@ fn alarms_all_and_in_alarm_tabs_scope_describe_alarms_server_side() {
     app.alarms_state.alarm_tab = AlarmTab::AllAlarms;
     let (op, input, region, scope) = resolved(&app);
     assert_eq!(op, "cloudwatch describe-alarms");
-    assert_eq!(input, json!({}));
+    assert_eq!(
+        input,
+        json!({"AlarmTypes": ["MetricAlarm", "CompositeAlarm"]})
+    );
     assert_eq!(region, None);
     assert!(scope.is_none());
 

@@ -547,7 +547,10 @@ fn resource_command(
             "cloudformation describe-stacks",
             json!({"StackName":arn_or_id}),
         ),
-        Alarm => ("cloudwatch describe-alarms", json!({"AlarmNames":[id]})),
+        Alarm => (
+            "cloudwatch describe-alarms",
+            json!({"AlarmNames":[id],"AlarmTypes":["MetricAlarm","CompositeAlarm"]}),
+        ),
         LogGroup => (
             "logs describe-log-groups",
             json!({"logGroupIdentifiers":[arn_or_id.strip_suffix(":*").unwrap_or(arn_or_id)]}),

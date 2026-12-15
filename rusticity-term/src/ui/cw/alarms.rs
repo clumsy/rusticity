@@ -409,13 +409,119 @@ fn render_alarm_detail(frame: &mut Frame, app: &App, area: Rect) {
     render_alarm_details_tab(frame, alarm, effective_period, chunks[3]);
 }
 
+/// The Details fields past the ones every alarm has; one the read did not
+/// return shows `-`.
+fn extra_detail_fields(alarm: &Alarm) -> Vec<Line<'static>> {
+    let text = |value: &str| {
+        if value.is_empty() {
+            "-".to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    let list = |values: &[String]| {
+        if values.is_empty() {
+            "-".to_string()
+        } else {
+            values.join(", ")
+        }
+    };
+    let seconds = |value: Option<i32>| {
+        value.map_or_else(|| "-".to_string(), |s| format_period(s.max(0) as u32))
+    };
+    let mut lines = vec![
+        labeled_field("State details", text(&alarm.state_reason)),
+        labeled_field("Last state transition", text(&alarm.state_transitioned)),
+        labeled_field(
+            "Last configuration update",
+            text(&alarm.configuration_updated),
+        ),
+        labeled_field("In alarm actions", list(&alarm.alarm_actions)),
+        labeled_field("OK actions", list(&alarm.ok_actions)),
+        labeled_field(
+            "Insufficient data actions",
+            list(&alarm.insufficient_data_actions),
+        ),
+    ];
+    if alarm.alarm_type == "Composite" {
+        lines.push(labeled_field("Alarm rule", text(&alarm.alarm_rule)));
+        lines.push(labeled_field(
+            "Actions suppressor",
+            text(&alarm.actions_suppressor),
+        ));
+        lines.push(labeled_field(
+            "Actions suppressor wait period",
+            seconds(alarm.actions_suppressor_wait_period),
+        ));
+        lines.push(labeled_field(
+            "Actions suppressor extension period",
+            seconds(alarm.actions_suppressor_extension_period),
+        ));
+        lines.push(labeled_field(
+            "Actions suppressed by",
+            text(&crate::ui::words::sentence(&alarm.actions_suppressed_by)),
+        ));
+        lines.push(labeled_field(
+            "Actions suppressed reason",
+            text(&alarm.actions_suppressed_reason),
+        ));
+        return lines;
+    }
+    lines.push(labeled_field(
+        "Evaluation state",
+        text(&crate::ui::words::sentence(&alarm.evaluation_state)),
+    ));
+    lines.push(labeled_field("Unit", text(&alarm.unit)));
+    lines.push(labeled_field(
+        "Threshold metric ID",
+        text(&alarm.threshold_metric_id),
+    ));
+    lines.push(labeled_field(
+        "Evaluation interval",
+        if alarm.evaluation_interval == 0 {
+            "-".to_string()
+        } else {
+            format_period(alarm.evaluation_interval)
+        },
+    ));
+    if !alarm.sub_metrics.is_empty() {
+        lines.push(labeled_field(
+            "Metrics",
+            alarm
+                .sub_metrics
+                .iter()
+                .map(|metric| match (&metric.expression, &metric.metric_name) {
+                    (Some(expression), _) => format!("{} = {expression}", metric.id),
+                    (None, Some(name)) => format!(
+                        "{} = {}/{name} {}",
+                        metric.id,
+                        metric.namespace.as_deref().unwrap_or(""),
+                        metric.stat
+                    ),
+                    (None, None) => metric.id.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        ));
+    }
+    lines
+}
+
 fn render_alarm_details_tab(frame: &mut Frame, alarm: &Alarm, effective_period: u32, area: Rect) {
     use ratatui::layout::{Constraint, Direction, Layout};
 
     // ── Details fields ────────────────────────────────────────────────────────
-    let detail_fields = vec![
+    let composite = alarm.alarm_type == "Composite";
+    let mut detail_fields = vec![
         labeled_field("Name", &alarm.name),
-        labeled_field("Type", format!("Metric alarm ({})", alarm.alarm_type)),
+        labeled_field(
+            "Type",
+            if composite {
+                "Composite alarm".to_string()
+            } else {
+                format!("Metric alarm ({})", alarm.alarm_type)
+            },
+        ),
         labeled_field(
             "Description",
             if alarm.description.is_empty() {
@@ -528,6 +634,32 @@ fn render_alarm_details_tab(frame: &mut Frame, alarm: &Alarm, effective_period: 
             },
         ),
     ];
+
+    detail_fields.splice(
+        detail_fields.len() - 1..detail_fields.len() - 1,
+        extra_detail_fields(alarm),
+    );
+    if composite {
+        // A composite alarm has no metric: keep only what it has.
+        detail_fields.retain(|line| {
+            let label = line
+                .spans
+                .first()
+                .map_or("", |span| span.content.trim().trim_end_matches(':'));
+            !matches!(
+                label,
+                "Threshold"
+                    | "Namespace"
+                    | "Metric name"
+                    | "Dimensions"
+                    | "Statistic"
+                    | "Period"
+                    | "Datapoints to alarm"
+                    | "Missing data treatment"
+                    | "Percentiles with low samples"
+            )
+        });
+    }
 
     let detail_height = calculate_dynamic_height(&detail_fields, area.width.saturating_sub(4)) + 2;
 
@@ -861,6 +993,46 @@ mod tests {
             crate::app::AlarmTab::AllAlarms,
             "The alarm page has no tabs, and the list tabs stay as they were"
         );
+    }
+
+    #[test]
+    fn a_composite_alarm_page_shows_its_rule_and_actions_not_metric_fields() {
+        use crate::app::{App, Service};
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut app = App::new_without_client("default".to_string(), None);
+        app.current_service = Service::CloudWatchAlarms;
+        app.service_selected = true;
+        app.alarms_state.table.items = vec![Alarm {
+            name: "Roll".into(),
+            state: "OK".into(),
+            alarm_type: "Composite".into(),
+            alarm_rule: "ALARM(a) OR ALARM(b)".into(),
+            alarm_actions: vec!["arn:aws:sns:us-east-1:1:topic".into()],
+            actions_suppressor: "quiet".into(),
+            ..Default::default()
+        }]
+        .into();
+        app.alarms_state.current_alarm = Some("Roll".to_string());
+        let mut terminal = Terminal::new(TestBackend::new(200, 70)).unwrap();
+        terminal.draw(|f| render(f, &app, f.area())).unwrap();
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(200)
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>() + "\n")
+            .collect();
+        for expected in [
+            "Composite alarm",
+            "Alarm rule",
+            "ALARM(a) OR ALARM(b)",
+            "In alarm actions",
+            "arn:aws:sns:us-east-1:1:topic",
+            "Actions suppressor",
+        ] {
+            assert!(screen.contains(expected), "{expected}\n{screen}");
+        }
+        assert!(!screen.contains("Missing data treatment"), "{screen}");
     }
 
     #[test]

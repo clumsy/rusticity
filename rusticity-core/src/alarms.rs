@@ -21,7 +21,7 @@ pub struct SubMetric {
 }
 
 /// All alarm fields returned by describe_alarms, ready to be used by the term layer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AlarmData {
     pub name: String,
     pub state: String,
@@ -47,6 +47,23 @@ pub struct AlarmData {
     pub evaluate_low_sample_percentile: String,
     /// Non-empty for metric math alarms; contains the sub-metrics and expression.
     pub sub_metrics: Vec<SubMetric>,
+    pub state_transitioned: String,
+    pub configuration_updated: String,
+    pub evaluation_state: String,
+    pub unit: String,
+    pub threshold_metric_id: String,
+    /// Seconds between evaluations of a high-resolution alarm; 0 when unset.
+    pub evaluation_interval: u32,
+    pub alarm_actions: Vec<String>,
+    pub ok_actions: Vec<String>,
+    pub insufficient_data_actions: Vec<String>,
+    /// The rule of a composite alarm; empty for a metric alarm.
+    pub alarm_rule: String,
+    pub actions_suppressor: String,
+    pub actions_suppressor_wait_period: Option<i32>,
+    pub actions_suppressor_extension_period: Option<i32>,
+    pub actions_suppressed_by: String,
+    pub actions_suppressed_reason: String,
 }
 
 /// Parameters for a simple GetMetricStatistics call.
@@ -65,19 +82,62 @@ impl AlarmsClient {
         Self { config }
     }
 
-    /// Every metric alarm of the Region, over all DescribeAlarms pages.
+    /// Every metric and composite alarm of the Region, over all
+    /// DescribeAlarms pages.
     pub async fn list_alarms(&self) -> Result<Vec<AlarmData>> {
         let client = self.config.cloudwatch_client();
         let mut pages = client
             .describe_alarms()
             .max_records(100)
+            .alarm_types(aws_sdk_cloudwatch::types::AlarmType::MetricAlarm)
+            .alarm_types(aws_sdk_cloudwatch::types::AlarmType::CompositeAlarm)
             .into_paginator()
             .send();
         let mut alarms = Vec::new();
         while let Some(page) = pages.next().await {
-            alarms.extend(page?.metric_alarms().iter().map(alarm_data));
+            let page = page?;
+            alarms.extend(page.metric_alarms().iter().map(alarm_data));
+            alarms.extend(page.composite_alarms().iter().map(composite_data));
         }
         Ok(alarms)
+    }
+}
+
+/// A DescribeAlarms time as the list shows it; empty when unreadable.
+fn time(time: Option<&aws_smithy_types::DateTime>) -> String {
+    time.and_then(|t| chrono::DateTime::from_timestamp(t.secs(), 0))
+        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_default()
+}
+
+fn composite_data(alarm: &aws_sdk_cloudwatch::types::CompositeAlarm) -> AlarmData {
+    AlarmData {
+        name: alarm.alarm_name().unwrap_or("").into(),
+        state: alarm
+            .state_value()
+            .map_or("INSUFFICIENT_DATA", |s| s.as_str())
+            .into(),
+        state_updated: time(alarm.state_updated_timestamp()),
+        description: alarm.alarm_description().unwrap_or("").into(),
+        actions_enabled: alarm.actions_enabled().unwrap_or(false),
+        state_reason: alarm.state_reason().unwrap_or("").into(),
+        alarm_type: "Composite".into(),
+        alarm_arn: alarm.alarm_arn().unwrap_or("").into(),
+        state_transitioned: time(alarm.state_transitioned_timestamp()),
+        configuration_updated: time(alarm.alarm_configuration_updated_timestamp()),
+        alarm_actions: alarm.alarm_actions().to_vec(),
+        ok_actions: alarm.ok_actions().to_vec(),
+        insufficient_data_actions: alarm.insufficient_data_actions().to_vec(),
+        alarm_rule: alarm.alarm_rule().unwrap_or("").into(),
+        actions_suppressor: alarm.actions_suppressor().unwrap_or("").into(),
+        actions_suppressor_wait_period: alarm.actions_suppressor_wait_period(),
+        actions_suppressor_extension_period: alarm.actions_suppressor_extension_period(),
+        actions_suppressed_by: alarm
+            .actions_suppressed_by()
+            .map(|by| by.as_str().into())
+            .unwrap_or_default(),
+        actions_suppressed_reason: alarm.actions_suppressed_reason().unwrap_or("").into(),
+        ..Default::default()
     }
 }
 
@@ -97,9 +157,11 @@ fn alarm_data(alarm: &aws_sdk_cloudwatch::types::MetricAlarm) -> AlarmData {
     let description = alarm.alarm_description().unwrap_or("").to_string();
     let metric_name = alarm.metric_name().unwrap_or("").to_string();
     let namespace = alarm.namespace().unwrap_or("").to_string();
+    // A percentile (`p99`) is the alarm's statistic when no standard one is set.
     let statistic = alarm
         .statistic()
         .map(|s| s.as_str())
+        .or(alarm.extended_statistic())
         .unwrap_or("")
         .to_string();
     let period = alarm.period().unwrap_or(0) as u32;
@@ -213,13 +275,31 @@ fn alarm_data(alarm: &aws_sdk_cloudwatch::types::MetricAlarm) -> AlarmData {
         dimensions,
         expression,
         alarm_type,
-        cross_account: String::new(),
+        cross_account: alarm
+            .metrics()
+            .iter()
+            .find_map(|query| query.account_id().filter(|id| !id.is_empty()))
+            .unwrap_or_default()
+            .to_string(),
         alarm_arn,
         datapoints_to_alarm,
         evaluation_periods,
         treat_missing_data,
         evaluate_low_sample_percentile,
         sub_metrics,
+        state_transitioned: time(alarm.state_transitioned_timestamp()),
+        configuration_updated: time(alarm.alarm_configuration_updated_timestamp()),
+        evaluation_state: alarm
+            .evaluation_state()
+            .map(|state| state.as_str().into())
+            .unwrap_or_default(),
+        unit: alarm.unit().map(|u| u.as_str().into()).unwrap_or_default(),
+        threshold_metric_id: alarm.threshold_metric_id().unwrap_or("").into(),
+        evaluation_interval: alarm.evaluation_interval().unwrap_or(0).max(0) as u32,
+        alarm_actions: alarm.alarm_actions().to_vec(),
+        ok_actions: alarm.ok_actions().to_vec(),
+        insufficient_data_actions: alarm.insufficient_data_actions().to_vec(),
+        ..Default::default()
     }
 }
 
@@ -370,5 +450,51 @@ impl AlarmsClient {
                 },
             )
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_sdk_cloudwatch::types::{CompositeAlarm, MetricAlarm, MetricDataQuery, StateValue};
+
+    #[test]
+    fn a_composite_alarm_keeps_its_rule_and_actions() {
+        let alarm = CompositeAlarm::builder()
+            .alarm_name("roll")
+            .alarm_rule("ALARM(a)")
+            .state_value(StateValue::Alarm)
+            .alarm_actions("arn:sns")
+            .actions_suppressor("quiet")
+            .actions_suppressor_wait_period(60)
+            .build();
+        let data = composite_data(&alarm);
+        assert_eq!(data.alarm_type, "Composite");
+        assert_eq!(data.alarm_rule, "ALARM(a)");
+        assert_eq!(data.state, "ALARM");
+        assert_eq!(data.alarm_actions, ["arn:sns"]);
+        assert_eq!(data.actions_suppressor, "quiet");
+        assert_eq!(data.actions_suppressor_wait_period, Some(60));
+    }
+
+    #[test]
+    fn a_percentile_is_the_statistic_and_a_query_account_is_cross_account() {
+        let alarm = MetricAlarm::builder()
+            .alarm_name("a")
+            .extended_statistic("p99")
+            .ok_actions("arn:ok")
+            .evaluation_interval(10)
+            .metrics(
+                MetricDataQuery::builder()
+                    .id("m1")
+                    .account_id("111122223333")
+                    .build(),
+            )
+            .build();
+        let data = alarm_data(&alarm);
+        assert_eq!(data.statistic, "p99");
+        assert_eq!(data.cross_account, "111122223333");
+        assert_eq!(data.ok_actions, ["arn:ok"]);
+        assert_eq!(data.evaluation_interval, 10);
     }
 }

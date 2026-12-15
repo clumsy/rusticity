@@ -184,6 +184,15 @@ fn detail() -> ApplicationDetail {
             created: "2026-12-03 10:00:00 (UTC)".into(),
             completed: String::new(),
         }]),
+        revisions: Ok(vec![Revision {
+            kind: "S3".into(),
+            location: "s3://builds/web.zip".into(),
+            description: "release".into(),
+            groups: vec!["prod".into()],
+            registered: "2026-12-01 10:00:00 (UTC)".into(),
+            first_used: "2026-12-02 10:00:00 (UTC)".into(),
+            last_used: "2026-12-03 10:00:00 (UTC)".into(),
+        }]),
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }
@@ -219,7 +228,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Deployment groups ⋮ Deployments ⋮ Tags")
+        text.contains("Deployment groups ⋮ Deployments ⋮ Revisions ⋮ Tags")
             && text.contains("Deployment groups (1)"),
         "{text}"
     );
@@ -229,6 +238,16 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     for cell in ["Deployments (1)", "d-ABC123", "In progress", "prod"] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    for cell in [
+        "Revisions (1)",
+        "s3://builds/web.zip",
+        "Amazon S3",
+        "release",
+    ] {
         assert!(text.contains(cell), "{cell}: {text}");
     }
     press(&mut app, KeyCode::Tab);
@@ -279,6 +298,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_application() {
     for (operation, input) in [
         ("list-deployment-groups", r#""applicationName":"web""#),
         ("list-deployments", r#""applicationName":"web""#),
+        ("list-application-revisions", r#""sortBy":"lastUsedTime""#),
         ("list-tags-for-resource", WEB_ARN),
     ] {
         let text = line(&app);

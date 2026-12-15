@@ -21,7 +21,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    codecommit::{Branch, PullRequest, Repository, RepositoryDetail},
+    codecommit::{Branch, PullRequest, Repository, RepositoryDetail, Trigger},
     AwsConfig, CodeCommitClient,
 };
 
@@ -80,21 +80,53 @@ fn strip_heads(reference: &str) -> String {
         .to_string()
 }
 
+/// The Triggers columns, as the console Settings shows them.
+pub(crate) const TRIGGER_COLUMNS: Spec<Trigger> = &[
+    ("Name", |t| t.name.clone()),
+    ("Destination", |t| t.destination.clone()),
+    ("Events", |t| t.events.join(", ")),
+    ("Branches", |t| {
+        if t.branches.is_empty() {
+            "All branches".into()
+        } else {
+            t.branches.join(", ")
+        }
+    }),
+    ("Custom data", |t| t.custom_data.clone()),
+];
+
+/// The names of the associated approval rule templates.
+pub(crate) const TEMPLATE_COLUMNS: Spec<String> = &[("Approval rule template name", |n| n.clone())];
+
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Branches,
     PullRequests,
+    Triggers,
+    ApprovalRuleTemplates,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Branches, Self::PullRequests, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Branches,
+        Self::PullRequests,
+        Self::Triggers,
+        Self::ApprovalRuleTemplates,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Branches", "Pull requests", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Branches",
+        "Pull requests",
+        "Triggers",
+        "Approval rule templates",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered repository.
@@ -102,6 +134,8 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) branches: Table<Branch>,
     pub(crate) pull_requests: Table<PullRequest>,
+    pub(crate) triggers: Table<Trigger>,
+    pub(crate) templates: Table<String>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -188,6 +222,8 @@ impl page::Page for Tables {
             tab: Tab::default(),
             branches: Table::new(BRANCH_COLUMNS),
             pull_requests: Table::new(PULL_REQUEST_COLUMNS),
+            triggers: Table::new(TRIGGER_COLUMNS),
+            templates: Table::new(TEMPLATE_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -195,6 +231,8 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.branches.clear();
         self.pull_requests.clear();
+        self.triggers.clear();
+        self.templates.clear();
         self.tags.clear();
     }
 
@@ -202,6 +240,8 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &RepositoryDetail) {
         self.branches.rows.items = d.branches.clone().unwrap_or_default().into();
         self.pull_requests.rows.items = d.pull_requests.clone().unwrap_or_default().into();
+        self.triggers.rows.items = d.triggers.clone().unwrap_or_default().into();
+        self.templates.rows.items = d.approval_templates.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
@@ -209,6 +249,8 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Branches => branches,
         Tab::PullRequests => pull_requests,
+        Tab::Triggers => triggers,
+        Tab::ApprovalRuleTemplates => templates,
         Tab::Tags => tags,
     });
 
@@ -220,6 +262,8 @@ impl page::Page for Tables {
         let error = match self.tab {
             Tab::Branches => d.branches.as_ref().err(),
             Tab::PullRequests => d.pull_requests.as_ref().err(),
+            Tab::Triggers => d.triggers.as_ref().err(),
+            Tab::ApprovalRuleTemplates => d.approval_templates.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -259,6 +303,24 @@ impl page::Page for Tables {
                     no_items: "No open pull requests in this repository.",
                 };
                 let table = &self.pull_requests;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Triggers => {
+                let texts = Texts {
+                    title: "Triggers",
+                    placeholder: "Filter triggers",
+                    no_items: "No triggers are configured for this repository.",
+                };
+                let table = &self.triggers;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::ApprovalRuleTemplates => {
+                let texts = Texts {
+                    title: "Approval rule templates",
+                    placeholder: "Filter approval rule templates",
+                    no_items: "No approval rule templates are associated with this repository.",
+                };
+                let table = &self.templates;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

@@ -261,6 +261,34 @@ pub(crate) fn fields(
             f(|d| d.repository.administrator_account.clone()),
         ),
         ("Created", f(|d| d.repository.created.clone())),
+        (
+            "Domain encryption key",
+            f(|d| match &d.domain {
+                Ok(domain) => domain.encryption_key.clone(),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
+        (
+            "Domain status",
+            f(|d| match &d.domain {
+                Ok(domain) => words::sentence(&domain.status),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
+        (
+            "Repositories in domain",
+            f(|d| match &d.domain {
+                Ok(domain) => crate::ui::number::count(Some(domain.repository_count)),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
+        (
+            "Domain size",
+            f(|d| match &d.domain {
+                Ok(domain) => crate::ui::number::unit(Some(domain.asset_size_bytes), "bytes"),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
         ("Upstream repositories", f(|d| d.upstreams.join(", "))),
         (
             "External connections",

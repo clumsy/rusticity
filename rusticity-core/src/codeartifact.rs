@@ -56,6 +56,18 @@ pub struct Package {
     pub upstream: String,
 }
 
+/// The domain a repository belongs to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Domain {
+    /// The KMS key ARN that encrypts the domain's assets.
+    pub encryption_key: String,
+    /// `Active` or `Deleted`.
+    pub status: String,
+    pub repository_count: i32,
+    pub asset_size_bytes: i64,
+    pub created: String,
+}
+
 /// The page of one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryDetail {
@@ -63,6 +75,8 @@ pub struct RepositoryDetail {
     /// Upstream repository names, in their order of search.
     pub upstreams: Vec<String>,
     pub external_connections: Vec<ExternalConnection>,
+    /// The error alone when the read failed.
+    pub domain: std::result::Result<Domain, String>,
     /// The error alone when the read failed.
     pub packages: std::result::Result<Vec<Package>, String>,
     /// Sorted by key; the error alone when the read failed.
@@ -154,6 +168,25 @@ impl CodeArtifactClient {
         Ok(packages)
     }
 
+    async fn domain(&self, row: &Repository) -> std::result::Result<Domain, String> {
+        let call = self
+            .config
+            .codeartifact_client()
+            .describe_domain()
+            .domain(&row.domain)
+            .domain_owner(&row.domain_owner)
+            .send();
+        let out = section("CodeArtifact DescribeDomain", call).await?;
+        let d = out.domain();
+        Ok(Domain {
+            encryption_key: text(d.and_then(|d| d.encryption_key())),
+            status: text(d.and_then(|d| d.status()).map(|s| s.as_str())),
+            repository_count: d.map(|d| d.repository_count()).unwrap_or_default(),
+            asset_size_bytes: d.map(|d| d.asset_size_bytes()).unwrap_or_default(),
+            created: utc(d.and_then(|d| d.created_time())),
+        })
+    }
+
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self
             .config
@@ -217,8 +250,9 @@ impl CodeArtifactClient {
     /// The page of the repository `row`: DescribeRepository, its packages
     /// and its tags at once.
     pub async fn repository_details(&self, row: &Repository) -> Result<RepositoryDetail> {
-        let (read, packages, tags) = tokio::join!(
+        let (read, domain, packages, tags) = tokio::join!(
             self.repository(row),
+            self.domain(row),
             self.packages(row),
             self.tags(&row.arn)
         );
@@ -227,6 +261,7 @@ impl CodeArtifactClient {
             repository,
             upstreams,
             external_connections,
+            domain,
             packages,
             tags,
         })

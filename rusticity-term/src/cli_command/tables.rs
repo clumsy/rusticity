@@ -1093,6 +1093,14 @@ fn codecommit_repositories(app: &App) -> Target {
             "codecommit list-pull-requests",
             json!({ "repositoryName": source.name, "pullRequestStatus": "OPEN" }),
         ),
+        Tab::Triggers => (
+            "codecommit get-repository-triggers",
+            json!({ "repositoryName": source.name }),
+        ),
+        Tab::ApprovalRuleTemplates => (
+            "codecommit list-associated-approval-rule-templates-for-repository",
+            json!({ "repositoryName": source.name }),
+        ),
         Tab::Tags => (
             "codecommit list-tags-for-resource",
             json!({ "resourceArn": source.arn }),
@@ -1118,6 +1126,10 @@ fn codedeploy_applications(app: &App) -> Target {
         Tab::Deployments => (
             "deploy list-deployments",
             json!({ "applicationName": source.name }),
+        ),
+        Tab::Revisions => (
+            "deploy list-application-revisions",
+            json!({ "applicationName": source.name, "sortBy": "lastUsedTime", "sortOrder": "descending" }),
         ),
         Tab::Tags => (
             "deploy list-tags-for-resource",

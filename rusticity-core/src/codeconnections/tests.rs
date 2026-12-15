@@ -41,6 +41,11 @@ fn answer(operation: &str, body: &[u8]) -> (u16, Value) {
         ),
         "ListConnections" => (200, json!({"Connections": [github()], "NextToken": "p2"})),
         "GetConnection" => (200, json!({"Connection": github()})),
+        "GetHost" => (
+            200,
+            json!({"Name": "ghes", "ProviderType": "GitHubEnterpriseServer",
+                   "ProviderEndpoint": "https://git.example.com", "Status": "AVAILABLE"}),
+        ),
         "ListTagsForResource" => (
             200,
             json!({"Tags": [{"Key": "team", "Value": "web"}, {"Key": "app", "Value": "site"}]}),
@@ -110,6 +115,15 @@ async fn a_page_reads_the_connection_and_its_tags() {
     let (codeconnections, seen) = client(answer);
     let detail = codeconnections.connection_details(GITHUB).await.unwrap();
     assert_eq!(detail.connection.name, "web");
+    let host = detail.host.unwrap().unwrap();
+    assert_eq!(
+        (
+            host.name.as_str(),
+            host.endpoint.as_str(),
+            host.status.as_str()
+        ),
+        ("ghes", "https://git.example.com", "AVAILABLE")
+    );
     assert_eq!(
         detail.tags,
         Ok(vec![
@@ -124,9 +138,13 @@ async fn a_page_reads_the_connection_and_its_tags() {
         "read-only: {seen:?}"
     );
     assert!(
-        seen.iter().all(|(_, body)| contains(body, GITHUB)),
+        seen.iter()
+            .filter(|(op, _)| op != "GetHost")
+            .all(|(_, body)| contains(body, GITHUB)),
         "by its ARN"
     );
+    let host = seen.iter().find(|(op, _)| op == "GetHost").unwrap();
+    assert!(contains(&host.1, HOST), "the host by its ARN");
 }
 
 #[tokio::test]

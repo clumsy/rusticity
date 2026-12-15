@@ -27,10 +27,24 @@ pub struct Connection {
     pub host_arn: String,
 }
 
+/// The host of a connection to a self-managed provider.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Host {
+    pub name: String,
+    pub arn: String,
+    pub provider: String,
+    pub endpoint: String,
+    /// `PENDING`, `AVAILABLE`, `VPC_CONFIG_DELETING`, ...
+    pub status: String,
+}
+
 /// The page of one connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectionDetail {
     pub connection: Connection,
+    /// `None` when the connection has no host; the error alone when the
+    /// read failed.
+    pub host: std::result::Result<Option<Host>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -88,6 +102,26 @@ impl CodeConnectionsClient {
             .ok_or_else(|| anyhow!("CodeConnections connection not found or not accessible: {arn}"))
     }
 
+    async fn host(&self, arn: &str) -> std::result::Result<Option<Host>, String> {
+        if arn.is_empty() {
+            return Ok(None);
+        }
+        let call = self
+            .config
+            .codeconnections_client()
+            .get_host()
+            .host_arn(arn)
+            .send();
+        let out = section("CodeConnections GetHost", call).await?;
+        Ok(Some(Host {
+            name: text(out.name()),
+            arn: arn.to_string(),
+            provider: text(out.provider_type().map(|p| p.as_str())),
+            endpoint: text(out.provider_endpoint()),
+            status: text(out.status()),
+        }))
+    }
+
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self
             .config
@@ -104,8 +138,11 @@ impl CodeConnectionsClient {
     /// The page of the connection `arn`: the connection and its tags.
     pub async fn connection_details(&self, arn: &str) -> Result<ConnectionDetail> {
         let (connection, tags) = tokio::join!(self.connection(arn), self.tags(arn));
+        let connection = connection?;
+        let host = self.host(&connection.host_arn).await;
         Ok(ConnectionDetail {
-            connection: connection?,
+            connection,
+            host,
             tags,
         })
     }

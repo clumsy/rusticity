@@ -185,6 +185,13 @@ fn detail() -> RepositoryDetail {
             format: "npm".into(),
             status: "AVAILABLE".into(),
         }],
+        domain: Ok(rusticity_core::codeartifact::Domain {
+            encryption_key: "arn:aws:kms:us-east-2:999999999999:key/abc".into(),
+            status: "Active".into(),
+            repository_count: 3,
+            asset_size_bytes: 1048576,
+            created: String::new(),
+        }),
         packages: Ok(vec![Package {
             format: "npm".into(),
             namespace: "acme".into(),
@@ -229,6 +236,10 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Description: The public web repo",
         "Upstream repositories: npm-store, shared",
         "External connections: public:npmjs (npm, Available)",
+        "Domain encryption key: arn:aws:kms:us-east-2:999999999999:key/abc",
+        "Domain status: Active",
+        "Repositories in domain: 3",
+        "Domain size: 1048576 bytes",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }

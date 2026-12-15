@@ -66,6 +66,19 @@ pub struct PullRequest {
     pub destination: String,
 }
 
+/// One trigger of a repository: where it sends which events.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Trigger {
+    pub name: String,
+    /// The SNS topic or Lambda function ARN.
+    pub destination: String,
+    pub custom_data: String,
+    /// Empty means every branch.
+    pub branches: Vec<String>,
+    /// `all`, `updateReference`, `createReference` or `deleteReference`.
+    pub events: Vec<String>,
+}
+
 /// The page of one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositoryDetail {
@@ -73,6 +86,11 @@ pub struct RepositoryDetail {
     /// The error alone when the read failed.
     pub branches: std::result::Result<Vec<Branch>, String>,
     pub pull_requests: std::result::Result<Vec<PullRequest>, String>,
+    /// The error alone when the read failed.
+    pub triggers: std::result::Result<Vec<Trigger>, String>,
+    /// Names of the approval rule templates associated with it; the error
+    /// alone when the read failed.
+    pub approval_templates: std::result::Result<Vec<String>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -240,6 +258,49 @@ impl CodeCommitClient {
         Ok(rows)
     }
 
+    async fn triggers(&self, name: &str) -> std::result::Result<Vec<Trigger>, String> {
+        let call = self
+            .config
+            .codecommit_client()
+            .get_repository_triggers()
+            .repository_name(name)
+            .send();
+        let out = section("CodeCommit GetRepositoryTriggers", call).await?;
+        Ok(out
+            .triggers()
+            .iter()
+            .map(|t| Trigger {
+                name: t.name().to_string(),
+                destination: t.destination_arn().to_string(),
+                custom_data: text(t.custom_data()),
+                branches: t.branches().to_vec(),
+                events: t.events().iter().map(|e| e.as_str().to_string()).collect(),
+            })
+            .collect())
+    }
+
+    async fn approval_templates(&self, name: &str) -> std::result::Result<Vec<String>, String> {
+        let client = self.config.codecommit_client();
+        let what = "CodeCommit ListAssociatedApprovalRuleTemplatesForRepository";
+        let mut names: Vec<String> = every_page(what, PAGES, String::from, |token| {
+            let call = client
+                .list_associated_approval_rule_templates_for_repository()
+                .repository_name(name)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                Ok((
+                    page.approval_rule_template_names().to_vec(),
+                    page.next_token().map(str::to_string),
+                ))
+            }
+        })
+        .await?;
+        names.sort();
+        Ok(names)
+    }
+
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.codecommit_client();
         let what = "CodeCommit ListTagsForResource";
@@ -288,15 +349,19 @@ impl CodeCommitClient {
     /// its open pull requests and its tags at once.
     pub async fn repository_details(&self, name: &str) -> Result<RepositoryDetail> {
         let repository = self.repository(name).await?;
-        let (branches, pull_requests, tags) = tokio::join!(
+        let (branches, pull_requests, triggers, approval_templates, tags) = tokio::join!(
             self.branches(name, &repository.default_branch),
             self.pull_requests(name),
+            self.triggers(name),
+            self.approval_templates(name),
             self.tags(&repository.arn)
         );
         Ok(RepositoryDetail {
             repository,
             branches,
             pull_requests,
+            triggers,
+            approval_templates,
             tags,
         })
     }

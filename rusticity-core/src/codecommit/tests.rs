@@ -64,6 +64,14 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
                 ),
             )
         }
+        "GetRepositoryTriggers" => (
+            200,
+            r#"{"configurationId":"c","triggers":[{"name":"notify","destinationArn":"arn:aws:sns:us-east-2:999999999999:pushes","customData":"x","branches":["main"],"events":["all"]},{"name":"all","destinationArn":"arn:aws:lambda:us-east-2:999999999999:function:hook","events":["updateReference","createReference"]}]}"#.into(),
+        ),
+        "ListAssociatedApprovalRuleTemplatesForRepository" => (
+            200,
+            r#"{"approvalRuleTemplateNames":["two-reviewers","one-reviewer"]}"#.into(),
+        ),
         "ListTagsForResource" => (200, r#"{"tags":{"team":"web","env":"prod"}}"#.into()),
         other => denied(other),
     }
@@ -171,6 +179,23 @@ async fn a_page_reads_branches_open_pull_requests_and_tags() {
             source: "refs/heads/dev".into(),
             destination: "refs/heads/main".into(),
         }
+    );
+    let triggers = detail.triggers.unwrap();
+    assert_eq!(
+        triggers[0],
+        super::Trigger {
+            name: "notify".into(),
+            destination: "arn:aws:sns:us-east-2:999999999999:pushes".into(),
+            custom_data: "x".into(),
+            branches: vec!["main".into()],
+            events: vec!["all".into()],
+        }
+    );
+    assert_eq!(triggers[1].events, ["updateReference", "createReference"]);
+    assert_eq!(
+        detail.approval_templates,
+        Ok(vec!["one-reviewer".into(), "two-reviewers".into()]),
+        "by name"
     );
     assert_eq!(
         detail.tags,

@@ -192,6 +192,14 @@ fn detail() -> RepositoryDetail {
             source: "refs/heads/dev".into(),
             destination: "refs/heads/main".into(),
         }]),
+        triggers: Ok(vec![Trigger {
+            name: "notify".into(),
+            destination: "arn:aws:sns:us-east-2:999999999999:pushes".into(),
+            custom_data: "ci".into(),
+            branches: vec![],
+            events: vec!["all".into()],
+        }]),
+        approval_templates: Ok(vec!["two-reviewers".into()]),
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }
@@ -228,7 +236,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Branches ⋮ Pull requests ⋮ Tags") && text.contains("Branches (2)"),
+        text.contains("Branches ⋮ Pull requests ⋮ Triggers ⋮ Approval rule templates ⋮ Tags")
+            && text.contains("Branches (2)"),
         "{text}"
     );
     assert!(text.contains("aaa111") && text.contains("bbb222"), "{text}");
@@ -245,6 +254,17 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(cell), "{cell}: {text}");
     }
     assert!(!text.contains("refs/heads"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    for cell in ["Triggers (1)", "notify", "All branches", "all", "ci"] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Approval rule templates (1)") && text.contains("two-reviewers"),
+        "{text}"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
@@ -293,6 +313,11 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_repository() {
     for (operation, input) in [
         ("list-branches", r#""repositoryName":"web""#),
         ("list-pull-requests", r#""pullRequestStatus":"OPEN""#),
+        ("get-repository-triggers", r#""repositoryName":"web""#),
+        (
+            "list-associated-approval-rule-templates-for-repository",
+            r#""repositoryName":"web""#,
+        ),
         ("list-tags-for-resource", WEB_ARN),
     ] {
         let text = line(&app);

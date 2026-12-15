@@ -11,7 +11,9 @@ use crate::pagination::every_page;
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
-use aws_sdk_codedeploy::types::{ApplicationInfo, DeploymentGroupInfo, DeploymentInfo};
+use aws_sdk_codedeploy::types::{
+    ApplicationInfo, DeploymentGroupInfo, DeploymentInfo, RevisionInfo, RevisionLocation, SortOrder,
+};
 
 /// The pages read before a list stops.
 const PAGES: usize = 500;
@@ -74,12 +76,29 @@ pub struct Deployment {
     pub completed: String,
 }
 
+/// One revision registered for an application. Its content is never read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Revision {
+    /// `S3`, `GitHub`, `String` or `AppSpecContent`.
+    pub kind: String,
+    /// `s3://bucket/key`, `repository@commit`, empty for inline content.
+    pub location: String,
+    pub description: String,
+    /// Deployment groups it was deployed to.
+    pub groups: Vec<String>,
+    pub registered: String,
+    pub first_used: String,
+    pub last_used: String,
+}
+
 /// The page of one application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApplicationDetail {
     pub application: Application,
     /// The error alone when the read failed.
     pub groups: std::result::Result<Vec<DeploymentGroup>, String>,
+    /// Last used first; the error alone when the read failed.
+    pub revisions: std::result::Result<Vec<Revision>, String>,
     /// Newest first; the error alone when the read failed.
     pub deployments: std::result::Result<Vec<Deployment>, String>,
     /// Sorted by key; the error alone when the read failed.
@@ -149,6 +168,41 @@ fn deployment(d: &DeploymentInfo) -> Deployment {
         config: text(d.deployment_config_name()),
         created: utc(d.create_time()),
         completed: utc(d.complete_time()),
+    }
+}
+
+fn revision_location(l: Option<&RevisionLocation>) -> (String, String) {
+    let Some(l) = l else {
+        return Default::default();
+    };
+    let kind = text(l.revision_type().map(|t| t.as_str()));
+    let location = if let Some(s3) = l.s3_location() {
+        let version = s3
+            .version()
+            .map(|v| format!("?versionId={v}"))
+            .unwrap_or_default();
+        format!("s3://{}/{}{version}", text(s3.bucket()), text(s3.key()))
+    } else if let Some(git) = l.git_hub_location() {
+        format!("{}@{}", text(git.repository()), text(git.commit_id()))
+    } else {
+        String::new()
+    };
+    (kind, location)
+}
+
+fn revision(r: &RevisionInfo) -> Revision {
+    let (kind, location) = revision_location(r.revision_location());
+    let info = r.generic_revision_info();
+    Revision {
+        kind,
+        location,
+        description: text(info.and_then(|i| i.description())),
+        groups: info
+            .map(|i| i.deployment_groups().to_vec())
+            .unwrap_or_default(),
+        registered: utc(info.and_then(|i| i.register_time())),
+        first_used: utc(info.and_then(|i| i.first_used_time())),
+        last_used: utc(info.and_then(|i| i.last_used_time())),
     }
 }
 
@@ -265,6 +319,37 @@ impl CodeDeployClient {
         Ok(rows)
     }
 
+    /// The latest registered revisions of the application `name`, last used
+    /// first: where each is, never what it holds.
+    async fn revisions(&self, name: &str) -> std::result::Result<Vec<Revision>, String> {
+        let client = self.config.codedeploy_client();
+        let call = client
+            .list_application_revisions()
+            .application_name(name)
+            .sort_by(aws_sdk_codedeploy::types::ApplicationRevisionSortBy::LastUsedTime)
+            .sort_order(SortOrder::Descending)
+            .send();
+        let out = section("CodeDeploy ListApplicationRevisions", call).await?;
+        let found: Vec<RevisionLocation> =
+            out.revisions().iter().take(DEPLOYMENTS).cloned().collect();
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let call = client
+            .batch_get_application_revisions()
+            .application_name(name)
+            .set_revisions(Some(found))
+            .send();
+        let out = section("CodeDeploy BatchGetApplicationRevisions", call).await?;
+        let mut rows: Vec<Revision> = out.revisions().iter().map(revision).collect();
+        rows.sort_by(|a, b| {
+            b.last_used
+                .cmp(&a.last_used)
+                .then_with(|| a.location.cmp(&b.location))
+        });
+        Ok(rows)
+    }
+
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.codedeploy_client();
         let what = "CodeDeploy ListTagsForResource";
@@ -302,15 +387,17 @@ impl CodeDeployClient {
     /// groups, its latest deployments and its tags at once.
     pub async fn application_details(&self, name: &str) -> Result<ApplicationDetail> {
         let arn = self.arn(name);
-        let (application, groups, deployments, tags) = tokio::join!(
+        let (application, groups, revisions, deployments, tags) = tokio::join!(
             self.application(name),
             self.groups(name),
+            self.revisions(name),
             self.deployments(name),
             self.tags(&arn)
         );
         Ok(ApplicationDetail {
             application: application?,
             groups,
+            revisions,
             deployments,
             tags,
         })

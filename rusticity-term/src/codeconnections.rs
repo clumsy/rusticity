@@ -232,6 +232,33 @@ pub(crate) fn fields(
             f(|d| d.connection.owner_account.clone()),
         ),
         ("Host ARN", f(|d| d.connection.host_arn.clone())),
+        (
+            "Host name",
+            f(|d| match &d.host {
+                Ok(host) => host.as_ref().map(|h| h.name.clone()).unwrap_or_default(),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
+        (
+            "Host status",
+            f(|d| match &d.host {
+                Ok(host) => host
+                    .as_ref()
+                    .map(|h| words::sentence(&h.status))
+                    .unwrap_or_default(),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
+        (
+            "Provider endpoint",
+            f(|d| match &d.host {
+                Ok(host) => host
+                    .as_ref()
+                    .map(|h| h.endpoint.clone())
+                    .unwrap_or_default(),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
     ]
 }
 

@@ -21,7 +21,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    codedeploy::{Application, ApplicationDetail, Deployment, DeploymentGroup},
+    codedeploy::{Application, ApplicationDetail, Deployment, DeploymentGroup, Revision},
     AwsConfig, CodeDeployClient,
 };
 
@@ -71,21 +71,48 @@ pub(crate) const DEPLOYMENT_COLUMNS: Spec<Deployment> = &[
     ("Completed", |d| d.completed.clone()),
 ];
 
+/// The Revisions columns.
+pub(crate) const REVISION_COLUMNS: Spec<Revision> = &[
+    ("Revision location", |r| r.location.clone()),
+    ("Revision type", |r| revision_type(&r.kind)),
+    ("Description", |r| r.description.clone()),
+    ("Deployment groups", |r| r.groups.join(", ")),
+    ("Registered", |r| r.registered.clone()),
+    ("First used", |r| r.first_used.clone()),
+    ("Last used", |r| r.last_used.clone()),
+];
+
+/// `Amazon S3` for `S3`, as the console names it.
+fn revision_type(api: &str) -> String {
+    match api {
+        "S3" => "Amazon S3".into(),
+        "AppSpecContent" | "String" => "Inline AppSpec".into(),
+        other => other.to_string(),
+    }
+}
+
 /// Console tabs, below the fixed Details.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     DeploymentGroups,
     Deployments,
+    Revisions,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::DeploymentGroups, Self::Deployments, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::DeploymentGroups,
+        Self::Deployments,
+        Self::Revisions,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Deployment groups", "Deployments", "Tags"];
+    const NAMES: &'static [&'static str] =
+        &["Deployment groups", "Deployments", "Revisions", "Tags"];
 }
 
 /// The tables of an entered application.
@@ -93,6 +120,7 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) groups: Table<DeploymentGroup>,
     pub(crate) deployments: Table<Deployment>,
+    pub(crate) revisions: Table<Revision>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -176,6 +204,7 @@ impl page::Page for Tables {
             tab: Tab::default(),
             groups: Table::new(GROUP_COLUMNS),
             deployments: Table::new(DEPLOYMENT_COLUMNS),
+            revisions: Table::new(REVISION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -183,6 +212,7 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.groups.clear();
         self.deployments.clear();
+        self.revisions.clear();
         self.tags.clear();
     }
 
@@ -190,6 +220,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &ApplicationDetail) {
         self.groups.rows.items = d.groups.clone().unwrap_or_default().into();
         self.deployments.rows.items = d.deployments.clone().unwrap_or_default().into();
+        self.revisions.rows.items = d.revisions.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
@@ -197,6 +228,7 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::DeploymentGroups => groups,
         Tab::Deployments => deployments,
+        Tab::Revisions => revisions,
         Tab::Tags => tags,
     });
 
@@ -208,6 +240,7 @@ impl page::Page for Tables {
         let error = match self.tab {
             Tab::DeploymentGroups => d.groups.as_ref().err(),
             Tab::Deployments => d.deployments.as_ref().err(),
+            Tab::Revisions => d.revisions.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -247,6 +280,15 @@ impl page::Page for Tables {
                     no_items: "No deployments of this application.",
                 };
                 let table = &self.deployments;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Revisions => {
+                let texts = Texts {
+                    title: "Revisions",
+                    placeholder: "Filter revisions",
+                    no_items: "No revisions are registered for this application.",
+                };
+                let table = &self.revisions;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

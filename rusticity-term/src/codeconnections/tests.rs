@@ -186,6 +186,13 @@ fn detail() -> ConnectionDetail {
             status: "ERROR".into(),
             ..web()
         },
+        host: Ok(Some(rusticity_core::codeconnections::Host {
+            name: "ghes".into(),
+            arn: "arn:aws:codeconnections:us-east-2:999999999999:host/h-1".into(),
+            provider: "GitHubEnterpriseServer".into(),
+            endpoint: "https://git.example.com".into(),
+            status: "AVAILABLE".into(),
+        })),
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }
@@ -228,6 +235,9 @@ async fn the_details_and_tags_show_the_fresh_read() {
         "Provider: GitHub",
         "Status: Error",
         "Owner account ID: 999999999999",
+        "Host name: ghes",
+        "Host status: Available",
+        "Provider endpoint: https://git.example.com",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }

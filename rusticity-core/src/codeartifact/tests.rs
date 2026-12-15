@@ -143,6 +143,9 @@ async fn a_page_reads_upstreams_connections_packages_and_tags() {
     assert_eq!(detail.repository.description, "The public web repo");
     assert_eq!(detail.repository.id, "acme/web");
     assert_eq!(detail.upstreams, ["npm-store", "shared"]);
+    let domain = detail.domain.unwrap();
+    assert_eq!(domain.encryption_key, KEY);
+    assert_eq!(domain.status, "Active");
     assert_eq!(
         detail.external_connections,
         [ExternalConnection {
@@ -195,11 +198,15 @@ async fn a_page_reads_upstreams_connections_packages_and_tags() {
 #[tokio::test]
 async fn failed_sections_keep_the_page_and_a_failed_repository_fails_it() {
     let (codeartifact, _) = client(|method, path, query| match path {
-        "/v1/packages" | "/v1/tags" => denied(path),
+        "/v1/packages" | "/v1/tags" | "/v1/domain" => denied(path),
         _ => answer(method, path, query),
     });
     let detail = codeartifact.repository_details(&web()).await.unwrap();
     assert_eq!(detail.upstreams.len(), 2, "the rest stays");
+    assert!(detail
+        .domain
+        .unwrap_err()
+        .starts_with("CodeArtifact DescribeDomain"));
     assert!(detail
         .packages
         .unwrap_err()

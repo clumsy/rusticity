@@ -73,6 +73,20 @@ fn answer(operation: &str, body: &[u8]) -> (u16, Value) {
             200,
             json!({"deploymentsInfo": [deployment("d-1", "Succeeded", 1700000000), deployment("d-2", "Failed", 1700010000)]}),
         ),
+        "ListApplicationRevisions" => (
+            200,
+            json!({"revisions": [
+                {"revisionType": "S3", "s3Location": {"bucket": "builds", "key": "web.zip", "bundleType": "zip", "version": "v1"}},
+                {"revisionType": "GitHub", "gitHubLocation": {"repository": "acme/web", "commitId": "abc123"}}]}),
+        ),
+        "BatchGetApplicationRevisions" => (
+            200,
+            json!({"applicationName": "web", "revisions": [
+                {"revisionLocation": {"revisionType": "GitHub", "gitHubLocation": {"repository": "acme/web", "commitId": "abc123"}},
+                 "genericRevisionInfo": {"description": "old", "deploymentGroups": ["prod"], "lastUsedTime": ts(1700000000)}},
+                {"revisionLocation": {"revisionType": "S3", "s3Location": {"bucket": "builds", "key": "web.zip", "bundleType": "zip", "version": "v1"}},
+                 "genericRevisionInfo": {"description": "new", "deploymentGroups": ["prod", "stage"], "registerTime": ts(1700000000), "lastUsedTime": ts(1700010000)}}]}),
+        ),
         "ListTagsForResource" => (
             200,
             json!({"Tags": [{"Key": "team", "Value": "web"}, {"Key": "app", "Value": "site"}]}),
@@ -196,6 +210,21 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
         ],
         "newest first"
     );
+    let revisions = detail.revisions.unwrap();
+    let found: Vec<(&str, &str)> = revisions
+        .iter()
+        .map(|r| (r.kind.as_str(), r.location.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("S3", "s3://builds/web.zip?versionId=v1"),
+            ("GitHub", "acme/web@abc123")
+        ],
+        "last used first"
+    );
+    assert_eq!(revisions[0].groups, ["prod", "stage"]);
+    assert_eq!(revisions[0].last_used, "2023-11-15 01:00:00 (UTC)");
     assert_eq!(
         detail.tags,
         Ok(vec![
@@ -226,7 +255,10 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
 #[tokio::test]
 async fn failed_sections_keep_the_page_and_a_failed_application_fails_it() {
     let (codedeploy, _) = client(|operation, body| match operation {
-        "ListDeploymentGroups" | "ListDeployments" | "ListTagsForResource" => denied(operation),
+        "ListDeploymentGroups"
+        | "ListDeployments"
+        | "ListTagsForResource"
+        | "ListApplicationRevisions" => denied(operation),
         _ => answer(operation, body),
     });
     let detail = codedeploy.application_details("web").await.unwrap();
@@ -243,6 +275,10 @@ async fn failed_sections_keep_the_page_and_a_failed_application_fails_it() {
         .tags
         .unwrap_err()
         .starts_with("CodeDeploy ListTagsForResource"));
+    assert!(detail
+        .revisions
+        .unwrap_err()
+        .starts_with("CodeDeploy ListApplicationRevisions"));
 
     let (codedeploy, _) = client(|operation, _| denied(operation));
     let error = codedeploy

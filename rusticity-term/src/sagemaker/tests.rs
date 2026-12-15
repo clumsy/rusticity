@@ -161,6 +161,15 @@ fn detail() -> EndpointDetail {
         failure_reason: String::new(),
         data_capture: Some(true),
         capture_destination: "s3://ml-capture/churn".into(),
+        capture_status: "Started".into(),
+        capture_sampling: Some(20),
+        capture_kms_key: "alias/capture".into(),
+        url: "https://runtime.sagemaker.us-east-2.amazonaws.com/endpoints/churn/invocations".into(),
+        shadow_variants: vec![Variant {
+            name: "shadow".into(),
+            model: "churn-xgb-v3".into(),
+            ..Default::default()
+        }],
         variants: vec![
             Variant {
                 name: "primary".into(),
@@ -169,6 +178,10 @@ fn detail() -> EndpointDetail {
                 current_instances: Some(2),
                 desired_instances: Some(3),
                 weight: Some(0.9),
+                desired_weight: Some(0.8),
+                scaling_status: "ENABLED".into(),
+                scaling_min: Some(1),
+                scaling_max: Some(4),
                 image: "img@sha256:abc".into(),
                 ..Default::default()
             },
@@ -183,6 +196,10 @@ fn detail() -> EndpointDetail {
         ],
         config: Ok(EndpointConfig {
             name: "churn-config".into(),
+            arn: "arn:aws:sagemaker:us-east-2:123456789012:endpoint-config/churn-config".into(),
+            created: "2023-11-14 22:13:20 (UTC)".into(),
+            async_success_topic: "arn:aws:sns:us-east-2:123456789012:ok".into(),
+            async_max_concurrent: Some(4),
             execution_role: "arn:aws:iam::123456789012:role/sagemaker-exec".into(),
             kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
             network_isolation: Some(true),
@@ -226,17 +243,30 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Data capture: Enabled",
         "Capture destination: s3://ml-capture/churn",
         "Failure reason: -",
+        "URL: https://runtime.sagemaker.us-east-2.amazonaws.com/endpoints/churn/invocations",
+        "Endpoint configuration creation time: 2023-11-14 22:13:20 (UTC)",
+        "Capture status: Started",
+        "Capture sampling percentage: 20%",
+        "Capture KMS key: alias/capture",
+        "Async success topic: arn:aws:sns:us-east-2:123456789012:ok",
+        "Max concurrent invocations per instance: 4",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Variants ⋮ Tags") && text.contains("Variants (2)"),
+        text.contains("Variants ⋮ Shadow variants ⋮ Tags") && text.contains("Variants (2)"),
         "{text}"
     );
     assert!(
         text.contains("ml.m5.large")
             && text.contains("Serverless, 4096 MB")
             && text.contains("0.90"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Shadow variants (1)") && text.contains("churn-xgb-v3"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -282,6 +312,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_endpoint() {
     assert_eq!(selected_arn(&app).as_deref(), Some(CHURN));
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for (operation, input) in [
+        ("describe-endpoint", r#""EndpointName":"churn""#.to_string()),
         ("describe-endpoint", r#""EndpointName":"churn""#.to_string()),
         ("list-tags", format!(r#""ResourceArn":"{CHURN}""#)),
     ] {

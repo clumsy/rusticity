@@ -25,10 +25,12 @@ fn endpoint() -> String {
         r#"{{"EndpointName":"churn","EndpointArn":"{CHURN}","EndpointConfigName":"churn-config",
 "ProductionVariants":[
  {{"VariantName":"primary","DeployedImages":[{{"SpecifiedImage":"img:latest","ResolvedImage":"img@sha256:abc"}}],
-  "CurrentWeight":0.9,"DesiredWeight":0.9,"CurrentInstanceCount":2,"DesiredInstanceCount":3}},
+  "CurrentWeight":0.9,"DesiredWeight":0.8,"CurrentInstanceCount":2,"DesiredInstanceCount":3,
+  "ManagedInstanceScaling":{{"Status":"ENABLED","MinInstanceCount":1,"MaxInstanceCount":4}}}},
  {{"VariantName":"canary","CurrentWeight":0.1,"CurrentServerlessConfig":{{"MemorySizeInMB":4096,"MaxConcurrency":5}}}}
 ],
-"DataCaptureConfig":{{"EnableCapture":true,"CaptureStatus":"Started","CurrentSamplingPercentage":20,"DestinationS3Uri":"s3://ml-capture/churn"}},
+"DataCaptureConfig":{{"EnableCapture":true,"CaptureStatus":"Started","CurrentSamplingPercentage":20,"DestinationS3Uri":"s3://ml-capture/churn","KmsKeyId":"alias/capture"}},
+"ShadowProductionVariants":[{{"VariantName":"shadow","CurrentWeight":1.0,"CurrentInstanceCount":1}}],
 "EndpointStatus":"InService","CreationTime":1700000000,"LastModifiedTime":1700000600}}"#
     )
 }
@@ -37,12 +39,13 @@ fn endpoint_config() -> String {
     format!(
         r#"{{"EndpointConfigName":"churn-config","EndpointConfigArn":"arn:aws:sagemaker:us-east-2:123456789012:endpoint-config/churn-config",
 "ProductionVariants":[
- {{"VariantName":"primary","ModelName":"churn-xgb","InitialInstanceCount":2,"InstanceType":"ml.m5.large"}},
+ {{"VariantName":"primary","ModelName":"churn-xgb","InitialInstanceCount":2,"InitialVariantWeight":1.0,"InstanceType":"ml.m5.large","AcceleratorType":"ml.eia2.medium"}},
  {{"VariantName":"canary","ModelName":"churn-xgb-v2","ServerlessConfig":{{"MemorySizeInMB":4096,"MaxConcurrency":5}}}}
 ],
 "KmsKeyId":"arn:aws:kms:us-east-2:123456789012:key/k1","ExecutionRoleArn":"{ROLE}","EnableNetworkIsolation":true,
 "VpcConfig":{{"SecurityGroupIds":["sg-0ml"],"Subnets":["subnet-0a","subnet-0b"]}},
-"AsyncInferenceConfig":{{"OutputConfig":{{"S3OutputPath":"s3://ml-async/out","S3FailurePath":"s3://ml-async/failed"}}}},
+"ShadowProductionVariants":[{{"VariantName":"shadow","ModelName":"churn-xgb-v3","InitialInstanceCount":1,"InstanceType":"ml.m5.xlarge"}}],
+"AsyncInferenceConfig":{{"ClientConfig":{{"MaxConcurrentInvocationsPerInstance":4}},"OutputConfig":{{"S3OutputPath":"s3://ml-async/out","S3FailurePath":"s3://ml-async/failed","NotificationConfig":{{"SuccessTopic":"arn:aws:sns:us-east-2:123456789012:ok","ErrorTopic":"arn:aws:sns:us-east-2:123456789012:bad"}}}}}},
 "CreationTime":1700000000}}"#
     )
 }
@@ -142,6 +145,13 @@ async fn a_page_reads_its_variants_configuration_and_tags() {
                 current_instances: Some(2),
                 desired_instances: Some(3),
                 weight: Some(0.9),
+                desired_weight: Some(0.8),
+                initial_instances: Some(2),
+                initial_weight: Some(1.0),
+                accelerator: "ml.eia2.medium".into(),
+                scaling_status: "ENABLED".into(),
+                scaling_min: Some(1),
+                scaling_max: Some(4),
                 image: "img@sha256:abc".into(),
                 ..Default::default()
             },
@@ -163,6 +173,30 @@ async fn a_page_reads_its_variants_configuration_and_tags() {
     assert_eq!(config.security_groups, ["sg-0ml"]);
     assert_eq!(config.async_output, "s3://ml-async/out");
     assert_eq!(config.async_failure, "s3://ml-async/failed");
+    assert_eq!(
+        config.async_success_topic,
+        "arn:aws:sns:us-east-2:123456789012:ok"
+    );
+    assert_eq!(
+        config.async_error_topic,
+        "arn:aws:sns:us-east-2:123456789012:bad"
+    );
+    assert_eq!(config.async_max_concurrent, Some(4));
+    assert_eq!(config.created, "2023-11-14 22:13:20 (UTC)");
+    assert_eq!(
+        config.arn,
+        "arn:aws:sagemaker:us-east-2:123456789012:endpoint-config/churn-config"
+    );
+    assert_eq!(detail.capture_sampling, Some(20));
+    assert_eq!(detail.capture_status, "Started");
+    assert_eq!(detail.capture_kms_key, "alias/capture");
+    assert_eq!(
+        detail.url,
+        "https://runtime.sagemaker.us-east-2.amazonaws.com/endpoints/churn/invocations"
+    );
+    assert_eq!(detail.shadow_variants.len(), 1);
+    assert_eq!(detail.shadow_variants[0].model, "churn-xgb-v3");
+    assert_eq!(detail.shadow_variants[0].instance_type, "ml.m5.xlarge");
     let tags = vec![("app".into(), "shop".into()), ("team".into(), "ml".into())];
     assert_eq!(detail.tags, Ok(tags));
     let seen = seen.lock().unwrap().clone();

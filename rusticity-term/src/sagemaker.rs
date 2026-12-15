@@ -48,11 +48,35 @@ pub(crate) const VARIANT_COLUMNS: Spec<Variant> = &[
     ("Desired instance count", |v| {
         number::count(v.desired_instances)
     }),
-    ("Current weight", |v| {
-        v.weight.map(|w| format!("{w:.2}")).unwrap_or_default()
+    ("Current weight", |v| weight(v.weight)),
+    ("Desired weight", |v| weight(v.desired_weight)),
+    ("Initial instance count", |v| {
+        number::count(v.initial_instances)
     }),
+    ("Initial weight", |v| weight(v.initial_weight)),
+    ("Serverless max concurrency", |v| {
+        number::count(v.max_concurrency)
+    }),
+    ("Elastic Inference", |v| v.accelerator.clone()),
+    ("Managed instance scaling", |v| managed_scaling(v)),
     ("Container image", |v| v.image.clone()),
 ];
+
+fn weight(w: Option<f32>) -> String {
+    w.map(|w| format!("{w:.2}")).unwrap_or_default()
+}
+
+/// `Enabled, 1 - 4 instances`; empty for a variant without managed scaling.
+fn managed_scaling(v: &Variant) -> String {
+    if v.scaling_status.is_empty() {
+        return String::new();
+    }
+    let status = words::sentence(&v.scaling_status);
+    match (v.scaling_min, v.scaling_max) {
+        (Some(min), Some(max)) => format!("{status}, {min} - {max} instances"),
+        _ => status,
+    }
+}
 
 /// In service green; changing yellow; failed red.
 pub(crate) const STATES: Palette = Palette {
@@ -81,21 +105,23 @@ fn instance_type(v: &Variant) -> String {
 pub enum Tab {
     #[default]
     Variants,
+    Shadow,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Variants, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Variants, Self::Shadow, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Variants", "Tags"];
+    const NAMES: &'static [&'static str] = &["Variants", "Shadow variants", "Tags"];
 }
 
 /// The tables of an entered endpoint.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) variants: Table<Variant>,
+    pub(crate) shadow: Table<Variant>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -174,24 +200,28 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             variants: Table::new(VARIANT_COLUMNS),
+            shadow: Table::new(VARIANT_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
         self.variants.clear();
+        self.shadow.clear();
         self.tags.clear();
     }
 
     /// A failed tags read fills no rows: its error shows instead.
     fn fill(&mut self, d: &EndpointDetail) {
         self.variants.rows.items = d.variants.clone().into();
+        self.shadow.rows.items = d.shadow_variants.clone().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Variants => variants,
+        Tab::Shadow => shadow,
         Tab::Tags => tags,
     });
 
@@ -203,7 +233,7 @@ impl page::Page for Tables {
     /// them; the tags fail on their own.
     fn section_error<'a>(&self, d: &'a EndpointDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Variants => d.config.as_ref().err(),
+            Tab::Variants | Tab::Shadow => d.config.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -240,6 +270,15 @@ impl page::Page for Tables {
                 let table = &self.variants;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
+            Tab::Shadow => {
+                let texts = Texts {
+                    title: "Shadow variants",
+                    placeholder: "Filter shadow variants",
+                    no_items: "This endpoint has no shadow variant.",
+                };
+                let table = &self.shadow;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
             Tab::Tags => {
                 let texts = Texts {
                     title: "Tags",
@@ -273,7 +312,13 @@ pub(crate) fn fields(
         ("Name", value(&source.name)),
         ("Status", f(|d| words::camel(&d.endpoint.status))),
         ("ARN", f(|d| d.endpoint.arn.clone())),
+        ("URL", f(|d| d.url.clone())),
         ("Endpoint configuration", f(|d| d.config_name.clone())),
+        ("Endpoint configuration ARN", c(|c| c.arn.clone())),
+        (
+            "Endpoint configuration creation time",
+            c(|c| c.created.clone()),
+        ),
         ("Creation time", f(|d| d.endpoint.created.clone())),
         ("Last updated", f(|d| d.endpoint.modified.clone())),
         ("Failure reason", f(|d| d.failure_reason.clone())),
@@ -287,8 +332,24 @@ pub(crate) fn fields(
         ("Security groups", c(|c| c.security_groups.join(", "))),
         ("Data capture", f(|d| flag::enabled(d.data_capture))),
         ("Capture destination", f(|d| d.capture_destination.clone())),
+        ("Capture status", f(|d| words::sentence(&d.capture_status))),
+        (
+            "Capture sampling percentage",
+            f(|d| {
+                d.capture_sampling
+                    .map(|p| format!("{p}%"))
+                    .unwrap_or_default()
+            }),
+        ),
+        ("Capture KMS key", f(|d| d.capture_kms_key.clone())),
         ("Async output", c(|c| c.async_output.clone())),
         ("Async failures", c(|c| c.async_failure.clone())),
+        ("Async success topic", c(|c| c.async_success_topic.clone())),
+        ("Async error topic", c(|c| c.async_error_topic.clone())),
+        (
+            "Max concurrent invocations per instance",
+            c(|c| number::count(c.async_max_concurrent)),
+        ),
     ]
 }
 

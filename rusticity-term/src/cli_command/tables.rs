@@ -800,7 +800,7 @@ fn hyperpod_clusters(app: &App) -> Target {
 }
 
 // Endpoints table → list-endpoints. Entered endpoint: Variants → the
-// endpoint itself; Tags → its tags. Never an invoke.
+// endpoint itself, shadow variants included; Tags → its tags. Never an invoke.
 fn sagemaker_endpoints(app: &App) -> Target {
     use crate::sagemaker::Tab;
     let Some(endpoint) = app.sagemaker_state.view.as_ref() else {
@@ -808,7 +808,7 @@ fn sagemaker_endpoints(app: &App) -> Target {
     };
     let source = &endpoint.source;
     let (operation, input) = match endpoint.tab {
-        Tab::Variants => (
+        Tab::Variants | Tab::Shadow => (
             "sagemaker describe-endpoint",
             json!({ "EndpointName": source.name }),
         ),

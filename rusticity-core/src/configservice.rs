@@ -95,6 +95,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         | BatchJob
         | CodeArtifactRepository
         | CodeDeployApplication
+        | ManagedNode
         | Fsx
         | Parameter
         | SesIdentity

@@ -1524,6 +1524,7 @@ mod secretsmanager;
 mod ses;
 mod sqs;
 mod ssm;
+mod ssm_nodes;
 mod stepfunctions;
 mod vpc;
 mod waf;

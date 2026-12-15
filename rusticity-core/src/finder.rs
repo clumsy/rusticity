@@ -118,6 +118,8 @@ pub enum ResourceKind {
     MskCluster,
     /// A GuardDuty finding, by ARN: its detector and ID are in it.
     GuardDutyFinding,
+    /// A Systems Manager managed node, by its `i-…` or `mi-…` ID.
+    ManagedNode,
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
     /// cluster ID, not the name.
     HyperPodCluster,
@@ -158,7 +160,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 44] = [
+    pub const LINKED: [Self; 45] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -196,6 +198,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::ManagedNode,
         Self::CodeArtifactRepository,
         Self::Execution,
         Self::CodeConnection,
@@ -258,6 +261,7 @@ impl ResourceKind {
             Self::MskCluster => "kafka",
             Self::Volume | Self::Image | Self::Snapshot => "ec2",
             Self::GuardDutyFinding => "guardduty",
+            Self::ManagedNode => "ssm",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
             Self::WebAcl => "wafv2",
@@ -322,6 +326,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::ManagedNode => "Managed node",
             Self::Volume => "Volume",
             Self::Image => "AMI",
             Self::Snapshot => "Snapshot",
@@ -396,6 +401,7 @@ impl ResourceKind {
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
             Self::GuardDutyFinding => "guardduty:finding",
+            Self::ManagedNode => "ssm:managed-instance",
             Self::Volume => "ec2:volume",
             Self::Image => "ec2:image",
             Self::Snapshot => "ec2:snapshot",

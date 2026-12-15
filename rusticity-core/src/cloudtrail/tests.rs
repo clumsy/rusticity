@@ -437,6 +437,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["arn:aws:iam::123456789012:policy/team/deploy"],
         ),
+        // Systems Manager calls take the node ID.
+        (
+            resource(
+                ManagedNode,
+                "mi-0123",
+                "mi-0123",
+                "arn:aws:ssm:us-east-2:123456789012:managed-instance/mi-0123",
+                "us-east-2",
+            ),
+            vec![
+                "mi-0123",
+                "arn:aws:ssm:us-east-2:123456789012:managed-instance/mi-0123",
+            ],
+        ),
         // CodeCommit calls take the repository name.
         (
             resource(

@@ -590,6 +590,27 @@ fn finder_codedeploy_application_arns_open_by_name() {
 }
 
 #[test]
+fn finder_managed_instance_arns_open_by_node_id() {
+    let arn = "arn:aws:ssm:us-east-2:123456789012:managed-instance/mi-0123456789abcdef0";
+    let node = Resource::from_arn(arn).unwrap();
+    assert_eq!(node.kind, ResourceKind::ManagedNode);
+    let found = (node.id.as_str(), node.name.as_str(), node.region.as_str());
+    assert_eq!(
+        found,
+        ("mi-0123456789abcdef0", "mi-0123456789abcdef0", "us-east-2")
+    );
+    let indexed = Resource::from_index("ssm:managed-instance", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        node,
+        "a Resource Explorer row opens the same"
+    );
+    let parameter = Resource::from_arn("arn:aws:ssm:us-east-2:123456789012:parameter/db").unwrap();
+    assert_eq!(parameter.kind, ResourceKind::Parameter, "parameters stay");
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::ManagedNode));
+}
+
+#[test]
 fn finder_codeartifact_repository_arns_open_by_domain_and_name() {
     let arn = "arn:aws:codeartifact:us-east-2:123456789012:repository/acme/web";
     let repository = Resource::from_arn(arn).unwrap();

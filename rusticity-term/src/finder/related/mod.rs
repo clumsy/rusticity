@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::SsmManagedNodes
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -246,6 +245,21 @@ pub fn selected(app: &App) -> Option<Resource> {
             region,
         ),
         // The entered application, else the selected row.
+        // The entered node, else the selected row. An EC2 node has no
+        // Systems Manager ARN: it goes by its instance ID alone.
+        Service::SsmManagedNodes => vpc_row(
+            ResourceKind::ManagedNode,
+            page::selected::<crate::ssm::nodes::Tables>(app),
+            |n| {
+                let arn = if n.is_managed_instance() {
+                    &n.arn[..]
+                } else {
+                    ""
+                };
+                (&n.id, &n.id, arn)
+            },
+            region,
+        ),
         Service::CodeDeployApplications => vpc_row(
             ResourceKind::CodeDeployApplication,
             page::selected::<crate::codedeploy::Tables>(app),

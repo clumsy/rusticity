@@ -241,6 +241,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::MskCluster => "kafka",
         ResourceKind::Volume | ResourceKind::Image | ResourceKind::Snapshot => "ec2",
+        ResourceKind::ManagedNode => "ssm",
         ResourceKind::BuildProject => "codebuild",
         ResourceKind::DeliveryStream => "firehose",
         ResourceKind::WebAcl => "wafv2",
@@ -312,6 +313,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::CodeArtifactRepository => "codeartifact_repository",
         ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::MskCluster => "msk_cluster",
+        ResourceKind::ManagedNode => "ssm_managed_node",
         ResourceKind::Volume => "ebs_volume",
         ResourceKind::Image => "ec2_image",
         ResourceKind::Snapshot => "ebs_snapshot",
@@ -386,6 +388,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "codeartifact_repository" => ResourceKind::CodeArtifactRepository,
         "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "msk_cluster" => ResourceKind::MskCluster,
+        "ssm_managed_node" => ResourceKind::ManagedNode,
         "ebs_volume" => ResourceKind::Volume,
         "ec2_image" => ResourceKind::Image,
         "ebs_snapshot" => ResourceKind::Snapshot,
@@ -1028,6 +1031,12 @@ mod tests {
                 "arn:aws:codedeploy:us-east-2:123456789012:application:web",
                 "us-east-2",
             ),
+            ResourceKind::ManagedNode => (
+                "mi-0123",
+                "mi-0123",
+                "arn:aws:ssm:us-east-2:123456789012:managed-instance/mi-0123",
+                "us-east-2",
+            ),
             ResourceKind::CodeArtifactRepository => (
                 "acme/web",
                 "acme/web",
@@ -1196,7 +1205,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 66);
+        assert_eq!(all.len(), 67);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

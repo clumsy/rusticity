@@ -258,21 +258,14 @@ impl SsmClient {
     /// The page of node `id`: its information, then its associations,
     /// patch state, latest commands and tags, each on its own.
     pub async fn managed_node_details(&self, id: &str) -> Result<ManagedNodeDetail> {
-        let filter = InstanceInformationStringFilter::builder()
-            .key("InstanceIds")
-            .values(id)
-            .build()?;
         let (node, associations, patch, commands, tags) = tokio::join!(
-            self.describe_nodes(Some(filter)),
+            self.managed_node(id),
             self.associations(id),
             self.patch_state(id),
             self.commands(id),
             self.node_tags(id),
         );
-        let mut node = node?
-            .into_iter()
-            .find(|n| n.id == id)
-            .ok_or_else(|| anyhow!("Managed node not found or not accessible: {id}"))?;
+        let mut node = node?;
         if let Ok(tags) = &tags {
             if let Some((_, name)) = tags.iter().find(|(k, _)| k == "Name") {
                 if !node.is_managed_instance() {
@@ -287,6 +280,54 @@ impl SsmClient {
             commands,
             tags,
         })
+    }
+
+    /// The information of node `id` alone, as the API names it.
+    pub async fn managed_node(&self, id: &str) -> Result<ManagedNode> {
+        let filter = InstanceInformationStringFilter::builder()
+            .key("InstanceIds")
+            .values(id)
+            .build()?;
+        self.describe_nodes(Some(filter))
+            .await?
+            .into_iter()
+            .find(|n| n.id == id)
+            .ok_or_else(|| anyhow!("Managed node not found or not accessible: {id}"))
+    }
+
+    /// What node `id` is and runs as, as ARNs: an EC2 node's instance and
+    /// instance profile, then the IAM role the node reports.
+    pub async fn references(&self, id: &str) -> Result<Vec<String>> {
+        let node = self.managed_node(id).await?;
+        let mut arns = Vec::new();
+        if !node.is_managed_instance() {
+            arns.push(node.arn.clone());
+            let call = self
+                .config
+                .ec2_client()
+                .describe_instances()
+                .instance_ids(id)
+                .send();
+            let out = bounded("EC2 DescribeInstances", call).await?;
+            arns.extend(
+                out.reservations()
+                    .iter()
+                    .flat_map(|r| r.instances())
+                    .filter_map(|i| i.iam_instance_profile()?.arn())
+                    .map(str::to_string),
+            );
+        }
+        match node.iam_role.as_str() {
+            "" => {}
+            arn if arn.starts_with("arn:") => arns.push(arn.to_string()),
+            name => arns.push(crate::arn::format(
+                &self.config,
+                "iam",
+                "",
+                &format!("role/{name}"),
+            )),
+        }
+        Ok(arns)
     }
 
     /// DescribeInstanceInformation page after page, with `filter` if given.

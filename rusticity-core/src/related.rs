@@ -148,6 +148,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::ManagedNode => {
+                            managed_node_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
                         ResourceKind::Image => image_inner(config, source, tx.clone()).await,
                         ResourceKind::Snapshot => snapshot_inner(config, source, tx.clone()).await,
@@ -303,6 +306,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::ManagedNode
             | ResourceKind::Volume
             | ResourceKind::Image
             | ResourceKind::Snapshot
@@ -1647,6 +1651,19 @@ async fn codedeploy_application_inner(
     }
     push_arns(&tx, arns).await;
     Ok(partial)
+}
+
+/// What a managed node is and runs as: an EC2 node's instance and
+/// instance profile, and the IAM role the node reports. Nothing is sent to
+/// the node.
+async fn managed_node_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let arns = crate::SsmClient::new(config).references(&source.id).await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
 }
 
 /// What a HyperPod cluster runs on and with: the EKS cluster that

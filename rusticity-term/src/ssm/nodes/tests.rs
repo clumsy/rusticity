@@ -367,3 +367,90 @@ fn a_managed_instance_lists_its_tags_from_systems_manager() {
     );
     assert_eq!(selected_arn(&app).as_deref(), Some(LAB_ARN));
 }
+
+#[tokio::test]
+async fn nodes_are_bookmarkable_targets_of_event_history_and_ctrl_l() {
+    use rusticity_core::finder::ResourceKind;
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    let mut lab_page = Box::new(app());
+    press(&mut lab_page, KeyCode::Down);
+    press(&mut lab_page, KeyCode::Enter);
+    // An EC2 node has no Systems Manager ARN: it goes by its ID alone.
+    for (app, id, arn) in [
+        (&list, "i-0abc", ""),
+        (&page, "i-0abc", ""),
+        (&lab_page, "mi-0123", LAB_ARN),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        let found = (
+            selected.kind,
+            selected.id.as_str(),
+            selected.arn.as_str(),
+            selected.region.as_str(),
+        );
+        assert_eq!(
+            found,
+            (ResourceKind::ManagedNode, id, arn, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        let expected: Vec<&str> = [id, arn].into_iter().filter(|n| !n.is_empty()).collect();
+        assert_eq!(names, expected);
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn a_managed_instance_arn_opens_its_page_once_the_list_is_in() {
+    use rusticity_core::finder::{Resource, ResourceKind};
+    let target = Resource::from_arn(LAB_ARN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::ManagedNode, "mi-0123")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::SsmManagedNodes);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.ssm_nodes_state.pending.as_deref(), Some("mi-0123"));
+    let scope = scope(&app);
+    let state = &mut app.ssm_nodes_state;
+    let what = "SSM managed nodes read";
+    state
+        .drive(&scope, what, async { Ok(vec![web(), lab()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.ssm_nodes_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, "mi-0123");
+    assert_eq!(
+        app.breadcrumbs(),
+        "Systems Manager > Managed nodes > mi-0123"
+    );
+}
+
+#[test]
+fn a_node_found_by_its_arn_copies_describe_instance_information() {
+    use rusticity_core::finder::Resource;
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(LAB_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws ssm describe-instance-information ")
+            && line.contains(r#""Values":["mi-0123"]"#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}

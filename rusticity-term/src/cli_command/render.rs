@@ -629,6 +629,10 @@ fn resource_command(
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),
+        ManagedNode => (
+            "ssm describe-instance-information",
+            json!({"Filters":[{"Key":"InstanceIds","Values":[id]}]}),
+        ),
         // The ID is `domain/name`.
         CodeArtifactRepository => {
             let (domain, name) = id.split_once('/').unwrap_or_default();

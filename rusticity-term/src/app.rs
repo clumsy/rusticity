@@ -1835,11 +1835,8 @@ impl App {
                 }
                 // Nor for the SNS topic tabs that show a document or a pane.
                 if crate::sns::subscriptions::active(self)
-                    && matches!(
-                        self.sns_state.subscriptions.tab,
-                        crate::sns::subscriptions::Tab::AccessPolicy
-                            | crate::sns::subscriptions::Tab::Encryption
-                    )
+                    && (self.sns_state.subscriptions.tab.is_document()
+                        || self.sns_state.subscriptions.tab.is_pane())
                 {
                     return;
                 }

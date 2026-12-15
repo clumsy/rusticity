@@ -35,14 +35,17 @@ use std::time::Duration;
 /// Bound on the read of the topic attributes and tags.
 const DETAIL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The tabs of a topic page, in console order. Data protection policy,
-/// Delivery policy, Delivery status logging and Integrations are not read,
-/// so they are not shown.
+/// The tabs of a topic page, in console order. Integrations (links to other
+/// services, which need no read of the topic) and Active tracing are not
+/// shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Subscriptions,
     AccessPolicy,
+    DataProtectionPolicy,
+    DeliveryPolicy,
+    DeliveryStatusLogging,
     Encryption,
     Tags,
 }
@@ -51,6 +54,9 @@ impl CyclicEnum for Tab {
     const ALL: &'static [Self] = &[
         Self::Subscriptions,
         Self::AccessPolicy,
+        Self::DataProtectionPolicy,
+        Self::DeliveryPolicy,
+        Self::DeliveryStatusLogging,
         Self::Encryption,
         Self::Tags,
     ];
@@ -61,9 +67,25 @@ impl Tab {
         match self {
             Self::Subscriptions => "Subscriptions",
             Self::AccessPolicy => "Access policy",
+            Self::DataProtectionPolicy => "Data protection policy",
+            Self::DeliveryPolicy => "Delivery policy (HTTP/S)",
+            Self::DeliveryStatusLogging => "Delivery status logging",
             Self::Encryption => "Encryption",
             Self::Tags => "Tags",
         }
+    }
+
+    /// The tabs that show a JSON document in the text viewer.
+    pub fn is_document(self) -> bool {
+        matches!(
+            self,
+            Self::AccessPolicy | Self::DataProtectionPolicy | Self::DeliveryPolicy
+        )
+    }
+
+    /// The tabs that show a pane of fields: no table, no document.
+    pub fn is_pane(self) -> bool {
+        matches!(self, Self::DeliveryStatusLogging | Self::Encryption)
     }
 }
 
@@ -125,6 +147,7 @@ impl State {
         };
         let failed = match self.tab {
             Tab::Tags => detail.tags.as_ref().err(),
+            Tab::DataProtectionPolicy => detail.data_protection.as_ref().err(),
             _ => detail.attributes.as_ref().err(),
         };
         match failed {
@@ -137,6 +160,22 @@ impl State {
     pub(crate) fn attributes(&self) -> Option<&TopicAttributes> {
         let detail = self.detail.as_ref()?.detail()?;
         detail.attributes.as_ref().ok()
+    }
+
+    /// The document of the tab on screen, once read; empty when the topic
+    /// has none.
+    fn document(&self) -> Option<&str> {
+        let detail = self.detail.as_ref()?.detail()?;
+        match self.tab {
+            Tab::AccessPolicy => detail.attributes.as_ref().ok().map(|a| a.policy.as_str()),
+            Tab::DeliveryPolicy => detail
+                .attributes
+                .as_ref()
+                .ok()
+                .map(|a| a.delivery_policy.as_str()),
+            Tab::DataProtectionPolicy => detail.data_protection.as_deref().ok(),
+            _ => None,
+        }
     }
 
     /// Drop the shown attributes, tags and policy and queue them again.
@@ -177,13 +216,11 @@ fn detail_scope(app: &App, topic: &SnsTopic) -> ReadScope {
     ReadScope::from_app(app, format!("sns:topic:{}", topic.arn))
 }
 
-/// The access policy on screen, once read; empty when the topic has none.
+/// The document on screen (access, data protection or delivery policy), once
+/// read; empty when the topic has none.
 pub(crate) fn policy(app: &App) -> Option<&str> {
     let state = &app.sns_state.subscriptions;
-    (active(app) && state.tab == Tab::AccessPolicy)
-        .then(|| state.attributes())
-        .flatten()
-        .map(|attributes| attributes.policy.as_str())
+    active(app).then(|| state.document()).flatten()
 }
 
 /// Keys of the Access policy, Encryption and Tags tabs that belong to the
@@ -194,32 +231,32 @@ fn handle_page_tab(app: &mut App, action: &Action) -> bool {
     let state = &mut app.sns_state.subscriptions;
     let lines = |state: &State| {
         state
-            .attributes()
-            .map_or(0, |attributes| attributes.policy.lines().count())
+            .document()
+            .map_or(0, |document| document.lines().count())
     };
     match (state.tab, action) {
-        (Tab::AccessPolicy, Action::NextItem) => {
+        (tab, Action::NextItem) if tab.is_document() => {
             let last = lines(state).saturating_sub(1);
             state.policy_scroll = (state.policy_scroll + 1).min(last);
             true
         }
-        (Tab::AccessPolicy, Action::PrevItem) => {
+        (tab, Action::PrevItem) if tab.is_document() => {
             state.policy_scroll = state.policy_scroll.saturating_sub(1);
             true
         }
-        (Tab::AccessPolicy, Action::PageDown | Action::ScrollDown) => {
+        (tab, Action::PageDown | Action::ScrollDown) if tab.is_document() => {
             let last = lines(state).saturating_sub(1);
             state.policy_scroll = (state.policy_scroll + 10).min(last);
             true
         }
-        (Tab::AccessPolicy, Action::PageUp | Action::ScrollUp) => {
+        (tab, Action::PageUp | Action::ScrollUp) if tab.is_document() => {
             state.policy_scroll = state.policy_scroll.saturating_sub(10);
             true
         }
-        (Tab::AccessPolicy, Action::Yank) => {
+        (tab, Action::Yank) if tab.is_document() => {
             match policy(app).filter(|policy| !policy.is_empty()) {
                 Some(policy) => app.clipboard.request_text(policy),
-                None => app.clipboard.report_failure("No access policy read"),
+                None => app.clipboard.report_failure("No policy read"),
             }
             true
         }
@@ -229,7 +266,7 @@ fn handle_page_tab(app: &mut App, action: &Action) -> bool {
             }
             true
         }
-        (Tab::AccessPolicy | Tab::Encryption, Action::StartFilter) => true,
+        (tab, Action::StartFilter) if tab.is_document() || tab.is_pane() => true,
         _ => false,
     }
 }
@@ -298,7 +335,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     }
     // The shared viewer of the access policy first: search, sideways scroll,
     // and Esc that clears a search before it goes back.
-    if app.sns_state.subscriptions.tab == Tab::AccessPolicy
+    if app.sns_state.subscriptions.tab.is_document()
         && crate::text_viewer::handle_action(app, action)
     {
         return true;
@@ -318,6 +355,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                 } else {
                     state.tab.prev()
                 };
+                state.policy_scroll = 0;
                 app.page_input.clear();
                 return true;
             }
@@ -521,6 +559,36 @@ pub(crate) fn fields(
     fields
 }
 
+/// The Delivery status logging tab: the roles and sample rate of each
+/// protocol that has any set.
+pub(crate) fn delivery_logging_fields(attributes: &TopicAttributes) -> Vec<(String, String)> {
+    use crate::spec_table::value;
+    attributes
+        .delivery_logging
+        .iter()
+        .flat_map(|row| {
+            [
+                (
+                    format!("{} success sample rate", row.protocol),
+                    if row.success_sample_rate.is_empty() {
+                        value("")
+                    } else {
+                        format!("{}%", row.success_sample_rate)
+                    },
+                ),
+                (
+                    format!("{} IAM role for successful deliveries", row.protocol),
+                    value(&row.success_role),
+                ),
+                (
+                    format!("{} IAM role for failed deliveries", row.protocol),
+                    value(&row.failure_role),
+                ),
+            ]
+        })
+        .collect()
+}
+
 /// The Encryption tab: whether a KMS key encrypts the topic, and which.
 pub(crate) fn encryption_fields(attributes: &TopicAttributes) -> Vec<(&'static str, String)> {
     if attributes.kms_key.is_empty() {
@@ -559,8 +627,16 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let (status, error) = state.tab_status();
     match state.tab {
         Tab::Subscriptions => render_subscriptions(frame, app, body),
-        Tab::AccessPolicy => {
-            if ui::loading::render(frame, body, status, "access policy", error) {
+        Tab::AccessPolicy | Tab::DataProtectionPolicy | Tab::DeliveryPolicy => {
+            let (what, none) = match state.tab {
+                Tab::DataProtectionPolicy => (
+                    "data protection policy",
+                    "This topic has no data protection policy.",
+                ),
+                Tab::DeliveryPolicy => ("delivery policy", "This topic has no delivery policy."),
+                _ => ("access policy", "This topic has no access policy."),
+            };
+            if ui::loading::render(frame, body, status, what, error) {
                 return;
             }
             match policy(app).filter(|policy| !policy.is_empty()) {
@@ -570,15 +646,33 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
                     body,
                     policy,
                     state.policy_scroll,
-                    "Access policy",
+                    state.tab.name(),
                     true,
                     ui::Highlight::Json,
                 ),
                 None => frame.render_widget(
-                    Paragraph::new("This topic has no access policy.")
-                        .block(ui::titled_block("Access policy")),
+                    Paragraph::new(none).block(ui::titled_block(state.tab.name())),
                     body,
                 ),
+            }
+        }
+        Tab::DeliveryStatusLogging => {
+            if ui::loading::render(frame, body, status, "delivery status logging", error) {
+                return;
+            }
+            if let Some(attributes) = state.attributes() {
+                let fields = delivery_logging_fields(attributes);
+                if fields.is_empty() {
+                    frame.render_widget(
+                        Paragraph::new("This topic has no delivery status logging.")
+                            .block(ui::titled_block("Delivery status logging")),
+                        body,
+                    );
+                } else {
+                    let pane = crate::elb::view::summary("Delivery status logging", fields);
+                    let height = pane.height(body.width).min(body.height);
+                    pane.render_fill(frame, Rect { height, ..body });
+                }
             }
         }
         Tab::Encryption => {

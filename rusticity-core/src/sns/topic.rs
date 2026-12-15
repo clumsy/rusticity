@@ -1,6 +1,7 @@
 //! The tabs of an SNS topic page besides Subscriptions: GetTopicAttributes
 //! for its details, access policy and encryption, and ListTagsForResource
-//! for its tags, read at once, each on its own. Read-only.
+//! for its tags and GetDataProtectionPolicy for its data protection policy,
+//! read at once, each on its own. Read-only.
 use super::SnsClient;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -19,7 +20,32 @@ pub struct TopicAttributes {
     pub kms_key: String,
     /// FIFO topics only: whether content-based deduplication is on.
     pub content_based_deduplication: Option<bool>,
+    /// The HTTP/S delivery policy as set on the topic (`DeliveryPolicy`), as
+    /// pretty JSON when it parses; empty when the topic has none.
+    pub delivery_policy: String,
+    /// One entry per protocol that has any delivery status logging set.
+    pub delivery_logging: Vec<DeliveryLogging>,
 }
+
+/// The delivery status logging of one protocol.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeliveryLogging {
+    /// The console's name of the protocol, e.g. `HTTP/S`.
+    pub protocol: &'static str,
+    pub success_role: String,
+    /// Percent of successful deliveries logged; empty when not set.
+    pub success_sample_rate: String,
+    pub failure_role: String,
+}
+
+/// The attribute prefix and the console's name of each protocol.
+const LOGGING_PROTOCOLS: [(&str, &str); 5] = [
+    ("HTTP", "HTTP/S"),
+    ("Lambda", "AWS Lambda"),
+    ("SQS", "Amazon SQS"),
+    ("Application", "Platform application endpoint"),
+    ("Firehose", "Amazon Data Firehose"),
+];
 
 impl TopicAttributes {
     fn from_map(attributes: &HashMap<String, String>) -> Self {
@@ -35,6 +61,21 @@ impl TopicAttributes {
                     .get("ContentBasedDeduplication")
                     .is_some_and(|v| v == "true")
             }),
+            delivery_policy: pretty(&text("DeliveryPolicy")),
+            delivery_logging: LOGGING_PROTOCOLS
+                .iter()
+                .map(|(prefix, protocol)| DeliveryLogging {
+                    protocol,
+                    success_role: text(&format!("{prefix}SuccessFeedbackRoleArn")),
+                    success_sample_rate: text(&format!("{prefix}SuccessFeedbackSampleRate")),
+                    failure_role: text(&format!("{prefix}FailureFeedbackRoleArn")),
+                })
+                .filter(|row| {
+                    !(row.success_role.is_empty()
+                        && row.success_sample_rate.is_empty()
+                        && row.failure_role.is_empty())
+                })
+                .collect(),
         }
     }
 }
@@ -45,6 +86,9 @@ impl TopicAttributes {
 pub struct TopicDetail {
     pub attributes: std::result::Result<TopicAttributes, String>,
     pub tags: std::result::Result<Vec<(String, String)>, String>,
+    /// The data protection policy as pretty JSON; empty when the topic has
+    /// none.
+    pub data_protection: std::result::Result<String, String>,
 }
 
 /// Both parts read empty: a starting point for fixtures.
@@ -53,6 +97,7 @@ impl Default for TopicDetail {
         Self {
             attributes: Ok(TopicAttributes::default()),
             tags: Ok(Vec::new()),
+            data_protection: Ok(String::new()),
         }
     }
 }
@@ -71,7 +116,7 @@ impl SnsClient {
     pub async fn topic_details(&self, topic_arn: &str) -> Result<TopicDetail> {
         self.validate_topic_target(topic_arn)?;
         let client = self.config.sns_client();
-        let (attributes, tags) = tokio::join!(
+        let (attributes, tags, data_protection) = tokio::join!(
             crate::call::section(
                 "SNS GetTopicAttributes",
                 client.get_topic_attributes().topic_arn(topic_arn).send(),
@@ -80,6 +125,13 @@ impl SnsClient {
                 "SNS ListTagsForResource",
                 client
                     .list_tags_for_resource()
+                    .resource_arn(topic_arn)
+                    .send(),
+            ),
+            crate::call::section(
+                "SNS GetDataProtectionPolicy",
+                client
+                    .get_data_protection_policy()
                     .resource_arn(topic_arn)
                     .send(),
             ),
@@ -96,6 +148,8 @@ impl SnsClient {
                     .map(|tag| (tag.key().to_string(), tag.value().to_string()))
                     .collect()
             }),
+            data_protection: data_protection
+                .map(|out| pretty(out.data_protection_policy().unwrap_or_default())),
         })
     }
 }

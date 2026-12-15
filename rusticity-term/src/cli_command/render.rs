@@ -183,6 +183,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "sns list-topics",
     "sns list-subscriptions-by-topic",
     "sns get-topic-attributes",
+    "sns get-data-protection-policy",
     "sns list-tags-for-resource",
     "secretsmanager list-secrets",
     "secretsmanager describe-secret",

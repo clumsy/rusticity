@@ -12,6 +12,9 @@ const ATTRIBUTES: &str = r#"<GetTopicAttributesResponse xmlns="http://sns.amazon
 <entry><key>KmsMasterKeyId</key><value>alias/aws/sns</value></entry>
 <entry><key>Policy</key><value>{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sns:Publish"}]}</value></entry>
 <entry><key>TopicArn</key><value>arn:aws:sns:us-east-1:123456789012:alarms</value></entry>
+<entry><key>DeliveryPolicy</key><value>{"http":{"disableSubscriptionOverrides":true}}</value></entry>
+<entry><key>LambdaSuccessFeedbackRoleArn</key><value>arn:aws:iam::123456789012:role/ok</value></entry>
+<entry><key>LambdaSuccessFeedbackSampleRate</key><value>25</value></entry>
 </Attributes></GetTopicAttributesResult>
 <ResponseMetadata><RequestId>req-id</RequestId></ResponseMetadata></GetTopicAttributesResponse>"#;
 
@@ -30,6 +33,10 @@ const TAGS: &str = r#"<ListTagsForResourceResponse xmlns="http://sns.amazonaws.c
 <member><Key>stage</Key><Value>beta</Value></member>
 </Tags></ListTagsForResourceResult>
 <ResponseMetadata><RequestId>req-id</RequestId></ResponseMetadata></ListTagsForResourceResponse>"#;
+
+const PROTECTION: &str = r#"<GetDataProtectionPolicyResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">
+<GetDataProtectionPolicyResult><DataProtectionPolicy>{"Name":"pii"}</DataProtectionPolicy></GetDataProtectionPolicyResult>
+<ResponseMetadata><RequestId>req-id</RequestId></ResponseMetadata></GetDataProtectionPolicyResponse>"#;
 
 const DENIED: &str = r#"<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">
 <Error><Type>Sender</Type><Code>AuthorizationError</Code><Message>User is not authorized to perform: SNS:ListTagsForResource</Message></Error>
@@ -82,12 +89,13 @@ fn answer(action: &str) -> (u16, &'static str) {
     match action {
         "GetTopicAttributes" => (200, ATTRIBUTES),
         "ListTagsForResource" => (200, TAGS),
+        "GetDataProtectionPolicy" => (200, PROTECTION),
         _ => (400, DENIED),
     }
 }
 
 #[tokio::test]
-async fn a_topic_page_reads_its_attributes_and_tags_at_once() {
+async fn a_topic_page_reads_its_attributes_tags_and_data_protection_at_once() {
     let (sns, seen) = client(answer);
     let detail = sns.topic_details(TOPIC).await.unwrap();
     let attributes = detail.attributes.unwrap();
@@ -110,9 +118,18 @@ async fn a_topic_page_reads_its_attributes_and_tags_at_once() {
             policy: attributes.policy.clone(),
             kms_key: "alias/aws/sns".into(),
             content_based_deduplication: None,
+            delivery_policy: "{\n  \"http\": {\n    \"disableSubscriptionOverrides\": true\n  }\n}"
+                .into(),
+            delivery_logging: vec![DeliveryLogging {
+                protocol: "AWS Lambda",
+                success_role: "arn:aws:iam::123456789012:role/ok".into(),
+                success_sample_rate: "25".into(),
+                failure_role: String::new(),
+            }],
         },
         "a Standard topic has no deduplication setting"
     );
+    assert_eq!(detail.data_protection.unwrap(), "{\n  \"Name\": \"pii\"\n}");
     assert_eq!(
         detail.tags.unwrap(),
         [
@@ -126,7 +143,14 @@ async fn a_topic_page_reads_its_attributes_and_tags_at_once() {
         .map(|r| r.split(' ').nth(1).unwrap_or_default())
         .collect();
     actions.sort();
-    assert_eq!(actions, ["GetTopicAttributes", "ListTagsForResource"]);
+    assert_eq!(
+        actions,
+        [
+            "GetDataProtectionPolicy",
+            "GetTopicAttributes",
+            "ListTagsForResource"
+        ]
+    );
     assert!(seen.iter().all(|r| r.starts_with("POST ")));
     assert!(
         seen.iter().all(|r| r.contains("alarms")),

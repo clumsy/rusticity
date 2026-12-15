@@ -218,7 +218,8 @@ fn identity(app: &App, kind: Kind) -> String {
             .subscriptions
             .topic
             .as_ref()
-            .map(|topic| topic.arn.clone())
+            // One viewer per document tab: a search or scroll stays with it.
+            .map(|topic| format!("{}:{:?}", topic.arn, app.sns_state.subscriptions.tab))
             .unwrap_or_default(),
         Kind::EfsPolicy => app
             .efs_state

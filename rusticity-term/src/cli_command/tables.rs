@@ -186,9 +186,14 @@ fn sns(app: &App) -> Result<Option<Target>, String> {
                 "sns list-subscriptions-by-topic",
                 json!({ "TopicArn": topic.arn }),
             ),
-            Tab::AccessPolicy | Tab::Encryption => {
-                ("sns get-topic-attributes", json!({ "TopicArn": topic.arn }))
-            }
+            Tab::AccessPolicy
+            | Tab::DeliveryPolicy
+            | Tab::DeliveryStatusLogging
+            | Tab::Encryption => ("sns get-topic-attributes", json!({ "TopicArn": topic.arn })),
+            Tab::DataProtectionPolicy => (
+                "sns get-data-protection-policy",
+                json!({ "ResourceArn": topic.arn }),
+            ),
             Tab::Tags => (
                 "sns list-tags-for-resource",
                 json!({ "ResourceArn": topic.arn }),

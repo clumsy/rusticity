@@ -6,6 +6,7 @@ use crate::{
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, buffer::Buffer, Terminal};
+use rusticity_core::sns::topic::DeliveryLogging;
 const TOPIC: &str = "arn:aws:sns:us-east-1:123456789012:chosen";
 fn app() -> App {
     let mut app = App::new_without_client("beta".into(), Some("us-east-1".into()));
@@ -435,8 +436,19 @@ fn detail() -> TopicDetail {
             policy: POLICY.into(),
             kms_key: "alias/aws/sns".into(),
             content_based_deduplication: None,
+            delivery_policy: "{\n  \"http\": {\n    \"defaultHealthyRetryPolicy\": {}\n  }\n}"
+                .into(),
+            delivery_logging: vec![DeliveryLogging {
+                protocol: "AWS Lambda",
+                success_role: "arn:aws:iam::123456789012:role/ok".into(),
+                success_sample_rate: "25".into(),
+                failure_role: String::new(),
+            }],
         }),
         tags: Err("AuthorizationError: not authorized to perform SNS:ListTagsForResource".into()),
+        data_protection: Err(
+            "AuthorizationError: not authorized to perform SNS:GetDataProtectionPolicy".into(),
+        ),
     }
 }
 
@@ -476,7 +488,7 @@ fn entering_a_topic_reads_its_tabs_and_shows_none_until_then() {
     ));
     let text = screen(&app, 240, 40);
     assert!(
-        text.contains("Subscriptions ⋮ Access policy ⋮ Encryption ⋮ Tags"),
+        text.contains("Subscriptions ⋮ Access policy ⋮ Data protection policy ⋮ Delivery policy (HTTP/S) ⋮ Delivery status logging ⋮ Encryption ⋮ Tags"),
         "the console tabs, in console order: {text}"
     );
     assert!(text.contains("Display name: …") && text.contains("Topic owner: …"));
@@ -538,6 +550,25 @@ async fn each_tab_shows_its_own_read_or_its_own_error() {
         "the search goes first"
     );
     assert!(!screen(&app, 240, 40).contains("/Publish"));
+
+    tab(&mut app, Tab::DataProtectionPolicy);
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("SNS:GetDataProtectionPolicy"), "{text}");
+
+    tab(&mut app, Tab::DeliveryPolicy);
+    let text = screen(&app, 240, 40);
+    assert!(text.contains("defaultHealthyRetryPolicy"), "{text}");
+
+    tab(&mut app, Tab::DeliveryStatusLogging);
+    let text = screen(&app, 240, 40);
+    assert!(
+        text.contains("AWS Lambda success sample rate: 25%"),
+        "{text}"
+    );
+    assert!(text.contains(
+        "AWS Lambda IAM role for successful deliveries: arn:aws:iam::123456789012:role/ok"
+    ));
+    assert!(text.contains("AWS Lambda IAM role for failed deliveries: -"));
 
     tab(&mut app, Tab::Encryption);
     let text = screen(&app, 240, 40);

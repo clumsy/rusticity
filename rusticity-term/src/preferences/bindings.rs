@@ -199,7 +199,11 @@ impl Source {
                     Tab::Subscriptions => Self::SnsSubscriptions,
                     Tab::Tags => Self::SnsTags,
                     // A document and a pane: no table to set up.
-                    Tab::AccessPolicy | Tab::Encryption => return None,
+                    Tab::AccessPolicy
+                    | Tab::DataProtectionPolicy
+                    | Tab::DeliveryPolicy
+                    | Tab::DeliveryStatusLogging
+                    | Tab::Encryption => return None,
                 }
             }
             Service::SnsTopics => Self::SnsTopics,

@@ -129,6 +129,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             match app.sns_state.subscriptions.tab {
                 Tab::Subscriptions => "subscriptions",
                 Tab::AccessPolicy => "access policy",
+                Tab::DataProtectionPolicy => "data protection policy",
+                Tab::DeliveryPolicy => "delivery policy",
+                Tab::DeliveryStatusLogging => "delivery status logging",
                 Tab::Encryption => "encryption",
                 Tab::Tags => "tags",
             }
@@ -567,15 +570,12 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         hints
     } else if app.mode == Mode::Normal
         && crate::sns::subscriptions::active(app)
-        && matches!(
-            app.sns_state.subscriptions.tab,
-            crate::sns::subscriptions::Tab::AccessPolicy
-                | crate::sns::subscriptions::Tab::Encryption
-        )
+        && (app.sns_state.subscriptions.tab.is_document()
+            || app.sns_state.subscriptions.tab.is_pane())
     {
         // A document or a pane: nothing to select or filter.
         let mut hints = first_hint("⇤⇥", "tabs");
-        if app.sns_state.subscriptions.tab == crate::sns::subscriptions::Tab::AccessPolicy {
+        if app.sns_state.subscriptions.tab.is_document() {
             hints.extend(hint("↑↓", "scroll"));
             hints.extend(hint("/", "search"));
             hints.extend(hint("y", "copy policy"));

@@ -203,6 +203,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "wafv2 get-logging-configuration",
     "cloudfront list-distributions-by-web-acl-id",
     "codeartifact list-repositories",
+    "codeartifact describe-repository",
     "codeartifact list-packages",
     "codeartifact list-tags-for-resource",
     "codecommit list-repositories",
@@ -541,6 +542,14 @@ fn resource_command(
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
+        // The ID is `domain/name`.
+        CodeArtifactRepository => {
+            let (domain, name) = id.split_once('/').unwrap_or_default();
+            (
+                "codeartifact describe-repository",
+                json!({"domain":domain,"repository":name}),
+            )
+        }
         CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.

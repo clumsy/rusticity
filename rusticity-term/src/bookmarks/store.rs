@@ -230,6 +230,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::DataStream => "kinesis",
         ResourceKind::Pipeline => "codepipeline",
         ResourceKind::CodeCommitRepository => "codecommit",
+        ResourceKind::CodeArtifactRepository => "codeartifact",
         ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::Volume => "ec2",
         ResourceKind::BuildProject => "codebuild",
@@ -295,6 +296,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::DataStream => "kinesis_data_stream",
         ResourceKind::Pipeline => "codepipeline_pipeline",
         ResourceKind::CodeCommitRepository => "codecommit_repository",
+        ResourceKind::CodeArtifactRepository => "codeartifact_repository",
         ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::Volume => "ebs_volume",
         ResourceKind::BuildProject => "codebuild_project",
@@ -359,6 +361,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "kinesis_data_stream" => ResourceKind::DataStream,
         "codepipeline_pipeline" => ResourceKind::Pipeline,
         "codecommit_repository" => ResourceKind::CodeCommitRepository,
+        "codeartifact_repository" => ResourceKind::CodeArtifactRepository,
         "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "ebs_volume" => ResourceKind::Volume,
         "codebuild_project" => ResourceKind::BuildProject,
@@ -981,6 +984,12 @@ mod tests {
                 "arn:aws:codedeploy:us-east-2:123456789012:application:web",
                 "us-east-2",
             ),
+            ResourceKind::CodeArtifactRepository => (
+                "acme/web",
+                "acme/web",
+                "arn:aws:codeartifact:us-east-2:123456789012:repository/acme/web",
+                "us-east-2",
+            ),
             ResourceKind::Volume => (
                 "vol-0data",
                 "data",
@@ -1107,7 +1116,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 56);
+        assert_eq!(all.len(), 57);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

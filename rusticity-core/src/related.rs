@@ -126,6 +126,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::CodeCommitRepository => {
                             codecommit_repository_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::CodeArtifactRepository => {
+                            codeartifact_repository_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::CodeDeployApplication => {
                             codedeploy_application_inner(config, source, tx.clone()).await
                         }
@@ -268,6 +271,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
             | ResourceKind::CodeCommitRepository
+            | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::Volume
             | ResourceKind::BuildProject
@@ -1314,6 +1318,33 @@ async fn codecommit_repository_inner(
 ) -> Result<bool> {
     let arns = crate::CodeCommitClient::new(config)
         .references(&source.id)
+        .await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What a CodeArtifact repository encrypts with and searches: the KMS key
+/// of its domain and its upstream repositories. No package is read.
+/// shortcut: an upstream repository is taken to be in the domain owner's
+/// account, as nearly all are; upgrade by reading each one.
+async fn codeartifact_repository_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let (domain, name) = source.id.split_once('/').ok_or_else(|| {
+        anyhow::anyhow!("CodeArtifact repository is not domain/name: {}", source.id)
+    })?;
+    // The ARN carries the account that owns the repository.
+    let owner = source
+        .arn
+        .split(':')
+        .nth(4)
+        .filter(|a| !a.is_empty())
+        .unwrap_or(&config.account_id)
+        .to_string();
+    let arns = crate::CodeArtifactClient::new(config)
+        .references(domain, &owner, name)
         .await?;
     push_arns(&tx, arns).await;
     Ok(false)

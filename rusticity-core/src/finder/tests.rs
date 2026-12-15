@@ -502,6 +502,36 @@ fn finder_codedeploy_application_arns_open_by_name() {
 }
 
 #[test]
+fn finder_codeartifact_repository_arns_open_by_domain_and_name() {
+    let arn = "arn:aws:codeartifact:us-east-2:123456789012:repository/acme/web";
+    let repository = Resource::from_arn(arn).unwrap();
+    assert_eq!(repository.kind, ResourceKind::CodeArtifactRepository);
+    let found = (
+        repository.id.as_str(),
+        repository.name.as_str(),
+        repository.region.as_str(),
+    );
+    assert_eq!(found, ("acme/web", "acme/web", "us-east-2"));
+    let indexed = Resource::from_index("codeartifact:repository", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        repository,
+        "a Resource Explorer row opens the same"
+    );
+    for other in [
+        "arn:aws:codeartifact:us-east-2:123456789012:domain/acme",
+        "arn:aws:codeartifact:us-east-2:123456789012:package/acme/web/npm/left-pad",
+    ] {
+        assert_ne!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::CodeArtifactRepository,
+            "{other}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::CodeArtifactRepository));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");

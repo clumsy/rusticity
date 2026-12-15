@@ -369,6 +369,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
             ],
         ),
+        // CodeArtifact calls take the repository name without its domain.
+        (
+            resource(
+                CodeArtifactRepository,
+                "acme/web",
+                "acme/web",
+                "arn:aws:codeartifact:us-east-2:123456789012:repository/acme/web",
+                "us-east-2",
+            ),
+            vec![
+                "web",
+                "arn:aws:codeartifact:us-east-2:123456789012:repository/acme/web",
+            ],
+        ),
         // CodeDeploy calls take the application name.
         (
             resource(

@@ -34,6 +34,7 @@ fn targets() -> Vec<Target> {
             ResourceKind::LogGroup => "/aws/lambda/test",
             ResourceKind::HostedZone => "Z0123456789ABCDEFGHIJ",
             ResourceKind::Volume => "vol-0123456789abcdef0",
+            ResourceKind::CodeArtifactRepository => "acme/web",
             _ => "selected-resource",
         };
         let mut resource = resource(kind);
@@ -421,6 +422,7 @@ fn view_targets() -> Vec<Target> {
             "deploy get-application" => json!({"applicationName":"web"}),
             "deploy list-deployment-groups" | "deploy list-deployments" => json!({"applicationName":"web"}),
             "deploy list-tags-for-resource" => json!({"ResourceArn":"arn:aws:codedeploy:us-east-1:123456789012:application:web"}),
+            "codeartifact describe-repository" => json!({"domain":"acme","repository":"web"}),
             "codeartifact list-packages" => json!({"domain":"acme","domainOwner":"123456789012","repository":"web"}),
             "codeartifact list-tags-for-resource" => json!({"resourceArn":"arn:aws:codeartifact:us-east-1:123456789012:repository/acme/web"}),
             "codecommit get-repository" => json!({"repositoryName":"web"}),

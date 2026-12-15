@@ -308,6 +308,8 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         Topic | StateMachine | Certificate | LoadBalancer | TargetGroup => vec![arn],
         // CloudFront calls take the distribution ID.
         Distribution => vec![Some(resource.id.clone()), arn],
+        // CodeArtifact calls take the repository name, without its domain.
+        CodeArtifactRepository => vec![resource.id.rsplit('/').next().map(str::to_string), arn],
         // Secrets Manager and SageMaker HyperPod calls take the name or the
         // ARN.
         Secret | HyperPodCluster => vec![Some(resource.name.clone()), arn],

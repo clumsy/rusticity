@@ -1473,6 +1473,7 @@ async fn arns_push_in_order_once_each_and_empty_ones_not_at_all() {
 mod athena;
 mod autoscaling;
 mod cloudfront;
+mod codeartifact;
 mod codebuild;
 mod codecommit;
 mod codedeploy;

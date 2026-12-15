@@ -92,6 +92,9 @@ pub enum ResourceKind {
     SesIdentity,
     /// A SageMaker AI endpoint, by name.
     SageMakerEndpoint,
+    /// A CodeArtifact repository, by `domain/name`: a name repeats across
+    /// domains.
+    CodeArtifactRepository,
     /// A CodeCommit repository, by name.
     CodeCommitRepository,
     /// A CodeDeploy application, by name.
@@ -133,7 +136,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 34] = [
+    pub const LINKED: [Self; 35] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -168,6 +171,7 @@ impl ResourceKind {
         Self::HyperPodCluster,
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
+        Self::CodeArtifactRepository,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -215,6 +219,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis",
             Self::Pipeline => "codepipeline",
             Self::CodeCommitRepository => "codecommit",
+            Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::Volume => "ec2",
             Self::BuildProject => "codebuild",
@@ -273,6 +278,7 @@ impl ResourceKind {
             Self::DataStream => "Data stream",
             Self::Pipeline => "Pipeline",
             Self::CodeCommitRepository => "CodeCommit repository",
+            Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::Volume => "Volume",
             Self::BuildProject => "Build project",
@@ -337,6 +343,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis:stream",
             Self::Pipeline => "codepipeline:pipeline",
             Self::CodeCommitRepository => "codecommit:repository",
+            Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::Volume => "ec2:volume",
             Self::BuildProject => "codebuild:project",

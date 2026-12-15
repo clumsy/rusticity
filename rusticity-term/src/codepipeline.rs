@@ -266,6 +266,12 @@ pub(crate) const RUN_COLUMNS: Spec<ActionRun> = &[
     ("Error details", |r| r.error.clone()),
     ("External execution URL", |r| r.external_url.clone()),
     ("Action execution ID", |r| r.id.clone()),
+    ("Input artifacts", |r| r.input_artifacts.join(", ")),
+    ("Output artifacts", |r| r.output_artifacts.join(", ")),
+    ("Variable namespace", |r| r.namespace.clone()),
+    ("Region", |r| r.region.clone()),
+    ("Role ARN", |r| r.role_arn.clone()),
+    ("Updated by", |r| r.updated_by.clone()),
 ];
 
 /// The Timeline columns shown until Preferences changes them.

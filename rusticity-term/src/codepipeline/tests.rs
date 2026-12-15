@@ -370,6 +370,7 @@ fn execution_detail() -> ExecutionDetail {
                 started: "2026-12-03 10:00:00 (UTC)".into(),
                 duration: Some(5),
                 summary: "Fix the build".into(),
+                output_artifacts: vec!["SourceArtifact (s3://web-artifacts/a1.zip)".into()],
                 ..Default::default()
             },
             ActionRun {
@@ -427,6 +428,12 @@ async fn enter_on_an_execution_opens_its_timeline_and_revisions() {
         .map(|r| r.stage.clone())
         .collect();
     assert_eq!(order, ["Source", "Build"], "in the order they started");
+    assert_eq!(
+        execution.runs.visible, RUNS_SHOWN,
+        "the rest in Preferences"
+    );
+    let columns: Vec<_> = RUN_COLUMNS.iter().map(|(id, _)| *id).collect();
+    assert!(columns.contains(&"Output artifacts"), "{columns:?}");
     let url = "https://us-east-2.console.aws.amazon.com/codesuite/codepipeline/pipelines/web/executions/e2/timeline?region=us-east-2";
     assert_eq!(app.get_console_url(), url);
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;

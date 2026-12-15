@@ -359,8 +359,12 @@ fn execution_answer(operation: &str, body: &[u8]) -> (u16, Value) {
                  "startTime": ts(1700010000), "lastUpdateTime": ts(1700010005),
                  "input": {"actionTypeId": {"category": "Source", "owner": "AWS",
                                             "provider": "CodeStarSourceConnection", "version": "1"},
-                           "configuration": {"Token": "hunter3"}},
-                 "output": {"executionResult": {"externalExecutionSummary": "Fix the build"}}},
+                           "configuration": {"Token": "hunter3"}, "namespace": "SourceVariables",
+                           "region": "us-east-2", "roleArn": "arn:aws:iam::123456789012:role/source"},
+                 "output": {"executionResult": {"externalExecutionSummary": "Fix the build"},
+                            "outputArtifacts": [{"name": "SourceArtifact",
+                                                 "s3location": {"bucket": "web-artifacts", "key": "web/Source/a1.zip"}}],
+                            "outputVariables": {"CommitId": "hunter4"}}},
             ]}),
         ),
         "ListActionExecutions" => (
@@ -418,6 +422,13 @@ async fn an_execution_page_reads_the_execution_and_every_action_run() {
     assert_eq!(runs[0].summary, "Fix the build");
     assert_eq!(runs[0].provider, "CodeStarSourceConnection");
     assert_eq!(runs[1].error, "JobFailed: Build failed");
+    assert_eq!(
+        runs[0].output_artifacts,
+        ["SourceArtifact (s3://web-artifacts/web/Source/a1.zip)"]
+    );
+    assert_eq!(runs[0].namespace, "SourceVariables");
+    assert_eq!(runs[0].region, "us-east-2");
+    assert_eq!(runs[0].role_arn, "arn:aws:iam::123456789012:role/source");
     let text = format!("{runs:?}{:?}", detail.revisions);
     assert!(
         !text.contains("hunter"),

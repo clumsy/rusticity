@@ -173,6 +173,32 @@ pub struct ActionRun {
     /// `{code}: {message}` when it failed.
     pub error: String,
     pub id: String,
+    /// `{name} (s3://{bucket}/{key})` of each artifact it read.
+    pub input_artifacts: Vec<String>,
+    /// The same of each artifact it wrote.
+    pub output_artifacts: Vec<String>,
+    pub namespace: String,
+    pub region: String,
+    pub role_arn: String,
+    /// Who or what last updated it.
+    pub updated_by: String,
+}
+
+/// `{name} (s3://{bucket}/{key})`, without the parts not returned.
+fn artifact(a: &aws_sdk_codepipeline::types::ArtifactDetail) -> String {
+    let name = a.name().unwrap_or_default();
+    let at = a.s3_location().map(|s| {
+        format!(
+            "s3://{}/{}",
+            s.bucket().unwrap_or_default(),
+            s.key().unwrap_or_default()
+        )
+    });
+    match at {
+        Some(at) if name.is_empty() => at,
+        Some(at) => format!("{name} ({at})"),
+        None => name.to_string(),
+    }
 }
 
 /// The page of one execution.
@@ -474,6 +500,18 @@ impl CodePipelineClient {
                         .map(error_text)
                         .unwrap_or_default(),
                     id: text(a.action_execution_id()),
+                    input_artifacts: a
+                        .input()
+                        .map(|i| i.input_artifacts().iter().map(artifact).collect())
+                        .unwrap_or_default(),
+                    output_artifacts: a
+                        .output()
+                        .map(|o| o.output_artifacts().iter().map(artifact).collect())
+                        .unwrap_or_default(),
+                    namespace: text(a.input().and_then(|i| i.namespace())),
+                    region: text(a.input().and_then(|i| i.region())),
+                    role_arn: text(a.input().and_then(|i| i.role_arn())),
+                    updated_by: text(a.updated_by()),
                 };
                 (a.start_time().map_or(i64::MAX, |t| t.secs()), run)
             })

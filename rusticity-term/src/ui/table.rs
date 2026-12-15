@@ -1065,7 +1065,11 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                     let mut spans = vec![prefix];
                     let style = super::field::value_style(text, style);
                     let (body, zone) = super::field::time_zone(text);
-                    spans.extend(column_marks.spans(body, style));
+                    let body_spans = column_marks.spans(body, style);
+                    spans.extend(super::field::dim_head(
+                        body_spans,
+                        super::field::arn_prefix(body),
+                    ));
                     if !zone.is_empty() {
                         spans.push(Span::styled(zone.to_string(), styles::separator()));
                     }
@@ -1810,6 +1814,58 @@ mod separator_tests {
             !buffer[(utc, 3)].modifier.contains(Modifier::DIM),
             "a text that is only the zone is no time: {alone}"
         );
+    }
+
+    #[test]
+    fn the_head_of_an_arn_is_dim_and_a_match_in_it_stays_marked() {
+        struct Arn;
+        impl Column<String> for Arn {
+            fn name(&self) -> std::borrow::Cow<'_, str> {
+                "ARN".into()
+            }
+            fn width(&self) -> u16 {
+                45
+            }
+            fn render(&self, item: &String) -> (String, Style) {
+                (item.clone(), Style::default())
+            }
+        }
+        let columns: Vec<Box<dyn Column<String>>> = vec![Box::new(Named("a")), Box::new(Arn)];
+        let items = ["arn:aws:iam::123456789012:role/web-exec".to_string()];
+        let matches = Matches::of(["iam"], false);
+        let mut terminal = Terminal::new(TestBackend::new(80, 5)).unwrap();
+        terminal
+            .draw(|f| {
+                let config = TableConfig {
+                    items: items.iter().collect(),
+                    selected_index: 0,
+                    expanded_index: None,
+                    columns: &columns,
+                    sort_column: "",
+                    sort_direction: SortDirection::Asc,
+                    title: "Test".to_string(),
+                    area: f.area(),
+                    get_expanded_content: None,
+                    column_scroll: None,
+                    matches: matches.clone(),
+                    row_scroll: &RowScroll::default(),
+                    is_active: true,
+                };
+                render_table(f, config);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let text: String = (0..80).map(|x| buffer[(x, 2)].symbol()).collect();
+        let at = |needle: &str| text[..text.rfind(needle).expect(&text)].chars().count() as u16;
+        let dim = |x: u16| buffer[(x, 2)].modifier.contains(Modifier::DIM);
+        assert!(dim(at("arn:")), "{text}");
+        assert!(dim(at("role/")), "{text}");
+        assert!(!dim(at("web-exec")), "{text}");
+        assert!(!dim(at("exec")), "{text}");
+        let marked = |x: u16| buffer[(x, 2)].modifier.contains(Modifier::REVERSED);
+        assert!(marked(at("iam")), "{text}");
+        assert!(!marked(at("aws:iam")), "{text}");
+        assert!(dim(at("iam")), "a match in the head is dim too: {text}");
     }
 
     #[test]

@@ -56,6 +56,55 @@ pub fn age(text: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
     })
 }
 
+/// How long the head of a full ARN is, `arn:aws:iam::123456789012:role/`:
+/// the partition, service, region, account and the resource type, which a
+/// field or cell shows dim so the resource name stands out. 0 when `text`
+/// is no single ARN or has no name after its head.
+pub fn arn_prefix(text: &str) -> usize {
+    if !text.starts_with("arn:") || text.contains(char::is_whitespace) {
+        return 0;
+    }
+    // The resource starts after the fifth colon.
+    let Some(resource) = text.match_indices(':').nth(4).map(|(at, _)| at + 1) else {
+        return 0;
+    };
+    let rest = &text[resource..];
+    // A `type/` or `type:` before the name belongs to the head too.
+    let head = resource + rest.find(['/', ':']).map_or(0, |at| at + 1);
+    if head < text.len() {
+        head
+    } else {
+        0
+    }
+}
+
+/// `spans` (one text in order) with their first `len` bytes dim.
+pub fn dim_head(spans: Vec<Span<'static>>, len: usize) -> Vec<Span<'static>> {
+    let mut left = len;
+    let mut out = Vec::with_capacity(spans.len() + 1);
+    for span in spans {
+        let size = span.content.len();
+        if left == 0 {
+            out.push(span);
+        } else if size <= left {
+            left -= size;
+            out.push(Span::styled(
+                span.content,
+                span.style.patch(styles::label()),
+            ));
+        } else {
+            let (head, tail) = span.content.split_at(left);
+            out.push(Span::styled(
+                head.to_string(),
+                span.style.patch(styles::label()),
+            ));
+            out.push(Span::styled(tail.to_string(), span.style));
+            left = 0;
+        }
+    }
+    out
+}
+
 /// `name` and its ": ", styled as every field label.
 pub fn label(name: &str) -> Span<'static> {
     Span::styled(format!("{name}: "), styles::label())
@@ -96,7 +145,11 @@ fn build(
     let name = label.trim_end_matches(": ").trim_end_matches(':');
     let style = value_style(&value, style);
     let (body, zone) = time_zone(&value);
-    let mut spans = vec![self::label(name), Span::styled(body.to_string(), style)];
+    let mut spans = vec![self::label(name)];
+    spans.extend(dim_head(
+        vec![Span::styled(body.to_string(), style)],
+        arn_prefix(body),
+    ));
     if !zone.is_empty() {
         let ago = now
             .and_then(|now| age(&value, now))
@@ -196,6 +249,53 @@ mod tests {
         assert_eq!(age("yesterday", now), None);
         let plain = line_at("Name", "web (UTC)", Style::default(), now);
         assert_eq!(text(&plain), "Name: web (UTC)");
+    }
+
+    #[test]
+    fn the_head_of_an_arn_is_dim_and_its_name_is_not() {
+        let line = line(
+            "Role",
+            "arn:aws:iam::123456789012:role/web-exec",
+            Style::default(),
+        );
+        let parts: Vec<(&str, bool)> = line.spans[1..]
+            .iter()
+            .map(|s| {
+                (
+                    s.content.as_ref(),
+                    s.style.add_modifier.contains(Modifier::DIM),
+                )
+            })
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                ("arn:aws:iam::123456789012:role/", true),
+                ("web-exec", false)
+            ]
+        );
+        assert_eq!(text(&line), "Role: arn:aws:iam::123456789012:role/web-exec");
+        fn head(t: &str) -> &str {
+            &t[..arn_prefix(t)]
+        }
+        assert_eq!(
+            head("arn:aws:lambda:us-east-1:1:function:web"),
+            "arn:aws:lambda:us-east-1:1:function:"
+        );
+        assert_eq!(head("arn:aws:s3:::bucket"), "arn:aws:s3:::");
+        assert_eq!(
+            head("arn:aws:logs:us-east-1:1:log-group:/aws/x:*"),
+            "arn:aws:logs:us-east-1:1:log-group:"
+        );
+        for no in [
+            "arn:aws:s3:::",
+            "arn:aws:iam::1:role/",
+            "arn:aws",
+            "web",
+            "arn:a b:c:d:e:f",
+        ] {
+            assert_eq!(arn_prefix(no), 0, "{no}");
+        }
     }
 
     #[test]

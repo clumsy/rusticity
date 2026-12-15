@@ -1,15 +1,26 @@
 //! VPC › Endpoints: the read-only list of VPC endpoints with the service,
-//! type and state of each. No detail view; Enter expands a row.
-use super::list;
+//! type and state of each, then one endpoint with its console tabs:
+//! Subnets, Security groups, Route tables, Policy and Tags. Enter opens an
+//! endpoint; one detail read fills every tab, see
+//! `rusticity_core::vpc::VpcEndpointDetail`. The list and page behavior is
+//! shared, see `super::page`.
+use super::{list, page};
 use crate::{
     app::{App, Service},
-    async_read::ReadScope,
-    elb::keys,
-    keymap::Action,
-    spec_table::{Spec, Texts},
+    async_read::ReadStatus,
+    common::CyclicEnum,
+    elb::{
+        keys,
+        view::{fresh, tab_table},
+        TagRow, TAG_COLUMNS,
+    },
+    spec_table::{Keys, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
-use rusticity_core::{vpc::VpcEndpoint, VpcClient};
+use rusticity_core::{
+    vpc::{EndpointInterface, VpcEndpoint, VpcEndpointDetail},
+    AwsConfig, VpcClient,
+};
 
 /// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<VpcEndpoint> = &[
@@ -22,104 +33,338 @@ pub(crate) const COLUMNS: Spec<VpcEndpoint> = &[
     ("Creation time", |e| e.created.clone()),
 ];
 
-/// Embedded at `app.vpc_endpoints_state`.
-pub type State = list::State<VpcEndpoint>;
-
-impl Default for State {
-    fn default() -> Self {
-        let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::State::new(
-            list::table(COLUMNS, &all, "VPC endpoint ID").searching(|e| e.name.clone()),
-            |e| &e.vpc_endpoint_id,
-        )
+/// `dualstack` as `Dualstack`, `ipv4` as `IPv4`, as the console writes them.
+fn ip_type(raw: &str) -> String {
+    match raw {
+        "ipv4" => "IPv4".into(),
+        "ipv6" => "IPv6".into(),
+        other => crate::ui::words::spaced(other),
     }
 }
 
-pub fn active(app: &App) -> bool {
-    app.service_selected && app.current_service == Service::VpcEndpoints
+/// The Details pane fields, in console order.
+const DETAILS: Spec<VpcEndpoint> = &[
+    ("Endpoint ID", |e| e.vpc_endpoint_id.clone()),
+    ("Status", |e| super::state_label(&e.state).0),
+    ("Status message", |e| e.state_message.clone()),
+    ("Creation time", |e| e.created.clone()),
+    ("VPC ID", |e| e.vpc_id.clone()),
+    ("Service name", |e| e.service_name.clone()),
+    ("Endpoint type", |e| e.endpoint_type.clone()),
+    ("Private DNS names enabled", |e| {
+        crate::ui::flag::yes_no(e.private_dns_enabled)
+    }),
+    ("DNS record IP type", |e| ip_type(&e.dns_record_ip_type)),
+    ("Private DNS only for inbound Resolver endpoint", |e| {
+        crate::ui::flag::yes_no(e.private_dns_only_for_inbound_resolver_endpoint)
+    }),
+    ("IP address type", |e| ip_type(&e.ip_address_type)),
+    ("DNS names", |e| e.dns_names.join(", ")),
+    ("Service network ARN", |e| e.service_network_arn.clone()),
+    ("Resource configuration ARN", |e| {
+        e.resource_configuration_arn.clone()
+    }),
+];
+
+/// The Subnets tab: one network interface of the endpoint per row.
+pub(crate) const SUBNET_COLUMNS: Spec<EndpointInterface> = &[
+    ("Subnet ID", |i| i.subnet_id.clone()),
+    ("Availability Zone", |i| i.availability_zone.clone()),
+    ("Network interface ID", |i| i.network_interface_id.clone()),
+    ("IPv4 address", |i| i.ipv4_address.clone()),
+    ("IPv6 address", |i| i.ipv6_address.clone()),
+];
+
+/// The Security groups tab: (group ID, group name).
+pub(crate) const GROUP_COLUMNS: Spec<(String, String)> = &[
+    ("Group ID", |g| g.0.clone()),
+    ("Group name", |g| g.1.clone()),
+];
+
+/// The Route tables tab of a gateway endpoint.
+pub(crate) const ROUTE_TABLE_COLUMNS: Spec<String> = &[("Route table ID", |id| id.clone())];
+
+/// The Policy tab: the policy document, one numbered line per row.
+pub(crate) const POLICY_COLUMNS: Spec<(usize, String)> = &[("Policy", |line| line.1.clone())];
+
+/// The policy document indented as JSON, one numbered line each; as
+/// returned when it is not JSON.
+fn policy_lines(policy: &str) -> Vec<(usize, String)> {
+    let text = serde_json::from_str::<serde_json::Value>(policy)
+        .and_then(|v| serde_json::to_string_pretty(&v))
+        .unwrap_or_else(|_| policy.to_string());
+    text.lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .enumerate()
+        .collect()
 }
 
-pub(crate) fn scope(app: &App) -> ReadScope {
-    ReadScope::from_app(app, "inventory:vpc-endpoints")
+/// Console tabs, in console order, below the fixed Details pane.
+/// Notifications and Monitoring are not read, so they are not shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Subnets,
+    SecurityGroups,
+    RouteTables,
+    Policy,
+    Tags,
 }
 
-/// Input-handler safe: clears the rows at once and queues the read.
-pub fn request(app: &mut App) {
-    let scope = scope(app);
-    app.vpc_endpoints_state.request(scope);
+impl CyclicEnum for Tab {
+    const ALL: &'static [Self] = &[
+        Self::Subnets,
+        Self::SecurityGroups,
+        Self::RouteTables,
+        Self::Policy,
+        Self::Tags,
+    ];
 }
 
-/// Tests: the rows in the table count as a fresh list read.
-#[cfg(test)]
-pub(crate) fn mark_loaded(app: &mut App) {
-    let scope = scope(app);
-    app.vpc_endpoints_state.inventory.mark_loaded(scope);
+impl Tab {
+    const NAMES: &'static [&'static str] = &[
+        "Subnets",
+        "Security groups",
+        "Route tables",
+        "Policy",
+        "Tags",
+    ];
+
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
 }
 
-/// The ARN `y` copies.
-pub(crate) fn selected_arn(app: &App) -> Option<String> {
-    app.vpc_endpoints_state
-        .selected()
-        .map(|e| e.arn.clone())
-        .filter(|arn| !arn.is_empty())
+/// The tables of an entered endpoint.
+pub struct Tables {
+    pub tab: Tab,
+    pub(crate) subnets: Table<EndpointInterface>,
+    pub(crate) groups: Table<(String, String)>,
+    pub(crate) route_tables: Table<String>,
+    /// Lines in document order, by line number.
+    pub(crate) policy: Table<(usize, String)>,
+    pub(crate) tags: Table<TagRow>,
 }
 
-fn state(app: &mut App) -> &mut State {
-    &mut app.vpc_endpoints_state
+/// The entered endpoint.
+pub type View = page::View<Tables>;
+/// Embedded at `app.vpc_endpoints_state`.
+pub type State = page::State<Tables>;
+
+impl page::Page for Tables {
+    type Row = VpcEndpoint;
+    type Detail = VpcEndpointDetail;
+
+    const SERVICE: Service = Service::VpcEndpoints;
+    const LIST_KEY: &'static str = "inventory:vpc-endpoints";
+    const KIND: &'static str = "endpoint";
+    const TITLE: &'static str = "Endpoints";
+    const LIST_TEXTS: Texts<'static> = Texts {
+        title: "Endpoints",
+        placeholder: "Filter endpoints",
+        no_items: "No VPC endpoints in this Region.",
+    };
+    const LIST_READ: &'static str = "VPC endpoints read";
+    const PAGE_READ: &'static str = "VPC endpoint read failed";
+    const CONSOLE_LIST: &'static str = "Endpoints:";
+    const CONSOLE_PAGE: &'static str = "EndpointDetails:vpcEndpointId=";
+
+    fn state(app: &App) -> &State {
+        &app.vpc_endpoints_state
+    }
+
+    fn state_mut(app: &mut App) -> &mut State {
+        &mut app.vpc_endpoints_state
+    }
+
+    fn split(app: &mut App, selected: Option<String>) -> (&mut State, Keys<'_>) {
+        keys!(app, vpc_endpoints_state, selected)
+    }
+
+    fn list_table() -> Table<VpcEndpoint> {
+        let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
+        list::table(COLUMNS, &all, "VPC endpoint ID").searching(|e| e.name.clone())
+    }
+
+    fn id(row: &VpcEndpoint) -> &str {
+        &row.vpc_endpoint_id
+    }
+
+    fn arn(row: &VpcEndpoint) -> &str {
+        &row.arn
+    }
+
+    async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<VpcEndpoint>> {
+        VpcClient::new(config).list_vpc_endpoints().await
+    }
+
+    fn read_page(
+        config: AwsConfig,
+        row: &VpcEndpoint,
+    ) -> impl std::future::Future<Output = anyhow::Result<VpcEndpointDetail>> + Send + 'static {
+        let id = row.vpc_endpoint_id.clone();
+        async move { VpcClient::new(config).vpc_endpoint_details(&id).await }
+    }
+
+    fn new() -> Self {
+        Self {
+            tab: Tab::default(),
+            subnets: Table::new(SUBNET_COLUMNS),
+            groups: Table::new(GROUP_COLUMNS),
+            route_tables: Table::new(ROUTE_TABLE_COLUMNS),
+            policy: Table::new(POLICY_COLUMNS).sorting("Policy", |l| format!("{:08}", l.0)),
+            tags: Table::new(TAG_COLUMNS),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.subnets.clear();
+        self.groups.clear();
+        self.route_tables.clear();
+        self.policy.clear();
+        self.tags.clear();
+    }
+
+    fn fill(&mut self, d: &VpcEndpointDetail) {
+        self.subnets.rows.items = d.interfaces.clone().unwrap_or_default().into();
+        self.groups.rows.items = d.endpoint.groups.clone().into();
+        self.route_tables.rows.items = d.endpoint.route_table_ids.clone().into();
+        self.policy.rows.items = policy_lines(&d.endpoint.policy).into();
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
+    }
+
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::Subnets => subnets,
+        Tab::SecurityGroups => groups,
+        Tab::RouteTables => route_tables,
+        Tab::Policy => policy,
+        Tab::Tags => tags,
+    });
+
+    fn move_tab(&mut self, forward: bool) {
+        self.tab = self.tab.step(forward);
+    }
+
+    fn section_error<'a>(&self, d: &'a VpcEndpointDetail) -> Option<&'a str> {
+        match self.tab {
+            Tab::Subnets => d.interfaces.as_ref().err().map(String::as_str),
+            _ => None,
+        }
+    }
+
+    fn fields(
+        source: &VpcEndpoint,
+        detail: Option<&VpcEndpointDetail>,
+        status: ReadStatus,
+    ) -> Vec<(&'static str, String)> {
+        fields(source, detail, status)
+    }
+
+    fn render(
+        &self,
+        frame: &mut Frame,
+        app: &App,
+        status: ReadStatus,
+        error: Option<&str>,
+        section: Option<&str>,
+        area: Rect,
+    ) {
+        let texts = |title, placeholder, no_items| Texts {
+            title,
+            placeholder,
+            no_items,
+        };
+        match self.tab {
+            Tab::Subnets => tab_table(
+                frame,
+                app,
+                &self.subnets,
+                texts(
+                    "Subnets",
+                    "Filter subnets",
+                    "This endpoint has no network interfaces.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::SecurityGroups => tab_table(
+                frame,
+                app,
+                &self.groups,
+                texts(
+                    "Security groups",
+                    "Filter security groups",
+                    "No security groups are associated with this endpoint.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::RouteTables => tab_table(
+                frame,
+                app,
+                &self.route_tables,
+                texts(
+                    "Route tables",
+                    "Filter route tables",
+                    "No route tables are associated with this endpoint.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::Policy => tab_table(
+                frame,
+                app,
+                &self.policy,
+                texts("Policy", "Filter policy", "This endpoint has no policy."),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::Tags => tab_table(
+                frame,
+                app,
+                &self.tags,
+                texts(
+                    "Tags",
+                    "Filter tags",
+                    "No tags are associated with this endpoint.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+        }
+    }
 }
 
-fn input(app: &mut App, action: &Action) -> bool {
-    let selected = crate::spec_table::on_yank(action, || selected_arn(app));
-    let (state, keys) = keys!(app, vpc_endpoints_state, selected);
-    crate::spec_table::input(&mut state.list, keys, action)
-}
+crate::vpc::page::surface!(Tables, scope, handle_action);
 
-pub fn handle_action(app: &mut App, action: &Action) -> bool {
-    active(app)
-        && list::handle_action(
-            app,
-            list::Service {
-                state,
-                request,
-                input,
-            },
-            action,
-        )
-}
-
-/// Drive the list read; called for the owning tab only.
-pub async fn poll(app: &mut App) -> bool {
-    let scope = scope(app);
-    let read = VpcClient::new(app.aws.config.clone());
-    app.vpc_endpoints_state
-        .drive(&scope, "VPC endpoints read", async move {
-            read.list_vpc_endpoints().await
+/// The Details pane, in console order: the endpoint ID from the entered
+/// row, every other field only from the fresh read.
+pub(crate) fn fields(
+    source: &VpcEndpoint,
+    detail: Option<&VpcEndpointDetail>,
+    status: ReadStatus,
+) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    DETAILS
+        .iter()
+        .map(|(name, cell)| {
+            let text = if *name == "Endpoint ID" {
+                value(&cell(source))
+            } else {
+                fresh(status, detail, |d| value(&cell(&d.endpoint)))
+            };
+            (*name, text)
         })
-        .await
-}
-
-pub fn breadcrumb() -> Vec<String> {
-    vec!["VPC".into(), "Endpoints".into()]
-}
-
-pub fn console_url(app: &App) -> String {
-    super::console_url_list(&app.aws.config.region, "Endpoints:")
-}
-
-pub fn render(frame: &mut Frame, app: &App, area: Rect) {
-    let state = &app.vpc_endpoints_state;
-    crate::spec_table::render(
-        frame,
-        app,
-        &state.list,
-        Texts {
-            title: "Endpoints",
-            placeholder: "Filter endpoints",
-            no_items: "No VPC endpoints in this Region.",
-        },
-        state.inventory.status(),
-        state.inventory.error(),
-        list::style,
-        area,
-    );
+        .collect()
 }

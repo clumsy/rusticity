@@ -82,18 +82,8 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         }
         Service::VpcSecurityGroups => Ok(Some(security_groups(app))),
         Service::VpcRouteTables => Ok(Some(route_tables(app))),
-        Service::VpcInternetGateways => Ok(Some(view(
-            "ec2 describe-internet-gateways",
-            json!({}),
-            None,
-            None,
-        ))),
-        Service::VpcEndpoints => Ok(Some(view(
-            "ec2 describe-vpc-endpoints",
-            json!({}),
-            None,
-            None,
-        ))),
+        Service::VpcInternetGateways => Ok(Some(internet_gateways(app))),
+        Service::VpcEndpoints => Ok(Some(vpc_endpoints(app))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
@@ -496,6 +486,44 @@ fn foundation_models(app: &App) -> Target {
             None,
         ),
         None => view("bedrock list-foundation-models", json!({}), None, None),
+    }
+}
+
+// Internet gateways table → describe-internet-gateways. Entered gateway:
+// its Details and Tags → the gateway itself.
+fn internet_gateways(app: &App) -> Target {
+    let input = match app.internet_gateways_state.view.as_ref() {
+        Some(gateway) => json!({ "InternetGatewayIds": [gateway.source.internet_gateway_id] }),
+        None => json!({}),
+    };
+    view("ec2 describe-internet-gateways", input, None, None)
+}
+
+// Endpoints table → describe-vpc-endpoints. Entered endpoint: Subnets → its
+// network interfaces once read; every other tab → the endpoint itself.
+fn vpc_endpoints(app: &App) -> Target {
+    use crate::vpc::endpoints::Tab;
+    let Some(endpoint) = app.vpc_endpoints_state.view.as_ref() else {
+        return view("ec2 describe-vpc-endpoints", json!({}), None, None);
+    };
+    let interfaces = endpoint
+        .read
+        .detail()
+        .map(|d| d.endpoint.network_interface_ids.clone())
+        .unwrap_or_default();
+    match endpoint.tab {
+        Tab::Subnets if !interfaces.is_empty() => view(
+            "ec2 describe-network-interfaces",
+            json!({ "NetworkInterfaceIds": interfaces }),
+            None,
+            None,
+        ),
+        _ => view(
+            "ec2 describe-vpc-endpoints",
+            json!({ "VpcEndpointIds": [endpoint.source.vpc_endpoint_id] }),
+            None,
+            None,
+        ),
     }
 }
 

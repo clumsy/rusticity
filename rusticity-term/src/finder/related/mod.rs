@@ -89,13 +89,13 @@ pub fn selected(app: &App) -> Option<Resource> {
         ),
         Service::VpcInternetGateways => vpc_row(
             ResourceKind::InternetGateway,
-            app.internet_gateways_state.selected(),
+            page::selected::<vpc::internet_gateways::Tables>(app),
             |g| (&g.internet_gateway_id, &g.name, &g.arn),
             region,
         ),
         Service::VpcEndpoints => vpc_row(
             ResourceKind::VpcEndpoint,
-            app.vpc_endpoints_state.selected(),
+            page::selected::<vpc::endpoints::Tables>(app),
             |e| (&e.vpc_endpoint_id, &e.name, &e.arn),
             region,
         ),

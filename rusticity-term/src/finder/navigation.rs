@@ -43,11 +43,10 @@ pub(crate) fn open_row<T>(
 /// Only kinds with a dedicated resource view can be bookmarked.
 pub fn has_detail(kind: ResourceKind) -> bool {
     match kind {
-        // These VPC lists expand a row in place; they have no page.
-        ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
-            false
-        }
-        ResourceKind::ElasticIp
+        ResourceKind::Reference => false,
+        ResourceKind::InternetGateway
+        | ResourceKind::VpcEndpoint
+        | ResourceKind::ElasticIp
         | ResourceKind::EksCluster
         | ResourceKind::EcsCluster
         | ResourceKind::HostedZone
@@ -606,13 +605,10 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             vpc::page::request_focus::<vpc::network_acls::Tables>(app, &resource.id)
         }
         ResourceKind::InternetGateway => {
-            let scope = vpc::internet_gateways::scope(app);
-            app.internet_gateways_state
-                .request_focus(scope, &resource.id);
+            vpc::page::request_focus::<vpc::internet_gateways::Tables>(app, &resource.id)
         }
         ResourceKind::VpcEndpoint => {
-            let scope = vpc::endpoints::scope(app);
-            app.vpc_endpoints_state.request_focus(scope, &resource.id);
+            vpc::page::request_focus::<vpc::endpoints::Tables>(app, &resource.id)
         }
         ResourceKind::ElasticIp => {
             vpc::page::request_focus::<vpc::elastic_ips::Tables>(app, &resource.id)
@@ -700,6 +696,8 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::NatGateway
                 | ResourceKind::NetworkAcl
                 | ResourceKind::ElasticIp
+                | ResourceKind::InternetGateway
+                | ResourceKind::VpcEndpoint
                 | ResourceKind::EksCluster
                 | ResourceKind::EcsCluster
                 | ResourceKind::HostedZone

@@ -1,13 +1,13 @@
-//! App-level tests for VPC › Endpoints. Reads are injected through the
-//! shared list read; no test makes an AWS request.
-use super::endpoints;
+//! App-level tests for VPC › Endpoints: the list and one endpoint's page.
+//! Reads are injected; no test makes an AWS request.
+use super::endpoints::{self, Tab};
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crate::preferences::bindings;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::vpc::VpcEndpoint;
+use rusticity_core::vpc::{EndpointInterface, VpcEndpoint, VpcEndpointDetail};
 
 fn endpoint(id: &str, name: &str, kind: &str, service: &str, state: &str) -> VpcEndpoint {
     VpcEndpoint {
@@ -20,6 +20,7 @@ fn endpoint(id: &str, name: &str, kind: &str, service: &str, state: &str) -> Vpc
         created: "2026-11-30 10:00:00 (UTC)".into(),
         owner_id: "123456789012".into(),
         arn: format!("arn:aws:ec2:us-east-2:123456789012:vpc-endpoint/{id}"),
+        ..Default::default()
     }
 }
 
@@ -155,17 +156,143 @@ fn the_filter_matches_the_name_tag() {
     assert_eq!(ids(&app), ["vpce-b"]);
 }
 
-#[test]
-fn enter_expands_the_row_with_every_column() {
+/// `app` with `vpce-a` entered and `result` as its finished detail read.
+async fn entered(result: Result<VpcEndpointDetail, String>) -> App {
     let mut app = app();
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.vpc_endpoints_state.list.rows.expanded_item, Some(0));
+    let scope = crate::async_read::ReadScope::from_app(&app, "vpc:endpoint:vpce-a");
+    let view = app.vpc_endpoints_state.view.as_mut().unwrap();
+    let (started, _) = view
+        .read
+        .drive(&scope, "VPC endpoint read failed", || async move {
+            result.map(Box::new)
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(endpoints::poll(&mut app).await);
+    app
+}
+
+fn detail() -> VpcEndpointDetail {
+    VpcEndpointDetail {
+        endpoint: VpcEndpoint {
+            state_message: "quota exceeded".into(),
+            private_dns_enabled: Some(true),
+            ip_address_type: "dualstack".into(),
+            dns_record_ip_type: "ipv4".into(),
+            dns_names: vec!["vpce-a.s3.us-east-2.vpce.amazonaws.com".into()],
+            network_interface_ids: vec!["eni-1".into()],
+            groups: vec![("sg-1".into(), "endpoints".into())],
+            route_table_ids: vec!["rtb-1".into()],
+            policy: r#"{"Statement":[{"Effect":"Allow"}]}"#.into(),
+            ..endpoint(
+                "vpce-a",
+                "s3-gateway",
+                "Gateway",
+                "com.amazonaws.us-east-2.s3",
+                "Available",
+            )
+        },
+        interfaces: Ok(vec![EndpointInterface {
+            subnet_id: "subnet-1".into(),
+            availability_zone: "us-east-2a".into(),
+            network_interface_id: "eni-1".into(),
+            ipv4_address: "10.0.1.9".into(),
+            ..Default::default()
+        }]),
+        tags: vec![("team".into(), "net".into())],
+    }
+}
+
+#[test]
+fn enter_opens_the_endpoint_and_shows_only_what_is_read() {
+    let mut app = app();
+    press(&mut app, KeyCode::Enter);
+    let view = app.vpc_endpoints_state.view.as_ref().unwrap();
+    assert_eq!(view.source.vpc_endpoint_id, "vpce-a");
+    assert_eq!(view.tab, Tab::Subnets);
+    assert_eq!(endpoints::breadcrumb(&app), ["VPC", "Endpoints", "vpce-a"]);
     let text = screen(&app);
+    assert!(text.contains("Endpoint ID: vpce-a"), "{text}");
     assert!(
-        text.contains("Service name: com.amazonaws.us-east-2.s3"),
-        "{text}"
+        text.contains("Service name: …"),
+        "the list row is not the fresh read"
     );
-    assert!(text.contains("Endpoint type: Gateway"));
+    for tab in [
+        "Subnets",
+        "Security groups",
+        "Route tables",
+        "Policy",
+        "Tags",
+    ] {
+        assert!(text.contains(tab), "{tab}");
+    }
+    assert!(app
+        .get_console_url()
+        .ends_with("#EndpointDetails:vpcEndpointId=vpce-a"));
+}
+
+#[tokio::test]
+async fn every_tab_shows_its_fresh_rows() {
+    let mut app = entered(Ok(detail())).await;
+    let text = screen(&app);
+    for field in [
+        "Status message: quota exceeded",
+        "Private DNS names enabled: Yes",
+        "DNS record IP type: IPv4",
+        "IP address type: Dualstack",
+        "vpce-a.s3.us-east-2.vpce.amazonaws.com",
+        "subnet-1",
+        "us-east-2a",
+        "10.0.1.9",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.contains("describe-network-interfaces") && line.contains("eni-1"),
+        "{line}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Group name") && text.contains("endpoints"));
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("rtb-1"));
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(
+        app.vpc_endpoints_state.view.as_ref().unwrap().tab,
+        Tab::Policy
+    );
+    let text = screen(&app);
+    let (statement, effect) = (
+        text.find("\"Statement\"").unwrap(),
+        text.find("\"Effect\": \"Allow\"").unwrap(),
+    );
+    assert!(statement < effect, "document order: {text}");
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.contains("describe-vpc-endpoints") && line.contains("vpce-a"),
+        "{line}"
+    );
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("team"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.vpc_endpoints_state.view.is_none());
+}
+
+#[tokio::test]
+async fn denied_interfaces_fail_only_the_subnets_tab() {
+    let mut app = entered(Ok(VpcEndpointDetail {
+        interfaces: Err("EC2 DescribeNetworkInterfaces: denied".into()),
+        ..detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("DescribeNetworkInterfaces: denied"), "{text}");
+    assert!(text.contains("Status message: quota exceeded"));
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("endpoints"));
 }
 
 #[tokio::test]

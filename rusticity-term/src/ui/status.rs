@@ -171,7 +171,11 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcSecurityGroups => "security groups",
         Service::VpcRouteTables if app.route_tables_state.view.is_some() => "route table details",
         Service::VpcRouteTables => "route tables",
+        Service::VpcInternetGateways if app.internet_gateways_state.view.is_some() => {
+            "internet gateway details"
+        }
         Service::VpcInternetGateways => "internet gateways",
+        Service::VpcEndpoints if app.vpc_endpoints_state.view.is_some() => "VPC endpoint details",
         Service::VpcEndpoints => "VPC endpoints",
         Service::SsmParameters if app.ssm_state.view.is_some() => "parameter details",
         Service::SsmParameters => "parameters",
@@ -508,6 +512,8 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::network_acls::detail_active(app)
             || crate::vpc::subnets::detail_active(app)
             || crate::vpc::elastic_ips::detail_active(app)
+            || crate::vpc::internet_gateways::detail_active(app)
+            || crate::vpc::endpoints::detail_active(app)
             || crate::eks::detail_active(app)
             || crate::ecs::detail_active(app)
             || crate::route53::detail_active(app)

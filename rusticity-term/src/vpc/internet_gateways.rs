@@ -1,15 +1,24 @@
 //! VPC › Internet gateways: the read-only list with the attachment of each
-//! gateway. No detail view; Enter expands a row.
-use super::list;
+//! gateway, then one gateway with its Details and its Tags. Enter opens a
+//! gateway; one detail read fills the page, see
+//! `rusticity_core::vpc::InternetGatewayDetail`. The list and page behavior
+//! is shared, see `super::page`.
+use super::{list, page};
 use crate::{
     app::{App, Service},
-    async_read::ReadScope,
-    elb::keys,
-    keymap::Action,
-    spec_table::{Spec, Texts},
+    async_read::ReadStatus,
+    elb::{
+        keys,
+        view::{fresh, tab_table},
+        TagRow, TAG_COLUMNS,
+    },
+    spec_table::{Keys, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
-use rusticity_core::{vpc::InternetGateway, VpcClient};
+use rusticity_core::{
+    vpc::{InternetGateway, InternetGatewayDetail},
+    AwsConfig, VpcClient,
+};
 
 /// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<InternetGateway> = &[
@@ -20,104 +29,148 @@ pub(crate) const COLUMNS: Spec<InternetGateway> = &[
     ("Owner", |g| g.owner_id.clone()),
 ];
 
-/// Embedded at `app.internet_gateways_state`.
-pub type State = list::State<InternetGateway>;
+/// The one table of an entered gateway, below its Details: no ribbon.
+const TABS: &[&str] = &["Tags"];
 
-impl Default for State {
-    fn default() -> Self {
+/// The table of an entered internet gateway.
+pub struct Tables {
+    pub(crate) tags: Table<TagRow>,
+}
+
+/// The entered internet gateway.
+pub type View = page::View<Tables>;
+/// Embedded at `app.internet_gateways_state`.
+pub type State = page::State<Tables>;
+
+impl page::Page for Tables {
+    type Row = InternetGateway;
+    type Detail = InternetGatewayDetail;
+
+    const SERVICE: Service = Service::VpcInternetGateways;
+    const LIST_KEY: &'static str = "inventory:vpc-internet-gateways";
+    const KIND: &'static str = "internet-gateway";
+    const TITLE: &'static str = "Internet gateways";
+    const LIST_TEXTS: Texts<'static> = Texts {
+        title: "Internet gateways",
+        placeholder: "Filter internet gateways",
+        no_items: "No internet gateways in this Region.",
+    };
+    const LIST_READ: &'static str = "Internet gateways read";
+    const PAGE_READ: &'static str = "Internet gateway read failed";
+    const CONSOLE_LIST: &'static str = "igws:";
+    const CONSOLE_PAGE: &'static str = "InternetGateway:internetGatewayId=";
+
+    fn state(app: &App) -> &State {
+        &app.internet_gateways_state
+    }
+
+    fn state_mut(app: &mut App) -> &mut State {
+        &mut app.internet_gateways_state
+    }
+
+    fn split(app: &mut App, selected: Option<String>) -> (&mut State, Keys<'_>) {
+        keys!(app, internet_gateways_state, selected)
+    }
+
+    fn list_table() -> Table<InternetGateway> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::State::new(
-            list::table(COLUMNS, &all, "Internet gateway ID").searching(|g| g.name.clone()),
-            |g| &g.internet_gateway_id,
+        list::table(COLUMNS, &all, "Internet gateway ID").searching(|g| g.name.clone())
+    }
+
+    fn id(row: &InternetGateway) -> &str {
+        &row.internet_gateway_id
+    }
+
+    fn arn(row: &InternetGateway) -> &str {
+        &row.arn
+    }
+
+    async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<InternetGateway>> {
+        VpcClient::new(config).list_internet_gateways().await
+    }
+
+    fn read_page(
+        config: AwsConfig,
+        row: &InternetGateway,
+    ) -> impl std::future::Future<Output = anyhow::Result<InternetGatewayDetail>> + Send + 'static
+    {
+        let id = row.internet_gateway_id.clone();
+        async move { VpcClient::new(config).internet_gateway_details(&id).await }
+    }
+
+    fn new() -> Self {
+        Self {
+            tags: Table::new(TAG_COLUMNS),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.tags.clear();
+    }
+
+    fn fill(&mut self, d: &InternetGatewayDetail) {
+        self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
+    }
+
+    crate::vpc::page::tab_tables!(TABS => tags);
+
+    fn move_tab(&mut self, _forward: bool) {}
+
+    fn fields(
+        source: &InternetGateway,
+        detail: Option<&InternetGatewayDetail>,
+        status: ReadStatus,
+    ) -> Vec<(&'static str, String)> {
+        fields(source, detail, status)
+    }
+
+    fn render(
+        &self,
+        frame: &mut Frame,
+        app: &App,
+        status: ReadStatus,
+        error: Option<&str>,
+        section: Option<&str>,
+        area: Rect,
+    ) {
+        tab_table(
+            frame,
+            app,
+            &self.tags,
+            Texts {
+                title: "Tags",
+                placeholder: "Filter tags",
+                no_items: "No tags are associated with this internet gateway.",
+            },
+            status,
+            error,
+            section,
+            area,
         )
     }
 }
 
-pub fn active(app: &App) -> bool {
-    app.service_selected && app.current_service == Service::VpcInternetGateways
-}
+crate::vpc::page::surface!(Tables, handle_action);
 
-pub(crate) fn scope(app: &App) -> ReadScope {
-    ReadScope::from_app(app, "inventory:vpc-internet-gateways")
-}
-
-/// Input-handler safe: clears the rows at once and queues the read.
-pub fn request(app: &mut App) {
-    let scope = scope(app);
-    app.internet_gateways_state.request(scope);
-}
-
-/// Tests: the rows in the table count as a fresh list read.
-#[cfg(test)]
-pub(crate) fn mark_loaded(app: &mut App) {
-    let scope = scope(app);
-    app.internet_gateways_state.inventory.mark_loaded(scope);
-}
-
-/// The ARN `y` copies.
-pub(crate) fn selected_arn(app: &App) -> Option<String> {
-    app.internet_gateways_state
-        .selected()
-        .map(|g| g.arn.clone())
-        .filter(|arn| !arn.is_empty())
-}
-
-fn state(app: &mut App) -> &mut State {
-    &mut app.internet_gateways_state
-}
-
-fn input(app: &mut App, action: &Action) -> bool {
-    let selected = crate::spec_table::on_yank(action, || selected_arn(app));
-    let (state, keys) = keys!(app, internet_gateways_state, selected);
-    crate::spec_table::input(&mut state.list, keys, action)
-}
-
-pub fn handle_action(app: &mut App, action: &Action) -> bool {
-    active(app)
-        && list::handle_action(
-            app,
-            list::Service {
-                state,
-                request,
-                input,
-            },
-            action,
-        )
-}
-
-/// Drive the list read; called for the owning tab only.
-pub async fn poll(app: &mut App) -> bool {
-    let scope = scope(app);
-    let read = VpcClient::new(app.aws.config.clone());
-    app.internet_gateways_state
-        .drive(&scope, "Internet gateways read", async move {
-            read.list_internet_gateways().await
+/// The Details pane: the list columns in console order but Name, the
+/// gateway ID from the entered row and every other field only from the
+/// fresh read.
+pub(crate) fn fields(
+    source: &InternetGateway,
+    detail: Option<&InternetGatewayDetail>,
+    status: ReadStatus,
+) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    COLUMNS
+        .iter()
+        .filter(|(name, _)| *name != "Name")
+        .map(|(name, cell)| {
+            let text = if *name == "Internet gateway ID" {
+                value(&cell(source))
+            } else {
+                fresh(status, detail, |d| value(&cell(&d.gateway)))
+            };
+            (*name, text)
         })
-        .await
-}
-
-pub fn breadcrumb() -> Vec<String> {
-    vec!["VPC".into(), "Internet gateways".into()]
-}
-
-pub fn console_url(app: &App) -> String {
-    super::console_url_list(&app.aws.config.region, "igws:")
-}
-
-pub fn render(frame: &mut Frame, app: &App, area: Rect) {
-    let state = &app.internet_gateways_state;
-    crate::spec_table::render(
-        frame,
-        app,
-        &state.list,
-        Texts {
-            title: "Internet gateways",
-            placeholder: "Filter internet gateways",
-            no_items: "No internet gateways in this Region.",
-        },
-        state.inventory.status(),
-        state.inventory.error(),
-        list::style,
-        area,
-    );
+        .collect()
 }

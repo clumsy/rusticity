@@ -85,6 +85,42 @@ async fn internet_gateways_show_attachment_state_and_a_detached_gateway() {
 }
 
 #[tokio::test]
+async fn an_internet_gateway_page_reads_the_gateway_and_its_tags() {
+    let detail = client(|body| {
+        assert!(body.contains("Action=DescribeInternetGateways&"), "{body}");
+        assert!(body.contains("InternetGatewayId.1=igw-a"), "{body}");
+        (200, "<DescribeInternetGatewaysResponse><internetGatewaySet><item><internetGatewayId>igw-a</internetGatewayId><ownerId>123456789012</ownerId><attachmentSet><item><vpcId>vpc-a</vpcId><state>available</state></item></attachmentSet><tagSet><item><key>team</key><value>net</value></item><item><key>Name</key><value>main-igw</value></item></tagSet></item></internetGatewaySet></DescribeInternetGatewaysResponse>")
+    })
+    .internet_gateway_details("igw-a")
+    .await
+    .unwrap();
+    assert_eq!(detail.gateway.name, "main-igw");
+    assert_eq!(detail.gateway.vpc_id, "vpc-a");
+    assert_eq!(
+        detail.tags,
+        [
+            ("Name".to_string(), "main-igw".to_string()),
+            ("team".to_string(), "net".to_string()),
+        ]
+    );
+    let gone = client(|_| {
+        (
+            200,
+            "<DescribeInternetGatewaysResponse><internetGatewaySet/></DescribeInternetGatewaysResponse>",
+        )
+    })
+    .internet_gateway_details("igw-a")
+    .await
+    .unwrap_err();
+    assert!(format!("{gone:#}").contains("igw-a was not found"));
+    let denied = client(|_| (403, DENIED))
+        .internet_gateway_details("igw-a")
+        .await
+        .unwrap_err();
+    assert!(format!("{denied:#}").contains("DescribeInternetGateways"));
+}
+
+#[tokio::test]
 async fn nat_gateways_show_the_primary_address_and_regional_mode() {
     let rows = client(|body| {
         assert!(body.contains("Action=DescribeNatGateways&"), "{body}");

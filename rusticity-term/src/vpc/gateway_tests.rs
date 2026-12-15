@@ -395,3 +395,54 @@ fn the_cli_command_lists_the_whole_region() {
         }
     }
 }
+
+#[tokio::test]
+async fn enter_opens_an_internet_gateway_with_its_details_and_tags() {
+    use rusticity_core::vpc::InternetGatewayDetail;
+    let mut app = app(Service::VpcInternetGateways);
+    // The list opens ordered by ID: the cursor is on igw-a.
+    press(&mut app, KeyCode::Enter);
+    let view = app.internet_gateways_state.view.as_ref().unwrap();
+    assert_eq!(view.source.internet_gateway_id, "igw-a");
+    assert_eq!(
+        internet_gateways::breadcrumb(&app),
+        ["VPC", "Internet gateways", "igw-a"]
+    );
+    let text = screen(&app);
+    assert!(text.contains("Internet gateway ID: igw-a"), "{text}");
+    assert!(
+        !text.contains("vpc-a"),
+        "the list row is not the fresh read"
+    );
+    assert!(app
+        .get_console_url()
+        .ends_with("#InternetGateway:internetGatewayId=igw-a"));
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.contains("describe-internet-gateways") && line.contains("igw-a"),
+        "{line}"
+    );
+
+    let scope = crate::async_read::ReadScope::from_app(&app, "vpc:internet-gateway:igw-a");
+    let view = app.internet_gateways_state.view.as_mut().unwrap();
+    let detail = InternetGatewayDetail {
+        gateway: internet_gateway("igw-a", "main-igw", "available", "vpc-fresh"),
+        tags: vec![("team".into(), "net".into())],
+    };
+    let (started, _) = view
+        .read
+        .drive(&scope, "Internet gateway read failed", || async move {
+            Ok(Box::new(detail))
+        })
+        .await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(internet_gateways::poll(&mut app).await);
+    let text = screen(&app);
+    for field in ["VPC ID: vpc-fresh", "Owner: 123456789012", "team", "net"] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    assert!(text.contains("Attached"), "{text}");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.internet_gateways_state.view.is_none());
+}

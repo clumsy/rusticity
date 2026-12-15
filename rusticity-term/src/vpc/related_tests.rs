@@ -310,20 +310,21 @@ async fn a_related_resource_that_is_gone_says_so() {
 }
 
 #[tokio::test]
-async fn a_related_gateway_shows_alone_in_its_list() {
+async fn a_related_gateway_or_endpoint_opens_its_page_once_the_list_is_in() {
     for (kind, service, id) in [
         ("internet-gateway", Service::VpcInternetGateways, "igw-2"),
         ("vpc-endpoint", Service::VpcEndpoints, "vpce-2"),
     ] {
         let mut app = app(Service::SqsQueues);
         let target = Resource::from_arn(&arn(&format!("{kind}/{id}"))).unwrap();
-        crate::finder::navigation::open_resource(&mut app, target)
+        let enter = crate::finder::navigation::open_resource(&mut app, target)
             .await
             .unwrap();
+        assert!(!enter, "the page opens on its own once the list is in");
         assert_eq!(app.current_service, service);
-        let ids = match service {
+        let opened = match service {
             Service::VpcInternetGateways => {
-                let scope = internet_gateways::scope(&app);
+                let scope = page::scope::<internet_gateways::Tables>(&app);
                 let rows = ["igw-1", "igw-2"].map(|id| InternetGateway {
                     internet_gateway_id: id.into(),
                     ..Default::default()
@@ -334,15 +335,12 @@ async fn a_related_gateway_shows_alone_in_its_list() {
                     .await;
                 tokio::task::yield_now().await;
                 state.drive(&scope, "read", std::future::pending()).await;
-                state
-                    .list
-                    .filtered()
-                    .iter()
-                    .map(|g| g.internet_gateway_id.clone())
-                    .collect::<Vec<_>>()
+                page::open_pending::<internet_gateways::Tables>(&mut app);
+                let view = app.internet_gateways_state.view.as_ref();
+                view.map(|v| v.source.internet_gateway_id.clone())
             }
             _ => {
-                let scope = endpoints::scope(&app);
+                let scope = page::scope::<endpoints::Tables>(&app);
                 let rows = ["vpce-1", "vpce-2"].map(|id| VpcEndpoint {
                     vpc_endpoint_id: id.into(),
                     ..Default::default()
@@ -353,15 +351,12 @@ async fn a_related_gateway_shows_alone_in_its_list() {
                     .await;
                 tokio::task::yield_now().await;
                 state.drive(&scope, "read", std::future::pending()).await;
-                state
-                    .list
-                    .filtered()
-                    .iter()
-                    .map(|e| e.vpc_endpoint_id.clone())
-                    .collect()
+                page::open_pending::<endpoints::Tables>(&mut app);
+                let view = app.vpc_endpoints_state.view.as_ref();
+                view.map(|v| v.source.vpc_endpoint_id.clone())
             }
         };
-        assert_eq!(ids, [id], "{service:?}");
+        assert_eq!(opened.as_deref(), Some(id), "{service:?}");
     }
 }
 

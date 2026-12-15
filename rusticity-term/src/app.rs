@@ -3067,9 +3067,9 @@ impl App {
             }
             Service::VpcRouteTables => parts.extend(crate::vpc::route_tables::breadcrumb(self)),
             Service::VpcInternetGateways => {
-                parts.extend(crate::vpc::internet_gateways::breadcrumb())
+                parts.extend(crate::vpc::internet_gateways::breadcrumb(self))
             }
-            Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb()),
+            Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb(self)),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
             Service::OrganizationsAccounts => parts.extend(crate::organizations::breadcrumb(self)),

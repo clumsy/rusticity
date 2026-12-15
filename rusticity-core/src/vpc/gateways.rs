@@ -38,6 +38,14 @@ pub struct InternetGateway {
     pub arn: String,
 }
 
+/// The page of one internet gateway.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InternetGatewayDetail {
+    pub gateway: InternetGateway,
+    /// Sorted by key.
+    pub tags: Vec<(String, String)>,
+}
+
 /// One NAT gateway. Empty strings are fields the API did not return.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NatGateway {
@@ -97,6 +105,36 @@ impl VpcClient {
         }
         rows.sort_by(|a, b| a.internet_gateway_id.cmp(&b.internet_gateway_id));
         Ok(rows)
+    }
+
+    /// One internet gateway with its tags, as its page shows it: one
+    /// DescribeInternetGateways call. A gateway that is not in this Region
+    /// is an error.
+    pub async fn internet_gateway_details(
+        &self,
+        internet_gateway_id: &str,
+    ) -> Result<InternetGatewayDetail> {
+        let read = self
+            .config
+            .ec2_client()
+            .describe_internet_gateways()
+            .internet_gateway_ids(internet_gateway_id)
+            .send();
+        let described = crate::call::bounded("EC2 DescribeInternetGateways", read).await?;
+        let sdk = described
+            .internet_gateways()
+            .iter()
+            .find(|g| g.internet_gateway_id() == Some(internet_gateway_id))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Internet gateway {internet_gateway_id} was not found in this Region"
+                )
+            })?;
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
+        Ok(InternetGatewayDetail {
+            gateway: InternetGateway::from_sdk(sdk, region, partition),
+            tags: crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value()))),
+        })
     }
 
     /// Every NAT gateway in the Region, including recently deleted ones as

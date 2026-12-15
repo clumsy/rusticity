@@ -277,6 +277,8 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::NatGateway => "nat_gateway",
         ResourceKind::NetworkAcl => "network_acl",
         ResourceKind::ElasticIp => "elastic_ip",
+        ResourceKind::InternetGateway => "internet_gateway",
+        ResourceKind::VpcEndpoint => "vpc_endpoint",
         ResourceKind::EksCluster => "eks_cluster",
         ResourceKind::HostedZone => "hosted_zone",
         ResourceKind::EcsCluster => "ecs_cluster",
@@ -302,9 +304,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::SageMakerEndpoint => "sagemaker_endpoint",
         ResourceKind::HyperPodCluster => "hyperpod_cluster",
         // No page to open: not bookmarkable.
-        ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
-            return None
-        }
+        ResourceKind::Reference => return None,
     })
 }
 
@@ -339,6 +339,8 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "nat_gateway" => ResourceKind::NatGateway,
         "network_acl" => ResourceKind::NetworkAcl,
         "elastic_ip" => ResourceKind::ElasticIp,
+        "internet_gateway" => ResourceKind::InternetGateway,
+        "vpc_endpoint" => ResourceKind::VpcEndpoint,
         "eks_cluster" => ResourceKind::EksCluster,
         "hosted_zone" => ResourceKind::HostedZone,
         "ecs_cluster" => ResourceKind::EcsCluster,
@@ -1041,9 +1043,19 @@ mod tests {
                 "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ",
                 "global",
             ),
-            ResourceKind::Reference | ResourceKind::InternetGateway | ResourceKind::VpcEndpoint => {
-                unreachable!("{kind:?} is not bookmarkable")
-            }
+            ResourceKind::InternetGateway => (
+                "igw-0abc",
+                "main",
+                "arn:aws:ec2:us-east-2:123456789012:internet-gateway/igw-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::VpcEndpoint => (
+                "vpce-0abc",
+                "s3",
+                "arn:aws:ec2:us-east-2:123456789012:vpc-endpoint/vpce-0abc",
+                "us-east-2",
+            ),
+            ResourceKind::Reference => unreachable!("{kind:?} is not bookmarkable"),
         };
         Bookmark::new(
             "default".into(),
@@ -1074,10 +1086,10 @@ mod tests {
             .filter(|kind| crate::finder::navigation::has_detail(*kind))
             .map(sample)
             .collect();
-        // 22 inventories, the 6 VPC lists with a page, EKS and ECS clusters,
+        // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 52);
+        assert_eq!(all.len(), 54);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

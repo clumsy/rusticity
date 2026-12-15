@@ -13,8 +13,8 @@ use crate::{
     spec_table::{AnyTable, Spec, Table},
 };
 use rusticity_core::elb::{
-    ElbClient, Listener, LoadBalancer, LoadBalancerDetail, ResourceRoute, SecurityGroup,
-    ZoneMapping, MAX_CHARTS,
+    ElbClient, Listener, ListenerRule, LoadBalancer, LoadBalancerDetail, ResourceRoute,
+    SecurityGroup, ZoneMapping, MAX_CHARTS,
 };
 
 pub(crate) const LIST_COLUMNS: Spec<LoadBalancer> = &[
@@ -69,10 +69,41 @@ pub(crate) const LISTENER_COLUMNS: Spec<Listener> = &[
             .to_string()
     }),
     ("ALPN policy", |l| l.alpn_policy.join(", ")),
+    ("Additional certificates", |l| {
+        l.additional_certificates
+            .iter()
+            .map(|c| c.rsplit('/').next().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }),
+    ("Tags", |l| tags(&l.tags)),
     ("mTLS", |l| crate::ui::words::spaced(&l.mtls_mode)),
     ("Trust store", |l| {
         rusticity_core::elb::name_from_arn(&l.trust_store_arn)
     }),
+];
+
+/// `team=web, app=site`.
+fn tags(tags: &[(String, String)]) -> String {
+    tags.iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(crate) const RULE_COLUMNS: Spec<ListenerRule> = &[
+    ("Listener", |r| r.listener.clone()),
+    ("Priority", |r| r.priority.clone()),
+    ("Conditions", |r| {
+        if r.conditions.is_empty() {
+            "If no other rule applies".into()
+        } else {
+            r.conditions.join(", ")
+        }
+    }),
+    ("Actions", |r| r.actions.join(", ")),
+    ("ARN", |r| r.arn.clone()),
+    ("Tags", |r| tags(&r.tags)),
 ];
 
 pub(crate) const MAPPING_COLUMNS: Spec<ZoneMapping> = &[
@@ -113,6 +144,7 @@ pub(crate) const GROUP_COLUMNS: Spec<SecurityGroup> = &[
 pub enum Tab {
     #[default]
     Listeners,
+    Rules,
     NetworkMapping,
     ResourceMap,
     Security,
@@ -124,6 +156,7 @@ pub enum Tab {
 impl CyclicEnum for Tab {
     const ALL: &'static [Self] = &[
         Self::Listeners,
+        Self::Rules,
         Self::NetworkMapping,
         Self::ResourceMap,
         Self::Security,
@@ -139,6 +172,7 @@ impl Tab {
         match self {
             Self::Listeners if lb_type == "application" => "Listeners and rules",
             Self::Listeners => "Listeners",
+            Self::Rules => "Listener rules",
             Self::NetworkMapping => "Network mapping",
             Self::ResourceMap => "Resource map",
             Self::Security => "Security",
@@ -156,6 +190,7 @@ pub struct View {
     pub tab: Tab,
     pub(crate) read: DetailRead<LoadBalancerDetail>,
     pub(crate) listeners: Table<Listener>,
+    pub(crate) rules: Table<ListenerRule>,
     pub(crate) mappings: Table<ZoneMapping>,
     pub(crate) routes: Table<ResourceRoute>,
     pub(crate) groups: Table<SecurityGroup>,
@@ -170,6 +205,7 @@ impl View {
             tab: Tab::default(),
             read: DetailRead::requested(scope),
             listeners: Table::new(LISTENER_COLUMNS),
+            rules: Table::new(RULE_COLUMNS),
             mappings: Table::new(MAPPING_COLUMNS),
             routes: Table::new(ROUTE_COLUMNS),
             groups: Table::new(GROUP_COLUMNS),
@@ -180,6 +216,7 @@ impl View {
 
     fn clear(&mut self) {
         self.listeners.clear();
+        self.rules.clear();
         self.mappings.clear();
         self.routes.clear();
         self.groups.clear();
@@ -195,6 +232,7 @@ impl View {
             section.clone().unwrap_or_default()
         }
         self.listeners.rows.items = rows(&d.listeners).into();
+        self.rules.rows.items = rows(&d.rules).into();
         self.mappings.rows.items = d.load_balancer.zones.clone().into();
         self.routes.rows.items = rows(&d.resource_map).into();
         self.groups.rows.items = rows(&d.security_groups).into();
@@ -205,6 +243,7 @@ impl View {
     pub(crate) fn table(&self) -> Option<&dyn AnyTable> {
         Some(match self.tab {
             Tab::Listeners => &self.listeners,
+            Tab::Rules => &self.rules,
             Tab::NetworkMapping => &self.mappings,
             Tab::ResourceMap => &self.routes,
             Tab::Security => &self.groups,
@@ -216,6 +255,7 @@ impl View {
     fn table_mut(&mut self) -> Option<&mut dyn AnyTable> {
         Some(match self.tab {
             Tab::Listeners => &mut self.listeners,
+            Tab::Rules => &mut self.rules,
             Tab::NetworkMapping => &mut self.mappings,
             Tab::ResourceMap => &mut self.routes,
             Tab::Security => &mut self.groups,
@@ -229,6 +269,7 @@ impl View {
         let d = self.read.detail()?;
         match self.tab {
             Tab::Listeners => d.listeners.as_ref().err(),
+            Tab::Rules => d.rules.as_ref().err(),
             Tab::ResourceMap => d.resource_map.as_ref().err(),
             Tab::Security => d.security_groups.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
@@ -394,6 +435,7 @@ fn view_input(app: &mut App, action: &Action) -> bool {
     let view = state.view.as_mut().unwrap();
     match view.tab {
         Tab::Listeners => crate::spec_table::input(&mut view.listeners, keys, action),
+        Tab::Rules => crate::spec_table::input(&mut view.rules, keys, action),
         Tab::NetworkMapping => crate::spec_table::input(&mut view.mappings, keys, action),
         Tab::ResourceMap => crate::spec_table::input(&mut view.routes, keys, action),
         Tab::Security => crate::spec_table::input(&mut view.groups, keys, action),

@@ -8,7 +8,7 @@ use crate::text::text;
 use anyhow::{anyhow, bail, Context, Result};
 use aws_sdk_cloudwatch::types::Statistic;
 use aws_sdk_elasticloadbalancingv2::types::{
-    Action, ActionTypeEnum, Listener as SdkListener, LoadBalancer as SdkLoadBalancer,
+    Action, ActionTypeEnum, Listener as SdkListener, LoadBalancer as SdkLoadBalancer, ProtocolEnum,
     TargetGroup as SdkTargetGroup, TargetHealthDescription,
 };
 use aws_smithy_types::date_time::Format;
@@ -110,6 +110,27 @@ pub struct Listener {
     pub mtls_mode: String,
     pub trust_store_arn: String,
     pub alpn_policy: Vec<String>,
+    /// Certificates besides the default one; empty when not read.
+    pub additional_certificates: Vec<String>,
+    /// Sorted by key; empty when the tags read failed.
+    pub tags: Vec<(String, String)>,
+}
+
+/// One rule of an Application Load Balancer listener.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListenerRule {
+    /// `HTTP:80`.
+    pub listener: String,
+    pub listener_arn: String,
+    /// `Default` or the priority number.
+    pub priority: String,
+    /// `Path Pattern is /api/*`, one per condition; empty for the default rule.
+    pub conditions: Vec<String>,
+    /// `Forward to target group: web (100%)`, one per action, in order.
+    pub actions: Vec<String>,
+    pub arn: String,
+    /// Sorted by key; empty when the tags read failed.
+    pub tags: Vec<(String, String)>,
 }
 
 /// One route on the Resource map: listener, rule, target group and the
@@ -164,6 +185,7 @@ pub struct Metric {
 pub struct LoadBalancerDetail {
     pub load_balancer: LoadBalancer,
     pub listeners: Section<Listener>,
+    pub rules: Section<ListenerRule>,
     pub resource_map: Section<ResourceRoute>,
     pub security_groups: Section<SecurityGroup>,
     pub monitoring: Section<Metric>,
@@ -489,6 +511,75 @@ pub(crate) fn listener(l: &SdkListener, names: &dyn Fn(&str) -> String) -> Liste
         mtls_mode: text(l.mutual_authentication().and_then(|m| m.mode())),
         trust_store_arn: text(l.mutual_authentication().and_then(|m| m.trust_store_arn())),
         alpn_policy: l.alpn_policy().to_vec(),
+        additional_certificates: Vec::new(),
+        tags: Vec::new(),
+    }
+}
+
+fn condition(c: &aws_sdk_elasticloadbalancingv2::types::RuleCondition) -> String {
+    let join = |v: &[String]| v.join(" OR ");
+    let or = |own: Option<&[String]>| join(own.filter(|v| !v.is_empty()).unwrap_or(c.values()));
+    match c.field().unwrap_or_default() {
+        "path-pattern" => format!(
+            "Path Pattern is {}",
+            or(c.path_pattern_config().map(|p| p.values()))
+        ),
+        "host-header" => format!(
+            "Host Header is {}",
+            or(c.host_header_config().map(|p| p.values()))
+        ),
+        "http-request-method" => format!(
+            "HTTP Request Method is {}",
+            or(c.http_request_method_config().map(|p| p.values()))
+        ),
+        "source-ip" => format!(
+            "Source IP is {}",
+            or(c.source_ip_config().map(|p| p.values()))
+        ),
+        "http-header" => {
+            let h = c.http_header_config();
+            format!(
+                "HTTP Header {} is {}",
+                text(h.and_then(|h| h.http_header_name())),
+                or(h.map(|h| h.values()))
+            )
+        }
+        "query-string" => {
+            let pairs: Vec<String> = c
+                .query_string_config()
+                .map(|q| q.values())
+                .unwrap_or_default()
+                .iter()
+                .map(|p| format!("{}={}", text(p.key()), text(p.value())))
+                .collect();
+            format!("Query String is {}", join(&pairs))
+        }
+        other => format!("{other} is {}", join(c.values())),
+    }
+}
+
+fn listener_rule(
+    r: &aws_sdk_elasticloadbalancingv2::types::Rule,
+    listener: &str,
+    listener_arn: &str,
+    names: &dyn Fn(&str) -> String,
+    tags: Vec<(String, String)>,
+) -> ListenerRule {
+    ListenerRule {
+        listener: listener.to_string(),
+        listener_arn: listener_arn.to_string(),
+        priority: if r.is_default() == Some(true) {
+            "Default".into()
+        } else {
+            text(r.priority())
+        },
+        conditions: r.conditions().iter().map(condition).collect(),
+        actions: ordered(r.actions())
+            .iter()
+            .map(|a| action(a, names))
+            .collect(),
+        arn: text(r.rule_arn()),
+        tags,
     }
 }
 
@@ -635,10 +726,11 @@ impl ElbClient {
             }),
             bounded("Tags", self.tags(arn)),
         );
-        let (listeners, resource_map) = map;
+        let (listeners, rules, resource_map) = map;
         Ok(LoadBalancerDetail {
             load_balancer: lb,
             listeners,
+            rules,
             resource_map,
             security_groups,
             monitoring,
@@ -747,7 +839,11 @@ impl ElbClient {
     async fn listeners_and_routes(
         &self,
         lb: &LoadBalancer,
-    ) -> (Section<Listener>, Section<ResourceRoute>) {
+    ) -> (
+        Section<Listener>,
+        Section<ListenerRule>,
+        Section<ResourceRoute>,
+    ) {
         let client = self.config.elbv2_client();
         let read = async {
             let pages = client
@@ -770,7 +866,7 @@ impl ElbClient {
         };
         let (listeners, groups) = match bounded("Listeners", read).await {
             Ok(found) => found,
-            Err(error) => return (Err(error.clone()), Err(error)),
+            Err(error) => return (Err(error.clone()), Err(error.clone()), Err(error)),
         };
         let names = |arn: &str| {
             groups
@@ -830,10 +926,79 @@ impl ElbClient {
                 .and_then(|(_, h)| h.as_deref())
                 .map(health_counts)
         };
+        // Extra certificates and tags are optional: a failed read leaves them empty.
+        let cert_reads = listeners.iter().map(|l| {
+            let client = &client;
+            let arn = text(l.listener_arn());
+            let secure = matches!(l.protocol(), Some(ProtocolEnum::Https | ProtocolEnum::Tls));
+            async move {
+                if !secure {
+                    return Vec::new();
+                }
+                let read = async {
+                    let pages = client
+                        .describe_listener_certificates()
+                        .listener_arn(&arn)
+                        .into_paginator()
+                        .send()
+                        .collect::<Result<Vec<_>, _>>()
+                        .await?;
+                    Ok(pages
+                        .iter()
+                        .flat_map(|p| p.certificates())
+                        .filter(|c| c.is_default() != Some(true))
+                        .filter_map(|c| c.certificate_arn().map(str::to_string))
+                        .collect())
+                };
+                bounded("Listener certificates", read)
+                    .await
+                    .unwrap_or_default()
+            }
+        });
+        let mut tagged: Vec<String> = listeners
+            .iter()
+            .map(|l| text(l.listener_arn()))
+            .chain(rules.iter().flatten().flatten().map(|r| text(r.rule_arn())))
+            .filter(|a| !a.is_empty())
+            .collect();
+        tagged.dedup();
+        let tag_reads = tagged.chunks(20).map(|chunk| {
+            let client = &client;
+            async move {
+                let read = async {
+                    Ok(client
+                        .describe_tags()
+                        .set_resource_arns(Some(chunk.to_vec()))
+                        .send()
+                        .await?
+                        .tag_descriptions()
+                        .to_vec())
+                };
+                bounded("Listener tags", read).await.unwrap_or_default()
+            }
+        });
+        let (certificates, tag_pages) = tokio::join!(
+            futures::future::join_all(cert_reads),
+            futures::future::join_all(tag_reads),
+        );
+        let tags_of = |arn: &str| -> Vec<(String, String)> {
+            crate::tags::sorted(
+                tag_pages
+                    .iter()
+                    .flatten()
+                    .filter(|d| d.resource_arn() == Some(arn))
+                    .flat_map(|d| d.tags())
+                    .map(|t| (t.key(), t.value())),
+            )
+        };
         let mut rows = Vec::new();
         let mut routes = Vec::new();
-        for (l, rules) in listeners.iter().zip(rules) {
+        let mut rule_rows = Vec::new();
+        let mut rule_error: Option<String> = None;
+        for ((l, rules), certificates) in listeners.iter().zip(rules).zip(certificates) {
             let mut row = listener(l, &names);
+            row.additional_certificates = certificates;
+            row.tags = tags_of(&row.arn);
             let label = format!(
                 "{}:{}",
                 row.protocol,
@@ -846,6 +1011,13 @@ impl ElbClient {
                 Ok(rules) if with_rules => {
                     row.rules = Some(rules.len());
                     for r in rules {
+                        rule_rows.push(listener_rule(
+                            r,
+                            &label,
+                            &row.arn,
+                            &names,
+                            tags_of(&text(r.rule_arn())),
+                        ));
                         let rule = if r.is_default() == Some(true) {
                             "Default".to_string()
                         } else {
@@ -853,6 +1025,10 @@ impl ElbClient {
                         };
                         by_rule.push((rule, ordered(r.actions())));
                     }
+                }
+                Err(error) if with_rules => {
+                    rule_error.get_or_insert(error.clone());
+                    by_rule.push(("Default".into(), ordered(l.default_actions())));
                 }
                 _ => by_rule.push(("Default".into(), ordered(l.default_actions()))),
             }
@@ -873,7 +1049,11 @@ impl ElbClient {
             rows.push(row);
         }
         rows.sort_by_key(|l| l.port);
-        (Ok(rows), Ok(routes))
+        let rule_rows = match rule_error {
+            Some(error) => Err(error),
+            None => Ok(rule_rows),
+        };
+        (Ok(rows), rule_rows, Ok(routes))
     }
 
     async fn targets(&self, tg: &TargetGroup) -> Result<Vec<Target>> {

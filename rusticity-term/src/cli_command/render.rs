@@ -354,6 +354,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-nat-gateways",
     "elbv2 describe-load-balancers",
     "elbv2 describe-listeners",
+    "elbv2 describe-rules",
     "elbv2 describe-target-groups",
     "elbv2 describe-load-balancer-attributes",
     "elbv2 describe-target-group-attributes",

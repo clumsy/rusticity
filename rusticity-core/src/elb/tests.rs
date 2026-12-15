@@ -79,6 +79,7 @@ fn rules_xml() -> String {
               <member><RuleArn>r1</RuleArn><Priority>default</Priority><IsDefault>true</IsDefault>
                 <Actions><member><Type>forward</Type><TargetGroupArn>{TG}</TargetGroupArn></member></Actions></member>
               <member><RuleArn>r2</RuleArn><Priority>10</Priority><IsDefault>false</IsDefault>
+                <Conditions><member><Field>path-pattern</Field><PathPatternConfig><Values><member>/api/*</member></Values></PathPatternConfig></member><member><Field>http-header</Field><HttpHeaderConfig><HttpHeaderName>X-Env</HttpHeaderName><Values><member>a</member><member>b</member></Values></HttpHeaderConfig></member></Conditions>
                 <Actions><member><Type>fixed-response</Type><FixedResponseConfig><StatusCode>404</StatusCode></FixedResponseConfig></member></Actions></member>
             </Rules>"#
         ),
@@ -388,4 +389,71 @@ fn health_counts_split_healthy_and_unhealthy() {
         state(TargetHealthStateEnum::Initial),
     ];
     assert_eq!(health_counts(&targets), (4, 1, 2));
+}
+
+#[tokio::test]
+async fn rules_tags_and_extra_certificates_come_with_the_listeners() {
+    let https = listeners_xml().replace("<Protocol>HTTP</Protocol>", "<Protocol>HTTPS</Protocol>");
+    let (config, seen) = routed(move |action| {
+        match action {
+        "DescribeLoadBalancers" => (200, lb_xml(LB)),
+        "DescribeListeners" => (200, https.clone()),
+        "DescribeTargetGroups" => (200, tg_xml(TG)),
+        "DescribeRules" => (200, rules_xml()),
+        "DescribeTargetHealth" => (200, health_xml()),
+        "DescribeListenerCertificates" => (
+            200,
+            response(
+                "DescribeListenerCertificates",
+                "<Certificates><member><CertificateArn>arn:aws:acm:us-east-2:123456789012:certificate/c1</CertificateArn><IsDefault>true</IsDefault></member><member><CertificateArn>arn:aws:acm:us-east-2:123456789012:certificate/c2</CertificateArn><IsDefault>false</IsDefault></member></Certificates>",
+            ),
+        ),
+        "DescribeTags" => (
+            200,
+            response(
+                "DescribeTags",
+                &format!("<TagDescriptions><member><ResourceArn>{LISTENER}</ResourceArn><Tags><member><Key>team</Key><Value>web</Value></member></Tags></member><member><ResourceArn>r2</ResourceArn><Tags><member><Key>env</Key><Value>prod</Value></member></Tags></member></TagDescriptions>"),
+            ),
+        ),
+        _ => (403, DENIED.into()),
+    }
+    });
+    let d = ElbClient::new(config)
+        .load_balancer_details(LB)
+        .await
+        .unwrap();
+    let l = &d.listeners.unwrap()[0];
+    assert_eq!(l.additional_certificates.len(), 1);
+    assert!(l.additional_certificates[0].ends_with("certificate/c2"));
+    assert_eq!(l.tags, [("team".to_string(), "web".to_string())]);
+    let rules = d.rules.unwrap();
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].priority, "Default");
+    assert_eq!(rules[1].priority, "10");
+    assert_eq!(rules[1].listener, "HTTPS:80");
+    assert_eq!(rules[1].listener_arn, LISTENER);
+    assert_eq!(
+        rules[1].conditions,
+        ["Path Pattern is /api/*", "HTTP Header X-Env is a OR b"]
+    );
+    assert_eq!(rules[1].actions, ["Return fixed response: 404"]);
+    assert_eq!(rules[1].tags, [("env".to_string(), "prod".to_string())]);
+    assert_eq!(count(&seen, "DescribeListenerCertificates"), 1);
+}
+
+#[tokio::test]
+async fn a_failed_rules_read_fails_only_the_rules_tab() {
+    let (config, _) = routed(|action| match action {
+        "DescribeLoadBalancers" => (200, lb_xml(LB)),
+        "DescribeListeners" => (200, listeners_xml()),
+        "DescribeTargetGroups" => (200, tg_xml(TG)),
+        "DescribeTargetHealth" => (200, health_xml()),
+        _ => (403, DENIED.into()),
+    });
+    let d = ElbClient::new(config)
+        .load_balancer_details(LB)
+        .await
+        .unwrap();
+    assert!(d.rules.unwrap_err().starts_with("Rules unavailable"));
+    assert_eq!(d.listeners.unwrap()[0].rules, None);
 }

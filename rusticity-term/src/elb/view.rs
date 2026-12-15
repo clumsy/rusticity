@@ -352,6 +352,20 @@ pub fn render_load_balancers(frame: &mut Frame, app: &App, area: Rect) {
             section,
             body,
         ),
+        lbs::Tab::Rules => tab_table(
+            frame,
+            app,
+            &view.rules,
+            texts(
+                "Listener rules",
+                "Filter rules",
+                "No listener rules. Rules apply to Application Load Balancer listeners.",
+            ),
+            status,
+            error,
+            section,
+            body,
+        ),
         lbs::Tab::ResourceMap => tab_table(
             frame,
             app,

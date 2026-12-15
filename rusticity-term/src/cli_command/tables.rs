@@ -443,6 +443,21 @@ fn load_balancers(app: &App) -> Option<Target> {
             "elbv2 describe-listeners",
             json!({ "LoadBalancerArn": arn }),
         ),
+        Tab::Rules => {
+            let rows = lb.rules.filtered();
+            let selected = lb
+                .rules
+                .rows
+                .get_selected(&rows)
+                .map(|r| r.listener_arn.clone());
+            match selected.or_else(|| rows.first().map(|r| r.listener_arn.clone())) {
+                Some(listener) => ("elbv2 describe-rules", json!({ "ListenerArn": listener })),
+                None => (
+                    "elbv2 describe-listeners",
+                    json!({ "LoadBalancerArn": arn }),
+                ),
+            }
+        }
         Tab::NetworkMapping => (
             "elbv2 describe-load-balancers",
             json!({ "LoadBalancerArns": [arn] }),

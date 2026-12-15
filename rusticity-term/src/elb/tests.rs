@@ -7,8 +7,8 @@ use crate::keymap::{handle_key, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::elb::{
-    HealthCheck, Listener, LoadBalancer, LoadBalancerDetail, Metric, ResourceRoute, SecurityGroup,
-    Target, TargetGroup, TargetGroupDetail, ZoneMapping,
+    HealthCheck, Listener, ListenerRule, LoadBalancer, LoadBalancerDetail, Metric, ResourceRoute,
+    SecurityGroup, Target, TargetGroup, TargetGroupDetail, ZoneMapping,
 };
 use rusticity_core::finder::{Resource, ResourceKind};
 
@@ -120,6 +120,15 @@ fn lb_detail() -> LoadBalancerDetail {
             rules: Some(2),
             alpn_policy: vec!["HTTP2Only".into()],
             ..Default::default()
+        }]),
+        rules: Ok(vec![ListenerRule {
+            listener: "HTTP:80".into(),
+            listener_arn: "listener-arn".into(),
+            priority: "10".into(),
+            conditions: vec!["Path Pattern is /api/*".into()],
+            actions: vec!["Return fixed response: 404".into()],
+            arn: "rule-arn".into(),
+            tags: vec![("env".into(), "prod".into())],
         }]),
         resource_map: Ok(vec![ResourceRoute {
             listener: "HTTP:80".into(),
@@ -296,6 +305,7 @@ fn tabs_follow_console_names_and_order() {
         names("application"),
         [
             "Listeners and rules",
+            "Listener rules",
             "Network mapping",
             "Resource map",
             "Security",
@@ -359,7 +369,7 @@ fn enter_opens_the_exact_filtered_row_and_queues_its_read() {
     );
     assert_eq!(app.breadcrumbs(), "EC2 > Load balancers > edge");
     assert!(
-        screen(&app).contains("Listeners ⋮ Network mapping"),
+        screen(&app).contains("Listeners ⋮ Listener rules ⋮ Network mapping"),
         "NLB tab name"
     );
 }
@@ -395,6 +405,10 @@ async fn every_load_balancer_tab_renders_its_data() {
     assert!(text.contains("2 rules") && text.contains("HTTP2Only"));
     assert!(text.contains("State reason: Provisioning"), "{text}");
     assert!(text.contains("Customer-owned IPv4 pool: ipv4pool-coip-1"));
+    goto_lb(&mut app, Tab::Rules);
+    let text = screen(&app);
+    assert!(text.contains("Listener rules (1)") && text.contains("Path Pattern is /api/*"));
+    assert!(text.contains("Return fixed response: 404") && text.contains("env=prod"));
     goto_lb(&mut app, Tab::NetworkMapping);
     let text = screen(&app);
     assert!(text.contains("Network mapping") && text.contains("Mappings (1)"));
@@ -505,6 +519,12 @@ async fn copy_console_and_cli_follow_the_current_view() {
         Ok(())
     }));
     assert_eq!(copied.as_deref(), Some(LB));
+    goto_lb(&mut app, Tab::Rules);
+    let command = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        command.starts_with("aws elbv2 describe-rules ") && command.contains("listener-arn"),
+        "{command}"
+    );
     for (tab, operation) in [
         (Tab::Listeners, "aws elbv2 describe-listeners "),
         (Tab::NetworkMapping, "aws elbv2 describe-load-balancers "),
@@ -530,7 +550,8 @@ async fn preferences_route_to_the_tab_table_and_panes_are_read_only() {
     use load_balancers::Tab;
     let mut app = entered_lb().await;
     for (tab, count) in [
-        (Tab::Listeners, 9),
+        (Tab::Listeners, 11),
+        (Tab::Rules, 6),
         (Tab::NetworkMapping, 8),
         (Tab::ResourceMap, 6),
         (Tab::Security, 3),

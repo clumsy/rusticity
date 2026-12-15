@@ -2,13 +2,15 @@
 //! type and use, filter, fresh-only refresh and failure, console and CLI;
 //! then the policy page: Details from the fresh read only, the
 //! Permissions, Entities attached, Tags and Policy versions tabs, and a
-//! failed section or page read. No test makes an AWS request.
+//! failed section or page read, bookmarks, Event history, related
+//! resources and an ARN open. No test makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const DEPLOY_ARN: &str = "arn:aws:iam::999999999999:policy/team/deploy";
 const VIEW_ARN: &str = "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess";
@@ -354,5 +356,111 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_policy() {
         let start = format!("aws iam {operation} ");
         assert!(text.starts_with(&start) && text.contains(input), "{text}");
         press(&mut app, KeyCode::Tab);
+    }
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+const S3_ARN: &str = "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess";
+
+#[tokio::test]
+async fn policies_are_bookmarkable_targets_of_event_history() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, arn, name) in [
+        (&list, S3_ARN, "AmazonS3ReadOnlyAccess"),
+        (&page, DEPLOY_ARN, "deploy"),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        let found = (
+            selected.kind,
+            selected.id.as_str(),
+            selected.name.as_str(),
+            selected.arn.as_str(),
+        );
+        assert_eq!(
+            found,
+            (ResourceKind::IamPolicy, arn, name, arn),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, _) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [arn]);
+    }
+}
+
+#[tokio::test]
+async fn a_policy_arn_opens_its_page_once_the_list_is_in() {
+    for arn in [DEPLOY_ARN, VIEW_ARN] {
+        let target = Resource::from_arn(arn).unwrap();
+        assert_eq!(
+            (target.kind, target.id.as_str()),
+            (ResourceKind::IamPolicy, arn)
+        );
+        let mut app = Box::new(App::new_without_client(
+            "beta".into(),
+            Some("eu-west-1".into()),
+        ));
+        app.aws.config.account_id = "999999999999".into();
+        let enter = crate::finder::navigation::open_resource(&mut app, target)
+            .await
+            .unwrap();
+        assert!(!enter, "the page opens on its own once the list is in");
+        assert_eq!(app.current_service, Service::IamPolicies);
+        assert_eq!(app.aws.config.region, "eu-west-1", "IAM is global");
+        assert_eq!(app.iam_policies_state.pending.as_deref(), Some(arn));
+        let scope = scope(&app);
+        let state = &mut app.iam_policies_state;
+        let what = "IAM policies read";
+        state
+            .drive(&scope, what, async {
+                Ok(vec![view_only(), deploy(), s3_read()])
+            })
+            .await;
+        tokio::task::yield_now().await;
+        state.drive(&scope, what, std::future::pending()).await;
+        crate::vpc::page::open_pending::<Tables>(&mut app);
+        let view = app.iam_policies_state.view.as_ref().expect("its page");
+        assert_eq!(view.source.arn, arn);
+        assert_eq!(
+            app.iam_policies_state.list.rows.items.len(),
+            1,
+            "only its row"
+        );
+    }
+}
+
+#[test]
+fn a_policy_found_by_its_arn_copies_get_policy() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(VIEW_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws iam get-policy ") && line.contains(VIEW_ARN),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_who_the_policy_is_attached_to() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, arn) in [(list, S3_ARN), (page, DEPLOY_ARN)] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, arn, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }

@@ -108,6 +108,9 @@ pub enum ResourceKind {
     BatchJobQueue,
     /// A Batch job, by ID: its page opens in its queue.
     BatchJob,
+    /// An IAM managed policy, AWS or customer managed, by ARN: a name
+    /// repeats across paths and AWS.
+    IamPolicy,
     /// A CodeDeploy application, by name.
     CodeDeployApplication,
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
@@ -153,7 +156,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 42] = [
+    pub const LINKED: [Self; 43] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -196,6 +199,7 @@ impl ResourceKind {
         Self::CodeConnection,
         Self::BatchJobQueue,
         Self::BatchJob,
+        Self::IamPolicy,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -243,6 +247,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis",
             Self::Pipeline => "codepipeline",
             Self::CodeCommitRepository => "codecommit",
+            Self::IamPolicy => "iam",
             Self::CodeConnection => "codeconnections",
             Self::BatchJobQueue | Self::BatchJob => "batch",
             Self::CodeArtifactRepository => "codeartifact",
@@ -305,6 +310,7 @@ impl ResourceKind {
             Self::DataStream => "Data stream",
             Self::Pipeline => "Pipeline",
             Self::CodeCommitRepository => "CodeCommit repository",
+            Self::IamPolicy => "Policy",
             Self::CodeConnection => "CodeConnections connection",
             Self::BatchJobQueue => "Batch job queue",
             Self::BatchJob => "Batch job",
@@ -377,6 +383,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis:stream",
             Self::Pipeline => "codepipeline:pipeline",
             Self::CodeCommitRepository => "codecommit:repository",
+            Self::IamPolicy => "iam:policy",
             Self::CodeConnection => "codeconnections:connection,codestar-connections:connection",
             Self::BatchJobQueue => "batch:job-queue",
             Self::BatchJob => "batch:job",
@@ -498,9 +505,10 @@ impl Resource {
             ResourceKind::LogGroup => tail.strip_prefix("log-group:")?.trim_end_matches(":*"),
             ResourceKind::Api => tail.trim_start_matches('/').split('/').nth(1)?,
             ResourceKind::Stack => tail.strip_prefix("stack/")?.split('/').next()?,
-            ResourceKind::User | ResourceKind::Role | ResourceKind::Group => {
-                tail.rsplit('/').next()?
-            }
+            ResourceKind::User
+            | ResourceKind::Role
+            | ResourceKind::Group
+            | ResourceKind::IamPolicy => tail.rsplit('/').next()?,
             // `loadbalancer/app/<name>/<id>`: the name is the third segment.
             ResourceKind::LoadBalancer => tail.split('/').nth(2)?,
             // `targetgroup/<name>/<id>`: the name is the second.
@@ -531,7 +539,8 @@ impl Resource {
         // A HyperPod cluster's is its full ARN: the ARN ends in the cluster
         // ID, which names nothing the console shows, and SageMaker takes
         // the ARN wherever it takes the name. An execution's is its ARN, as
-        // Step Functions takes it for every call.
+        // Step Functions takes it for every call. A managed policy's is its
+        // ARN, as IAM takes it for every call.
         let row_id = match kind {
             ResourceKind::Secret
             | ResourceKind::StateMachine
@@ -540,7 +549,8 @@ impl Resource {
             | ResourceKind::HyperPodCluster
             | ResourceKind::MskCluster
             | ResourceKind::Execution
-            | ResourceKind::CodeConnection => arn,
+            | ResourceKind::CodeConnection
+            | ResourceKind::IamPolicy => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
             _ => id,
         };

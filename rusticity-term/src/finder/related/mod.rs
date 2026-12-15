@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::IamPolicies
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -258,6 +257,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             page::selected::<crate::codecommit::Tables>(app),
             |r| (&r.name, &r.name, &r.arn),
             region,
+        ),
+        // The entered policy, else the selected row.
+        Service::IamPolicies => vpc_row(
+            ResourceKind::IamPolicy,
+            page::selected::<crate::iam::policies::Tables>(app),
+            |p| (&p.arn, &p.name, &p.arn),
+            "global",
         ),
         // The entered pipeline, else the selected row.
         Service::CodePipelinePipelines => vpc_row(

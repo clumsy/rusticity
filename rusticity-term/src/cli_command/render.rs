@@ -441,6 +441,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "iam list-role-tags",
     "iam get-group",
     "iam list-policies",
+    "iam get-policy",
     "iam get-policy-version",
     "iam list-entities-for-policy",
     "iam list-policy-tags",
@@ -523,6 +524,10 @@ fn resource_command(
             return Err("Resource ARN is malformed".into());
         }
         owner = parts[4];
+        // An AWS managed policy names the account `aws`: it is in every one.
+        if resource.kind == IamPolicy && owner == "aws" {
+            owner = "";
+        }
         arn_region = parts[3];
         if !owner.is_empty() && !context.account_id.is_empty() && owner != context.account_id {
             return Err(
@@ -652,6 +657,7 @@ fn resource_command(
         Table => ("dynamodb describe-table", json!({"TableName":id})),
         User => ("iam get-user", json!({"UserName":id})),
         Role => ("iam get-role", json!({"RoleName":id})),
+        IamPolicy => ("iam get-policy", json!({"PolicyArn":id})),
         Group => ("iam get-group", json!({"GroupName":id})),
         Repository => ("ecr describe-repositories", json!({"repositoryNames":[id]})),
         PublicRepository => (

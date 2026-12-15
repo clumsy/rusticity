@@ -64,6 +64,10 @@ fn targets() -> Vec<Target> {
                     .into();
             resource.id = resource.arn.clone();
         }
+        if kind == ResourceKind::IamPolicy {
+            resource.arn = "arn:aws:iam::aws:policy/ReadOnlyAccess".into();
+            resource.id = resource.arn.clone();
+        }
         if kind == ResourceKind::Certificate {
             resource.arn = format!("arn:aws:acm:us-east-1:123456789012:certificate/{CERTIFICATE}");
             resource.id = CERTIFICATE.into();
@@ -412,7 +416,7 @@ fn view_targets() -> Vec<Target> {
             "iam get-group" => json!({"GroupName":"group"}),
             "iam list-policies" => json!({"Scope":"All"}),
             "iam get-policy-version" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy","VersionId":"v1"}),
-            "iam list-entities-for-policy" | "iam list-policy-tags" | "iam list-policy-versions" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy"}),
+            "iam get-policy" | "iam list-entities-for-policy" | "iam list-policy-tags" | "iam list-policy-versions" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy"}),
             "apigateway get-resources"
             | "apigateway get-stages"
             | "apigateway get-deployments"

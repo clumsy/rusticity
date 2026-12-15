@@ -1512,6 +1512,7 @@ mod elb;
 mod firehose;
 mod glue;
 mod hyperpod;
+mod iam;
 mod kinesis;
 mod msk;
 mod opensearch;

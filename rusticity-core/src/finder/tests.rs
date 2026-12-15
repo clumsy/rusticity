@@ -504,6 +504,34 @@ fn finder_codecommit_repository_arns_open_by_name() {
 }
 
 #[test]
+fn finder_iam_policy_arns_open_by_arn() {
+    for (arn, name) in [
+        ("arn:aws:iam::123456789012:policy/team/deploy", "deploy"),
+        (
+            "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess",
+            "ViewOnlyAccess",
+        ),
+        ("arn:aws:iam::aws:policy/ReadOnlyAccess", "ReadOnlyAccess"),
+    ] {
+        let policy = Resource::from_arn(arn).unwrap();
+        assert_eq!(policy.kind, ResourceKind::IamPolicy, "{arn}");
+        let found = (
+            policy.id.as_str(),
+            policy.name.as_str(),
+            policy.region.as_str(),
+        );
+        assert_eq!(found, (arn, name, ""));
+        let indexed = Resource::from_index("iam:policy", arn, "");
+        assert_eq!(
+            indexed.unwrap(),
+            policy,
+            "a Resource Explorer row opens the same"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::IamPolicy));
+}
+
+#[test]
 fn finder_codedeploy_application_arns_open_by_name() {
     let arn = "arn:aws:codedeploy:us-east-2:123456789012:application:web";
     let application = Resource::from_arn(arn).unwrap();

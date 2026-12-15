@@ -221,7 +221,9 @@ impl IamClient {
         .await
     }
 
-    async fn entities(&self, arn: &str) -> std::result::Result<Vec<Entity>, String> {
+    /// The users, groups and roles the policy `arn` is attached to, as a
+    /// permissions policy or a permissions boundary.
+    pub async fn entities(&self, arn: &str) -> std::result::Result<Vec<Entity>, String> {
         let (permissions, boundaries) = tokio::join!(
             self.entities_as(arn, PolicyUsageType::PermissionsPolicy),
             self.entities_as(arn, PolicyUsageType::PermissionsBoundary)

@@ -64,6 +64,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::CodeCommitRepository
         | ResourceKind::BatchJobQueue
         | ResourceKind::BatchJob
+        | ResourceKind::IamPolicy
         | ResourceKind::CodeConnection
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
@@ -184,6 +185,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::DataStream => Service::KinesisDataStreams,
         ResourceKind::Pipeline => Service::CodePipelinePipelines,
         ResourceKind::CodeCommitRepository => Service::CodeCommitRepositories,
+        ResourceKind::IamPolicy => Service::IamPolicies,
         ResourceKind::CodeConnection => Service::CodeConnectionsConnections,
         ResourceKind::BatchJobQueue | ResourceKind::BatchJob => Service::BatchJobQueues,
         ResourceKind::CodeArtifactRepository => Service::CodeArtifactRepositories,
@@ -235,6 +237,8 @@ pub fn validate_account(config: &rusticity_core::AwsConfig, resource: &Resource)
         .split(':')
         .nth(4)
         .filter(|account| !account.is_empty())
+        // An AWS managed policy names the account `aws`: it is in every one.
+        .filter(|account| !(resource.kind == ResourceKind::IamPolicy && *account == "aws"))
     {
         if !config.account_id.is_empty() && account != config.account_id {
             bail!("Resource is in account {account}; switch profile before opening it");
@@ -683,6 +687,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::CodeCommitRepository => {
             vpc::page::request_focus::<crate::codecommit::Tables>(app, &resource.id)
         }
+        ResourceKind::IamPolicy => {
+            vpc::page::request_focus::<crate::iam::policies::Tables>(app, &resource.id)
+        }
         ResourceKind::CodeConnection => {
             vpc::page::request_focus::<crate::codeconnections::Tables>(app, &resource.id)
         }
@@ -775,6 +782,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::CodeCommitRepository
                 | ResourceKind::BatchJobQueue
                 | ResourceKind::BatchJob
+                | ResourceKind::IamPolicy
                 | ResourceKind::CodeConnection
                 | ResourceKind::CodeArtifactRepository
                 | ResourceKind::CodeDeployApplication

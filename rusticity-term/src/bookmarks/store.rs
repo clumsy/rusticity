@@ -150,8 +150,10 @@ impl Bookmark {
         }
         // Account consistency: global-service ARNs (iam, s3) omit the account in
         // the ARN region slot but still carry the account id; when the ARN does
-        // carry an account it must match the guard.
-        if !account.is_empty() && account != self.account_id {
+        // carry an account it must match the guard. An AWS managed policy's
+        // names the account `aws`, the same in every account.
+        let aws_managed = self.resource.kind == ResourceKind::IamPolicy && account == "aws";
+        if !account.is_empty() && account != self.account_id && !aws_managed {
             bail!(
                 "ARN account `{account}` does not match bookmark account `{}`",
                 self.account_id
@@ -208,7 +210,9 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::PublicRepository => "ecr-public",
         ResourceKind::Efs => "elasticfilesystem",
         ResourceKind::Fsx => "fsx",
-        ResourceKind::User | ResourceKind::Role | ResourceKind::Group => "iam",
+        ResourceKind::User | ResourceKind::Role | ResourceKind::Group | ResourceKind::IamPolicy => {
+            "iam"
+        }
         ResourceKind::Key => "kms",
         ResourceKind::Function => "lambda",
         ResourceKind::Database => "rds",
@@ -299,6 +303,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::DataStream => "kinesis_data_stream",
         ResourceKind::Pipeline => "codepipeline_pipeline",
         ResourceKind::CodeCommitRepository => "codecommit_repository",
+        ResourceKind::IamPolicy => "iam_policy",
         ResourceKind::CodeConnection => "codeconnections_connection",
         ResourceKind::BatchJobQueue => "batch_job_queue",
         ResourceKind::BatchJob => "batch_job",
@@ -371,6 +376,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "kinesis_data_stream" => ResourceKind::DataStream,
         "codepipeline_pipeline" => ResourceKind::Pipeline,
         "codecommit_repository" => ResourceKind::CodeCommitRepository,
+        "iam_policy" => ResourceKind::IamPolicy,
         "codeconnections_connection" => ResourceKind::CodeConnection,
         "batch_job_queue" => ResourceKind::BatchJobQueue,
         "batch_job" => ResourceKind::BatchJob,
@@ -838,6 +844,12 @@ mod tests {
                 "arn:aws:iam::123456789012:group/admins",
                 "",
             ),
+            ResourceKind::IamPolicy => (
+                "arn:aws:iam::aws:policy/ReadOnlyAccess",
+                "ReadOnlyAccess",
+                "arn:aws:iam::aws:policy/ReadOnlyAccess",
+                "",
+            ),
             ResourceKind::Key => (
                 "key-0abc",
                 "key-0abc",
@@ -1175,7 +1187,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 64);
+        assert_eq!(all.len(), 65);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

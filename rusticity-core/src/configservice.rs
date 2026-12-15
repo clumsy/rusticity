@@ -47,6 +47,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         User => &["AWS::IAM::User"],
         Role => &["AWS::IAM::Role"],
         Group => &["AWS::IAM::Group"],
+        IamPolicy => &["AWS::IAM::Policy"],
         Repository => &["AWS::ECR::Repository"],
         PublicRepository => &["AWS::ECR::PublicRepository"],
         Queue => &["AWS::SQS::Queue"],

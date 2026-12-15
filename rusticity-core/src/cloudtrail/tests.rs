@@ -426,6 +426,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["web", "arn:aws:codedeploy:us-east-2:123456789012:application:web"],
         ),
+        // IAM calls take a managed policy's ARN.
+        (
+            resource(
+                IamPolicy,
+                "arn:aws:iam::123456789012:policy/team/deploy",
+                "deploy",
+                "arn:aws:iam::123456789012:policy/team/deploy",
+                "",
+            ),
+            vec!["arn:aws:iam::123456789012:policy/team/deploy"],
+        ),
         // CodeCommit calls take the repository name.
         (
             resource(

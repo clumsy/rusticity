@@ -343,6 +343,7 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         | Pipeline
         | CodeCommitRepository
         | CodeDeployApplication
+        | IamPolicy
         | BuildProject
         | DeliveryStream
         | WebAcl

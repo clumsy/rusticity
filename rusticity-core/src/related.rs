@@ -130,6 +130,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             batch_job_queue_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::BatchJob => batch_job_inner(config, source, tx.clone()).await,
+                        ResourceKind::IamPolicy => {
+                            iam_policy_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::CodeConnection => {
                             code_connection_inner(config, source, tx.clone()).await
                         }
@@ -289,6 +292,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
             | ResourceKind::CodeCommitRepository
+            | ResourceKind::IamPolicy
             | ResourceKind::CodeConnection
             | ResourceKind::BatchJobQueue
             | ResourceKind::BatchJob
@@ -366,6 +370,10 @@ fn reference(arn: &str) -> Option<Resource> {
 
 fn account_matches(config: &AwsConfig, arn: &str) -> bool {
     if config.account_id.is_empty() {
+        return true;
+    }
+    // An AWS managed policy names the account `aws`: it is in every one.
+    if arn.contains(":iam::aws:policy/") {
         return true;
     }
     arn.split(':')
@@ -1406,6 +1414,37 @@ async fn sagemaker_endpoint_inner(
     }
     push_arns(&tx, arns).await;
     Ok(partial)
+}
+
+/// Who an IAM managed policy grants or bounds: the users, groups and roles
+/// it is attached to, by name, as IAM names them in no ARN. The policy is
+/// never attached, detached or edited.
+async fn iam_policy_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    use crate::iam::policies::EntityKind;
+    let entities = crate::IamClient::new(config)
+        .entities(&source.arn)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let mut seen = std::collections::HashSet::new();
+    for entity in entities {
+        let kind = match entity.kind {
+            EntityKind::User => ResourceKind::User,
+            EntityKind::Group => ResourceKind::Group,
+            EntityKind::Role => ResourceKind::Role,
+        };
+        if seen.insert((kind, entity.name.clone())) {
+            push(
+                &tx,
+                Resource::new(kind, &entity.name, &entity.name, "global"),
+            )
+            .await;
+        }
+    }
+    Ok(false)
 }
 
 /// What a CodeCommit repository encrypts with and notifies: its KMS key

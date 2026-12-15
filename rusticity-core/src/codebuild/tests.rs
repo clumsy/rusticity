@@ -273,6 +273,103 @@ async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
 }
 
 #[tokio::test]
+async fn a_build_page_reads_the_build_with_its_phases_artifacts_and_logs() {
+    let (codebuild, seen) = client(|operation, _| match operation {
+        "BatchGetBuilds" => (
+            200,
+            json!({"builds": [{
+                "id": "web-build:b1", "arn": "arn:aws:codebuild:us-east-2:123456789012:build/web-build:b1",
+                "buildNumber": 41, "buildStatus": "FAILED", "projectName": "web-build", "buildComplete": true,
+                "sourceVersion": "main", "resolvedSourceVersion": "1a2b3c", "initiator": "alice",
+                "startTime": ts(1700000000), "endTime": ts(1700000125), "currentPhase": "COMPLETED",
+                "source": {"type": "GITHUB", "location": "https://github.com/acme/web.git"},
+                "environment": {"type": "LINUX_CONTAINER", "image": "aws/codebuild/standard:7.0",
+                                "computeType": "BUILD_GENERAL1_SMALL",
+                                "environmentVariables": [{"name": "TOKEN", "value": "hunter2"}]},
+                "phases": [
+                    {"phaseType": "SUBMITTED", "phaseStatus": "SUCCEEDED", "startTime": ts(1700000000),
+                     "endTime": ts(1700000001), "durationInSeconds": 1},
+                    {"phaseType": "BUILD", "phaseStatus": "FAILED", "startTime": ts(1700000001),
+                     "endTime": ts(1700000120),
+                     "contexts": [{"statusCode": "COMMAND_EXECUTION_ERROR", "message": "exit status 2"}]},
+                ],
+                "artifacts": {"location": "arn:aws:s3:::acme-out/site.zip", "sha256sum": "abc"},
+                "secondaryArtifacts": [{"location": "arn:aws:s3:::acme-out/docs.zip", "artifactIdentifier": "docs"}],
+                "logs": {"groupName": "/aws/codebuild/web-build", "streamName": "b1",
+                         "deepLink": "https://console.aws.amazon.com/cloudwatch/home?region=us-east-2#logEvent:group=/aws/codebuild/web-build;stream=b1"},
+            }]}),
+        ),
+        other => denied(other),
+    });
+    let detail = codebuild.build_details("web-build:b1").await.unwrap();
+    assert_eq!(detail.build.status, "FAILED");
+    assert_eq!(detail.build.duration, Some(125));
+    assert_eq!(detail.requested_version, "main");
+    assert_eq!(detail.build.source_version, "1a2b3c");
+    assert!(detail.complete);
+    let phases: Vec<_> = detail
+        .phases
+        .iter()
+        .map(|p| {
+            (
+                p.name.as_str(),
+                p.status.as_str(),
+                p.duration,
+                p.context.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            ("SUBMITTED", "SUCCEEDED", Some(1), ""),
+            ("BUILD", "FAILED", Some(119), "exit status 2"),
+        ],
+        "a phase without its duration takes it from its times"
+    );
+    let artifacts: Vec<_> = detail
+        .artifacts
+        .iter()
+        .map(|a| {
+            (
+                a.identifier.as_str(),
+                a.location.as_str(),
+                a.sha256.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        artifacts,
+        [
+            ("", "arn:aws:s3:::acme-out/site.zip", "abc"),
+            ("docs", "arn:aws:s3:::acme-out/docs.zip", ""),
+        ]
+    );
+    assert_eq!(
+        (detail.log_group.as_str(), detail.log_stream.as_str()),
+        ("/aws/codebuild/web-build", "b1")
+    );
+    assert!(detail.log_link.contains("logEvent"));
+    assert!(!format!("{detail:?}").contains("hunter2"));
+    let seen = seen.lock().unwrap().clone();
+    let operations: Vec<&str> = seen.iter().map(|(op, _)| op.as_str()).collect();
+    assert_eq!(operations, ["BatchGetBuilds"], "one read, never a log");
+
+    let (codebuild, _) = client(|operation, _| match operation {
+        "BatchGetBuilds" => (
+            200,
+            json!({"builds": [], "buildsNotFound": ["web-build:gone"]}),
+        ),
+        other => denied(other),
+    });
+    let error = codebuild.build_details("web-build:gone").await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "CodeBuild build not found or not accessible: web-build:gone"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_build_read_keeps_the_page_and_a_missing_project_fails_it() {
     let (codebuild, _) = client(|operation, body| match operation {
         "ListBuildsForProject" => denied(operation),

@@ -10,6 +10,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::codebuild::{BuildArtifact, BuildPhase};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB: &str = "arn:aws:codebuild:us-east-2:123456789012:project/web-build";
@@ -367,6 +368,145 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_project() {
         assert!(text.starts_with(&start) && text.contains(input), "{text}");
         press(&mut app, KeyCode::Tab);
     }
+}
+
+fn build_detail() -> BuildDetail {
+    BuildDetail {
+        build: ProjectBuild {
+            arn: "arn:aws:codebuild:us-east-2:123456789012:build/web-build:b10".into(),
+            current_phase: "BUILD".into(),
+            ..build(10, "IN_PROGRESS", None)
+        },
+        project: "web-build".into(),
+        source_type: "GITHUB".into(),
+        location: "https://github.com/acme/web.git".into(),
+        requested_version: "main".into(),
+        image: "aws/codebuild/standard:7.0".into(),
+        log_group: "/aws/codebuild/web-build".into(),
+        log_stream: "b10".into(),
+        phases: vec![
+            BuildPhase {
+                name: "SUBMITTED".into(),
+                status: "SUCCEEDED".into(),
+                duration: Some(0),
+                ..Default::default()
+            },
+            BuildPhase {
+                name: "PROVISIONING".into(),
+                status: "SUCCEEDED".into(),
+                duration: Some(42),
+                ..Default::default()
+            },
+            BuildPhase {
+                name: "BUILD".into(),
+                ..Default::default()
+            },
+        ],
+        artifacts: vec![BuildArtifact {
+            location: "arn:aws:s3:::acme-out/site.zip".into(),
+            sha256: "abc123".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+/// The newest build of `web-build` entered from Build history, its read
+/// finished with `result`.
+async fn built(result: Result<BuildDetail, String>) -> Box<App> {
+    let mut app = Box::pin(entered(Ok(detail()))).await;
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "codebuild:build:web-build:b10");
+    let build = build_of_mut(&mut app).expect("Enter opens the build");
+    let what = "CodeBuild build read failed";
+    let read = || async move { result.map(Box::new) };
+    let (started, _) = build.read.drive(&scope, what, read).await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(Box::pin(poll(&mut app)).await);
+    app
+}
+
+#[tokio::test]
+async fn enter_on_a_build_opens_its_status_phases_artifacts_and_logs() {
+    let mut app = built(Ok(build_detail())).await;
+    assert_eq!(
+        app.breadcrumbs(),
+        "CodeBuild > Build projects > web-build > web-build:b10"
+    );
+    let text = screen(&app);
+    for field in [
+        "Build ID: web-build:b10",
+        "Status: In progress",
+        "Current phase: BUILD",
+        "Resolved source version: 1a2b3c",
+        "Phase details ⋮ Artifacts ⋮ Logs",
+        "Phase details (3)",
+        "PROVISIONING",
+        "42s",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    let build = build_of(&app).unwrap();
+    let order: Vec<_> = build
+        .phases
+        .filtered()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    assert_eq!(order, ["SUBMITTED", "PROVISIONING", "BUILD"], "as they ran");
+    let url = "https://us-east-2.console.aws.amazon.com/codesuite/codebuild/123456789012/projects/web-build/build/web-build%3Ab10/?region=us-east-2";
+    assert_eq!(app.get_console_url(), url);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws codebuild batch-get-builds ") && line.contains("web-build:b10"),
+        "{line}"
+    );
+
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Artifacts (1)") && text.contains("Primary") && text.contains("abc123"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("/aws/codebuild/web-build"), "{text}");
+    let enter = handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), app.mode);
+    assert!(
+        crate::finder::navigation::opens(&app, enter),
+        "the event loop opens it"
+    );
+    press(&mut app, KeyCode::Enter);
+    let pending = app
+        .resource_finder
+        .pending_open
+        .clone()
+        .expect("its log group");
+    assert_eq!(
+        (pending.kind, pending.id.as_str(), pending.region.as_str()),
+        (
+            ResourceKind::LogGroup,
+            "/aws/codebuild/web-build",
+            "us-east-2"
+        )
+    );
+
+    press(&mut app, KeyCode::Esc);
+    assert!(build_of(&app).is_none(), "Esc goes back to the project");
+    assert_eq!(app.breadcrumbs(), "CodeBuild > Build projects > web-build");
+    assert!(screen(&app).contains("Build history (2)"));
+}
+
+#[tokio::test]
+async fn a_failed_build_read_fails_only_the_build_page() {
+    let app = built(Err("AccessDenied: codebuild:BatchGetBuilds".into())).await;
+    let text = screen(&app);
+    assert!(
+        text.contains("Build ID: web-build:b10") && text.contains("Status: unavailable"),
+        "{text}"
+    );
+    assert!(text.contains("codebuild:BatchGetBuilds"), "{text}");
 }
 
 fn press_ctrl(app: &mut App, c: char) {

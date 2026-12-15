@@ -1,27 +1,33 @@
 //! CodeBuild › Build projects: the build projects of the Region on the
 //! shared spec table, then one project with its Details and its Build
-//! history, Project details, Build triggers and Tags tabs. Enter opens a project; one read fills the page,
-//! its builds failing on their own, see
-//! `rusticity_core::codebuild::ProjectDetail`. No build is ever started, and
-//! no environment variable, buildspec or log is shown. The list and page
+//! history, Project details, Build triggers and Tags tabs. Enter opens a
+//! project; one read fills the page, its builds failing on their own, see
+//! `rusticity_core::codebuild::ProjectDetail`. Enter on a build opens the
+//! build: its status, Phase details, Artifacts and Logs, from one read, see
+//! `rusticity_core::codebuild::BuildDetail`; Enter on its logs opens the
+//! log group. No build is ever started, stopped or retried, and no
+//! environment variable, buildspec or log is shown. The list and page
 //! behavior is shared, see `crate::vpc::page`.
 use crate::{
     app::{App, Service},
-    async_read::ReadStatus,
+    async_read::{ReadScope, ReadStatus},
     common::CyclicEnum,
     console::{component, ConsoleUrl},
     elb::{
         keys,
-        view::{fresh, tab_table},
-        TagRow, TAG_COLUMNS,
+        view::{frame_detail, fresh, summary, tab_table},
+        DetailRead, TagRow, TAG_COLUMNS,
     },
+    keymap::{Action, Mode},
     spec_table::{Keys, Spec, Table, Texts},
     ui::{number, words},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    codebuild::{ProjectBuild, ProjectDetail, Webhook, WebhookFilter},
+    codebuild::{
+        BuildArtifact, BuildDetail, BuildPhase, ProjectBuild, ProjectDetail, Webhook, WebhookFilter,
+    },
     AwsConfig, CodeBuildClient, Project,
 };
 
@@ -378,9 +384,145 @@ impl Tab {
         &["Build history", "Project details", "Build triggers", "Tags"];
 }
 
+/// The Phase details columns of a build, in the order the phases ran.
+pub(crate) const PHASE_COLUMNS: Spec<BuildPhase> = &[
+    ("Name", |p| p.name.clone()),
+    ("Status", |p| words::sentence(&p.status)),
+    ("Context", |p| p.context.clone()),
+    ("Start time", |p| p.started.clone()),
+    ("End time", |p| p.ended.clone()),
+    ("Duration", |p| crate::ui::duration::seconds(p.duration)),
+];
+
+/// The Artifacts columns of a build: the primary artifact first.
+pub(crate) const ARTIFACT_COLUMNS: Spec<BuildArtifact> = &[
+    ("Artifact", |a| {
+        if a.identifier.is_empty() {
+            "Primary".into()
+        } else {
+            a.identifier.clone()
+        }
+    }),
+    ("Artifacts upload location", |a| a.location.clone()),
+    ("SHA-256 hash", |a| a.sha256.clone()),
+    ("MD5 hash", |a| a.md5.clone()),
+];
+
+/// Where a build logs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LogRow {
+    pub group: String,
+    pub stream: String,
+    pub s3: String,
+    pub link: String,
+}
+
+/// The Logs columns of a build.
+pub(crate) const LOG_COLUMNS: Spec<LogRow> = &[
+    ("CloudWatch log group", |l| l.group.clone()),
+    ("CloudWatch log stream", |l| l.stream.clone()),
+    ("S3 logs location", |l| l.s3.clone()),
+    ("Link", |l| l.link.clone()),
+];
+
+/// The tabs of a build.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BuildTab {
+    #[default]
+    Phases,
+    Artifacts,
+    Logs,
+}
+
+impl CyclicEnum for BuildTab {
+    const ALL: &'static [Self] = &[Self::Phases, Self::Artifacts, Self::Logs];
+}
+
+impl BuildTab {
+    const NAMES: &'static [&'static str] = &["Phase details", "Artifacts", "Logs"];
+}
+
+/// The entered build of the entered project: its own read and tables.
+pub struct BuildView {
+    /// `{project}:{uuid}`.
+    pub id: String,
+    pub(crate) read: DetailRead<BuildDetail>,
+    pub tab: BuildTab,
+    pub(crate) phases: Table<BuildPhase>,
+    pub(crate) artifacts: Table<BuildArtifact>,
+    pub(crate) logs: Table<LogRow>,
+}
+
+impl BuildView {
+    fn new(id: String, scope: ReadScope) -> Self {
+        Self {
+            id,
+            read: DetailRead::requested(scope),
+            tab: BuildTab::default(),
+            // In the order they ran.
+            phases: Table::new(PHASE_COLUMNS).sorting("Name", |_| String::new()),
+            artifacts: Table::new(ARTIFACT_COLUMNS).sorting("Artifact", |_| String::new()),
+            logs: Table::new(LOG_COLUMNS),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.phases.clear();
+        self.artifacts.clear();
+        self.logs.clear();
+    }
+
+    fn fill(&mut self) {
+        let Some(d) = self.read.detail() else {
+            return;
+        };
+        self.phases.rows.items = d.phases.clone().into();
+        self.artifacts.rows.items = d.artifacts.clone().into();
+        let logged = [&d.log_group, &d.log_stream, &d.s3_logs, &d.log_link];
+        self.logs.rows.items = if logged.iter().all(|s| s.is_empty()) {
+            Vec::new()
+        } else {
+            vec![LogRow {
+                group: d.log_group.clone(),
+                stream: d.log_stream.clone(),
+                s3: d.s3_logs.clone(),
+                link: d.log_link.clone(),
+            }]
+        }
+        .into();
+    }
+
+    fn table(&self) -> &dyn crate::spec_table::AnyTable {
+        match self.tab {
+            BuildTab::Phases => &self.phases,
+            BuildTab::Artifacts => &self.artifacts,
+            BuildTab::Logs => &self.logs,
+        }
+    }
+
+    fn table_mut(&mut self) -> &mut dyn crate::spec_table::AnyTable {
+        match self.tab {
+            BuildTab::Phases => &mut self.phases,
+            BuildTab::Artifacts => &mut self.artifacts,
+            BuildTab::Logs => &mut self.logs,
+        }
+    }
+
+    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
+        use crate::spec_table::input;
+        match self.tab {
+            BuildTab::Phases => input(&mut self.phases, keys, action),
+            BuildTab::Artifacts => input(&mut self.artifacts, keys, action),
+            BuildTab::Logs => input(&mut self.logs, keys, action),
+        }
+    }
+}
+
 /// The tables of an entered project.
 pub struct Tables {
     pub tab: Tab,
+    /// The build entered from Build history.
+    pub build: Option<BuildView>,
     pub(crate) builds: Table<ProjectBuild>,
     pub(crate) settings: Table<Setting>,
     pub(crate) triggers: Table<TriggerRow>,
@@ -463,6 +605,7 @@ impl page::Page for Tables {
     fn new() -> Self {
         Self {
             tab: Tab::default(),
+            build: None,
             // Newest first.
             builds: Table::new(BUILD_COLUMNS)
                 .sorting("Build number", |b| number::sort_key(b.number))
@@ -576,7 +719,372 @@ impl page::Page for Tables {
     }
 }
 
-crate::vpc::page::surface!(Tables, scope, handle_action);
+/// Tests: the read scope of the list.
+#[cfg(test)]
+pub(crate) fn scope(app: &App) -> ReadScope {
+    page::scope::<Tables>(app)
+}
+
+pub fn active(app: &App) -> bool {
+    page::active::<Tables>(app)
+}
+
+/// True on an entered project or build.
+pub(crate) fn detail_active(app: &App) -> bool {
+    page::detail_active::<Tables>(app)
+}
+
+/// Input-handler safe: clears the rows at once and queues the read.
+pub fn request(app: &mut App) {
+    page::request::<Tables>(app)
+}
+
+/// Tests: the rows in the table count as a fresh list read.
+#[cfg(test)]
+pub(crate) fn mark_loaded(app: &mut App) {
+    page::mark_loaded::<Tables>(app)
+}
+
+/// Tests: the ARN `y` copies, the entered page, else the selected row.
+#[cfg(test)]
+pub(crate) fn selected_arn(app: &App) -> Option<String> {
+    page::selected_arn::<Tables>(app)
+}
+
+/// The entered build.
+fn build_of(app: &App) -> Option<&BuildView> {
+    app.codebuild_state.view.as_ref()?.build.as_ref()
+}
+
+fn build_of_mut(app: &mut App) -> Option<&mut BuildView> {
+    app.codebuild_state.view.as_mut()?.build.as_mut()
+}
+
+fn build_scope(app: &App) -> Option<ReadScope> {
+    let id = &build_of(app)?.id;
+    Some(ReadScope::from_app(app, format!("codebuild:build:{id}")))
+}
+
+/// Enter on Build history: the highlighted build.
+fn open_build(app: &mut App) -> bool {
+    let Some(view) = app.codebuild_state.view.as_ref() else {
+        return false;
+    };
+    let rows = view.builds.filtered();
+    let Some(id) = rows.get(view.builds.rows.selected).map(|b| b.id.clone()) else {
+        return true;
+    };
+    if id.is_empty() {
+        return true;
+    }
+    let scope = ReadScope::from_app(app, format!("codebuild:build:{id}"));
+    if let Some(view) = app.codebuild_state.view.as_mut() {
+        view.build = Some(BuildView::new(id, scope));
+    }
+    app.update_current_tab_breadcrumb();
+    true
+}
+
+fn close_build(app: &mut App) {
+    if let Some(view) = app.codebuild_state.view.as_mut() {
+        view.build = None;
+    }
+    app.update_current_tab_breadcrumb();
+}
+
+fn refresh_build(app: &mut App) {
+    let Some(scope) = build_scope(app) else {
+        return;
+    };
+    let build = build_of_mut(app).unwrap();
+    if build.read.matches_scope(&scope) {
+        build.clear();
+        build.read.request(scope);
+    } else {
+        close_build(app);
+    }
+}
+
+/// Enter on Logs: the log group of the build, in its own tab.
+fn open_logs(app: &mut App) -> bool {
+    let region = app.aws.config.region.clone();
+    let Some(group) = build_of(app)
+        .and_then(|b| b.read.detail())
+        .map(|d| d.log_group.clone())
+        .filter(|g| !g.is_empty())
+    else {
+        return true;
+    };
+    app.resource_finder.pending_open = Some(rusticity_core::finder::Resource {
+        kind: rusticity_core::finder::ResourceKind::LogGroup,
+        id: group.clone(),
+        name: group,
+        arn: String::new(),
+        region,
+    });
+    true
+}
+
+/// The key opens the log group of the entered build, through the event
+/// loop, as a finder result opens.
+pub fn opens(app: &App, action: Option<Action>) -> bool {
+    action.is_some_and(|action| {
+        active(app)
+            && app.mode == Mode::Normal
+            && action == Action::Select
+            && build_of(app).is_some_and(|b| b.tab == BuildTab::Logs)
+    })
+}
+
+/// The keys of the entered build: Esc back to the project, `r` reads it
+/// again, Tab moves between its tabs and Enter on Logs opens the log group.
+fn build_action(app: &mut App, action: &Action) -> bool {
+    if app.mode == Mode::ErrorModal {
+        if crate::elb::retry_from_error(app, action) {
+            refresh_build(app);
+            return true;
+        }
+        return false;
+    }
+    if app.mode == Mode::Normal {
+        match action {
+            Action::Refresh => {
+                refresh_build(app);
+                return true;
+            }
+            Action::GoBack => {
+                let build = build_of_mut(app).unwrap();
+                if build.read.is_busy() {
+                    build.read.cancel();
+                    build.clear();
+                } else {
+                    close_build(app);
+                }
+                return true;
+            }
+            _ if crate::elb::global(action) => return false,
+            Action::NextDetailTab | Action::PrevDetailTab => {
+                let build = build_of_mut(app).unwrap();
+                build.tab = build.tab.step(*action == Action::NextDetailTab);
+                return true;
+            }
+            Action::Select if build_of(app).is_some_and(|b| b.tab == BuildTab::Logs) => {
+                return open_logs(app);
+            }
+            Action::Yank => {
+                let arn = build_of(app)
+                    .and_then(|b| b.read.detail())
+                    .map(|d| d.build.arn.clone())
+                    .unwrap_or_default();
+                if !arn.is_empty() {
+                    app.clipboard.request_text(&arn);
+                }
+                return true;
+            }
+            Action::OpenColumnSelector => return false,
+            _ => {}
+        }
+    }
+    let (state, keys) = keys!(app, codebuild_state, None);
+    let build = state.view.as_mut().and_then(|v| v.build.as_mut()).unwrap();
+    build.input(keys, action)
+}
+
+pub fn handle_action(app: &mut App, action: &Action) -> bool {
+    if !active(app) {
+        return false;
+    }
+    let keyed = matches!(
+        app.mode,
+        Mode::Normal | Mode::FilterInput | Mode::ErrorModal
+    );
+    if keyed && build_of(app).is_some() {
+        return build_action(app, action);
+    }
+    let on_builds = app
+        .codebuild_state
+        .view
+        .as_ref()
+        .is_some_and(|v| v.tab == Tab::Builds);
+    if app.mode == Mode::Normal && *action == Action::Select && on_builds {
+        return open_build(app);
+    }
+    page::handle_action::<Tables>(app, action)
+}
+
+/// Drive the read of the level on screen; called for the owning tab only.
+pub async fn poll(app: &mut App) -> bool {
+    let changed = Box::pin(page::poll::<Tables>(app)).await;
+    let Some(scope) = build_scope(app) else {
+        return changed;
+    };
+    let config = app.aws.config.clone();
+    let build = build_of_mut(app).unwrap();
+    if !build.read.matches_scope(&scope) {
+        // AWS context or owner moved: drop the build with no late repaint.
+        close_build(app);
+        return true;
+    }
+    let id = build.id.clone();
+    // Boxed: an SDK read future can take tens of KiB.
+    let read = Box::pin(async move { CodeBuildClient::new(config).build_details(&id).await });
+    let (moved, arrived) = build
+        .read
+        .drive(&scope, "CodeBuild build read failed", || async move {
+            read.await.map(Box::new).map_err(|e| format!("{e:#}"))
+        })
+        .await;
+    if arrived {
+        build.clear();
+        build.fill();
+    }
+    changed | moved
+}
+
+pub fn breadcrumb(app: &App) -> Vec<String> {
+    let mut parts = page::breadcrumb::<Tables>(app);
+    if let Some(build) = build_of(app) {
+        parts.push(build.id.clone());
+    }
+    parts
+}
+
+/// The console page of the level on screen.
+pub fn console_url(app: &App) -> String {
+    let config = &app.aws.config;
+    let (Some(view), Some(build)) = (app.codebuild_state.view.as_ref(), build_of(app)) else {
+        return page::console_url::<Tables>(app);
+    };
+    let account = match config.account_id.as_str() {
+        "" => String::new(),
+        id => format!("/{id}"),
+    };
+    let path = format!(
+        "/codesuite/codebuild{account}/projects/{}/build/{}/",
+        component(&view.source.name),
+        component(&build.id)
+    );
+    ConsoleUrl::regional(&config.region, &path)
+        .query("region", &config.region)
+        .finish()
+}
+
+/// The table on screen, for preferences and sort.
+pub(crate) fn table(app: &App) -> &dyn crate::spec_table::AnyTable {
+    match build_of(app) {
+        Some(build) => build.table(),
+        None => page::table::<Tables>(app),
+    }
+}
+
+pub(crate) fn table_mut(app: &mut App) -> &mut dyn crate::spec_table::AnyTable {
+    if build_of(app).is_some() {
+        return build_of_mut(app).unwrap().table_mut();
+    }
+    page::table_mut::<Tables>(app)
+}
+
+pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    match build_of(app) {
+        Some(build) => render_build(frame, app, build, area),
+        None => page::render::<Tables>(frame, app, area),
+    }
+}
+
+/// The build: its status pane, the tab ribbon, then the table of its tab.
+fn render_build(frame: &mut Frame, app: &App, build: &BuildView, area: Rect) {
+    let status = build.read.status();
+    let header = summary("Build status", build_fields(build, status));
+    let tabs: Vec<(&str, usize)> = BuildTab::NAMES
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (*n, i))
+        .collect();
+    let body = frame_detail(frame, header, &tabs, build.tab as usize, area);
+    let error = build.read.error();
+    match build.tab {
+        BuildTab::Phases => {
+            let texts = Texts {
+                title: "Phase details",
+                placeholder: "Filter phases",
+                no_items: "No phase has started yet.",
+            };
+            tab_table(frame, app, &build.phases, texts, status, error, None, body)
+        }
+        BuildTab::Artifacts => {
+            let texts = Texts {
+                title: "Artifacts",
+                placeholder: "Filter artifacts",
+                no_items: "This build uploads no artifacts.",
+            };
+            tab_table(
+                frame,
+                app,
+                &build.artifacts,
+                texts,
+                status,
+                error,
+                None,
+                body,
+            )
+        }
+        BuildTab::Logs => {
+            let texts = Texts {
+                title: "Logs",
+                placeholder: "Filter logs",
+                no_items: "This build keeps no logs.",
+            };
+            tab_table(frame, app, &build.logs, texts, status, error, None, body)
+        }
+    }
+}
+
+/// The build status pane. The ID comes from the entered row; every other
+/// field only from the fresh read.
+pub(crate) fn build_fields(build: &BuildView, status: ReadStatus) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    let detail = build.read.detail();
+    let f = |read: fn(&BuildDetail) -> String| fresh(status, detail, |d| value(&read(d)));
+    vec![
+        ("Build ID", value(&build.id)),
+        ("Build number", f(|d| number::count(d.build.number))),
+        ("Status", f(|d| words::sentence(&d.build.status))),
+        ("Current phase", f(|d| d.build.current_phase.clone())),
+        ("Initiator", f(|d| d.build.initiator.clone())),
+        ("Source provider", f(|d| source(&d.source_type))),
+        ("Primary repository", f(|d| d.location.clone())),
+        ("Source version", f(|d| d.requested_version.clone())),
+        (
+            "Resolved source version",
+            f(|d| d.build.source_version.clone()),
+        ),
+        (
+            "Secondary source versions",
+            f(|d| d.secondary_source_versions.join(", ")),
+        ),
+        ("Start time", f(|d| d.build.started.clone())),
+        ("End time", f(|d| d.build.completed.clone())),
+        (
+            "Duration",
+            f(|d| crate::ui::duration::seconds(d.build.duration)),
+        ),
+        ("Image", f(|d| d.image.clone())),
+        ("Compute", f(|d| d.compute_type.clone())),
+        (
+            "Environment type",
+            f(|d| words::sentence(&d.environment_type)),
+        ),
+        ("Service role", f(|d| d.service_role.clone())),
+        ("Timeout", f(|d| number::unit(d.timeout_minutes, "minutes"))),
+        (
+            "Queued timeout",
+            f(|d| number::unit(d.queued_timeout_minutes, "minutes")),
+        ),
+        ("Encryption key", f(|d| d.encryption_key.clone())),
+        ("Build batch ARN", f(|d| d.batch_arn.clone())),
+        ("Build ARN", f(|d| d.build.arn.clone())),
+    ]
+}
 
 /// The Details pane. The name comes from the entered row; every other
 /// field only from the fresh read.

@@ -2,8 +2,9 @@
 //! and project page show them: ListProjects, every page, and
 //! BatchGetProjects, 100 a call, for the list; then the one project read
 //! again, with its latest builds (one ListBuildsForProject page, then
-//! BatchGetBuilds), which fail on their own. No build is ever started, and
-//! no environment variable, buildspec or log is read out.
+//! BatchGetBuilds), which fail on their own; then one build of it
+//! (BatchGetBuilds). No build is ever started, stopped or retried, and no
+//! environment variable, buildspec or log is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::text::text;
@@ -171,6 +172,61 @@ pub struct ProjectBuild {
     /// `BUILD`, `POST_BUILD`, `COMPLETED`, ...
     pub current_phase: String,
     pub arn: String,
+}
+
+/// One phase of a build.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildPhase {
+    /// `SUBMITTED`, `QUEUED`, `PROVISIONING`, `DOWNLOAD_SOURCE`, `INSTALL`, ...
+    pub name: String,
+    /// `SUCCEEDED`, `FAILED`, ...; empty while it runs.
+    pub status: String,
+    pub started: String,
+    pub ended: String,
+    pub duration: Option<i64>,
+    /// The messages of its contexts, such as why it failed.
+    pub context: String,
+}
+
+/// One artifact of a build: the primary one first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildArtifact {
+    /// Empty for the primary artifact.
+    pub identifier: String,
+    pub location: String,
+    pub sha256: String,
+    pub md5: String,
+}
+
+/// The page of one build.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildDetail {
+    pub build: ProjectBuild,
+    pub project: String,
+    pub complete: bool,
+    /// `GITHUB`, ... as on the project.
+    pub source_type: String,
+    pub location: String,
+    /// The version it asked for; the commit it built is
+    /// `build.source_version`.
+    pub requested_version: String,
+    /// `{identifier}: {version}` of each.
+    pub secondary_source_versions: Vec<String>,
+    pub image: String,
+    pub compute_type: String,
+    pub environment_type: String,
+    pub service_role: String,
+    pub timeout_minutes: Option<i32>,
+    pub queued_timeout_minutes: Option<i32>,
+    pub encryption_key: String,
+    pub batch_arn: String,
+    pub log_group: String,
+    pub log_stream: String,
+    /// The console page of its CloudWatch log stream.
+    pub log_link: String,
+    pub s3_logs: String,
+    pub phases: Vec<BuildPhase>,
+    pub artifacts: Vec<BuildArtifact>,
 }
 
 /// The page of one project.
@@ -388,10 +444,7 @@ impl Webhook {
 
 impl ProjectBuild {
     fn from_sdk(b: &Build) -> Self {
-        let duration = match (b.start_time(), b.end_time()) {
-            (Some(start), Some(end)) => Some(end.secs() - start.secs()),
-            _ => None,
-        };
+        let duration = seconds(b.start_time(), b.end_time());
         Self {
             id: text(b.id()),
             number: b.build_number(),
@@ -403,6 +456,82 @@ impl ProjectBuild {
             duration,
             current_phase: text(b.current_phase()),
             arn: text(b.arn()),
+        }
+    }
+}
+
+fn seconds(
+    start: Option<&aws_smithy_types::DateTime>,
+    end: Option<&aws_smithy_types::DateTime>,
+) -> Option<i64> {
+    match (start, end) {
+        (Some(start), Some(end)) => Some(end.secs() - start.secs()),
+        _ => None,
+    }
+}
+
+impl BuildDetail {
+    fn from_sdk(b: &Build) -> Self {
+        let source = b.source();
+        let environment = b.environment();
+        let logs = b.logs();
+        let artifact = |a: &aws_sdk_codebuild::types::BuildArtifacts| BuildArtifact {
+            identifier: text(a.artifact_identifier()),
+            location: text(a.location()),
+            sha256: text(a.sha256_sum()),
+            md5: text(a.md5_sum()),
+        };
+        Self {
+            build: ProjectBuild::from_sdk(b),
+            project: text(b.project_name()),
+            complete: b.build_complete(),
+            source_type: text(source.map(|s| s.r#type().as_str())),
+            location: text(source.and_then(|s| s.location())),
+            requested_version: text(b.source_version()),
+            secondary_source_versions: b
+                .secondary_source_versions()
+                .iter()
+                .map(|v| format!("{}: {}", v.source_identifier(), v.source_version()))
+                .collect(),
+            image: text(environment.map(|e| e.image())),
+            compute_type: text(environment.map(|e| e.compute_type().as_str())),
+            environment_type: text(environment.map(|e| e.r#type().as_str())),
+            service_role: text(b.service_role()),
+            timeout_minutes: b.timeout_in_minutes(),
+            queued_timeout_minutes: b.queued_timeout_in_minutes(),
+            encryption_key: text(b.encryption_key()),
+            batch_arn: text(b.build_batch_arn()),
+            log_group: text(logs.and_then(|l| l.group_name())),
+            log_stream: text(logs.and_then(|l| l.stream_name())),
+            log_link: text(logs.and_then(|l| l.deep_link())),
+            s3_logs: text(logs.and_then(|l| l.s3_logs()).and_then(|s| s.location())),
+            phases: b
+                .phases()
+                .iter()
+                .map(|p| BuildPhase {
+                    name: text(p.phase_type().map(|t| t.as_str())),
+                    status: text(p.phase_status().map(|s| s.as_str())),
+                    started: crate::time::utc(p.start_time()),
+                    ended: crate::time::utc(p.end_time()),
+                    duration: p
+                        .duration_in_seconds()
+                        .or_else(|| seconds(p.start_time(), p.end_time())),
+                    context: p
+                        .contexts()
+                        .iter()
+                        .filter_map(|c| c.message())
+                        .filter(|m| !m.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                })
+                .collect(),
+            artifacts: b
+                .artifacts()
+                .into_iter()
+                .chain(b.secondary_artifacts())
+                .map(artifact)
+                .filter(|a| !a.location.is_empty() || !a.identifier.is_empty())
+                .collect(),
         }
     }
 }
@@ -476,6 +605,22 @@ impl CodeBuildClient {
             .filter_map(|id| out.builds().iter().find(|b| b.id() == Some(id.as_str())))
             .map(ProjectBuild::from_sdk)
             .collect())
+    }
+
+    /// The page of the build `id` (`{project}:{uuid}`).
+    pub async fn build_details(&self, id: &str) -> Result<BuildDetail> {
+        let call = self
+            .config
+            .codebuild_client()
+            .batch_get_builds()
+            .ids(id)
+            .send();
+        let out = bounded("CodeBuild BatchGetBuilds", call).await?;
+        out.builds()
+            .iter()
+            .find(|b| b.id() == Some(id))
+            .map(BuildDetail::from_sdk)
+            .ok_or_else(|| anyhow!("CodeBuild build not found or not accessible: {id}"))
     }
 
     /// The page of the project `name`: the project, read again, and its

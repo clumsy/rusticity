@@ -939,7 +939,7 @@ fn firehose_streams(app: &App) -> Target {
 
 // Build projects table → list-projects. Entered project: Build history →
 // its latest builds; Project details, Build triggers and Tags → the
-// project itself. Never a start, a log or an
+// project itself. Entered build: the build itself. Never a start, a log or an
 // environment variable.
 fn codebuild_projects(app: &App) -> Target {
     use crate::codebuild::Tab;
@@ -947,6 +947,10 @@ fn codebuild_projects(app: &App) -> Target {
         return view("codebuild list-projects", json!({}), None, None);
     };
     let name = &project.source.name;
+    if let Some(build) = &project.build {
+        let input = json!({ "ids": [build.id] });
+        return view("codebuild batch-get-builds", input, None, None);
+    }
     let (operation, input) = match project.tab {
         Tab::Builds => (
             "codebuild list-builds-for-project",

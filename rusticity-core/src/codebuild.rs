@@ -44,6 +44,113 @@ pub struct Project {
     pub modified: String,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
+    /// The rest of the console Project details.
+    pub config: ProjectConfig,
+    /// Its webhook, when it has one.
+    pub webhook: Option<Webhook>,
+}
+
+/// The console Project details beyond the list columns. Enum values keep
+/// the API names; lists keep the API order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectConfig {
+    /// `{identifier}: {type} {location}` of each.
+    pub secondary_sources: Vec<String>,
+    /// `{identifier}: {version}` of each.
+    pub secondary_source_versions: Vec<String>,
+    /// The buildspec file; empty when inline or the default.
+    pub buildspec: String,
+    /// The buildspec is in the project: its text is never kept.
+    pub buildspec_inline: bool,
+    pub git_clone_depth: Option<i32>,
+    pub git_submodules: Option<bool>,
+    pub report_build_status: Option<bool>,
+    pub insecure_ssl: Option<bool>,
+    pub artifacts_location: String,
+    pub artifacts_path: String,
+    pub artifacts_name: String,
+    /// `NONE` or `BUILD_ID`.
+    pub artifacts_namespace: String,
+    /// `NONE` or `ZIP`.
+    pub artifacts_packaging: String,
+    pub artifacts_encryption_disabled: Option<bool>,
+    /// `{identifier}: {type} {location}` of each.
+    pub secondary_artifacts: Vec<String>,
+    /// `NO_CACHE`, `S3` or `LOCAL`.
+    pub cache_type: String,
+    pub cache_location: String,
+    pub cache_modes: Vec<String>,
+    pub badge_enabled: Option<bool>,
+    pub badge_url: String,
+    /// `PUBLIC_READ` or `PRIVATE`.
+    pub visibility: String,
+    pub public_alias: String,
+    pub resource_access_role: String,
+    pub privileged: Option<bool>,
+    /// `CODEBUILD` or `SERVICE_ROLE`.
+    pub image_pull_credentials: String,
+    pub registry_credential: String,
+    pub certificate: String,
+    pub fleet: String,
+    pub vcpu: Option<i64>,
+    /// GiB.
+    pub memory: Option<i64>,
+    /// GiB.
+    pub disk: Option<i64>,
+    pub machine_type: String,
+    pub instance_type: String,
+    pub concurrent_build_limit: Option<i32>,
+    pub auto_retry_limit: Option<i32>,
+    /// The project runs batch builds.
+    pub batch: bool,
+    pub batch_service_role: String,
+    pub batch_combine_artifacts: Option<bool>,
+    pub batch_timeout_minutes: Option<i32>,
+    pub batch_max_builds: Option<i32>,
+    pub batch_compute_types: Vec<String>,
+    /// `REPORT_INDIVIDUAL_BUILDS` or `REPORT_AGGREGATED_BATCH`.
+    pub batch_report_mode: String,
+    /// `ENABLED` or `DISABLED`.
+    pub cloudwatch_logs: String,
+    pub log_group: String,
+    pub log_stream_prefix: String,
+    pub s3_logs: String,
+    pub s3_logs_location: String,
+    pub s3_logs_encryption_disabled: Option<bool>,
+    pub vpc_id: String,
+    pub subnets: Vec<String>,
+    pub security_groups: Vec<String>,
+    /// `{identifier}: {type} {location} at {mount point}` of each.
+    pub file_systems: Vec<String>,
+}
+
+/// The webhook that starts builds from source events. Its secret is never
+/// kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Webhook {
+    pub payload_url: String,
+    /// `BUILD` or `BUILD_BATCH`.
+    pub build_type: String,
+    /// `CREATING`, `ACTIVE`, `CREATE_FAILED` or `DELETING`.
+    pub status: String,
+    pub status_message: String,
+    /// `GITHUB_ORGANIZATION` or `GITHUB_GLOBAL` with its name.
+    pub scope: String,
+    pub manual_creation: Option<bool>,
+    /// Pull request comment approval: `DISABLED`, `ALL_PULL_REQUESTS`, ...
+    pub comment_approval: String,
+    /// Each group starts a build when all its filters match.
+    pub filter_groups: Vec<Vec<WebhookFilter>>,
+}
+
+/// One filter of a webhook filter group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WebhookFilter {
+    /// `EVENT`, `HEAD_REF`, `BASE_REF`, `FILE_PATH`, `ACTOR_ACCOUNT_ID`, ...
+    pub filter_type: String,
+    pub pattern: String,
+    /// A match keeps the build from starting.
+    pub exclude: bool,
 }
 
 /// One build of a project.
@@ -58,8 +165,12 @@ pub struct ProjectBuild {
     /// Who or what started it: a user, `codepipeline/web`, `GitHub-Hookshot`.
     pub initiator: String,
     pub started: String,
+    pub completed: String,
     /// Seconds from start to end; `None` while it runs.
     pub duration: Option<i64>,
+    /// `BUILD`, `POST_BUILD`, `COMPLETED`, ...
+    pub current_phase: String,
+    pub arn: String,
 }
 
 /// The page of one project.
@@ -92,6 +203,185 @@ impl Project {
             created: crate::time::utc(p.created()),
             modified: crate::time::utc(p.last_modified()),
             tags: crate::tags::sorted(p.tags().iter().map(|t| (t.key(), t.value()))),
+            config: ProjectConfig::from_sdk(p),
+            webhook: p.webhook().map(Webhook::from_sdk),
+        }
+    }
+}
+
+/// `{identifier}: {type} {location}`, without the parts not returned.
+fn labeled(identifier: Option<&str>, kind: &str, location: Option<&str>) -> String {
+    let rest = [kind, location.unwrap_or_default()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match identifier.filter(|i| !i.is_empty()) {
+        Some(identifier) => format!("{identifier}: {rest}"),
+        None => rest,
+    }
+}
+
+/// An inline buildspec is YAML text, a file is a path or an S3 ARN.
+fn inline(buildspec: &str) -> bool {
+    buildspec.contains('\n') || buildspec.contains(": ")
+}
+
+impl ProjectConfig {
+    fn from_sdk(p: &SdkProject) -> Self {
+        let source = p.source();
+        let buildspec = text(source.and_then(|s| s.buildspec()));
+        let buildspec_inline = inline(&buildspec);
+        let artifacts = p.artifacts();
+        let cache = p.cache();
+        let badge = p.badge();
+        let env = p.environment();
+        let compute = env.and_then(|e| e.compute_configuration());
+        let batch = p.build_batch_config();
+        let restrictions = batch.and_then(|b| b.restrictions());
+        let cloudwatch = p.logs_config().and_then(|l| l.cloud_watch_logs());
+        let s3_logs = p.logs_config().and_then(|l| l.s3_logs());
+        let vpc = p.vpc_config();
+        Self {
+            secondary_sources: p
+                .secondary_sources()
+                .iter()
+                .map(|s| labeled(s.source_identifier(), s.r#type().as_str(), s.location()))
+                .collect(),
+            secondary_source_versions: p
+                .secondary_source_versions()
+                .iter()
+                .map(|v| format!("{}: {}", v.source_identifier(), v.source_version()))
+                .collect(),
+            buildspec: if buildspec_inline {
+                String::new()
+            } else {
+                buildspec
+            },
+            buildspec_inline,
+            git_clone_depth: source.and_then(|s| s.git_clone_depth()),
+            git_submodules: source
+                .and_then(|s| s.git_submodules_config())
+                .map(|g| g.fetch_submodules()),
+            report_build_status: source.and_then(|s| s.report_build_status()),
+            insecure_ssl: source.and_then(|s| s.insecure_ssl()),
+            artifacts_location: text(artifacts.and_then(|a| a.location())),
+            artifacts_path: text(artifacts.and_then(|a| a.path())),
+            artifacts_name: text(artifacts.and_then(|a| a.name())),
+            artifacts_namespace: text(
+                artifacts
+                    .and_then(|a| a.namespace_type())
+                    .map(|n| n.as_str()),
+            ),
+            artifacts_packaging: text(artifacts.and_then(|a| a.packaging()).map(|n| n.as_str())),
+            artifacts_encryption_disabled: artifacts.and_then(|a| a.encryption_disabled()),
+            secondary_artifacts: p
+                .secondary_artifacts()
+                .iter()
+                .map(|a| labeled(a.artifact_identifier(), a.r#type().as_str(), a.location()))
+                .collect(),
+            cache_type: text(cache.map(|c| c.r#type().as_str())),
+            cache_location: text(cache.and_then(|c| c.location())),
+            cache_modes: cache
+                .map(|c| c.modes().iter().map(|m| m.as_str().to_string()).collect())
+                .unwrap_or_default(),
+            badge_enabled: badge.map(|b| b.badge_enabled()),
+            badge_url: text(badge.and_then(|b| b.badge_request_url())),
+            visibility: text(p.project_visibility().map(|v| v.as_str())),
+            public_alias: text(p.public_project_alias()),
+            resource_access_role: text(p.resource_access_role()),
+            privileged: env.and_then(|e| e.privileged_mode()),
+            image_pull_credentials: text(
+                env.and_then(|e| e.image_pull_credentials_type())
+                    .map(|t| t.as_str()),
+            ),
+            registry_credential: text(
+                env.and_then(|e| e.registry_credential())
+                    .map(|r| r.credential()),
+            ),
+            certificate: text(env.and_then(|e| e.certificate())),
+            fleet: text(env.and_then(|e| e.fleet()).and_then(|f| f.fleet_arn())),
+            vcpu: compute.and_then(|c| c.v_cpu()),
+            memory: compute.and_then(|c| c.memory()),
+            disk: compute.and_then(|c| c.disk()),
+            machine_type: text(compute.and_then(|c| c.machine_type()).map(|m| m.as_str())),
+            instance_type: text(compute.and_then(|c| c.instance_type())),
+            concurrent_build_limit: p.concurrent_build_limit(),
+            auto_retry_limit: p.auto_retry_limit(),
+            batch: batch.is_some(),
+            batch_service_role: text(batch.and_then(|b| b.service_role())),
+            batch_combine_artifacts: batch.and_then(|b| b.combine_artifacts()),
+            batch_timeout_minutes: batch.and_then(|b| b.timeout_in_mins()),
+            batch_max_builds: restrictions.and_then(|r| r.maximum_builds_allowed()),
+            batch_compute_types: restrictions
+                .map(|r| r.compute_types_allowed().to_vec())
+                .unwrap_or_default(),
+            batch_report_mode: text(
+                batch
+                    .and_then(|b| b.batch_report_mode())
+                    .map(|m| m.as_str()),
+            ),
+            cloudwatch_logs: text(cloudwatch.map(|c| c.status().as_str())),
+            log_group: text(cloudwatch.and_then(|c| c.group_name())),
+            log_stream_prefix: text(cloudwatch.and_then(|c| c.stream_name())),
+            s3_logs: text(s3_logs.map(|s| s.status().as_str())),
+            s3_logs_location: text(s3_logs.and_then(|s| s.location())),
+            s3_logs_encryption_disabled: s3_logs.and_then(|s| s.encryption_disabled()),
+            vpc_id: text(vpc.and_then(|v| v.vpc_id())),
+            subnets: vpc.map(|v| v.subnets().to_vec()).unwrap_or_default(),
+            security_groups: vpc
+                .map(|v| v.security_group_ids().to_vec())
+                .unwrap_or_default(),
+            file_systems: p
+                .file_system_locations()
+                .iter()
+                .map(|f| {
+                    let kind = f.r#type().map(|t| t.as_str()).unwrap_or_default();
+                    let at = labeled(f.identifier(), kind, f.location());
+                    match f.mount_point().filter(|m| !m.is_empty()) {
+                        Some(mount) => format!("{at} at {mount}"),
+                        None => at,
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Webhook {
+    fn from_sdk(w: &aws_sdk_codebuild::types::Webhook) -> Self {
+        let scope = w.scope_configuration().map(|s| {
+            let name = match s.domain().filter(|d| !d.is_empty()) {
+                Some(domain) => format!("{} ({domain})", s.name()),
+                None => s.name().to_string(),
+            };
+            format!("{}: {name}", s.scope().as_str())
+        });
+        Self {
+            payload_url: text(w.payload_url()),
+            build_type: text(w.build_type().map(|t| t.as_str())),
+            status: text(w.status().map(|s| s.as_str())),
+            status_message: text(w.status_message()),
+            scope: scope.unwrap_or_default(),
+            manual_creation: w.manual_creation(),
+            comment_approval: text(
+                w.pull_request_build_policy()
+                    .map(|p| p.requires_comment_approval().as_str()),
+            ),
+            filter_groups: w
+                .filter_groups()
+                .iter()
+                .map(|group| {
+                    group
+                        .iter()
+                        .map(|f| WebhookFilter {
+                            filter_type: f.r#type().as_str().to_string(),
+                            pattern: f.pattern().to_string(),
+                            exclude: f.exclude_matched_pattern().unwrap_or(false),
+                        })
+                        .collect()
+                })
+                .collect(),
         }
     }
 }
@@ -109,7 +399,10 @@ impl ProjectBuild {
             source_version: text(b.resolved_source_version().or(b.source_version())),
             initiator: text(b.initiator()),
             started: crate::time::utc(b.start_time()),
+            completed: crate::time::utc(b.end_time()),
             duration,
+            current_phase: text(b.current_phase()),
+            arn: text(b.arn()),
         }
     }
 }

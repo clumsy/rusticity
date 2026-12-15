@@ -167,7 +167,9 @@ fn build(number: i64, status: &str, duration: Option<i64>) -> ProjectBuild {
         source_version: "1a2b3c".into(),
         initiator: "GitHub-Hookshot".into(),
         started: "2026-12-03 10:00:00 (UTC)".into(),
+        completed: "2026-12-03 10:02:05 (UTC)".into(),
         duration,
+        ..Default::default()
     }
 }
 
@@ -182,6 +184,14 @@ fn detail() -> ProjectDetail {
             timeout_minutes: Some(60),
             artifacts_type: "NO_ARTIFACTS".into(),
             tags: vec![("team".into(), "web".into())],
+            config: rusticity_core::codebuild::ProjectConfig {
+                privileged: Some(true),
+                concurrent_build_limit: Some(2),
+                subnets: vec!["subnet-1".into(), "subnet-2".into()],
+                buildspec_inline: true,
+                log_group: "/codebuild/web".into(),
+                ..Default::default()
+            },
             ..project("web-build", "GITHUB", "https://github.com/acme/web.git")
         },
         builds: Ok(vec![
@@ -226,13 +236,53 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Build history ⋮ Tags") && text.contains("Build history (2)"),
+        text.contains("Build history ⋮ Project details ⋮ Tags")
+            && text.contains("Build history (2)"),
         "{text}"
     );
-    assert!(text.contains("2m 5s"), "{text}");
+    assert!(
+        text.contains("2m 5s") && text.contains("2026-12-03 10:02:05 (UTC)"),
+        "{text}"
+    );
     let view = app.codebuild_state.view.as_ref().unwrap();
     let order: Vec<_> = view.builds.filtered().iter().map(|b| b.number).collect();
     assert_eq!(order, [Some(10), Some(9)], "newest first, 10 after 9");
+    assert_eq!(view.builds.visible, BUILDS_SHOWN, "the console columns");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Project details (") && text.contains("Concurrent build limit"),
+        "{text}"
+    );
+    let view = app.codebuild_state.view.as_ref().unwrap();
+    let value = |field: &str| {
+        let rows = view.settings.filtered();
+        rows.iter()
+            .find(|s| s.field == field)
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(value("Concurrent build limit"), "2");
+    assert_eq!(value("Privileged"), "Yes");
+    assert_eq!(value("Subnets"), "subnet-1, subnet-2");
+    assert_eq!(value("Buildspec"), "Use inline buildspec", "never its text");
+    assert_eq!(value("Group name"), "/codebuild/web");
+    let sections: Vec<_> = view.settings.filtered().iter().map(|s| s.section).collect();
+    let mut seen = sections.clone();
+    seen.dedup();
+    assert_eq!(
+        seen,
+        [
+            "Project configuration",
+            "Source",
+            "Environment",
+            "Buildspec",
+            "Artifacts",
+            "Logs"
+        ],
+        "in console order, no batch section without batch builds"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
@@ -275,6 +325,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_project() {
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for (operation, input) in [
         ("list-builds-for-project", r#""projectName":"web-build""#),
+        ("batch-get-projects", r#""names":["web-build"]"#),
         ("batch-get-projects", r#""names":["web-build"]"#),
     ] {
         let text = line(&app);

@@ -1,6 +1,6 @@
 //! CodeBuild speaks RPC v2 CBOR: each reply is written here as JSON and
 //! encoded with `crate::test_cbor`.
-use crate::codebuild::{Project, ProjectBuild};
+use crate::codebuild::{Project, ProjectBuild, ProjectConfig, Webhook, WebhookFilter};
 use crate::config::AwsConfig;
 use crate::test_cbor::{cbor, ts};
 use crate::CodeBuildClient;
@@ -18,12 +18,29 @@ fn project(name: &str) -> Value {
     json!({
         "name": name, "arn": format!("arn:aws:codebuild:us-east-2:123456789012:project/{name}"),
         "description": "Builds the site",
-        "source": {"type": "GITHUB", "location": "https://github.com/acme/web.git", "buildspec": "secret: in-line"},
+        "source": {"type": "GITHUB", "location": "https://github.com/acme/web.git", "buildspec": "secret: in-line",
+                   "gitCloneDepth": 1, "gitSubmodulesConfig": {"fetchSubmodules": true},
+                   "reportBuildStatus": true, "insecureSsl": false},
+        "secondarySources": [{"type": "S3", "location": "acme-assets/site.zip", "sourceIdentifier": "assets"}],
+        "secondarySourceVersions": [{"sourceIdentifier": "assets", "sourceVersion": "v3"}],
         "sourceVersion": "main",
         "artifacts": {"type": "NO_ARTIFACTS"},
+        "secondaryArtifacts": [{"type": "S3", "location": "acme-out", "artifactIdentifier": "site"}],
+        "cache": {"type": "LOCAL", "modes": ["LOCAL_DOCKER_LAYER_CACHE"]},
+        "badge": {"badgeEnabled": true, "badgeRequestUrl": "https://badge.example/web"},
         "environment": {"type": "LINUX_CONTAINER", "image": "aws/codebuild/standard:7.0",
-                        "computeType": "BUILD_GENERAL1_SMALL",
+                        "computeType": "BUILD_GENERAL1_SMALL", "privilegedMode": true,
+                        "imagePullCredentialsType": "CODEBUILD",
                         "environmentVariables": [{"name": "TOKEN", "value": "hunter2", "type": "PLAINTEXT"}]},
+        "concurrentBuildLimit": 2,
+        "logsConfig": {"cloudWatchLogs": {"status": "ENABLED", "groupName": "/codebuild/web"},
+                       "s3Logs": {"status": "DISABLED"}},
+        "vpcConfig": {"vpcId": "vpc-1", "subnets": ["subnet-1", "subnet-2"], "securityGroupIds": ["sg-1"]},
+        "webhook": {"payloadUrl": "https://codebuild.us-east-2.amazonaws.com/webhooks", "secret": "hunter3",
+                    "buildType": "BUILD", "status": "ACTIVE",
+                    "filterGroups": [[{"type": "EVENT", "pattern": "PUSH"},
+                                      {"type": "HEAD_REF", "pattern": "^refs/heads/main$", "excludeMatchedPattern": false}],
+                                     [{"type": "FILE_PATH", "pattern": "docs/", "excludeMatchedPattern": true}]]},
         "serviceRole": "arn:aws:iam::123456789012:role/codebuild",
         "timeoutInMinutes": 60, "queuedTimeoutInMinutes": 480,
         "encryptionKey": "arn:aws:kms:us-east-2:123456789012:alias/aws/s3",
@@ -54,9 +71,10 @@ fn builds() -> Value {
     json!({"builds": [
         {"id": "web-build:b1", "buildNumber": 41, "buildStatus": "SUCCEEDED", "sourceVersion": "main",
          "resolvedSourceVersion": "1a2b3c", "initiator": "GitHub-Hookshot",
-         "startTime": ts(1700000000), "endTime": ts(1700000125)},
+         "startTime": ts(1700000000), "endTime": ts(1700000125), "currentPhase": "COMPLETED",
+         "arn": "arn:aws:codebuild:us-east-2:123456789012:build/web-build:b1"},
         {"id": "web-build:b2", "buildNumber": 42, "buildStatus": "IN_PROGRESS", "sourceVersion": "main",
-         "initiator": "codepipeline/web", "startTime": ts(1700003600)},
+         "initiator": "codepipeline/web", "startTime": ts(1700003600), "currentPhase": "BUILD"},
     ]})
 }
 
@@ -135,6 +153,55 @@ fn expected_web() -> Project {
         created: "2023-11-14 22:13:20 (UTC)".into(),
         modified: "2023-11-14 23:13:20 (UTC)".into(),
         tags: vec![("app".into(), "site".into()), ("team".into(), "web".into())],
+        config: ProjectConfig {
+            secondary_sources: vec!["assets: S3 acme-assets/site.zip".into()],
+            secondary_source_versions: vec!["assets: v3".into()],
+            buildspec_inline: true,
+            git_clone_depth: Some(1),
+            git_submodules: Some(true),
+            report_build_status: Some(true),
+            insecure_ssl: Some(false),
+            secondary_artifacts: vec!["site: S3 acme-out".into()],
+            cache_type: "LOCAL".into(),
+            cache_modes: vec!["LOCAL_DOCKER_LAYER_CACHE".into()],
+            badge_enabled: Some(true),
+            badge_url: "https://badge.example/web".into(),
+            privileged: Some(true),
+            image_pull_credentials: "CODEBUILD".into(),
+            concurrent_build_limit: Some(2),
+            cloudwatch_logs: "ENABLED".into(),
+            log_group: "/codebuild/web".into(),
+            s3_logs: "DISABLED".into(),
+            vpc_id: "vpc-1".into(),
+            subnets: vec!["subnet-1".into(), "subnet-2".into()],
+            security_groups: vec!["sg-1".into()],
+            ..Default::default()
+        },
+        webhook: Some(Webhook {
+            payload_url: "https://codebuild.us-east-2.amazonaws.com/webhooks".into(),
+            build_type: "BUILD".into(),
+            status: "ACTIVE".into(),
+            filter_groups: vec![
+                vec![
+                    WebhookFilter {
+                        filter_type: "EVENT".into(),
+                        pattern: "PUSH".into(),
+                        exclude: false,
+                    },
+                    WebhookFilter {
+                        filter_type: "HEAD_REF".into(),
+                        pattern: "^refs/heads/main$".into(),
+                        exclude: false,
+                    },
+                ],
+                vec![WebhookFilter {
+                    filter_type: "FILE_PATH".into(),
+                    pattern: "docs/".into(),
+                    exclude: true,
+                }],
+            ],
+            ..Default::default()
+        }),
     }
 }
 
@@ -152,10 +219,10 @@ async fn projects_are_every_page_read_in_batches_by_name() {
         ["ListProjects", "ListProjects", "BatchGetProjects"],
         "one batch"
     );
-    assert!(
-        format!("{projects:?}").find("hunter2").is_none(),
-        "never an environment variable"
-    );
+    let text = format!("{projects:?}");
+    assert!(!text.contains("hunter2"), "never an environment variable");
+    assert!(!text.contains("hunter3"), "never a webhook secret");
+    assert!(!text.contains("in-line"), "never an inline buildspec");
 }
 
 #[tokio::test]
@@ -173,7 +240,8 @@ async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
                 source_version: "main".into(),
                 initiator: "codepipeline/web".into(),
                 started: "2023-11-14 23:13:20 (UTC)".into(),
-                duration: None,
+                current_phase: "BUILD".into(),
+                ..Default::default()
             },
             ProjectBuild {
                 id: "web-build:b1".into(),
@@ -182,7 +250,10 @@ async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
                 source_version: "1a2b3c".into(),
                 initiator: "GitHub-Hookshot".into(),
                 started: "2023-11-14 22:13:20 (UTC)".into(),
+                completed: "2023-11-14 22:15:25 (UTC)".into(),
                 duration: Some(125),
+                current_phase: "COMPLETED".into(),
+                arn: "arn:aws:codebuild:us-east-2:123456789012:build/web-build:b1".into(),
             },
         ])
     );

@@ -164,6 +164,7 @@ pub struct App {
     pub codedeploy_state: crate::codedeploy::State,
     pub codecommit_state: crate::codecommit::State,
     pub msk_state: crate::msk::State,
+    pub batch_state: crate::batch::State,
     pub organizations_state: crate::organizations::State,
     pub hyperpod_state: crate::hyperpod::State,
     pub sagemaker_state: crate::sagemaker::State,
@@ -449,6 +450,7 @@ pub enum Service {
     CodeDeployApplications,
     CodeCommitRepositories,
     MskClusters,
+    BatchJobQueues,
     OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
@@ -523,6 +525,7 @@ impl Service {
             Service::CodeDeployApplications => "CodeDeploy › Applications",
             Service::CodeCommitRepositories => "CodeCommit › Repositories",
             Service::MskClusters => "MSK › Clusters",
+            Service::BatchJobQueues => "Batch › Job queues",
             Service::OrganizationsAccounts => "Organizations › AWS accounts",
             Service::HyperPodClusters => "SageMaker › HyperPod clusters",
             Service::SageMakerEndpoints => "SageMaker › Endpoints",
@@ -798,6 +801,7 @@ impl App {
             codedeploy_state: Default::default(),
             codecommit_state: Default::default(),
             msk_state: Default::default(),
+            batch_state: Default::default(),
             organizations_state: Default::default(),
             hyperpod_state: Default::default(),
             sagemaker_state: Default::default(),
@@ -1160,6 +1164,7 @@ impl App {
             || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
             || crate::msk::handle_action(self, &action)
+            || crate::batch::handle_action(self, &action)
             || crate::cw::filters::handle_action(self, &action)
             || crate::cw::alarm_tabs::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
@@ -3129,6 +3134,7 @@ impl App {
             Service::CodeDeployApplications => parts.extend(crate::codedeploy::breadcrumb(self)),
             Service::CodeCommitRepositories => parts.extend(crate::codecommit::breadcrumb(self)),
             Service::MskClusters => parts.extend(crate::msk::breadcrumb(self)),
+            Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::OrganizationsAccounts => parts.extend(crate::organizations::breadcrumb(self)),
             Service::HyperPodClusters => parts.extend(crate::hyperpod::breadcrumb(self)),
             Service::SageMakerEndpoints => parts.extend(crate::sagemaker::breadcrumb(self)),
@@ -3271,6 +3277,7 @@ impl App {
             Service::CodeDeployApplications => crate::codedeploy::console_url(self),
             Service::CodeCommitRepositories => crate::codecommit::console_url(self),
             Service::MskClusters => crate::msk::console_url(self),
+            Service::BatchJobQueues => crate::batch::console_url(self),
             Service::OrganizationsAccounts => crate::organizations::console_url(self),
             Service::HyperPodClusters => crate::hyperpod::console_url(self),
             Service::SageMakerEndpoints => crate::sagemaker::console_url(self),
@@ -4400,6 +4407,7 @@ impl App {
                     "CodeDeploy › Applications" => Service::CodeDeployApplications,
                     "CodeCommit › Repositories" => Service::CodeCommitRepositories,
                     "MSK › Clusters" => Service::MskClusters,
+                    "Batch › Job queues" => Service::BatchJobQueues,
                     "Organizations › AWS accounts" => Service::OrganizationsAccounts,
                     "SageMaker › HyperPod clusters" => Service::HyperPodClusters,
                     "SageMaker › Endpoints" => Service::SageMakerEndpoints,
@@ -5454,6 +5462,7 @@ impl ServicePickerState {
                 "ACM › Certificates",
                 "API Gateway › APIs",
                 "Athena › Workgroups",
+                "Batch › Job queues",
                 "Bedrock › Foundation models",
                 "EventBridge › Event buses",
                 "CloudWatch › Log Groups",
@@ -5559,6 +5568,7 @@ fn session_service(name: &str) -> Option<Service> {
         "CodeDeployApplications" => Some(Service::CodeDeployApplications),
         "CodeCommitRepositories" => Some(Service::CodeCommitRepositories),
         "MskClusters" => Some(Service::MskClusters),
+        "BatchJobQueues" => Some(Service::BatchJobQueues),
         "OrganizationsAccounts" => Some(Service::OrganizationsAccounts),
         "HyperPodClusters" => Some(Service::HyperPodClusters),
         "SageMakerEndpoints" => Some(Service::SageMakerEndpoints),

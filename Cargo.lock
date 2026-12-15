@@ -314,6 +314,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-batch"
+version = "1.145.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6bd9b44613474d3073e011d2e57c789aa30a4534547228f7366c4b07c23459f"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-bedrock"
 version = "1.174.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4204,6 +4227,7 @@ dependencies = [
  "aws-sdk-apigatewayv2",
  "aws-sdk-athena",
  "aws-sdk-autoscaling",
+ "aws-sdk-batch",
  "aws-sdk-bedrock",
  "aws-sdk-cloudformation",
  "aws-sdk-cloudfront",

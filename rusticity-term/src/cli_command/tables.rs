@@ -98,6 +98,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CodeArtifactRepositories => Ok(Some(codeartifact_repositories(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
         Service::MskClusters => Ok(Some(msk_clusters(app))),
+        Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
@@ -1252,6 +1253,38 @@ fn msk_clusters(app: &App) -> Target {
             "kafka list-tags-for-resource",
             json!({ "ResourceArn": arn }),
         ),
+    };
+    view(operation, input, None, None)
+}
+
+// Job queues table → describe-job-queues. Entered queue: Compute
+// environments → its compute environments; Jobs → its running jobs (the
+// tab reads each status); Tags → the queue itself. Entered job: the job
+// itself. Never a submit, cancel or terminate.
+fn batch_job_queues(app: &App) -> Target {
+    use crate::batch::Tab;
+    let Some(queue) = app.batch_state.view.as_ref() else {
+        return view("batch describe-job-queues", json!({}), None, None);
+    };
+    let name = &queue.source.name;
+    if let Some(job) = &queue.job {
+        return view(
+            "batch describe-jobs",
+            json!({ "jobs": [job.id] }),
+            None,
+            None,
+        );
+    }
+    let (operation, input) = match queue.tab {
+        Tab::ComputeEnvironments => (
+            "batch describe-compute-environments",
+            json!({ "computeEnvironments": queue.source.compute_environments }),
+        ),
+        Tab::Jobs => (
+            "batch list-jobs",
+            json!({ "jobQueue": name, "jobStatus": "RUNNING" }),
+        ),
+        Tab::Tags => ("batch describe-job-queues", json!({ "jobQueues": [name] })),
     };
     view(operation, input, None, None)
 }

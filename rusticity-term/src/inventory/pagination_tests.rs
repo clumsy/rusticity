@@ -245,6 +245,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.msk_state.list.rows.selected,
         ),
         (
+            Service::BatchJobQueues,
+            |a| fill(&mut a.batch_state.list.rows),
+            |a| a.batch_state.list.rows.selected,
+        ),
+        (
             Service::OrganizationsAccounts,
             |a| fill(&mut a.organizations_state.list.rows),
             |a| a.organizations_state.list.rows.selected,

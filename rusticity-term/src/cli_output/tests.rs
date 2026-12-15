@@ -294,6 +294,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::CodeDeployApplications,
         Service::CodeCommitRepositories,
         Service::MskClusters,
+        Service::BatchJobQueues,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

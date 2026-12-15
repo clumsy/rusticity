@@ -450,6 +450,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::CodeDeployApplications => spec_dyn(crate::codedeploy::table(app)),
         Service::CodeCommitRepositories => spec_dyn(crate::codecommit::table(app)),
         Service::MskClusters => spec_dyn(crate::msk::table(app)),
+        Service::BatchJobQueues => spec_dyn(crate::batch::table(app)),
         Service::OrganizationsAccounts => spec_dyn(crate::organizations::table(app)),
         Service::HyperPodClusters => spec_dyn(crate::hyperpod::table(app)),
         Service::SageMakerEndpoints => spec_dyn(crate::sagemaker::table(app)),
@@ -712,6 +713,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::CodeDeployApplications
         | Service::CodeCommitRepositories
         | Service::MskClusters
+        | Service::BatchJobQueues
         | Service::OrganizationsAccounts
         | Service::HyperPodClusters
         | Service::SageMakerEndpoints
@@ -755,6 +757,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::CodeDeployApplications => Some(crate::codedeploy::table_mut(app)),
                 Service::CodeCommitRepositories => Some(crate::codecommit::table_mut(app)),
                 Service::MskClusters => Some(crate::msk::table_mut(app)),
+                Service::BatchJobQueues => Some(crate::batch::table_mut(app)),
                 Service::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),
                 Service::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),
                 Service::SageMakerEndpoints => Some(crate::sagemaker::table_mut(app)),

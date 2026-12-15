@@ -93,6 +93,7 @@ enum Snapshot {
     CodeDeployApplications(Box<crate::codedeploy::State>, ViewMode),
     CodeCommitRepositories(Box<crate::codecommit::State>, ViewMode),
     MskClusters(Box<crate::msk::State>, ViewMode),
+    BatchJobQueues(Box<crate::batch::State>, ViewMode),
     OrganizationsAccounts(Box<crate::organizations::State>, ViewMode),
     HyperPodClusters(Box<crate::hyperpod::State>, ViewMode),
     SageMakerEndpoints(Box<crate::sagemaker::State>, ViewMode),
@@ -169,6 +170,7 @@ impl Snapshot {
             Snapshot::CodeDeployApplications(..) => Service::CodeDeployApplications,
             Snapshot::CodeCommitRepositories(..) => Service::CodeCommitRepositories,
             Snapshot::MskClusters(..) => Service::MskClusters,
+            Snapshot::BatchJobQueues(..) => Service::BatchJobQueues,
             Snapshot::OrganizationsAccounts(..) => Service::OrganizationsAccounts,
             Snapshot::HyperPodClusters(..) => Service::HyperPodClusters,
             Snapshot::SageMakerEndpoints(..) => Service::SageMakerEndpoints,
@@ -315,6 +317,9 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         ),
         Service::MskClusters => {
             Snapshot::MskClusters(Box::new(std::mem::take(&mut app.msk_state)), view_mode)
+        }
+        Service::BatchJobQueues => {
+            Snapshot::BatchJobQueues(Box::new(std::mem::take(&mut app.batch_state)), view_mode)
         }
         Service::OrganizationsAccounts => Snapshot::OrganizationsAccounts(
             Box::new(std::mem::take(&mut app.organizations_state)),
@@ -569,6 +574,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::MskClusters(s, vm) => {
             app.msk_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::BatchJobQueues(s, vm) => {
+            app.batch_state = *s;
             app.view_mode = vm;
         }
         Snapshot::OrganizationsAccounts(s, vm) => {
@@ -997,6 +1006,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::CodeDeployApplications => crate::codedeploy::request(app),
         Service::CodeCommitRepositories => crate::codecommit::request(app),
         Service::MskClusters => crate::msk::request(app),
+        Service::BatchJobQueues => crate::batch::request(app),
         Service::OrganizationsAccounts => crate::organizations::request(app),
         Service::HyperPodClusters => crate::hyperpod::request(app),
         Service::SageMakerEndpoints => crate::sagemaker::request(app),
@@ -1149,6 +1159,7 @@ fn is_managed(service: Service) -> bool {
             | Service::CodeDeployApplications
             | Service::CodeCommitRepositories
             | Service::MskClusters
+            | Service::BatchJobQueues
             | Service::OrganizationsAccounts
             | Service::HyperPodClusters
             | Service::SageMakerEndpoints
@@ -1249,6 +1260,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::CodeDeployApplications => app.codedeploy_state.load_status(),
         Service::CodeCommitRepositories => app.codecommit_state.load_status(),
         Service::MskClusters => app.msk_state.load_status(),
+        Service::BatchJobQueues => app.batch_state.load_status(),
         Service::OrganizationsAccounts => app.organizations_state.load_status(),
         Service::HyperPodClusters => app.hyperpod_state.load_status(),
         Service::SageMakerEndpoints => app.sagemaker_state.load_status(),
@@ -1327,6 +1339,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::CodeDeployApplications(s, _) => s.load_status(),
         Snapshot::CodeCommitRepositories(s, _) => s.load_status(),
         Snapshot::MskClusters(s, _) => s.load_status(),
+        Snapshot::BatchJobQueues(s, _) => s.load_status(),
         Snapshot::OrganizationsAccounts(s, _) => s.load_status(),
         Snapshot::HyperPodClusters(s, _) => s.load_status(),
         Snapshot::SageMakerEndpoints(s, _) => s.load_status(),
@@ -1632,6 +1645,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::CodeDeployApplications => crate::codedeploy::poll(app).await,
         Service::CodeCommitRepositories => crate::codecommit::poll(app).await,
         Service::MskClusters => crate::msk::poll(app).await,
+        Service::BatchJobQueues => crate::batch::poll(app).await,
         Service::OrganizationsAccounts => crate::organizations::poll(app).await,
         Service::HyperPodClusters => crate::hyperpod::poll(app).await,
         Service::SageMakerEndpoints => crate::sagemaker::poll(app).await,

@@ -318,6 +318,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "list-repositories",
         ),
         (Service::MskClusters, "kafka", "list-clusters-v2"),
+        (Service::BatchJobQueues, "batch", "describe-job-queues"),
         (
             Service::CodeConnectionsConnections,
             "codeconnections",

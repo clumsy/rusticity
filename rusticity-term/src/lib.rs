@@ -7,6 +7,7 @@ pub mod athena;
 pub mod autoscaling;
 pub mod aws;
 pub mod aws_context;
+pub mod batch;
 pub mod bedrock;
 pub mod bookmarks;
 pub mod cfn;

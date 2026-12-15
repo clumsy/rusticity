@@ -119,8 +119,9 @@ fn the_list_follows_athena_in_the_picker() {
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
     assert_eq!(
         at("Bedrock › Foundation models"),
-        at("Athena › Workgroups") + 1
+        at("Batch › Job queues") + 1
     );
+    assert_eq!(at("Batch › Job queues"), at("Athena › Workgroups") + 1);
     assert_eq!(
         Service::BedrockFoundationModels.name(),
         "Bedrock › Foundation models"

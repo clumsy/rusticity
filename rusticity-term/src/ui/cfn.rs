@@ -262,6 +262,9 @@ pub enum ResourceColumn {
     Type,
     Status,
     Module,
+    StatusReason,
+    LastUpdated,
+    DriftStatus,
 }
 
 impl ResourceColumn {
@@ -272,6 +275,9 @@ impl ResourceColumn {
             ResourceColumn::Type => "cfn.resource.type",
             ResourceColumn::Status => "cfn.resource.status",
             ResourceColumn::Module => "cfn.resource.module",
+            ResourceColumn::StatusReason => "cfn.resource.status_reason",
+            ResourceColumn::LastUpdated => "cfn.resource.last_updated",
+            ResourceColumn::DriftStatus => "cfn.resource.drift_status",
         }
     }
 
@@ -282,6 +288,9 @@ impl ResourceColumn {
             ResourceColumn::Type => "Type",
             ResourceColumn::Status => "Status",
             ResourceColumn::Module => "Module",
+            ResourceColumn::StatusReason => "Status reason",
+            ResourceColumn::LastUpdated => "Last updated",
+            ResourceColumn::DriftStatus => "Drift status",
         }
     }
 
@@ -292,6 +301,9 @@ impl ResourceColumn {
             ResourceColumn::Type,
             ResourceColumn::Status,
             ResourceColumn::Module,
+            ResourceColumn::StatusReason,
+            ResourceColumn::LastUpdated,
+            ResourceColumn::DriftStatus,
         ]
     }
 
@@ -302,6 +314,9 @@ impl ResourceColumn {
             "cfn.resource.type" => Some(ResourceColumn::Type),
             "cfn.resource.status" => Some(ResourceColumn::Status),
             "cfn.resource.module" => Some(ResourceColumn::Module),
+            "cfn.resource.status_reason" => Some(ResourceColumn::StatusReason),
+            "cfn.resource.last_updated" => Some(ResourceColumn::LastUpdated),
+            "cfn.resource.drift_status" => Some(ResourceColumn::DriftStatus),
             _ => None,
         }
     }
@@ -309,6 +324,21 @@ impl ResourceColumn {
 
 pub fn resource_column_ids() -> Vec<ColumnId> {
     ResourceColumn::all().iter().map(|c| c.id()).collect()
+}
+
+/// Default visible columns for the Resources table: the console's; the
+/// others are in Preferences.
+pub fn resource_visible_column_ids() -> Vec<ColumnId> {
+    [
+        ResourceColumn::LogicalId,
+        ResourceColumn::PhysicalId,
+        ResourceColumn::Type,
+        ResourceColumn::Status,
+        ResourceColumn::Module,
+    ]
+    .iter()
+    .map(|c| c.id())
+    .collect()
 }
 
 pub fn event_column_ids() -> Vec<ColumnId> {
@@ -726,6 +756,47 @@ pub fn render_cloudformation_stack_detail(frame: &mut Frame, app: &App, area: Re
     }
 }
 
+/// The Stack info fields that need DescribeStacks: what the entered stack
+/// was created with. One the API did not return shows `-`.
+fn stack_setting_fields(stack: &CfnStack) -> Vec<(&'static str, String)> {
+    let settings = &stack.settings;
+    let text = |value: String| {
+        if value.is_empty() {
+            "-".to_string()
+        } else {
+            value
+        }
+    };
+    let list = |values: &[String]| text(values.join(", "));
+    vec![
+        ("Capabilities", list(&settings.capabilities)),
+        (
+            "Rollback on failure",
+            text(crate::ui::flag::enabled(
+                settings.disable_rollback.map(|off| !off),
+            )),
+        ),
+        (
+            "Deletion mode",
+            text(crate::ui::words::sentence(&settings.deletion_mode)),
+        ),
+        (
+            "Timeout",
+            text(crate::ui::number::unit(
+                settings.timeout_in_minutes,
+                "minutes",
+            )),
+        ),
+        (
+            "Retain except on create",
+            text(crate::ui::flag::yes_no(settings.retain_except_on_create)),
+        ),
+        ("Change set ID", text(settings.change_set_id.clone())),
+        ("Stack alias", text(settings.alias_name.clone())),
+        ("Last operations", list(&settings.last_operations)),
+    ]
+}
+
 pub fn render_stack_info(frame: &mut Frame, app: &App, stack: &CfnStack, area: Rect) {
     let (formatted_status, _status_color) = format_status(&stack.status);
 
@@ -839,6 +910,11 @@ pub fn render_stack_info(frame: &mut Frame, app: &App, stack: &CfnStack, area: R
             },
         ),
     ];
+    let more = stack_setting_fields(stack);
+    let fields: Vec<(&str, &str)> = fields
+        .into_iter()
+        .chain(more.iter().map(|(label, value)| (*label, value.as_str())))
+        .collect();
     let overview_height = calculate_dynamic_height(
         &fields
             .iter()
@@ -854,13 +930,14 @@ pub fn render_stack_info(frame: &mut Frame, app: &App, stack: &CfnStack, area: R
     let policy_height = 15; // Fixed height for policy section
 
     // Rollback configuration section
+    let monitoring_time = format!("{} minutes", stack.rollback_monitoring_time);
     let rollback_lines: Vec<Line> = {
         let mut lines = vec![labeled_field(
             "Monitoring time",
             if stack.rollback_monitoring_time.is_empty() {
                 "-"
             } else {
-                &stack.rollback_monitoring_time
+                &monitoring_time
             },
         )];
 
@@ -916,7 +993,9 @@ pub fn render_stack_info(frame: &mut Frame, app: &App, stack: &CfnStack, area: R
     render_tags(frame, app, sections[1]);
 
     // Render stack policy with scrolling
-    let policy_text = if stack.stack_policy.is_empty() {
+    let policy_text = if !stack.settings.stack_policy_error.is_empty() {
+        stack.settings.stack_policy_error.clone()
+    } else if stack.stack_policy.is_empty() {
         "No stack policy".to_string()
     } else {
         stack.stack_policy.clone()
@@ -1116,6 +1195,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         };
@@ -1198,6 +1278,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: vec![
                 "arn:aws:sns:us-east-1:588850195596:CloudFormationNotifications".to_string(),
@@ -1236,6 +1317,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         };
@@ -1373,6 +1455,7 @@ mod tests {
             status: "CREATE_COMPLETE".into(),
             module_info: String::new(),
             last_updated: String::new(),
+            ..Default::default()
         };
         let (text, style) = col.render(&res);
         assert!(
@@ -1992,6 +2075,9 @@ impl Column<StackResource> for ResourceColumn {
             ResourceColumn::Type => 40,
             ResourceColumn::Status => 35,
             ResourceColumn::Module => 40,
+            ResourceColumn::StatusReason => 50,
+            ResourceColumn::LastUpdated => UTC_TIMESTAMP_WIDTH as usize,
+            ResourceColumn::DriftStatus => 20,
         }) as u16
     }
 
@@ -2005,6 +2091,12 @@ impl Column<StackResource> for ResourceColumn {
                 (formatted, Style::default().fg(color))
             }
             ResourceColumn::Module => (item.module_info.clone(), Style::default()),
+            ResourceColumn::StatusReason => (item.status_reason.clone(), Style::default()),
+            ResourceColumn::LastUpdated => (item.last_updated.clone(), Style::default()),
+            ResourceColumn::DriftStatus => (
+                crate::ui::words::sentence(&item.drift_status),
+                Style::default(),
+            ),
         }
     }
 }
@@ -2023,6 +2115,12 @@ pub enum EventColumn {
     Type,
     PhysicalId,
     ClientRequestToken,
+    HookType,
+    HookStatus,
+    HookStatusReason,
+    HookInvocationPoint,
+    HookFailureMode,
+    ResourceProperties,
 }
 
 impl EventColumn {
@@ -2036,6 +2134,12 @@ impl EventColumn {
     const ID_TYPE: &'static str = "column.cfn.event.type";
     const ID_PHYSICAL_ID: &'static str = "column.cfn.event.physical_id";
     const ID_CLIENT_REQUEST_TOKEN: &'static str = "column.cfn.event.client_request_token";
+    const ID_HOOK_TYPE: &'static str = "column.cfn.event.hook_type";
+    const ID_HOOK_STATUS: &'static str = "column.cfn.event.hook_status";
+    const ID_HOOK_STATUS_REASON: &'static str = "column.cfn.event.hook_status_reason";
+    const ID_HOOK_INVOCATION_POINT: &'static str = "column.cfn.event.hook_invocation_point";
+    const ID_HOOK_FAILURE_MODE: &'static str = "column.cfn.event.hook_failure_mode";
+    const ID_RESOURCE_PROPERTIES: &'static str = "column.cfn.event.resource_properties";
 
     pub const fn id(&self) -> &'static str {
         match self {
@@ -2049,6 +2153,12 @@ impl EventColumn {
             EventColumn::Type => Self::ID_TYPE,
             EventColumn::PhysicalId => Self::ID_PHYSICAL_ID,
             EventColumn::ClientRequestToken => Self::ID_CLIENT_REQUEST_TOKEN,
+            EventColumn::HookType => Self::ID_HOOK_TYPE,
+            EventColumn::HookStatus => Self::ID_HOOK_STATUS,
+            EventColumn::HookStatusReason => Self::ID_HOOK_STATUS_REASON,
+            EventColumn::HookInvocationPoint => Self::ID_HOOK_INVOCATION_POINT,
+            EventColumn::HookFailureMode => Self::ID_HOOK_FAILURE_MODE,
+            EventColumn::ResourceProperties => Self::ID_RESOURCE_PROPERTIES,
         }
     }
 
@@ -2064,6 +2174,12 @@ impl EventColumn {
             EventColumn::Type => "Type",
             EventColumn::PhysicalId => "Physical ID",
             EventColumn::ClientRequestToken => "Client request token",
+            EventColumn::HookType => "Hook type",
+            EventColumn::HookStatus => "Hook status",
+            EventColumn::HookStatusReason => "Hook status reason",
+            EventColumn::HookInvocationPoint => "Hook invocation point",
+            EventColumn::HookFailureMode => "Hook failure mode",
+            EventColumn::ResourceProperties => "Resource properties",
         }
     }
 
@@ -2079,6 +2195,12 @@ impl EventColumn {
             EventColumn::Type,
             EventColumn::PhysicalId,
             EventColumn::ClientRequestToken,
+            EventColumn::HookType,
+            EventColumn::HookStatus,
+            EventColumn::HookStatusReason,
+            EventColumn::HookInvocationPoint,
+            EventColumn::HookFailureMode,
+            EventColumn::ResourceProperties,
         ]
     }
 
@@ -2094,6 +2216,12 @@ impl EventColumn {
             Self::ID_TYPE => Some(EventColumn::Type),
             Self::ID_PHYSICAL_ID => Some(EventColumn::PhysicalId),
             Self::ID_CLIENT_REQUEST_TOKEN => Some(EventColumn::ClientRequestToken),
+            Self::ID_HOOK_TYPE => Some(EventColumn::HookType),
+            Self::ID_HOOK_STATUS => Some(EventColumn::HookStatus),
+            Self::ID_HOOK_STATUS_REASON => Some(EventColumn::HookStatusReason),
+            Self::ID_HOOK_INVOCATION_POINT => Some(EventColumn::HookInvocationPoint),
+            Self::ID_HOOK_FAILURE_MODE => Some(EventColumn::HookFailureMode),
+            Self::ID_RESOURCE_PROPERTIES => Some(EventColumn::ResourceProperties),
             _ => None,
         }
     }
@@ -2121,12 +2249,18 @@ impl Column<StackEvent> for EventColumn {
             EventColumn::Type => 40,
             EventColumn::PhysicalId => 50,
             EventColumn::ClientRequestToken => 30,
+            EventColumn::HookType => 30,
+            EventColumn::HookStatus => 20,
+            EventColumn::HookStatusReason => 50,
+            EventColumn::HookInvocationPoint => 22,
+            EventColumn::HookFailureMode => 20,
+            EventColumn::ResourceProperties => 60,
         }) as u16
     }
 
     fn render(&self, item: &StackEvent) -> (String, Style) {
         match self {
-            EventColumn::OperationId => (item.event_id.clone(), Style::default()),
+            EventColumn::OperationId => (item.operation_id.clone(), Style::default()),
             EventColumn::Timestamp => (format_iso_timestamp(&item.timestamp), Style::default()),
             EventColumn::LogicalId => (item.logical_id.clone(), Style::default()),
             EventColumn::Status => {
@@ -2143,6 +2277,21 @@ impl Column<StackEvent> for EventColumn {
             EventColumn::ClientRequestToken => {
                 (item.client_request_token.clone(), Style::default())
             }
+            EventColumn::HookType => (item.hook_type.clone(), Style::default()),
+            EventColumn::HookStatus => (
+                crate::ui::words::sentence(&item.hook_status),
+                Style::default(),
+            ),
+            EventColumn::HookStatusReason => (item.hook_status_reason.clone(), Style::default()),
+            EventColumn::HookInvocationPoint => (
+                crate::ui::words::sentence(&item.hook_invocation_point),
+                Style::default(),
+            ),
+            EventColumn::HookFailureMode => (
+                crate::ui::words::sentence(&item.hook_failure_mode),
+                Style::default(),
+            ),
+            EventColumn::ResourceProperties => (item.resource_properties.clone(), Style::default()),
         }
     }
 }
@@ -2157,6 +2306,11 @@ pub enum ChangeSetColumn {
     Description,
     RootChangeSetId,
     ParentChangeSetId,
+    ExecutionStatus,
+    StatusReason,
+    IncludeNestedStacks,
+    ImportExistingResources,
+    ChangeSetId,
 }
 
 impl ChangeSetColumn {
@@ -2166,6 +2320,12 @@ impl ChangeSetColumn {
     const ID_DESCRIPTION: &'static str = "column.cfn.changeset.description";
     const ID_ROOT_CHANGE_SET_ID: &'static str = "column.cfn.changeset.root_change_set_id";
     const ID_PARENT_CHANGE_SET_ID: &'static str = "column.cfn.changeset.parent_change_set_id";
+    const ID_EXECUTION_STATUS: &'static str = "column.cfn.changeset.execution_status";
+    const ID_STATUS_REASON: &'static str = "column.cfn.changeset.status_reason";
+    const ID_INCLUDE_NESTED_STACKS: &'static str = "column.cfn.changeset.include_nested_stacks";
+    const ID_IMPORT_EXISTING_RESOURCES: &'static str =
+        "column.cfn.changeset.import_existing_resources";
+    const ID_CHANGE_SET_ID: &'static str = "column.cfn.changeset.change_set_id";
 
     pub const fn id(&self) -> &'static str {
         match self {
@@ -2175,6 +2335,11 @@ impl ChangeSetColumn {
             ChangeSetColumn::Description => Self::ID_DESCRIPTION,
             ChangeSetColumn::RootChangeSetId => Self::ID_ROOT_CHANGE_SET_ID,
             ChangeSetColumn::ParentChangeSetId => Self::ID_PARENT_CHANGE_SET_ID,
+            ChangeSetColumn::ExecutionStatus => Self::ID_EXECUTION_STATUS,
+            ChangeSetColumn::StatusReason => Self::ID_STATUS_REASON,
+            ChangeSetColumn::IncludeNestedStacks => Self::ID_INCLUDE_NESTED_STACKS,
+            ChangeSetColumn::ImportExistingResources => Self::ID_IMPORT_EXISTING_RESOURCES,
+            ChangeSetColumn::ChangeSetId => Self::ID_CHANGE_SET_ID,
         }
     }
 
@@ -2186,6 +2351,11 @@ impl ChangeSetColumn {
             ChangeSetColumn::Description => "Description",
             ChangeSetColumn::RootChangeSetId => "Root change set ID",
             ChangeSetColumn::ParentChangeSetId => "Parent change set ID",
+            ChangeSetColumn::ExecutionStatus => "Execution status",
+            ChangeSetColumn::StatusReason => "Status reason",
+            ChangeSetColumn::IncludeNestedStacks => "Include nested stacks",
+            ChangeSetColumn::ImportExistingResources => "Import existing resources",
+            ChangeSetColumn::ChangeSetId => "Change set ID",
         }
     }
 
@@ -2197,6 +2367,11 @@ impl ChangeSetColumn {
             ChangeSetColumn::Description,
             ChangeSetColumn::RootChangeSetId,
             ChangeSetColumn::ParentChangeSetId,
+            ChangeSetColumn::ExecutionStatus,
+            ChangeSetColumn::StatusReason,
+            ChangeSetColumn::IncludeNestedStacks,
+            ChangeSetColumn::ImportExistingResources,
+            ChangeSetColumn::ChangeSetId,
         ]
     }
 
@@ -2208,6 +2383,11 @@ impl ChangeSetColumn {
             Self::ID_DESCRIPTION => Some(ChangeSetColumn::Description),
             Self::ID_ROOT_CHANGE_SET_ID => Some(ChangeSetColumn::RootChangeSetId),
             Self::ID_PARENT_CHANGE_SET_ID => Some(ChangeSetColumn::ParentChangeSetId),
+            Self::ID_EXECUTION_STATUS => Some(ChangeSetColumn::ExecutionStatus),
+            Self::ID_STATUS_REASON => Some(ChangeSetColumn::StatusReason),
+            Self::ID_INCLUDE_NESTED_STACKS => Some(ChangeSetColumn::IncludeNestedStacks),
+            Self::ID_IMPORT_EXISTING_RESOURCES => Some(ChangeSetColumn::ImportExistingResources),
+            Self::ID_CHANGE_SET_ID => Some(ChangeSetColumn::ChangeSetId),
             _ => None,
         }
     }
@@ -2231,6 +2411,11 @@ impl Column<StackChangeSet> for ChangeSetColumn {
             ChangeSetColumn::Description => 50,
             ChangeSetColumn::RootChangeSetId => 50,
             ChangeSetColumn::ParentChangeSetId => 50,
+            ChangeSetColumn::ExecutionStatus => 20,
+            ChangeSetColumn::StatusReason => 50,
+            ChangeSetColumn::IncludeNestedStacks => 21,
+            ChangeSetColumn::ImportExistingResources => 25,
+            ChangeSetColumn::ChangeSetId => 50,
         }) as u16
     }
 
@@ -2249,6 +2434,20 @@ impl Column<StackChangeSet> for ChangeSetColumn {
             ChangeSetColumn::ParentChangeSetId => {
                 (item.parent_change_set_id.clone(), Style::default())
             }
+            ChangeSetColumn::ExecutionStatus => (
+                crate::ui::words::sentence(&item.execution_status),
+                Style::default(),
+            ),
+            ChangeSetColumn::StatusReason => (item.status_reason.clone(), Style::default()),
+            ChangeSetColumn::IncludeNestedStacks => (
+                crate::ui::flag::yes_no(item.include_nested_stacks),
+                Style::default(),
+            ),
+            ChangeSetColumn::ImportExistingResources => (
+                crate::ui::flag::yes_no(item.import_existing_resources),
+                Style::default(),
+            ),
+            ChangeSetColumn::ChangeSetId => (item.change_set_id.clone(), Style::default()),
         }
     }
 }
@@ -2564,6 +2763,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2572,6 +2772,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2605,6 +2806,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2613,6 +2815,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2644,6 +2847,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2652,6 +2856,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2683,6 +2888,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "AFunction".to_string(),
@@ -2691,6 +2897,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2711,6 +2918,7 @@ mod resource_tests {
             status: "CREATE_COMPLETE".to_string(),
             module_info: String::new(),
             last_updated: String::new(),
+            ..Default::default()
         }]
         .into();
 
@@ -2726,9 +2934,56 @@ mod resource_tests {
     }
 
     #[test]
+    fn new_stack_columns_show_what_was_read_and_a_dash_for_the_rest() {
+        let event = StackEvent {
+            operation_id: "op-1".into(),
+            hook_status: "HOOK_COMPLETE_FAILED".into(),
+            ..Default::default()
+        };
+        assert_eq!(EventColumn::OperationId.render(&event).0, "op-1");
+        assert_eq!(
+            EventColumn::HookStatus.render(&event).0,
+            "Hook complete failed"
+        );
+        let change_set = StackChangeSet {
+            include_nested_stacks: Some(true),
+            execution_status: "AVAILABLE".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            ChangeSetColumn::IncludeNestedStacks.render(&change_set).0,
+            "Yes"
+        );
+        assert_eq!(
+            ChangeSetColumn::ExecutionStatus.render(&change_set).0,
+            "Available"
+        );
+        let resource = StackResource {
+            status_reason: "why".into(),
+            ..Default::default()
+        };
+        assert_eq!(ResourceColumn::StatusReason.render(&resource).0, "why");
+    }
+
+    #[test]
+    fn stack_info_lists_what_the_stack_was_created_with() {
+        let mut stack = CfnStack::default();
+        stack.settings.capabilities = vec!["CAPABILITY_IAM".into()];
+        stack.settings.timeout_in_minutes = Some(30);
+        stack.settings.disable_rollback = Some(false);
+        let fields = stack_setting_fields(&stack);
+        let value = |label: &str| fields.iter().find(|f| f.0 == label).unwrap().1.clone();
+        assert_eq!(value("Capabilities"), "CAPABILITY_IAM");
+        assert_eq!(value("Timeout"), "30 minutes");
+        assert_eq!(value("Rollback on failure"), "Enabled");
+        assert_eq!(value("Stack alias"), "-");
+    }
+
+    #[test]
     fn test_resource_column_ids() {
         let ids = resource_column_ids();
-        assert_eq!(ids.len(), 5);
+        assert_eq!(ids.len(), 8);
+        assert_eq!(resource_visible_column_ids().len(), 5);
         assert!(ids.contains(&"cfn.resource.logical_id"));
         assert!(ids.contains(&"cfn.resource.physical_id"));
         assert!(ids.contains(&"cfn.resource.type"));
@@ -2759,6 +3014,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "ChildResource".to_string(),
@@ -2767,6 +3023,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: "ParentModule".to_string(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2800,6 +3057,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "Resource2".to_string(),
@@ -2808,6 +3066,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2835,6 +3094,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
             StackResource {
                 logical_id: "MyFunction".to_string(),
@@ -2843,6 +3103,7 @@ mod resource_tests {
                 status: "CREATE_COMPLETE".to_string(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -2906,6 +3167,7 @@ mod events_tests {
             physical_id: "my-bucket-123".to_string(),
             client_request_token: "token-abc".to_string(),
             operation_id: String::new(),
+            ..Default::default()
         }
     }
 
@@ -3134,6 +3396,7 @@ mod events_tests {
             physical_id: String::new(),
             client_request_token: String::new(),
             operation_id: String::new(),
+            ..Default::default()
         };
         let (text, _) = col.render(&e);
         assert!(

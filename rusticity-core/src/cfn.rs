@@ -104,7 +104,39 @@ impl CloudFormationClient {
             .ok_or_else(|| anyhow::anyhow!("Stack not found"))?;
 
         Ok(StackDetails {
-            detailed_status: String::new(),
+            detailed_status: stack
+                .detailed_status()
+                .map(|status| status.as_str().to_string())
+                .unwrap_or_default(),
+            capabilities: stack
+                .capabilities()
+                .iter()
+                .map(|capability| capability.as_str().to_string())
+                .collect(),
+            disable_rollback: stack.disable_rollback(),
+            deletion_mode: stack
+                .deletion_mode()
+                .map(|mode| mode.as_str().to_string())
+                .unwrap_or_default(),
+            timeout_in_minutes: stack.timeout_in_minutes(),
+            retain_except_on_create: stack.retain_except_on_create(),
+            change_set_id: stack.change_set_id().unwrap_or("").to_string(),
+            alias_name: stack.alias_name().unwrap_or("").to_string(),
+            last_operations: stack
+                .last_operations()
+                .iter()
+                .map(|operation| {
+                    format!(
+                        "{} {}",
+                        operation
+                            .operation_type()
+                            .map_or("", |operation_type| operation_type.as_str()),
+                        operation.operation_id().unwrap_or("")
+                    )
+                    .trim()
+                    .to_string()
+                })
+                .collect(),
             root_stack: stack.root_id().unwrap_or("").to_string(),
             parent_stack: stack.parent_id().unwrap_or("").to_string(),
             termination_protection: stack.enable_termination_protection().unwrap_or(false),
@@ -119,8 +151,11 @@ impl CloudFormationClient {
                     )
                 })
                 .collect(),
-            stack_policy: String::new(),
-            rollback_monitoring_time: String::new(),
+            rollback_monitoring_time: stack
+                .rollback_configuration()
+                .and_then(|rc| rc.monitoring_time_in_minutes())
+                .map(|minutes| minutes.to_string())
+                .unwrap_or_default(),
             rollback_alarms: stack
                 .rollback_configuration()
                 .map(|rc| {
@@ -142,18 +177,42 @@ impl CloudFormationClient {
 #[derive(Debug, Clone)]
 pub struct StackDetails {
     pub detailed_status: String,
+    pub capabilities: Vec<String>,
+    pub disable_rollback: Option<bool>,
+    pub deletion_mode: String,
+    pub timeout_in_minutes: Option<i32>,
+    pub retain_except_on_create: Option<bool>,
+    pub change_set_id: String,
+    pub alias_name: String,
+    /// `OPERATION_TYPE operation-id`, newest first as the API returns them.
+    pub last_operations: Vec<String>,
     pub root_stack: String,
     pub parent_stack: String,
     pub termination_protection: bool,
     pub iam_role: String,
     pub tags: Vec<(String, String)>,
-    pub stack_policy: String,
+    /// Minutes, as a number; empty when the stack has no rollback configuration.
     pub rollback_monitoring_time: String,
     pub rollback_alarms: Vec<String>,
     pub notification_arns: Vec<String>,
 }
 
 impl CloudFormationClient {
+    /// The stack policy JSON; empty for a stack that has none. A read of its
+    /// own so a denied policy leaves the rest of the page.
+    pub async fn get_stack_policy(&self, stack_name: &str) -> Result<String> {
+        let response = crate::call::bounded(
+            "CloudFormation GetStackPolicy",
+            self.config
+                .cloudformation_client()
+                .get_stack_policy()
+                .stack_name(stack_name)
+                .send(),
+        )
+        .await?;
+        Ok(response.stack_policy_body().unwrap_or("").to_string())
+    }
+
     pub async fn get_template(&self, stack_name: &str) -> Result<String> {
         let client = self.config.cloudformation_client();
         let response = client.get_template().stack_name(stack_name).send().await?;
@@ -243,6 +302,12 @@ impl CloudFormationClient {
                     .unwrap_or("")
                     .to_string(),
                 last_updated: utc(resource.last_updated_timestamp()),
+                status_reason: resource.resource_status_reason().unwrap_or("").to_string(),
+                drift_status: resource
+                    .drift_information()
+                    .and_then(|drift| drift.stack_resource_drift_status())
+                    .map(|status| status.as_str().to_string())
+                    .unwrap_or_default(),
             });
         }
         resources.sort_by(|a, b| a.logical_id.cmp(&b.logical_id));
@@ -277,13 +342,31 @@ impl CloudFormationClient {
                         .map(|s| s.as_str())
                         .unwrap_or("")
                         .to_string(),
-                    detailed_status: String::new(),
+                    detailed_status: e
+                        .detailed_status()
+                        .map(|status| status.as_str().to_string())
+                        .unwrap_or_default(),
                     status_reason: e.resource_status_reason().unwrap_or("").to_string(),
                     hook_invocation_count: String::new(),
                     resource_type: e.resource_type().unwrap_or("").to_string(),
                     physical_id: e.physical_resource_id().unwrap_or("").to_string(),
                     client_request_token: e.client_request_token().unwrap_or("").to_string(),
-                    operation_id: String::new(),
+                    operation_id: e.operation_id().unwrap_or("").to_string(),
+                    hook_type: e.hook_type().unwrap_or("").to_string(),
+                    hook_status: e
+                        .hook_status()
+                        .map(|status| status.as_str().to_string())
+                        .unwrap_or_default(),
+                    hook_status_reason: e.hook_status_reason().unwrap_or("").to_string(),
+                    hook_invocation_point: e
+                        .hook_invocation_point()
+                        .map(|point| point.as_str().to_string())
+                        .unwrap_or_default(),
+                    hook_failure_mode: e
+                        .hook_failure_mode()
+                        .map(|mode| mode.as_str().to_string())
+                        .unwrap_or_default(),
+                    resource_properties: e.resource_properties().unwrap_or("").to_string(),
                 });
             }
 
@@ -326,6 +409,13 @@ impl CloudFormationClient {
                     description: cs.description().unwrap_or("").to_string(),
                     root_change_set_id: cs.root_change_set_id().unwrap_or("").to_string(),
                     parent_change_set_id: cs.parent_change_set_id().unwrap_or("").to_string(),
+                    execution_status: cs
+                        .execution_status()
+                        .map(|status| status.as_str().to_string())
+                        .unwrap_or_default(),
+                    status_reason: cs.status_reason().unwrap_or("").to_string(),
+                    include_nested_stacks: cs.include_nested_stacks(),
+                    import_existing_resources: cs.import_existing_resources(),
                 });
             }
 
@@ -354,7 +444,7 @@ pub struct StackOutput {
     pub export_name: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StackResource {
     pub logical_id: String,
     pub physical_id: String,
@@ -363,9 +453,11 @@ pub struct StackResource {
     pub module_info: String,
     /// `2024-01-02 03:04:05 (UTC)`; empty when the API left it out.
     pub last_updated: String,
+    pub status_reason: String,
+    pub drift_status: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StackEvent {
     pub event_id: String,
     pub timestamp: String,
@@ -378,9 +470,15 @@ pub struct StackEvent {
     pub physical_id: String,
     pub client_request_token: String,
     pub operation_id: String,
+    pub hook_type: String,
+    pub hook_status: String,
+    pub hook_status_reason: String,
+    pub hook_invocation_point: String,
+    pub hook_failure_mode: String,
+    pub resource_properties: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StackChangeSet {
     pub name: String,
     pub change_set_id: String,
@@ -389,4 +487,8 @@ pub struct StackChangeSet {
     pub description: String,
     pub root_change_set_id: String,
     pub parent_change_set_id: String,
+    pub execution_status: String,
+    pub status_reason: String,
+    pub include_nested_stacks: Option<bool>,
+    pub import_existing_resources: Option<bool>,
 }

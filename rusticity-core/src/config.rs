@@ -1331,6 +1331,36 @@ mod pagination_tests {
     }
 
     #[tokio::test]
+    async fn stack_details_keep_what_the_console_shows_and_the_policy_is_its_own_read() {
+        let uri = "https://cloudformation.us-east-1.amazonaws.com/";
+        let describe = "<DescribeStacksResponse><DescribeStacksResult><Stacks><member><StackName>orders-app</StackName><StackStatus>UPDATE_COMPLETE</StackStatus><DetailedStatus>CONFIGURATION_COMPLETE</DetailedStatus><DisableRollback>false</DisableRollback><TimeoutInMinutes>30</TimeoutInMinutes><Capabilities><member>CAPABILITY_IAM</member></Capabilities><RollbackConfiguration><MonitoringTimeInMinutes>5</MonitoringTimeInMinutes></RollbackConfiguration></member></Stacks></DescribeStacksResult></DescribeStacksResponse>";
+        let policy = "<GetStackPolicyResponse><GetStackPolicyResult><StackPolicyBody>{}</StackPolicyBody></GetStackPolicyResult></GetStackPolicyResponse>";
+        let http = StaticReplayClient::new(vec![
+            replay(
+                uri,
+                "Action=DescribeStacks&Version=2010-05-15&StackName=orders-app".into(),
+                200,
+                describe.into(),
+            ),
+            replay(
+                uri,
+                "Action=GetStackPolicy&Version=2010-05-15&StackName=orders-app".into(),
+                200,
+                policy.into(),
+            ),
+        ]);
+        let client = crate::cfn::CloudFormationClient::new(config(&http));
+        let details = client.describe_stack("orders-app").await.unwrap();
+        assert_eq!(details.detailed_status, "CONFIGURATION_COMPLETE");
+        assert_eq!(details.capabilities, ["CAPABILITY_IAM"]);
+        assert_eq!(details.timeout_in_minutes, Some(30));
+        assert_eq!(details.disable_rollback, Some(false));
+        assert_eq!(details.rollback_monitoring_time, "5");
+        assert_eq!(client.get_stack_policy("orders-app").await.unwrap(), "{}");
+        http.assert_requests_match(&[]);
+    }
+
+    #[tokio::test]
     async fn security_groups_paginate_and_fail_on_a_failed_later_page() {
         let uri = "https://ec2.us-east-1.amazonaws.com/";
         let request = "Action=DescribeSecurityGroups&Version=2016-11-15";

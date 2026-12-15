@@ -20,6 +20,8 @@ pub fn init(i18n: &mut HashMap<String, String>) {
         Column::LastDriftCheckTime,
         Column::StatusReason,
         Column::Description,
+        Column::RootStack,
+        Column::ParentStack,
     ] {
         i18n.entry(col.id().to_string())
             .or_insert_with(|| col.default_name().to_string());
@@ -138,6 +140,23 @@ pub struct Stack {
     pub rollback_monitoring_time: String,
     pub rollback_alarms: Vec<String>,
     pub notification_arns: Vec<String>,
+    pub settings: StackSettings,
+}
+
+/// What DescribeStacks and GetStackPolicy return for an entered stack and
+/// the stack list does not.
+#[derive(Debug, Clone, Default)]
+pub struct StackSettings {
+    pub capabilities: Vec<String>,
+    pub disable_rollback: Option<bool>,
+    pub deletion_mode: String,
+    pub timeout_in_minutes: Option<i32>,
+    pub retain_except_on_create: Option<bool>,
+    pub change_set_id: String,
+    pub alias_name: String,
+    pub last_operations: Vec<String>,
+    /// Why the stack policy was not read; empty when it was.
+    pub stack_policy_error: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,6 +171,8 @@ pub enum Column {
     LastDriftCheckTime,
     StatusReason,
     Description,
+    RootStack,
+    ParentStack,
 }
 
 impl Column {
@@ -165,6 +186,8 @@ impl Column {
     const ID_LAST_DRIFT_CHECK_TIME: &'static str = "column.cfn.stack.last_drift_check_time";
     const ID_STATUS_REASON: &'static str = "column.cfn.stack.status_reason";
     const ID_DESCRIPTION: &'static str = "column.cfn.stack.description";
+    const ID_ROOT_STACK: &'static str = "column.cfn.stack.root_stack";
+    const ID_PARENT_STACK: &'static str = "column.cfn.stack.parent_stack";
 
     pub const fn id(&self) -> &'static str {
         match self {
@@ -178,6 +201,8 @@ impl Column {
             Column::LastDriftCheckTime => Self::ID_LAST_DRIFT_CHECK_TIME,
             Column::StatusReason => Self::ID_STATUS_REASON,
             Column::Description => Self::ID_DESCRIPTION,
+            Column::RootStack => Self::ID_ROOT_STACK,
+            Column::ParentStack => Self::ID_PARENT_STACK,
         }
     }
 
@@ -193,6 +218,8 @@ impl Column {
             Column::LastDriftCheckTime => "Last Drift Check Time",
             Column::StatusReason => "Status Reason",
             Column::Description => "Description",
+            Column::RootStack => "Root Stack",
+            Column::ParentStack => "Parent Stack",
         }
     }
 
@@ -212,11 +239,13 @@ impl Column {
             Self::ID_LAST_DRIFT_CHECK_TIME => Some(Column::LastDriftCheckTime),
             Self::ID_STATUS_REASON => Some(Column::StatusReason),
             Self::ID_DESCRIPTION => Some(Column::Description),
+            Self::ID_ROOT_STACK => Some(Column::RootStack),
+            Self::ID_PARENT_STACK => Some(Column::ParentStack),
             _ => None,
         }
     }
 
-    pub fn all() -> [Column; 10] {
+    pub fn all() -> [Column; 12] {
         [
             Column::Name,
             Column::StackId,
@@ -228,6 +257,8 @@ impl Column {
             Column::LastDriftCheckTime,
             Column::StatusReason,
             Column::Description,
+            Column::RootStack,
+            Column::ParentStack,
         ]
     }
 
@@ -257,6 +288,7 @@ impl Column {
                     | Column::LastDriftCheckTime => UTC_TIMESTAMP_WIDTH as usize,
                     Column::DriftStatus => 20,
                     Column::StatusReason | Column::Description => 50,
+                    Column::RootStack | Column::ParentStack => 50,
                 }) as u16
             }
 
@@ -288,6 +320,8 @@ impl Column {
                     }
                     Column::StatusReason => (item.status_reason.clone(), Style::default()),
                     Column::Description => (item.description.clone(), Style::default()),
+                    Column::RootStack => (item.root_stack.clone(), Style::default()),
+                    Column::ParentStack => (item.parent_stack.clone(), Style::default()),
                 }
             }
         }
@@ -456,9 +490,10 @@ mod tests {
     #[test]
     fn test_column_all() {
         let columns = Column::ids();
-        assert_eq!(columns.len(), 10);
+        assert_eq!(columns.len(), 12);
         assert_eq!(columns[0], Column::Name.id());
         assert_eq!(columns[9], Column::Description.id());
+        assert_eq!(columns[11], Column::ParentStack.id());
     }
 
     #[test]

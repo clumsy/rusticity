@@ -481,6 +481,11 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                             && app.cfn_state.detail_loading {
                             let stack_name = app.cfn_state.current_stack.clone().unwrap();
                             terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
+                            if let Err(e) = app.load_cfn_stack(&stack_name).await {
+                                app.error_message = Some(format!("Failed to load stack: {:#}", e));
+                                app.error_scroll = 0;
+                                app.mode = rusticity_term::keymap::Mode::ErrorModal;
+                            }
                             if let Err(e) = app.load_cfn_template(&stack_name).await {
                                 app.error_message = Some(format!("Failed to load template: {:#}", e));
                                 app.error_scroll = 0;

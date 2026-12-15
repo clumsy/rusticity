@@ -5554,6 +5554,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             });
@@ -5611,6 +5612,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             });

@@ -920,7 +920,7 @@ impl App {
             cfn_parameter_column_ids: parameter_column_ids(),
             cfn_output_visible_column_ids: output_column_ids(),
             cfn_output_column_ids: output_column_ids(),
-            cfn_resource_visible_column_ids: resource_column_ids(),
+            cfn_resource_visible_column_ids: crate::ui::cfn::resource_visible_column_ids(),
             cfn_resource_column_ids: resource_column_ids(),
             cfn_event_visible_column_ids: event_visible_column_ids(),
             cfn_event_column_ids: event_column_ids(),
@@ -5019,6 +5019,52 @@ impl App {
         Ok(())
     }
 
+    /// DescribeStacks and GetStackPolicy for the entered stack, onto its row.
+    /// The policy is read on its own: a denied one leaves the rest.
+    pub async fn load_cfn_stack(&mut self, stack_name: &str) -> anyhow::Result<()> {
+        let details = self
+            .aws
+            .cloudformation_client
+            .describe_stack(stack_name)
+            .await?;
+        let policy = self
+            .aws
+            .cloudformation_client
+            .get_stack_policy(stack_name)
+            .await;
+        if let Some(stack) = self
+            .cfn_state
+            .table
+            .items
+            .iter_mut()
+            .find(|stack| stack.name == stack_name)
+        {
+            stack.detailed_status = details.detailed_status;
+            stack.termination_protection = details.termination_protection;
+            stack.iam_role = details.iam_role;
+            stack.tags = details.tags;
+            stack.rollback_monitoring_time = details.rollback_monitoring_time;
+            stack.rollback_alarms = details.rollback_alarms;
+            stack.notification_arns = details.notification_arns;
+            stack.settings = crate::cfn::StackSettings {
+                capabilities: details.capabilities,
+                disable_rollback: details.disable_rollback,
+                deletion_mode: details.deletion_mode,
+                timeout_in_minutes: details.timeout_in_minutes,
+                retain_except_on_create: details.retain_except_on_create,
+                change_set_id: details.change_set_id,
+                alias_name: details.alias_name,
+                last_operations: details.last_operations,
+                stack_policy_error: String::new(),
+            };
+            match policy {
+                Ok(body) => stack.stack_policy = body,
+                Err(error) => stack.settings.stack_policy_error = format!("{error:#}"),
+            }
+        }
+        Ok(())
+    }
+
     pub async fn load_cfn_template(&mut self, stack_name: &str) -> anyhow::Result<()> {
         let template = self
             .aws
@@ -7448,6 +7494,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7470,6 +7517,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7511,6 +7559,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7533,6 +7582,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7576,6 +7626,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             });
@@ -7618,6 +7669,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             });
@@ -7671,6 +7723,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7693,6 +7746,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7731,6 +7785,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -7769,6 +7824,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -7814,6 +7870,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -7859,6 +7916,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7881,6 +7939,7 @@ mod tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -7919,6 +7978,7 @@ mod tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -10333,6 +10393,7 @@ mod region_latency_tests {
                 tags: vec![],
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: vec![],
                 notification_arns: vec![],
             })
@@ -10388,6 +10449,7 @@ mod region_latency_tests {
                 tags: vec![],
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: vec![],
                 notification_arns: vec![],
             })
@@ -12391,7 +12453,7 @@ mod region_latency_tests {
     #[test]
     fn test_cloudformation_all_columns() {
         let app = test_app();
-        assert_eq!(app.cfn_column_ids.len(), 10);
+        assert_eq!(app.cfn_column_ids.len(), 12);
     }
 
     #[test]
@@ -12418,6 +12480,7 @@ mod region_latency_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -12440,6 +12503,7 @@ mod region_latency_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -12475,6 +12539,7 @@ mod region_latency_tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -12508,6 +12573,7 @@ mod region_latency_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -12530,6 +12596,7 @@ mod region_latency_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -12593,6 +12660,7 @@ mod region_latency_tests {
                 tags: vec![],
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: vec![],
                 notification_arns: vec![],
             });
@@ -12658,6 +12726,7 @@ mod region_latency_tests {
             tags: vec![],
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: vec![],
             notification_arns: vec![],
         };
@@ -12702,6 +12771,7 @@ mod region_latency_tests {
             tags: vec![],
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: vec![],
             notification_arns: vec![],
         });
@@ -12741,6 +12811,7 @@ mod region_latency_tests {
             tags: vec![],
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: vec![],
             notification_arns: vec![],
         });
@@ -12801,6 +12872,7 @@ mod region_latency_tests {
             tags: vec![],
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: vec![],
             notification_arns: vec![],
         });
@@ -13183,6 +13255,7 @@ mod region_latency_tests {
                 status: String::new(),
                 module_info: String::new(),
                 last_updated: String::new(),
+                ..Default::default()
             })
             .collect();
         app.cfn_state.resources.page_size = crate::common::PageSize::Ten;
@@ -13266,6 +13339,7 @@ mod region_latency_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             })
@@ -13313,6 +13387,7 @@ mod region_latency_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             })
@@ -14571,6 +14646,7 @@ mod sqs_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -14593,6 +14669,7 @@ mod sqs_tests {
                 tags: Vec::new(),
                 stack_policy: String::new(),
                 rollback_monitoring_time: String::new(),
+                settings: Default::default(),
                 rollback_alarms: Vec::new(),
                 notification_arns: Vec::new(),
             },
@@ -14634,6 +14711,7 @@ mod sqs_tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -14682,6 +14760,7 @@ mod sqs_tests {
             tags: Vec::new(),
             stack_policy: String::new(),
             rollback_monitoring_time: String::new(),
+            settings: Default::default(),
             rollback_alarms: Vec::new(),
             notification_arns: Vec::new(),
         }]
@@ -14911,6 +14990,7 @@ mod sqs_tests {
             description: String::new(),
             root_change_set_id: String::new(),
             parent_change_set_id: String::new(),
+            ..Default::default()
         }]
         .into();
         app.cfn_state.change_sets.selected = 0;

@@ -23,7 +23,11 @@ use crate::{
     keymap::{Action, Mode},
     more::{self, More},
     spec_table::{Keys, Spec, Table, Texts},
-    ui::{number, words},
+    ui::{
+        number,
+        settings::{section, Setting},
+        words,
+    },
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -144,33 +148,6 @@ fn triggers(webhook: Option<&Webhook>) -> Vec<TriggerRow> {
                 group: i + 1,
                 filter: filter.clone(),
             })
-        })
-        .collect()
-}
-
-/// One line of a settings tab: the console section, its field and value.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Setting {
-    pub section: &'static str,
-    pub field: &'static str,
-    pub value: String,
-}
-
-/// The columns of a settings tab, here and on a pipeline.
-pub(crate) const SETTING_COLUMNS: Spec<Setting> = &[
-    ("Section", |s| s.section.to_string()),
-    ("Field", |s| s.field.to_string()),
-    ("Value", |s| s.value.clone()),
-];
-
-/// The rows of `section`, in the order given.
-pub(crate) fn section(section: &'static str, fields: Vec<(&'static str, String)>) -> Vec<Setting> {
-    fields
-        .into_iter()
-        .map(|(field, value)| Setting {
-            section,
-            field,
-            value,
         })
         .collect()
 }
@@ -733,7 +710,7 @@ impl page::Page for Tables {
                 .showing(BATCHES_SHOWN),
             batches_more: More::default(),
             // In console order.
-            settings: Table::new(SETTING_COLUMNS).sorting("Section", |_| String::new()),
+            settings: crate::ui::settings::table(),
             // By group, in API order.
             triggers: Table::new(TRIGGER_COLUMNS)
                 .sorting("Filter group", |t| format!("{:05}", t.group)),
@@ -757,7 +734,7 @@ impl page::Page for Tables {
         self.batches.rows.items = d.batches.clone().unwrap_or_default().into();
         self.builds.rows.next_token = d.builds_next.clone();
         self.batches.rows.next_token = d.batches_next.clone();
-        self.settings.rows.items = settings(&d.project).into();
+        crate::ui::settings::fill(&mut self.settings, settings(&d.project));
         self.triggers.rows.items = triggers(d.project.webhook.as_ref()).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.project.tags).into();
     }

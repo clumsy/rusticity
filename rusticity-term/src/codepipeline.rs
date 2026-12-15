@@ -11,7 +11,6 @@
 use crate::{
     app::{App, Service},
     async_read::{ReadScope, ReadStatus},
-    codebuild::{section, Setting, SETTING_COLUMNS},
     common::CyclicEnum,
     console::{component, ConsoleUrl},
     elb::{
@@ -22,7 +21,10 @@ use crate::{
     keymap::{Action, Mode},
     more::{self, More},
     spec_table::{Keys, Spec, Table, Texts},
-    ui::words,
+    ui::{
+        settings::{section, Setting},
+        words,
+    },
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -480,7 +482,7 @@ impl page::Page for Tables {
             // In declaration order.
             triggers: Table::new(TRIGGER_COLUMNS).sorting("Source action", |_| String::new()),
             variables: Table::new(VARIABLE_COLUMNS).sorting("Name", |_| String::new()),
-            settings: Table::new(SETTING_COLUMNS).sorting("Section", |_| String::new()),
+            settings: crate::ui::settings::table(),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -502,7 +504,7 @@ impl page::Page for Tables {
         self.executions.rows.next_token = d.executions_next.clone();
         self.triggers.rows.items = d.triggers.clone().into();
         self.variables.rows.items = d.variables.clone().into();
-        self.settings.rows.items = settings(d).into();
+        crate::ui::settings::fill(&mut self.settings, settings(d));
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }

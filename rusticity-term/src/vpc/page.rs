@@ -679,7 +679,7 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
 /// The rows of each tab's table, read on a fresh page walked through its
 /// tabs, so the page on screen keeps its tab and its second table. A tab
 /// whose section failed, that holds two tables, or whose table lists
-/// settings (a `Setting` or `Field` and its `Value`) has none.
+/// settings (the shared `crate::ui::settings` table) has none.
 fn tab_counts<P: Page>(detail: &P::Detail) -> Vec<Option<usize>> {
     let mut probe = P::new();
     probe.fill(detail);
@@ -688,8 +688,9 @@ fn tab_counts<P: Page>(detail: &P::Detail) -> Vec<Option<usize>> {
         let (_, at) = probe.tabs();
         // A table of settings, one field per row, has no count worth showing.
         let headers = probe.table().columns().0;
-        let settings =
-            headers.contains(&"Value") && headers.iter().any(|h| matches!(*h, "Setting" | "Field"));
+        let settings = crate::ui::settings::is_settings(&headers)
+            || headers.contains(&"Value")
+                && headers.iter().any(|h| matches!(*h, "Setting" | "Field"));
         if probe.tables().is_none() && probe.section_error(detail).is_none() && !settings {
             counts[at] = Some(probe.table().len());
         }

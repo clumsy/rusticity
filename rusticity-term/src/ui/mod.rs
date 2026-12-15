@@ -30,6 +30,7 @@ mod query_editor;
 pub mod rds;
 pub mod s3;
 pub mod secretsmanager;
+pub(crate) mod settings;
 pub mod sns;
 pub mod sqs;
 mod status;

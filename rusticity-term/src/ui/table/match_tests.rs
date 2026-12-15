@@ -294,7 +294,7 @@ fn api_gateway_trees_mark_their_filter() {
     let scope = crate::async_read::ReadScope::from_app(&app, "test");
     app.apig_state.tree_read = Some(crate::elb::DetailRead::ready(
         scope,
-        crate::apig::detail::Tree::Resources(Vec::new(), Default::default()),
+        crate::apig::detail::Tree::Resources(Vec::new(), Default::default()).into(),
     ));
     app.apig_state.resources.items = ["/orders", "/users"]
         .into_iter()

@@ -4,6 +4,7 @@ pub mod detail;
 pub mod inventory;
 pub mod resource;
 pub mod route;
+pub mod tabs;
 use crate::app::App;
 use crate::console::{component, ConsoleUrl};
 use crate::elb::keys;

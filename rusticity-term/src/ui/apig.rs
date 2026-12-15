@@ -25,7 +25,10 @@ pub struct State {
     pub resource_children: HashMap<String, Vec<ApigResource>>,
     pub route_filter: String,
     /// The routes or resources read of the entered API.
-    pub(crate) tree_read: Option<crate::elb::DetailRead<crate::apig::detail::Tree>>,
+    pub(crate) tree_read: Option<crate::elb::DetailRead<crate::apig::detail::Page>>,
+    /// The tab of the entered API and its tables beside the tree.
+    pub(crate) tab: crate::apig::tabs::ApiTab,
+    pub(crate) tables: crate::apig::tabs::Tables,
 }
 
 impl Default for State {
@@ -56,6 +59,8 @@ impl State {
             resource_children: HashMap::new(),
             route_filter: String::new(),
             tree_read: None,
+            tab: Default::default(),
+            tables: Default::default(),
         }
     }
 }
@@ -93,7 +98,22 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
         // The fixed Details pane, then one table, Routes or Resources: no
         // ribbon. The row read for the list holds every field.
         let header = crate::elb::view::summary("Details", api::fields(api));
-        let inner = crate::elb::view::frame_detail(frame, header, &[], 0, area);
+        let rest = api.protocol_type.eq_ignore_ascii_case("REST");
+        let state = &app.apig_state;
+        let names: Vec<&str> = crate::apig::tabs::ApiTab::of(rest)
+            .iter()
+            .map(|t| t.name(rest))
+            .collect();
+        let tabs: Vec<(&str, usize)> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        let selected = crate::apig::tabs::ApiTab::of(rest)
+            .iter()
+            .position(|t| *t == state.tab)
+            .unwrap_or(0);
+        let inner = crate::elb::view::frame_detail(frame, header, &tabs, selected, area);
+        if state.tab != crate::apig::tabs::ApiTab::Tree {
+            render_table_tab(frame, app, inner);
+            return;
+        }
 
         // Format status with color
         let (_status_text, _status_color) = crate::apig::format_status(&api.status);
@@ -308,6 +328,101 @@ fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
                 );
             }
         }
+    }
+}
+
+/// The table of the selected tab beside the tree, its own error kept apart.
+fn render_table_tab(frame: &mut Frame, app: &App, area: Rect) {
+    use crate::apig::tabs::ApiTab;
+    use crate::elb::view::tab_table;
+    let state = &app.apig_state;
+    let status = crate::apig::detail::status(state).unwrap_or_default();
+    let error = crate::apig::detail::error(state);
+    let section = state.tables.error(state.tab);
+    let tables = &state.tables;
+    let texts = |title, placeholder, no_items| Texts {
+        title,
+        placeholder,
+        no_items,
+    };
+    match state.tab {
+        ApiTab::Tree => {}
+        ApiTab::Stages => tab_table(
+            frame,
+            app,
+            &tables.stages,
+            texts("Stages", "Filter stages", "This API has no stages."),
+            status,
+            error,
+            section,
+            area,
+        ),
+        ApiTab::Deployments => tab_table(
+            frame,
+            app,
+            &tables.deployments,
+            texts(
+                "Deployments",
+                "Filter deployments",
+                "This API has no deployments.",
+            ),
+            status,
+            error,
+            section,
+            area,
+        ),
+        ApiTab::Authorizers => tab_table(
+            frame,
+            app,
+            &tables.authorizers,
+            texts(
+                "Authorizers",
+                "Filter authorizers",
+                "This API has no authorizers.",
+            ),
+            status,
+            error,
+            section,
+            area,
+        ),
+        ApiTab::Integrations => tab_table(
+            frame,
+            app,
+            &tables.integrations,
+            texts(
+                "Integrations",
+                "Filter integrations",
+                "This API has no integrations.",
+            ),
+            status,
+            error,
+            section,
+            area,
+        ),
+        ApiTab::Models => tab_table(
+            frame,
+            app,
+            &tables.models,
+            texts("Models", "Filter models", "This API has no models."),
+            status,
+            error,
+            section,
+            area,
+        ),
+        ApiTab::GatewayResponses => tab_table(
+            frame,
+            app,
+            &tables.responses,
+            texts(
+                "Gateway responses",
+                "Filter gateway responses",
+                "This API has no gateway responses.",
+            ),
+            status,
+            error,
+            section,
+            area,
+        ),
     }
 }
 

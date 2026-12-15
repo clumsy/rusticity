@@ -544,4 +544,23 @@ fn apigateway_entered_api_lists_whole_collection_by_protocol() {
     let (op, input, _, _) = resolved(&app);
     assert_eq!(op, "apigatewayv2 get-routes");
     assert_eq!(input["ApiId"], json!("http-1"));
+
+    use crate::apig::tabs::ApiTab;
+    for (tab, expected) in [
+        (ApiTab::Stages, "apigatewayv2 get-stages"),
+        (ApiTab::Integrations, "apigatewayv2 get-integrations"),
+        (ApiTab::Models, "apigatewayv2 get-models"),
+    ] {
+        app.apig_state.tab = tab;
+        assert_eq!(resolved(&app).0, expected);
+    }
+    app.apig_state.current_api.as_mut().unwrap().protocol_type = "REST".into();
+    for (tab, expected) in [
+        (ApiTab::Deployments, "apigateway get-deployments"),
+        (ApiTab::Authorizers, "apigateway get-authorizers"),
+        (ApiTab::GatewayResponses, "apigateway get-gateway-responses"),
+    ] {
+        app.apig_state.tab = tab;
+        assert_eq!(resolved(&app).0, expected);
+    }
 }

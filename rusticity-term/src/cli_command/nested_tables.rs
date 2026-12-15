@@ -644,19 +644,32 @@ fn apigateway(app: &App) -> Result<Option<Target>, String> {
                 .into(),
         );
     };
-    // Entered an API: its resources (REST) or routes (HTTP/WebSocket), scoped to
-    // the whole API by id — never the highlighted child resource/route.
-    match api.protocol_type.to_ascii_uppercase().as_str() {
-        "REST" => Ok(Some(view(
-            "apigateway get-resources",
+    // Entered an API: the read behind the selected tab, scoped to the whole
+    // API by id — never the highlighted child resource/route.
+    use crate::apig::tabs::ApiTab;
+    let rest = match api.protocol_type.to_ascii_uppercase().as_str() {
+        "REST" => true,
+        "HTTP" | "WEBSOCKET" => false,
+        _ => return Err("The entered API protocol is unknown; refresh it first".into()),
+    };
+    let (operation, input) = match (rest, state.tab) {
+        (true, ApiTab::Tree) => ("apigateway get-resources", json!({"restApiId":api.id})),
+        (true, ApiTab::Stages) => ("apigateway get-stages", json!({"restApiId":api.id})),
+        (true, ApiTab::Deployments) => ("apigateway get-deployments", json!({"restApiId":api.id})),
+        (true, ApiTab::Authorizers) => ("apigateway get-authorizers", json!({"restApiId":api.id})),
+        (true, ApiTab::Models) => ("apigateway get-models", json!({"restApiId":api.id})),
+        (true, _) => (
+            "apigateway get-gateway-responses",
             json!({"restApiId":api.id}),
-        ))),
-        "HTTP" | "WEBSOCKET" => Ok(Some(view(
-            "apigatewayv2 get-routes",
-            json!({"ApiId":api.id}),
-        ))),
-        _ => Err("The entered API protocol is unknown; refresh it first".into()),
-    }
+        ),
+        (false, ApiTab::Tree) => ("apigatewayv2 get-routes", json!({"ApiId":api.id})),
+        (false, ApiTab::Stages) => ("apigatewayv2 get-stages", json!({"ApiId":api.id})),
+        (false, ApiTab::Deployments) => ("apigatewayv2 get-deployments", json!({"ApiId":api.id})),
+        (false, ApiTab::Authorizers) => ("apigatewayv2 get-authorizers", json!({"ApiId":api.id})),
+        (false, ApiTab::Models) => ("apigatewayv2 get-models", json!({"ApiId":api.id})),
+        (false, _) => ("apigatewayv2 get-integrations", json!({"ApiId":api.id})),
+    };
+    Ok(Some(view(operation, input)))
 }
 
 #[cfg(test)]

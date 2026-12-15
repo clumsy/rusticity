@@ -408,8 +408,18 @@ fn view_targets() -> Vec<Target> {
             "iam list-groups-for-user" | "iam list-user-tags" => json!({"UserName":"user"}),
             "iam list-role-tags" => json!({"RoleName":"role"}),
             "iam get-group" => json!({"GroupName":"group"}),
-            "apigateway get-resources" => json!({"restApiId":"abc123"}),
-            "apigatewayv2 get-routes" => json!({"ApiId":"abc123"}),
+            "apigateway get-resources"
+            | "apigateway get-stages"
+            | "apigateway get-deployments"
+            | "apigateway get-authorizers"
+            | "apigateway get-models"
+            | "apigateway get-gateway-responses" => json!({"restApiId":"abc123"}),
+            "apigatewayv2 get-routes"
+            | "apigatewayv2 get-stages"
+            | "apigatewayv2 get-deployments"
+            | "apigatewayv2 get-authorizers"
+            | "apigatewayv2 get-integrations"
+            | "apigatewayv2 get-models" => json!({"ApiId":"abc123"}),
             "bedrock get-foundation-model" => json!({"modelIdentifier":"amazon.titan-text-express-v1"}),
             "eks list-nodegroups" | "eks list-fargate-profiles" | "eks list-addons" | "eks list-access-entries" | "eks list-pod-identity-associations" | "eks list-insights" => json!({"clusterName":"web"}),
             "eks list-updates" | "eks describe-cluster" => json!({"name":"web"}),

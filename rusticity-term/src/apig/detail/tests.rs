@@ -4,7 +4,7 @@ use crate::app::Tab;
 use crate::tab_runtime::{self, TabId};
 use tokio::sync::oneshot;
 
-type Reply = oneshot::Sender<Result<Tree, String>>;
+type Reply = oneshot::Sender<Result<Page, String>>;
 
 fn api(id: &str, protocol: &str) -> RestApi {
     RestApi {
@@ -53,7 +53,7 @@ async fn start(app: &mut App) -> Reply {
     {
         request(app);
     }
-    let (tx, rx) = oneshot::channel::<Result<Tree, String>>();
+    let (tx, rx) = oneshot::channel::<Result<Page, String>>();
     let read = app.apig_state.tree_read.as_mut().unwrap();
     let (started, done) = read
         .drive(&scope, "API read failed", move || async move {
@@ -140,7 +140,7 @@ async fn an_entered_api_shows_only_a_fresh_tree() {
     assert!(!text.contains("No routes found"));
 
     let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
-    tx.send(Ok(Tree::Routes(roots, children))).unwrap();
+    tx.send(Ok(Tree::Routes(roots, children).into())).unwrap();
     assert!(settle(&mut app).await);
     assert!(app.apig_state.load_status().is_ready());
     assert!(screen(&app).contains("/orders"));
@@ -153,19 +153,23 @@ async fn an_entered_api_shows_only_a_fresh_tree() {
 }
 
 #[tokio::test]
-async fn an_entered_api_shows_its_one_table_with_no_tab_ribbon() {
+async fn an_entered_api_shows_its_tree_under_a_tab_ribbon() {
     let words = |text: &str, word: &str| text.matches(word).count();
 
     let mut app = opened(vec![api("http1", "HTTP")]);
     app.handle_action(Action::Select);
     let tx = start(&mut app).await;
     let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
-    tx.send(Ok(Tree::Routes(roots, children))).unwrap();
+    tx.send(Ok(Tree::Routes(roots, children).into())).unwrap();
     assert!(settle(&mut app).await);
     let text = screen(&app);
     assert!(text.contains("http1-api - Routes"), "{text}");
-    assert_eq!(words(&text, "Routes"), 1, "the table title only: {text}");
-    // Tab has nowhere to go and leaves the API open.
+    assert_eq!(
+        words(&text, "Routes"),
+        2,
+        "the tab and the table title: {text}"
+    );
+    // Tab and Shift+Tab leave the API open and come back to the tree.
     app.handle_action(Action::NextDetailTab);
     app.handle_action(Action::PrevDetailTab);
     assert!(app.apig_state.current_api.is_some());
@@ -183,11 +187,16 @@ async fn an_entered_api_shows_its_one_table_with_no_tab_ribbon() {
             display_name: "/".into(),
             arn: String::new(),
         }]);
-    tx.send(Ok(Tree::Resources(roots, children))).unwrap();
+    tx.send(Ok(Tree::Resources(roots, children).into()))
+        .unwrap();
     assert!(settle(&mut app).await);
     let text = screen(&app);
     assert!(text.contains("rest1-api - Resources"), "{text}");
-    assert_eq!(words(&text, "Resources"), 1, "the table title only: {text}");
+    assert_eq!(
+        words(&text, "Resources"),
+        2,
+        "the tab and the table title: {text}"
+    );
 }
 
 #[tokio::test]
@@ -237,7 +246,7 @@ async fn an_entered_api_shows_its_details_above_the_tree() {
     app.handle_action(Action::Select);
     let tx = start(&mut app).await;
     let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
-    tx.send(Ok(Tree::Routes(roots, children))).unwrap();
+    tx.send(Ok(Tree::Routes(roots, children).into())).unwrap();
     assert!(settle(&mut app).await);
     let text = screen(&app);
     for shown in [
@@ -250,4 +259,58 @@ async fn an_entered_api_shows_its_details_above_the_tree() {
     ] {
         assert!(text.contains(shown), "{shown}: {text}");
     }
+}
+
+#[tokio::test]
+async fn an_api_has_tabs_beside_its_tree_and_each_table_fails_alone() {
+    use crate::apig::tabs::ApiTab;
+    use rusticity_core::apig::{ApiExtras, Stage};
+    let mut app = opened(vec![api("http1", "HTTP")]);
+    app.handle_action(Action::Select);
+    let tx = start(&mut app).await;
+    let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
+    let extras = ApiExtras {
+        stages: Ok(vec![Stage {
+            name: "$default".into(),
+            deployment_id: "d1".into(),
+            ..Default::default()
+        }]),
+        authorizers: Err("API Gateway GetAuthorizers: AccessDenied".into()),
+        ..Default::default()
+    };
+    tx.send(Ok(Page {
+        tree: Tree::Routes(roots, children),
+        extras,
+    }))
+    .unwrap();
+    assert!(settle(&mut app).await);
+    let text = screen(&app);
+    assert!(
+        text.contains("Routes ⋮ Stages ⋮ Deployments ⋮ Authorizers ⋮ Integrations ⋮ Models"),
+        "{text}"
+    );
+    app.handle_action(Action::NextDetailTab);
+    assert_eq!(app.apig_state.tab, ApiTab::Stages);
+    let text = screen(&app);
+    assert!(
+        text.contains("Stages (1)") && text.contains("$default") && text.contains("d1"),
+        "{text}"
+    );
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::NextDetailTab);
+    let text = screen(&app);
+    assert!(
+        text.contains("GetAuthorizers") && text.contains("AccessDenied"),
+        "{text}"
+    );
+    assert!(text.contains("Details"), "the page stays: {text}");
+    app.handle_action(Action::PrevDetailTab);
+    app.handle_action(Action::PrevDetailTab);
+    app.handle_action(Action::PrevDetailTab);
+    assert_eq!(app.apig_state.tab, ApiTab::Tree);
+    app.handle_action(Action::PrevDetailTab);
+    assert_eq!(app.apig_state.tab, ApiTab::Models, "wraps");
+    // A REST API has Gateway responses instead of Integrations.
+    let rest = ApiTab::of(true);
+    assert!(rest.contains(&ApiTab::GatewayResponses) && !rest.contains(&ApiTab::Integrations));
 }

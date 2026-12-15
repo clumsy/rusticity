@@ -428,6 +428,16 @@ const VIEW_OPERATIONS: &[&str] = &[
     "iam get-group",
     "apigateway get-resources",
     "apigatewayv2 get-routes",
+    "apigateway get-stages",
+    "apigateway get-deployments",
+    "apigateway get-authorizers",
+    "apigateway get-models",
+    "apigateway get-gateway-responses",
+    "apigatewayv2 get-stages",
+    "apigatewayv2 get-deployments",
+    "apigatewayv2 get-authorizers",
+    "apigatewayv2 get-integrations",
+    "apigatewayv2 get-models",
 ];
 
 fn validate_json(value: &Value) -> Result<(), String> {

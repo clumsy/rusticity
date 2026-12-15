@@ -27,6 +27,35 @@ fn client() -> ApiGatewayClient {
                  "authorizationScopes": ["read"], "operationName": "getX",
                  "apiGatewayManaged": false},
             ]}),
+            "/restapis/a1/stages" => serde_json::json!({"item": [
+                {"stageName": "prod", "deploymentId": "d1", "cacheClusterEnabled": true,
+                 "tracingEnabled": false, "createdDate": 1767225600}]}),
+            "/restapis/a1/deployments" => serde_json::json!({"item": [
+                {"id": "d1", "description": "first", "createdDate": 1767225600}]}),
+            "/restapis/a1/authorizers" => serde_json::json!({"item": [
+                {"id": "z1", "name": "cognito", "type": "COGNITO_USER_POOLS",
+                 "providerARNs": ["arn:aws:cognito-idp:us-east-1:123456789012:userpool/p"],
+                 "identitySource": "method.request.header.Authorization",
+                 "authorizerResultTtlInSeconds": 300}]}),
+            "/restapis/a1/models" => serde_json::json!({"item": [
+                {"id": "m1", "name": "Empty", "contentType": "application/json", "schema": "{}"}]}),
+            "/restapis/a1/gatewayresponses" => serde_json::json!({"item": [
+                {"responseType": "DEFAULT_4XX", "statusCode": "400", "defaultResponse": true,
+                 "responseTemplates": {"a": "secret"}}]}),
+            "/v2/apis/h1/stages" => serde_json::json!({"items": [
+                {"stageName": "$default", "autoDeploy": true, "deploymentId": "hd1"}]}),
+            "/v2/apis/h1/deployments" => serde_json::json!({"items": [
+                {"deploymentId": "hd1", "autoDeployed": true, "deploymentStatus": "DEPLOYED"}]}),
+            "/v2/apis/h1/authorizers" => serde_json::json!({"items": [
+                {"authorizerId": "ha", "name": "jwt", "authorizerType": "JWT",
+                 "identitySource": ["$request.header.Authorization"],
+                 "jwtConfiguration": {"issuer": "https://issuer.example", "audience": ["a"]}}]}),
+            "/v2/apis/h1/integrations" => serde_json::json!({"items": [
+                {"integrationId": "i1", "integrationType": "AWS_PROXY",
+                 "integrationUri": "arn:aws:lambda:us-east-1:123456789012:function:f",
+                 "payloadFormatVersion": "2.0", "timeoutInMillis": 30000}]}),
+            "/v2/apis/h1/models" => serde_json::json!({"items": [
+                {"modelId": "hm", "name": "Pet", "contentType": "application/json"}]}),
             path => panic!("unexpected {path}"),
         };
         http::Response::builder()
@@ -94,4 +123,62 @@ async fn a_route_carries_its_authorizer_scopes_and_operation() {
     assert_eq!(route.operation_name, "getX");
     assert_eq!(route.api_gateway_managed, Some(false));
     assert!(route.api_key_required);
+}
+
+#[tokio::test]
+async fn a_rest_api_reads_its_stages_deployments_authorizers_models_and_gateway_responses() {
+    let extras = client().api_extras("a1", true, "").await;
+    let stage = &extras.stages.unwrap()[0];
+    assert_eq!(stage.name, "prod");
+    assert_eq!(
+        stage.invoke_url,
+        "https://a1.execute-api.us-east-1.amazonaws.com/prod"
+    );
+    assert_eq!(
+        (stage.cache_cluster, stage.tracing),
+        (Some(true), Some(false))
+    );
+    assert_eq!(extras.deployments.unwrap()[0].description, "first");
+    let authorizer = &extras.authorizers.unwrap()[0];
+    assert_eq!(authorizer.kind, "COGNITO_USER_POOLS");
+    assert_eq!(authorizer.ttl_seconds, Some(300));
+    assert!(authorizer.providers.contains("userpool/p"));
+    assert_eq!(extras.models.unwrap()[0].content_type, "application/json");
+    let response = &extras.gateway_responses.unwrap()[0];
+    assert_eq!(response.status_code, "400");
+    assert!(response.default_response);
+    assert!(extras.integrations.unwrap().is_empty(), "REST has none");
+}
+
+#[tokio::test]
+async fn an_http_api_reads_its_stages_deployments_authorizers_integrations_and_models() {
+    let extras = client()
+        .api_extras(
+            "h1",
+            false,
+            "https://h1.execute-api.us-east-1.amazonaws.com",
+        )
+        .await;
+    let stage = &extras.stages.unwrap()[0];
+    assert_eq!(
+        stage.invoke_url, "https://h1.execute-api.us-east-1.amazonaws.com",
+        "$default sits at the endpoint"
+    );
+    assert_eq!(stage.auto_deploy, Some(true));
+    let deployment = &extras.deployments.unwrap()[0];
+    assert_eq!(
+        (deployment.auto_deployed, deployment.status.as_str()),
+        (Some(true), "DEPLOYED")
+    );
+    let authorizer = &extras.authorizers.unwrap()[0];
+    assert_eq!(authorizer.providers, "https://issuer.example");
+    assert_eq!(authorizer.identity_source, "$request.header.Authorization");
+    let integration = &extras.integrations.unwrap()[0];
+    assert_eq!(integration.kind, "AWS_PROXY");
+    assert_eq!(integration.timeout_ms, Some(30000));
+    assert_eq!(extras.models.unwrap()[0].name, "Pet");
+    assert!(
+        extras.gateway_responses.unwrap().is_empty(),
+        "HTTP has none"
+    );
 }

@@ -35,9 +35,9 @@ fn rules(count: usize, direction: &str) -> String {
     format!("{count} {direction} rule{plural}")
 }
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<NetworkAcl> = &[
+    ("Name", |a| a.name.clone()),
     ("Network ACL ID", |a| a.network_acl_id.clone()),
     ("Associated with", |a| associated(&a.subnets)),
     ("Default", |a| crate::ui::flag::yes_no(a.is_default)),

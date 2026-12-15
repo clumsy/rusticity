@@ -7,7 +7,7 @@ use aws_sdk_ec2::types::VpcEndpoint as SdkVpcEndpoint;
 /// One VPC endpoint. Empty strings are fields the API did not return.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VpcEndpoint {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub vpc_endpoint_id: String,
     pub vpc_id: String,

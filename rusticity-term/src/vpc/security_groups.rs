@@ -31,9 +31,9 @@ fn entries(count: usize) -> String {
     }
 }
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<SecurityGroup> = &[
+    ("Name", |g| g.name.clone()),
     ("Security group ID", |g| g.group_id.clone()),
     ("Security group name", |g| g.group_name.clone()),
     ("VPC ID", |g| g.vpc_id.clone()),

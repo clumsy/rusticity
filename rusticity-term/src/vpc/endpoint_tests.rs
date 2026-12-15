@@ -96,6 +96,7 @@ fn endpoints_show_service_type_and_status_ordered_by_id() {
     assert_eq!(
         columns,
         [
+            "Name",
             "VPC endpoint ID",
             "VPC ID",
             "Service name",

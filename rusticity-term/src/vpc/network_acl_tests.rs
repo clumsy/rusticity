@@ -85,6 +85,7 @@ fn network_acls_show_subnets_default_and_rule_counts_ordered_by_id() {
     assert_eq!(
         columns,
         [
+            "Name",
             "Network ACL ID",
             "Associated with",
             "Default",

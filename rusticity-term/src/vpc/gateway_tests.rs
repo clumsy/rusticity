@@ -134,6 +134,7 @@ fn route_tables_show_associations_main_and_owner_ordered_by_id() {
     assert_eq!(
         columns(&app, Service::VpcRouteTables),
         [
+            "Name",
             "Route table ID",
             "Explicit subnet associations",
             "Edge associations",
@@ -162,7 +163,7 @@ fn internet_gateways_show_attached_and_detached_gateways() {
     let app = app(Service::VpcInternetGateways);
     assert_eq!(
         columns(&app, Service::VpcInternetGateways),
-        ["Internet gateway ID", "State", "VPC ID", "Owner"]
+        ["Name", "Internet gateway ID", "State", "VPC ID", "Owner"]
     );
     let text = screen(&app);
     assert!(text.contains("Internet gateways (2)"), "{text}");
@@ -182,6 +183,7 @@ fn nat_gateways_show_zonal_and_regional_gateways() {
     assert_eq!(
         columns(&app, Service::VpcNatGateways),
         [
+            "Name",
             "NAT gateway ID",
             "Connectivity type",
             "Availability mode",
@@ -223,7 +225,7 @@ fn nat_gateways_show_zonal_and_regional_gateways() {
 }
 
 #[test]
-fn the_filter_matches_the_name_tag_without_a_name_column() {
+fn the_filter_matches_the_name_tag_of_the_name_column() {
     for (service, name) in [
         (Service::VpcRouteTables, "private-routes"),
         (Service::VpcInternetGateways, "main-igw"),
@@ -240,10 +242,7 @@ fn the_filter_matches_the_name_tag_without_a_name_column() {
             _ => app.nat_gateways_state.list.filtered().len(),
         };
         assert_eq!(shown, 1, "{service:?} {name}");
-        assert!(
-            columns(&app, service).iter().all(|c| c != "Name"),
-            "{service:?}"
-        );
+        assert_eq!(columns(&app, service)[0], "Name", "{service:?}");
     }
 }
 

@@ -17,7 +17,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// One network ACL. Empty strings are fields the API did not return.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NetworkAcl {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub network_acl_id: String,
     /// The subnets associated with this ACL.

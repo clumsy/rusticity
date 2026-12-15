@@ -14,7 +14,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// One Elastic IP address. Empty strings are fields the API did not return.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ElasticIp {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub public_ip: String,
     pub allocation_id: String,

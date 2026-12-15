@@ -10,7 +10,7 @@ use aws_sdk_ec2::types::{
 /// One route table. Empty strings are fields the API did not return.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RouteTable {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub route_table_id: String,
     /// Subnets associated with this table by an explicit association.
@@ -27,7 +27,7 @@ pub struct RouteTable {
 /// One internet gateway.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InternetGateway {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub internet_gateway_id: String,
     /// The attachment state as the API names it (`available` is attached),
@@ -41,7 +41,7 @@ pub struct InternetGateway {
 /// One NAT gateway. Empty strings are fields the API did not return.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NatGateway {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub nat_gateway_id: String,
     /// `public` or `private`.

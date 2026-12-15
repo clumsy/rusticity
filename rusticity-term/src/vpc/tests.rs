@@ -75,7 +75,7 @@ fn vpc_registration_and_service_selection() {
 fn vpc_columns_i18n_and_unknown_values() {
     let mut i18n = HashMap::new();
     init(&mut i18n);
-    assert_eq!(Column::ALL.len(), 13);
+    assert_eq!(Column::ALL.len(), 14);
     for column in Column::ALL {
         assert!(column.id().starts_with("column.vpc.vpc."));
         assert_eq!(Column::from_id(column.id()), Some(column));
@@ -195,7 +195,7 @@ fn vpc_preferences_and_print_use_common_components() {
     assert!(screen(&app, 240, 45).contains("^p print"));
     app.handle_action(Action::OpenColumnSelector);
     let model = bindings::active(&app).unwrap();
-    assert_eq!(model.column_count(), 13);
+    assert_eq!(model.column_count(), 14);
     assert_eq!(
         model
             .columns()
@@ -207,13 +207,13 @@ fn vpc_preferences_and_print_use_common_components() {
             .collect::<Vec<_>>()
     );
     // VPC ID is the console's default property and cannot be hidden.
-    app.column_selector_index = 1;
+    app.column_selector_index = 2;
     app.handle_action(Action::ToggleColumn);
     assert!(app
         .vpc_state
         .visible_column_ids
         .contains(&Column::VpcId.id()));
-    app.column_selector_index = 2;
+    app.column_selector_index = 3;
     app.handle_action(Action::ToggleColumn);
     assert!(!app
         .vpc_state
@@ -225,7 +225,7 @@ fn vpc_preferences_and_print_use_common_components() {
         .visible_column_ids
         .contains(&Column::State.id()));
     app.vpc_state.visible_column_ids = vec![Column::VpcId.id()];
-    app.column_selector_index = 1;
+    app.column_selector_index = 2;
     app.handle_action(Action::ToggleColumn);
     assert_eq!(app.vpc_state.visible_column_ids, [Column::VpcId.id()]);
     app.vpc_state.vpcs.selected = 20;
@@ -285,8 +285,8 @@ fn vpc_rendering_has_green_tick_expansion_pagination_and_no_fake_optional_values
     let text = screen(&app, 240, 45);
     assert!(text.contains("VPCs (25)"));
     assert!(text.contains("1 [2] 3"));
-    assert!(text.contains("► vpc-012"));
-    assert!(text.contains("▼ vpc-011"));
+    assert!(text.contains("► network-012"));
+    assert!(text.contains("▼ network-011"));
     assert!(text.contains("vpc-019"));
     assert!(!text.contains("vpc-009"));
     assert!(!text.contains("vpc-020"));
@@ -369,9 +369,10 @@ fn vpc_finder_selection_routes_to_the_vpc_inventory() {
 }
 
 #[test]
-fn vpc_preferences_have_exactly_the_thirteen_console_properties() {
+fn vpc_preferences_have_exactly_the_fourteen_console_properties() {
     let app = app();
     let expected = [
+        "Name",
         "VPC ID",
         "State",
         "Encryption control ID",
@@ -388,7 +389,7 @@ fn vpc_preferences_have_exactly_the_thirteen_console_properties() {
     ];
     assert_eq!(Column::ALL.map(Column::default_name), expected);
     let model = bindings::active(&app).unwrap();
-    assert_eq!(model.column_count(), 13);
+    assert_eq!(model.column_count(), 14);
     assert_eq!(
         model
             .columns()
@@ -396,8 +397,13 @@ fn vpc_preferences_have_exactly_the_thirteen_console_properties() {
             .collect::<Vec<_>>(),
         expected
     );
-    assert!(model.columns().next().unwrap().locked);
-    assert_eq!(Column::from_id("column.vpc.vpc.name"), None);
+    let locked: Vec<_> = model
+        .columns()
+        .filter(|c| c.locked)
+        .map(|c| c.label.clone())
+        .collect();
+    assert_eq!(locked, ["VPC ID"]);
+    assert_eq!(Column::from_id("column.vpc.vpc.name"), Some(Column::Name));
     assert_eq!(Column::from_id("column.vpc.vpc.region"), None);
     assert_eq!(Column::from_id("column.vpc.vpc.arn"), None);
 }
@@ -431,7 +437,6 @@ fn vpc_expansion_shows_all_properties_even_when_only_id_is_visible() {
     ] {
         assert!(text.contains(value), "Missing expanded value {value}");
     }
-    assert!(!text.contains("Name:"));
     assert!(!text.contains("ARN:"));
     let hidden = Column::MainNetworkAcl.render(&Vpc {
         main_network_acl: "Unavailable".into(),

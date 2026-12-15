@@ -21,9 +21,9 @@ use rusticity_core::{
     AwsConfig, VpcClient,
 };
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<NatGateway> = &[
+    ("Name", |n| n.name.clone()),
     ("NAT gateway ID", |n| n.nat_gateway_id.clone()),
     ("Connectivity type", |n| {
         crate::ui::words::spaced(&n.connectivity_type)

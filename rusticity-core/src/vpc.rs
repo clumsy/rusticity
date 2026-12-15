@@ -47,7 +47,7 @@ pub struct Vpc {
 /// the API did not return; nothing is defaulted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Subnet {
-    /// The `Name` tag; matched by the filter, not a console column.
+    /// The `Name` tag.
     pub name: String,
     pub subnet_id: String,
     pub state: String,

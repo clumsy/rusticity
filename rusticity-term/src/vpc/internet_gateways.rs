@@ -11,9 +11,9 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{vpc::InternetGateway, VpcClient};
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<InternetGateway> = &[
+    ("Name", |g| g.name.clone()),
     ("Internet gateway ID", |g| g.internet_gateway_id.clone()),
     ("State", |g| super::attachment_label(&g.state)),
     ("VPC ID", |g| g.vpc_id.clone()),

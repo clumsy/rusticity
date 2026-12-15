@@ -133,6 +133,7 @@ fn subnets_show_console_columns_ordered_by_subnet_id() {
     let text = screen(&app);
     assert!(text.contains("Subnets (2)"), "{text}");
     for header in [
+        "Name",
         "Subnet ID ↑",
         "State",
         "VPC",
@@ -147,7 +148,7 @@ fn subnets_show_console_columns_ordered_by_subnet_id() {
     ] {
         assert!(text.contains(header), "{header}");
     }
-    for hidden in ["Name", "Owner ID", "Subnet ARN"] {
+    for hidden in ["Owner ID", "Subnet ARN"] {
         assert!(!text.contains(hidden), "{hidden} is shown once chosen");
     }
     for cell in ["Available", "10.0.1.0/24", "250", "rtb-a", "acl-a", "Yes"] {
@@ -195,8 +196,8 @@ fn every_subnet_column_is_in_preferences_and_expanding_shows_all_fields() {
     assert_eq!(
         ids,
         [
+            "Name",
             "Subnet ID",
-            "ARN",
             "State",
             "VPC",
             "Block Public Access",
@@ -234,6 +235,8 @@ fn every_subnet_column_is_in_preferences_and_expanding_shows_all_fields() {
 fn columns_fit_header_and_content_and_the_last_takes_the_rest() {
     let mut app = app(Service::VpcSubnets);
     app.subnets_state.list.rows.items[0].subnet_id = "subnet-0c389dc8fe7220914".into();
+    // The ID column first, where the row marker sits.
+    app.subnets_state.list.visible.retain(|c| *c != "Name");
     let text = screen(&app);
     let lines: Vec<String> = text
         .chars()
@@ -322,7 +325,7 @@ fn a_spec_table_without_its_own_order_sorts_by_its_first_column() {
 }
 
 #[test]
-fn the_filter_matches_the_name_tag_without_a_name_column() {
+fn the_filter_matches_the_name_tag_of_the_name_column() {
     for (service, name) in [
         (Service::VpcSubnets, "private-b"),
         (Service::VpcSecurityGroups, "web-tagged"),
@@ -339,7 +342,7 @@ fn the_filter_matches_the_name_tag_without_a_name_column() {
         };
         assert_eq!(shown, 1, "{service:?} {name}");
         let model = bindings::model_for(&app, service);
-        assert!(model.columns().all(|c| c.id != "Name"), "{service:?}");
+        assert_eq!(model.columns().next().unwrap().id, "Name", "{service:?}");
     }
 }
 

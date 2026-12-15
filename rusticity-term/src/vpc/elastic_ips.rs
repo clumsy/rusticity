@@ -20,9 +20,9 @@ use rusticity_core::{
     AwsConfig, VpcClient,
 };
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<ElasticIp> = &[
+    ("Name", |a| a.name.clone()),
     ("Allocated IPv4 address", |a| a.public_ip.clone()),
     ("Allocation ID", |a| a.allocation_id.clone()),
     ("Reverse DNS record", |a| a.reverse_dns.clone()),

@@ -5,6 +5,7 @@ use rusticity_core::vpc::Vpc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
+    Name,
     VpcId,
     State,
     EncryptionControlId,
@@ -21,9 +22,10 @@ pub enum Column {
 }
 
 impl Column {
-    /// The console's 13 selectable properties, in console order. Name, Region,
-    /// and ARN remain metadata for filtering/copying, not additional properties.
-    pub const ALL: [Self; 13] = [
+    /// The console's 14 selectable properties, in console order. Region and
+    /// ARN remain metadata for filtering/copying, not additional properties.
+    pub const ALL: [Self; 14] = [
+        Self::Name,
         Self::VpcId,
         Self::State,
         Self::EncryptionControlId,
@@ -41,6 +43,7 @@ impl Column {
 
     fn definition(self) -> (ColumnId, &'static str, usize) {
         match self {
+            Self::Name => ("column.vpc.vpc.name", "Name", 20),
             Self::VpcId => ("column.vpc.vpc.id", "VPC ID", 23),
             Self::State => ("column.vpc.vpc.state", "State", 16),
             Self::EncryptionControlId => (
@@ -82,6 +85,7 @@ impl Column {
     }
     pub fn default_visible_ids() -> Vec<ColumnId> {
         [
+            Self::Name,
             Self::VpcId,
             Self::State,
             Self::Ipv4Cidrs,
@@ -105,6 +109,7 @@ impl Column {
                 Some(false) => ("No".into(), Color::White),
                 None => (String::new(), Color::White),
             },
+            Self::Name => (vpc.name.clone(), Color::White),
             Self::VpcId => (vpc.vpc_id.clone(), Color::White),
             Self::EncryptionControlId => (vpc.encryption_control_id.clone(), Color::White),
             Self::EncryptionControlMode => (vpc.encryption_control_mode.clone(), Color::White),

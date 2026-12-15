@@ -32,9 +32,9 @@ fn subnets(ids: &[String]) -> String {
     }
 }
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<RouteTable> = &[
+    ("Name", |r| r.name.clone()),
     ("Route table ID", |r| r.route_table_id.clone()),
     ("Explicit subnet associations", |r| {
         subnets(&r.explicit_subnets)

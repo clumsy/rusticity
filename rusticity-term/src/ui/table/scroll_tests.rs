@@ -50,10 +50,11 @@ fn subnets() -> App {
         ..Default::default()
     }]
     .into();
-    // Every column, far wider than the screen.
+    // Every column but Name, far wider than the screen.
     app.subnets_state.list.visible = crate::vpc::subnets::COLUMNS
         .iter()
         .map(|(id, _)| *id)
+        .filter(|id| *id != "Name")
         .collect();
     crate::vpc::subnets::mark_loaded(&mut app);
     app
@@ -93,7 +94,7 @@ fn a_wide_table_keeps_its_first_column_and_marks_hidden_columns() {
     let mut app = subnets();
     let start = header(&app, 120, "Subnet ID");
     assert!(
-        start.contains("Subnet ID ↑") && start.contains("⋮ ARN"),
+        start.contains("Subnet ID ↑") && start.contains("⋮ State"),
         "{start}"
     );
     assert!(start.contains(" »") && !start.contains("« "), "{start}");
@@ -105,8 +106,8 @@ fn a_wide_table_keeps_its_first_column_and_marks_hidden_columns() {
         moved.contains("Subnet ID ↑"),
         "the first column stays: {moved}"
     );
-    assert!(moved.contains("« State"), "{moved}");
-    assert!(!moved.contains("⋮ ARN"), "{moved}");
+    assert!(moved.contains("« VPC"), "{moved}");
+    assert!(!moved.contains("⋮ State"), "{moved}");
 
     // Far right: the last column shows and nothing is hidden on the right.
     for _ in 0..40 {
@@ -176,9 +177,9 @@ fn typing_a_filter_keeps_the_columns_in_place() {
     shift(&mut app, KeyCode::Right);
     app.mode = Mode::FilterInput;
     let typing = header(&app, 120, "Subnet ID");
-    assert!(typing.contains("« State"), "{typing}");
+    assert!(typing.contains("« VPC"), "{typing}");
     app.mode = Mode::Normal;
-    assert!(header(&app, 120, "Subnet ID").contains("« State"));
+    assert!(header(&app, 120, "Subnet ID").contains("« VPC"));
 }
 
 #[test]

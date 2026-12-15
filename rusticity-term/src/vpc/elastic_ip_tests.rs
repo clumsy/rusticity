@@ -102,6 +102,7 @@ fn addresses_show_association_and_reverse_dns_in_address_order() {
     assert_eq!(
         columns,
         [
+            "Name",
             "Allocated IPv4 address",
             "Allocation ID",
             "Reverse DNS record",

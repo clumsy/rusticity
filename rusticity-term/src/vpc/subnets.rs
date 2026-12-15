@@ -33,11 +33,10 @@ fn internet_access(s: &Subnet) -> String {
     }
 }
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<Subnet> = &[
+    ("Name", |s| s.name.clone()),
     ("Subnet ID", |s| s.subnet_id.clone()),
-    ("ARN", |s| s.arn.clone()),
     ("State", |s| super::state_label(&s.state).0),
     ("VPC", |s| s.vpc_id.clone()),
     ("Block Public Access", |s| {
@@ -82,6 +81,7 @@ pub(crate) const COLUMNS: Spec<Subnet> = &[
 
 /// Shown at first; the other columns are in preferences.
 const VISIBLE: &[&str] = &[
+    "Name",
     "Subnet ID",
     "State",
     "VPC",
@@ -381,7 +381,7 @@ impl page::Page for Tables {
 
 crate::vpc::page::surface!(Tables, scope, handle_action, table_focus_hint);
 
-/// The Details pane: the list columns in console order (the ARN once), the
+/// The Details pane: the list columns in console order but Name, the
 /// subnet ID from the entered row and every other field only from the
 /// fresh read.
 pub(crate) fn fields(
@@ -392,7 +392,7 @@ pub(crate) fn fields(
     use crate::spec_table::value;
     COLUMNS
         .iter()
-        .filter(|(name, _)| *name != "ARN")
+        .filter(|(name, _)| *name != "Name")
         .map(|(name, cell)| {
             let text = if *name == "Subnet ID" {
                 value(&cell(source))

@@ -11,9 +11,9 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{vpc::VpcEndpoint, VpcClient};
 
-/// The console columns, in console order. Name is not one; the filter
-/// matches it, as in the VPC list.
+/// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<VpcEndpoint> = &[
+    ("Name", |e| e.name.clone()),
     ("VPC endpoint ID", |e| e.vpc_endpoint_id.clone()),
     ("VPC ID", |e| e.vpc_id.clone()),
     ("Service name", |e| e.service_name.clone()),

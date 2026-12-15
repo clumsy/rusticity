@@ -21,6 +21,7 @@ use crate::{
         DetailRead, TagRow, TAG_COLUMNS,
     },
     keymap::{Action, Mode},
+    more::{self, More},
     spec_table::{Keys, Spec, Table, Texts},
     ui::{number, words},
     vpc::{list, page},
@@ -626,7 +627,9 @@ pub struct Tables {
     /// The build entered from Build history.
     pub build: Option<BuildView>,
     pub(crate) builds: Table<ProjectBuild>,
+    builds_more: More<ProjectBuild>,
     pub(crate) batches: Table<ProjectBatch>,
+    batches_more: More<ProjectBatch>,
     pub(crate) settings: Table<Setting>,
     pub(crate) triggers: Table<TriggerRow>,
     pub(crate) tags: Table<TagRow>,
@@ -718,6 +721,7 @@ impl page::Page for Tables {
                     crate::common::SortDirection::Desc,
                 ))
                 .showing(BUILDS_SHOWN),
+            builds_more: More::default(),
             // Newest first.
             batches: Table::new(BATCH_COLUMNS)
                 .sorting("Batch number", |b| number::sort_key(b.number))
@@ -727,6 +731,7 @@ impl page::Page for Tables {
                     crate::common::SortDirection::Desc,
                 ))
                 .showing(BATCHES_SHOWN),
+            batches_more: More::default(),
             // In console order.
             settings: Table::new(SETTING_COLUMNS).sorting("Section", |_| String::new()),
             // By group, in API order.
@@ -738,7 +743,9 @@ impl page::Page for Tables {
 
     fn clear(&mut self) {
         self.builds.clear();
+        self.builds_more = More::default();
         self.batches.clear();
+        self.batches_more = More::default();
         self.settings.clear();
         self.triggers.clear();
         self.tags.clear();
@@ -748,6 +755,8 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &ProjectDetail) {
         self.builds.rows.items = d.builds.clone().unwrap_or_default().into();
         self.batches.rows.items = d.batches.clone().unwrap_or_default().into();
+        self.builds.rows.next_token = d.builds_next.clone();
+        self.batches.rows.next_token = d.batches_next.clone();
         self.settings.rows.items = settings(&d.project).into();
         self.triggers.rows.items = triggers(d.project.webhook.as_ref()).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.project.tags).into();
@@ -763,6 +772,52 @@ impl page::Page for Tables {
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
+    }
+
+    fn more_key(&mut self, mode: Mode, action: &Action, scope: ReadScope) -> bool {
+        match self.tab {
+            Tab::Builds => more::key(mode, action, &mut self.builds_more, &self.builds, scope),
+            Tab::Batches => more::key(mode, action, &mut self.batches_more, &self.batches, scope),
+            _ => false,
+        }
+    }
+
+    fn read_more<'a>(
+        &'a mut self,
+        config: AwsConfig,
+        source: &'a Project,
+        scope: &'a ReadScope,
+    ) -> impl std::future::Future<Output = more::Polled> + Send + 'a {
+        let name = source.name.clone();
+        async move {
+            let (builds, batches) = (name.clone(), name);
+            let cloned = config.clone();
+            let (changed, error) = self
+                .builds_more
+                .poll(
+                    &mut self.builds,
+                    scope,
+                    "CodeBuild builds",
+                    |token| async move {
+                        let client = CodeBuildClient::new(cloned);
+                        client.builds_page(&builds, Some(token)).await
+                    },
+                )
+                .await;
+            let (more_changed, more_error) = self
+                .batches_more
+                .poll(
+                    &mut self.batches,
+                    scope,
+                    "CodeBuild batches",
+                    |token| async move {
+                        let client = CodeBuildClient::new(config);
+                        client.batches_page(&batches, Some(token)).await
+                    },
+                )
+                .await;
+            (changed | more_changed, error.or(more_error))
+        }
     }
 
     fn section_error<'a>(&self, d: &'a ProjectDetail) -> Option<&'a str> {

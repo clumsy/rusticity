@@ -457,3 +457,52 @@ async fn a_failed_build_read_keeps_the_page_and_a_missing_project_fails_it() {
     let error = codebuild.list_projects().await.unwrap_err().to_string();
     assert!(error.starts_with("CodeBuild ListProjects"), "{error}");
 }
+
+fn ids(count: usize) -> Vec<String> {
+    (0..count).map(|i| format!("web-build:b{i}")).collect()
+}
+
+#[test]
+fn a_page_of_ids_shows_a_window_of_it_and_the_token_continues_inside_or_after() {
+    use crate::codebuild::{split_token, window, BUILDS};
+    let ids = ids(60);
+    let (first, next) = window(&ids, None, Some("api-2"), 0);
+    assert_eq!(first, ids[..BUILDS]);
+    assert_eq!(next.as_deref(), Some("25:"), "the rest of this API page");
+    let (api, skip) = split_token(next);
+    let (second, next) = window(&ids, api.as_deref(), Some("api-2"), skip);
+    assert_eq!(second, ids[BUILDS..2 * BUILDS]);
+    assert_eq!(next.as_deref(), Some("50:"));
+    let (api, skip) = split_token(next);
+    let (third, next) = window(&ids, api.as_deref(), Some("api-2"), skip);
+    assert_eq!(third, ids[50..]);
+    assert_eq!(next.as_deref(), Some("0:api-2"), "then the API's next page");
+    let (api, skip) = split_token(next);
+    assert_eq!((api.as_deref(), skip), (Some("api-2"), 0));
+    let (_, last) = window(&ids[..3], api.as_deref(), None, 0);
+    assert_eq!(last, None, "no page remains");
+}
+
+#[tokio::test]
+async fn a_page_of_builds_continues_from_the_token_and_returns_the_next() {
+    let (codebuild, seen) = client(|operation, _| match operation {
+        "ListBuildsForProject" => (
+            200,
+            json!({"ids": ["web-build:b2", "web-build:b1"], "nextToken": "api-3"}),
+        ),
+        other => answer(other, &[]),
+    });
+    let (rows, next) = codebuild
+        .builds_page("web-build", Some("0:api-2".into()))
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(next.as_deref(), Some("0:api-3"));
+    let seen = seen.lock().unwrap().clone();
+    let list = seen
+        .iter()
+        .find(|(op, _)| op == "ListBuildsForProject")
+        .unwrap();
+    assert!(contains(&list.1, "api-2"), "the token goes to the API");
+    assert!(!contains(&list.1, "0:api"), "not the offset");
+}

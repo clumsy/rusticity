@@ -2,6 +2,18 @@
 //! callers retain their own deadlines, requests, and partial-result policy.
 use std::collections::HashSet;
 
+/// Rows and the token of the page after them.
+pub type Page<T> = (Vec<T>, Option<String>);
+
+pub(crate) fn split_page<T>(
+    page: std::result::Result<Page<T>, String>,
+) -> (std::result::Result<Vec<T>, String>, Option<String>) {
+    match page {
+        Ok((rows, next)) => (Ok(rows), next),
+        Err(error) => (Err(error), None),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StopReason {
     RepeatedToken,

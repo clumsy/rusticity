@@ -124,6 +124,23 @@ pub(crate) trait Page: Sized + 'static {
     fn section_error<'a>(&self, _detail: &'a Self::Detail) -> Option<&'a str> {
         None
     }
+    /// `m` and Esc on a history read a page at a time (see
+    /// [`crate::more`]): queue or cancel the read of the next page of the
+    /// table on screen. True when the key was one of these.
+    fn more_key(&mut self, _mode: Mode, _action: &Action, _scope: ReadScope) -> bool {
+        false
+    }
+    /// Run the queued read of the next page of a history, and take a
+    /// finished one. Returns whether the screen changed and the error of a
+    /// failed read.
+    fn read_more<'a>(
+        &'a mut self,
+        _config: AwsConfig,
+        _source: &'a Self::Row,
+        _scope: &'a ReadScope,
+    ) -> impl Future<Output = crate::more::Polled> + Send + 'a {
+        async { (false, None) }
+    }
     /// The color of a list cell: the VPC state labels unless overridden.
     fn list_style(text: &str) -> Style {
         list::style(text)
@@ -414,7 +431,7 @@ fn page_key<P: Page>(row: &P::Row) -> String {
     format!("{}:{}:{}", P::READ_PREFIX, P::KIND, P::id(row))
 }
 
-fn view_scope<P: Page>(app: &App) -> Option<ReadScope> {
+pub(crate) fn view_scope<P: Page>(app: &App) -> Option<ReadScope> {
     let view = P::state(app).view.as_ref()?;
     Some(ReadScope::from_app(app, page_key::<P>(&view.source)))
 }
@@ -513,11 +530,14 @@ fn refresh<P: Page>(app: &mut App) {
 
 /// Esc: cancel a running read, else go up one level.
 fn back<P: Page>(app: &mut App) -> bool {
+    let scope = view_scope::<P>(app);
     let state = P::state_mut(app);
     if let Some(view) = &mut state.view {
         if view.read.is_busy() {
             view.read.cancel();
             view.page.clear();
+        } else if scope.is_some_and(|s| view.page.more_key(Mode::Normal, &Action::GoBack, s)) {
+            // A read of more rows was running: only it is cancelled.
         } else {
             close::<P>(app);
         }
@@ -571,6 +591,7 @@ pub(crate) fn handle_action<P: Page>(app: &mut App, action: &Action) -> bool {
         let (state, keys) = P::split(app, selected);
         return crate::spec_table::input(&mut state.list, keys, action);
     }
+    let more_scope = view_scope::<P>(app);
     let (state, keys) = P::split(app, selected);
     let view = state.view.as_mut().unwrap();
     if normal {
@@ -591,6 +612,11 @@ pub(crate) fn handle_action<P: Page>(app: &mut App, action: &Action) -> bool {
             }
             Action::OpenColumnSelector => return false,
             _ => {}
+        }
+    }
+    if let Some(scope) = more_scope.filter(|_| normal) {
+        if view.page.more_key(Mode::Normal, action, scope) {
+            return true;
         }
     }
     view.page.input(keys, action)
@@ -624,7 +650,7 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
         close::<P>(app);
         return true;
     }
-    let read = Box::pin(P::read_page(config, &view.source));
+    let read = Box::pin(P::read_page(config.clone(), &view.source));
     let (moved, arrived) = view
         .read
         .drive(&scope, P::PAGE_READ, || async move {
@@ -642,7 +668,12 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
             *counts = tab_counts::<P>(detail);
         }
     }
-    changed | moved
+    let View { source, page, .. } = view;
+    let (more, error) = page.read_more(config, source, &scope).await;
+    if let Some(error) = error {
+        crate::more::show_error(app, error);
+    }
+    changed | moved | more
 }
 
 /// The rows of each tab's table, read on a fresh page walked through its

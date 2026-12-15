@@ -586,6 +586,9 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             hint("↑↓", "scroll / select")
         });
         hints.extend(hint("i", "filter table"));
+        if crate::more::available(app) {
+            hints.extend(hint("m", "more"));
+        }
         hints.extend(hint("p", "preferences"));
         hints.extend(hint("^u/^d", "page"));
         let copy = if crate::ec2::detail::active(app) {

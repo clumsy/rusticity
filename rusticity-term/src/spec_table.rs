@@ -310,6 +310,7 @@ impl<T: 'static> Table<T> {
     pub(crate) fn clear(&mut self) {
         self.rows.items.clear();
         self.rows.reset();
+        self.rows.next_token = None;
         self.partial = false;
     }
 }
@@ -332,11 +333,17 @@ pub(crate) trait AnyTable {
     fn label(&self, id: &str) -> String;
     /// How many rows were read, before any filter.
     fn len(&self) -> usize;
+    /// More pages remain to be read (the title shows `(25+)`).
+    fn more(&self) -> bool;
 }
 
 impl<T: 'static> AnyTable for Table<T> {
     fn len(&self) -> usize {
         self.rows.items.len()
+    }
+
+    fn more(&self) -> bool {
+        self.rows.next_token.is_some()
     }
     fn columns(&self) -> (Vec<&'static str>, Vec<&'static str>) {
         self.ids()

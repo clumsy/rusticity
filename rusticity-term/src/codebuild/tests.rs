@@ -226,6 +226,8 @@ fn detail() -> ProjectDetail {
             duration: Some(300),
             ..Default::default()
         }]),
+        builds_next: None,
+        batches_next: None,
     }
 }
 
@@ -660,4 +662,38 @@ async fn ctrl_l_reads_what_the_project_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[tokio::test]
+async fn m_reads_one_more_page_of_the_build_history_and_esc_cancels_it() {
+    let mut app = entered(Ok(ProjectDetail {
+        builds_next: Some("2:tok".into()),
+        ..detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("Build history (2+)"), "{text}");
+    let busy = |app: &App| {
+        app.codebuild_state
+            .view
+            .as_ref()
+            .unwrap()
+            .builds_more
+            .is_busy()
+    };
+    assert!(!busy(&app));
+    press(&mut app, KeyCode::Char('m'));
+    assert!(busy(&app), "the read of the next page is queued");
+    press(&mut app, KeyCode::Esc);
+    assert!(!busy(&app), "Esc cancels it");
+    assert!(app.codebuild_state.view.is_some(), "and stays on the page");
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('m'));
+    let view = app.codebuild_state.view.as_ref().unwrap();
+    assert!(
+        !view.batches_more.is_busy(),
+        "Batch history has no next page"
+    );
+    let text = screen(&app);
+    assert!(text.contains("Batch history (1)"), "{text}");
 }

@@ -10,6 +10,7 @@
 //! environment variable, buildspec or log is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::pagination::{split_page, Page};
 use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_codebuild::types::{Build, Project as SdkProject, SortOrderType};
@@ -311,6 +312,41 @@ pub struct ProjectDetail {
     /// The latest batch builds, newest first; the error alone when the read
     /// failed.
     pub batches: std::result::Result<Vec<ProjectBatch>, String>,
+    /// The token of the next page of `builds`, when more remain.
+    pub builds_next: Option<String>,
+    /// The token of the next page of `batches`, when more remain.
+    pub batches_next: Option<String>,
+}
+
+/// A token is `{ids shown of the API page}:{API token}`: the API returns up
+/// to 100 ids a page, a page of rows shows `BUILDS` of them.
+fn split_token(token: Option<String>) -> (Option<String>, usize) {
+    let Some(token) = token else {
+        return (None, 0);
+    };
+    let (skip, api) = token.split_once(':').unwrap_or(("0", ""));
+    (
+        Some(api.to_string()).filter(|a| !a.is_empty()),
+        skip.parse().unwrap_or(0),
+    )
+}
+
+/// The ids to describe after `skip` of this API page, and the token of the
+/// rows after them: the rest of this API page, else its next one.
+fn window(
+    ids: &[String],
+    token: Option<&str>,
+    next: Option<&str>,
+    skip: usize,
+) -> (Vec<String>, Option<String>) {
+    let page: Vec<String> = ids.iter().skip(skip).take(BUILDS).cloned().collect();
+    let shown = skip + page.len();
+    let next = if shown < ids.len() {
+        Some(format!("{shown}:{}", token.unwrap_or_default()))
+    } else {
+        next.filter(|n| !n.is_empty()).map(|n| format!("0:{n}"))
+    };
+    (page, next)
 }
 
 impl ProjectBatch {
@@ -672,18 +708,26 @@ impl CodeBuildClient {
         Ok(projects)
     }
 
-    async fn batches(&self, name: &str) -> std::result::Result<Vec<ProjectBatch>, String> {
+    /// One page of the batch builds of `name`, newest first, and the token of
+    /// the next page (see [`window`]); the error alone when the read failed.
+    pub async fn batches_page(
+        &self,
+        name: &str,
+        token: Option<String>,
+    ) -> std::result::Result<Page<ProjectBatch>, String> {
+        let (api, skip) = split_token(token);
         let call = self
             .config
             .codebuild_client()
             .list_build_batches_for_project()
             .project_name(name)
             .sort_order(SortOrderType::Descending)
+            .set_next_token(api.clone())
             .send();
         let out = section("CodeBuild ListBuildBatchesForProject", call).await?;
-        let ids: Vec<String> = out.ids().iter().take(BUILDS).cloned().collect();
+        let (ids, next) = window(out.ids(), api.as_deref(), out.next_token(), skip);
         if ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), next));
         }
         let call = self
             .config
@@ -693,7 +737,7 @@ impl CodeBuildClient {
             .send();
         let out = section("CodeBuild BatchGetBuildBatches", call).await?;
         // Newest first, as ListBuildBatchesForProject ordered them.
-        Ok(ids
+        let rows = ids
             .iter()
             .filter_map(|id| {
                 out.build_batches()
@@ -701,21 +745,30 @@ impl CodeBuildClient {
                     .find(|b| b.id() == Some(id.as_str()))
             })
             .map(ProjectBatch::from_sdk)
-            .collect())
+            .collect();
+        Ok((rows, next))
     }
 
-    async fn builds(&self, name: &str) -> std::result::Result<Vec<ProjectBuild>, String> {
+    /// One page of the builds of `name`, newest first, and the token of the
+    /// next page (see [`window`]); the error alone when the read failed.
+    pub async fn builds_page(
+        &self,
+        name: &str,
+        token: Option<String>,
+    ) -> std::result::Result<Page<ProjectBuild>, String> {
+        let (api, skip) = split_token(token);
         let call = self
             .config
             .codebuild_client()
             .list_builds_for_project()
             .project_name(name)
             .sort_order(SortOrderType::Descending)
+            .set_next_token(api.clone())
             .send();
         let out = section("CodeBuild ListBuildsForProject", call).await?;
-        let ids: Vec<String> = out.ids().iter().take(BUILDS).cloned().collect();
+        let (ids, next) = window(out.ids(), api.as_deref(), out.next_token(), skip);
         if ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), next));
         }
         let call = self
             .config
@@ -725,11 +778,12 @@ impl CodeBuildClient {
             .send();
         let out = section("CodeBuild BatchGetBuilds", call).await?;
         // Newest first, as ListBuildsForProject ordered them.
-        Ok(ids
+        let rows = ids
             .iter()
             .filter_map(|id| out.builds().iter().find(|b| b.id() == Some(id.as_str())))
             .map(ProjectBuild::from_sdk)
-            .collect())
+            .collect();
+        Ok((rows, next))
     }
 
     /// The page of the build `id` (`{project}:{uuid}`).
@@ -777,16 +831,23 @@ impl CodeBuildClient {
     /// latest builds at once.
     pub async fn project_details(&self, name: &str) -> Result<ProjectDetail> {
         let names = [name.to_string()];
-        let (projects, builds, batches) =
-            tokio::join!(self.projects(&names), self.builds(name), self.batches(name));
+        let (projects, builds, batches) = tokio::join!(
+            self.projects(&names),
+            self.builds_page(name, None),
+            self.batches_page(name, None)
+        );
         let project = projects?
             .into_iter()
             .find(|p| p.name == name)
             .ok_or_else(|| anyhow!("CodeBuild project not found or not accessible: {name}"))?;
+        let (builds, builds_next) = split_page(builds);
+        let (batches, batches_next) = split_page(batches);
         Ok(ProjectDetail {
             project,
             builds,
+            builds_next,
             batches,
+            batches_next,
         })
     }
 }

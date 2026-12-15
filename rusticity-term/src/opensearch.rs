@@ -16,7 +16,7 @@ use crate::{
         TagRow, TAG_COLUMNS,
     },
     spec_table::{Keys, Spec, Table, Texts},
-    ui::{flag, number, palette::Palette},
+    ui::{flag, number, palette::Palette, words},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -313,6 +313,14 @@ pub(crate) fn fields(
         ("Domain ID", f(|d| d.id.clone())),
         ("Endpoint", f(|d| d.endpoint.clone())),
         ("Custom endpoint", f(|d| d.custom_endpoint.clone())),
+        (
+            "Custom endpoint certificate",
+            f(|d| d.certificate_arn.clone()),
+        ),
+        (
+            "IP address type",
+            f(|d| words::sentence(&d.ip_address_type)),
+        ),
         ("VPC", f(|d| d.vpc_id.clone())),
         ("Subnets", f(|d| d.subnets.join(", "))),
         ("Security groups", f(|d| d.security_groups.join(", "))),
@@ -322,6 +330,11 @@ pub(crate) fn fields(
         ("IOPS", f(|d| number::count(d.iops))),
         ("Throughput", f(|d| number::unit(d.throughput, "MiB/s"))),
         ("Zone awareness", f(|d| flag::enabled(d.zone_awareness))),
+        (
+            "Availability Zones",
+            f(|d| number::count(d.availability_zones)),
+        ),
+        ("Cold storage", f(|d| flag::enabled(d.cold_storage))),
         ("Multi-AZ with standby", f(|d| flag::enabled(d.standby))),
         (
             "Encryption at rest",
@@ -338,6 +351,35 @@ pub(crate) fn fields(
             "Fine-grained access control",
             f(|d| flag::enabled(d.fine_grained)),
         ),
+        (
+            "Internal user database",
+            f(|d| flag::enabled(d.internal_user_database)),
+        ),
+        ("SAML authentication", f(|d| flag::enabled(d.saml))),
+        ("JWT authentication", f(|d| flag::enabled(d.jwt))),
+        ("Cognito user pool", f(|d| d.user_pool_id.clone())),
+        (
+            "IAM Identity Center",
+            f(|d| flag::enabled(d.identity_center)),
+        ),
+        (
+            "Service software version",
+            f(|d| d.software_version.clone()),
+        ),
+        (
+            "Service software update available",
+            f(|d| flag::yes_no(d.software_update_available)),
+        ),
+        (
+            "Service software update status",
+            f(|d| words::sentence(&d.software_update_status)),
+        ),
+        (
+            "Auto software update",
+            f(|d| flag::enabled(d.auto_software_update)),
+        ),
+        ("Auto-Tune", f(|d| words::sentence(&d.auto_tune))),
+        ("Off-peak window", f(|d| d.off_peak_window.clone())),
     ]
 }
 

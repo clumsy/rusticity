@@ -15,15 +15,19 @@ fn status(name: &str) -> String {
             r#"{{"DomainId":"123456789012/logs","DomainName":"logs","ARN":"{LOGS}","Created":true,"Deleted":false,
 "Endpoints":{{"vpc":"vpc-logs-abc.us-east-2.es.amazonaws.com"}},"Processing":false,"EngineVersion":"OpenSearch_2.11",
 "ClusterConfig":{{"InstanceType":"r6g.large.search","InstanceCount":3,"DedicatedMasterEnabled":true,
- "DedicatedMasterType":"m6g.large.search","DedicatedMasterCount":3,"ZoneAwarenessEnabled":true,
+ "DedicatedMasterType":"m6g.large.search","DedicatedMasterCount":3,"ZoneAwarenessEnabled":true,"ZoneAwarenessConfig":{{"AvailabilityZoneCount":3}},"ColdStorageOptions":{{"Enabled":true}},
  "WarmEnabled":true,"WarmType":"ultrawarm1.medium.search","WarmCount":2,"MultiAZWithStandbyEnabled":false}},
 "EBSOptions":{{"EBSEnabled":true,"VolumeType":"gp3","VolumeSize":100,"Iops":3000,"Throughput":125}},
+"IPAddressType":"dualstack","CognitoOptions":{{"Enabled":true,"UserPoolId":"us-east-2_abc"}},
+"ServiceSoftwareOptions":{{"CurrentVersion":"R20240101-P1","UpdateAvailable":true,"UpdateStatus":"PENDING_UPDATE"}},
+"SoftwareUpdateOptions":{{"AutoSoftwareUpdateEnabled":true}},"AutoTuneOptions":{{"State":"ENABLED"}},
+"OffPeakWindowOptions":{{"Enabled":true,"OffPeakWindow":{{"WindowStartTime":{{"Hours":2,"Minutes":30}}}}}},
 "AccessPolicies":"{{\"Statement\":\"secret\"}}",
 "VPCOptions":{{"VPCId":"vpc-1","SubnetIds":["subnet-1","subnet-2"],"SecurityGroupIds":["sg-1"]}},
 "EncryptionAtRestOptions":{{"Enabled":true,"KmsKeyId":"arn:aws:kms:us-east-2:123456789012:key/k1"}},
 "NodeToNodeEncryptionOptions":{{"Enabled":true}},
 "DomainEndpointOptions":{{"EnforceHTTPS":true,"TLSSecurityPolicy":"Policy-Min-TLS-1-2-2019-07","CustomEndpointEnabled":false}},
-"AdvancedSecurityOptions":{{"Enabled":true,"InternalUserDatabaseEnabled":false}},
+"AdvancedSecurityOptions":{{"Enabled":true,"InternalUserDatabaseEnabled":false,"SAMLOptions":{{"Enabled":true}}}},
 "LogPublishingOptions":{{"ES_APPLICATION_LOGS":{{"CloudWatchLogsLogGroupArn":"{GROUP}","Enabled":true}}}},
 "DomainProcessingStatus":"Active"}}"#
         )
@@ -135,6 +139,18 @@ async fn domains_are_listed_then_described_by_name() {
     assert_eq!(logs.enforce_https, Some(true));
     assert_eq!(logs.tls_policy, "Policy-Min-TLS-1-2-2019-07");
     assert_eq!(logs.fine_grained, Some(true));
+    assert_eq!(logs.ip_address_type, "dualstack");
+    assert_eq!(logs.availability_zones, Some(3));
+    assert_eq!(logs.cold_storage, Some(true));
+    assert_eq!(logs.internal_user_database, Some(false));
+    assert_eq!(logs.saml, Some(true));
+    assert_eq!(logs.user_pool_id, "us-east-2_abc");
+    assert_eq!(logs.software_version, "R20240101-P1");
+    assert_eq!(logs.software_update_available, Some(true));
+    assert_eq!(logs.software_update_status, "PENDING_UPDATE");
+    assert_eq!(logs.auto_software_update, Some(true));
+    assert_eq!(logs.auto_tune, "ENABLED");
+    assert_eq!(logs.off_peak_window, "02:30 UTC");
     assert_eq!(logs.custom_endpoint, "");
     assert_eq!(
         logs.nodes,

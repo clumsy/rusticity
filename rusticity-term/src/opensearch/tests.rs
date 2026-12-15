@@ -229,6 +229,12 @@ fn detail() -> DomainDetail {
                         .into(),
                 },
             ],
+            ip_address_type: "dualstack".into(),
+            software_version: "R20240101-P1".into(),
+            software_update_available: Some(true),
+            software_update_status: "PENDING_UPDATE".into(),
+            auto_tune: "ENABLED".into(),
+            off_peak_window: "02:30 UTC".into(),
             ..logs()
         },
         tags: Ok(vec![("team".into(), "search".into())]),
@@ -268,6 +274,12 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Require HTTPS: Yes",
         "Fine-grained access control: Disabled",
         "Custom endpoint: -",
+        "IP address type: Dualstack",
+        "Service software version: R20240101-P1",
+        "Service software update available: Yes",
+        "Service software update status: Pending update",
+        "Auto-Tune: Enabled",
+        "Off-peak window: 02:30 UTC",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }

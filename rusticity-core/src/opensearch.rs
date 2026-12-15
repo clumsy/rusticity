@@ -73,6 +73,26 @@ pub struct Domain {
     pub fine_grained: Option<bool>,
     /// The Cognito user pool Dashboards signs in with, when on.
     pub user_pool_id: String,
+    /// `ipv4` or `dualstack`.
+    pub ip_address_type: String,
+    /// Availability Zones of a zone-aware domain.
+    pub availability_zones: Option<i32>,
+    pub cold_storage: Option<bool>,
+    pub internal_user_database: Option<bool>,
+    pub saml: Option<bool>,
+    pub jwt: Option<bool>,
+    pub identity_center: Option<bool>,
+    /// The running service software, `R20240101-P1`.
+    pub software_version: String,
+    pub software_update_available: Option<bool>,
+    /// `COMPLETED`, `PENDING_UPDATE`, `IN_PROGRESS`...
+    pub software_update_status: String,
+    pub auto_software_update: Option<bool>,
+    /// `ENABLED`, `DISABLED`, `ENABLE_IN_PROGRESS`...
+    pub auto_tune: String,
+    /// The start of the off-peak window as `02:00 UTC`;
+    /// empty when the window is off.
+    pub off_peak_window: String,
     pub nodes: Vec<Nodes>,
     /// In the console's order.
     pub logs: Vec<DomainLog>,
@@ -211,6 +231,54 @@ impl Domain {
                     .filter(|c| c.enabled() == Some(true))
                     .and_then(|c| c.user_pool_id()),
             ),
+            ip_address_type: text(d.ip_address_type().map(|t| t.as_str())),
+            availability_zones: cluster
+                .and_then(|c| c.zone_awareness_config())
+                .and_then(|z| z.availability_zone_count()),
+            cold_storage: cluster
+                .and_then(|c| c.cold_storage_options())
+                .map(|c| c.enabled()),
+            internal_user_database: d
+                .advanced_security_options()
+                .and_then(|a| a.internal_user_database_enabled()),
+            saml: d
+                .advanced_security_options()
+                .and_then(|a| a.saml_options())
+                .and_then(|s| s.enabled()),
+            jwt: d
+                .advanced_security_options()
+                .and_then(|a| a.jwt_options())
+                .and_then(|j| j.enabled()),
+            identity_center: d
+                .identity_center_options()
+                .and_then(|i| i.enabled_api_access()),
+            software_version: text(
+                d.service_software_options()
+                    .and_then(|s| s.current_version()),
+            ),
+            software_update_available: d
+                .service_software_options()
+                .and_then(|s| s.update_available()),
+            software_update_status: text(
+                d.service_software_options()
+                    .and_then(|s| s.update_status())
+                    .map(|s| s.as_str()),
+            ),
+            auto_software_update: d
+                .software_update_options()
+                .and_then(|s| s.auto_software_update_enabled()),
+            auto_tune: text(
+                d.auto_tune_options()
+                    .and_then(|a| a.state())
+                    .map(|s| s.as_str()),
+            ),
+            off_peak_window: d
+                .off_peak_window_options()
+                .filter(|o| o.enabled() == Some(true))
+                .and_then(|o| o.off_peak_window())
+                .and_then(|w| w.window_start_time())
+                .map(|t| format!("{:02}:{:02} UTC", t.hours(), t.minutes()))
+                .unwrap_or_default(),
             nodes,
             logs,
         }

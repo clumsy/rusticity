@@ -201,6 +201,22 @@ fn detail() -> PipelineDetail {
         artifact_key: String::new(),
         stages: 2,
         polling_disabled: String::new(),
+        artifact_stores: vec![rusticity_core::codepipeline::ArtifactStore {
+            location: "web-artifacts".into(),
+            ..Default::default()
+        }],
+        variables: vec![PipelineVariable {
+            name: "STAGE".into(),
+            default: "beta".into(),
+            description: "Where it deploys".into(),
+        }],
+        triggers: vec![PipelineTrigger {
+            source_action: "Source".into(),
+            event: "PullRequest".into(),
+            pull_request_events: vec!["OPEN".into(), "UPDATED".into()],
+            branches_include: vec!["main".into(), "release/*".into()],
+            ..Default::default()
+        }],
         actions: Ok(vec![
             action("Build", 1, "Test", 2, ""),
             action("Source", 0, "Source", 1, "Succeeded"),
@@ -260,7 +276,8 @@ async fn the_details_and_tabs_show_the_fresh_read_in_pipeline_order() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Stages ⋮ Executions ⋮ Tags") && text.contains("Stages (3)"),
+        text.contains("Stages ⋮ Executions ⋮ Triggers ⋮ Variables ⋮ Settings ⋮ Tags")
+            && text.contains("Stages (3)"),
         "{text}"
     );
     let view = app.codepipeline_state.view.as_ref().unwrap();
@@ -297,6 +314,32 @@ async fn the_details_and_tabs_show_the_fresh_read_in_pipeline_order() {
         text.contains("Duration") && text.contains("2m 5s"),
         "{text}"
     );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    for cell in [
+        "Triggers (1)",
+        "Pull request",
+        "Open, Updated",
+        "main, release/*",
+    ] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Variables (1)") && text.contains("Where it deploys"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    for cell in [
+        "Settings (",
+        "General",
+        "Pipeline ARN",
+        "Default AWS managed key",
+    ] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
@@ -340,6 +383,9 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_pipeline() {
     for (operation, input) in [
         ("get-pipeline-state", r#""name":"web""#.to_string()),
         ("list-pipeline-executions", r#""maxResults":25"#.to_string()),
+        ("get-pipeline", r#""name":"web""#.to_string()),
+        ("get-pipeline", r#""name":"web""#.to_string()),
+        ("get-pipeline", r#""name":"web""#.to_string()),
         (
             "list-tags-for-resource",
             format!(r#""resourceArn":"{WEB}""#),

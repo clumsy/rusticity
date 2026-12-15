@@ -104,6 +104,43 @@ pub struct PipelineExecution {
     pub stop_reason: String,
 }
 
+/// Where a pipeline keeps its artifacts in one Region.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtifactStore {
+    /// Empty for the pipeline's own Region.
+    pub region: String,
+    /// The S3 bucket.
+    pub location: String,
+    /// The KMS key; empty for the default key.
+    pub key: String,
+}
+
+/// A pipeline-level variable.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PipelineVariable {
+    pub name: String,
+    pub default: String,
+    pub description: String,
+}
+
+/// One filter of a Git trigger: a push or a pull request filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PipelineTrigger {
+    /// `CodeStarSourceConnection`.
+    pub provider: String,
+    pub source_action: String,
+    /// `Push` or `PullRequest`.
+    pub event: String,
+    /// `OPEN`, `UPDATED`, `CLOSED` of a pull request filter.
+    pub pull_request_events: Vec<String>,
+    pub branches_include: Vec<String>,
+    pub branches_exclude: Vec<String>,
+    pub tags_include: Vec<String>,
+    pub tags_exclude: Vec<String>,
+    pub file_paths_include: Vec<String>,
+    pub file_paths_exclude: Vec<String>,
+}
+
 /// The page of one pipeline. Enum values keep the API names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelineDetail {
@@ -114,6 +151,11 @@ pub struct PipelineDetail {
     /// The KMS key of its artifacts; empty for the default key.
     pub artifact_key: String,
     pub stages: usize,
+    /// By Region: the one store of a single-Region pipeline, else each.
+    pub artifact_stores: Vec<ArtifactStore>,
+    pub variables: Vec<PipelineVariable>,
+    /// Each filter of each trigger, in declaration order.
+    pub triggers: Vec<PipelineTrigger>,
     /// `2024-01-02 03:04:05 (UTC)` when polling for source changes stopped.
     pub polling_disabled: String,
     /// In stage and run order; the error alone when the state read failed.
@@ -186,6 +228,60 @@ impl PipelineExecution {
             stop_reason: text(e.stop_trigger().and_then(|s| s.reason())),
         }
     }
+}
+
+fn names(items: &[String]) -> Vec<String> {
+    items.to_vec()
+}
+
+/// Each push and pull request filter of the Git triggers.
+fn triggers(
+    declared: &[aws_sdk_codepipeline::types::PipelineTriggerDeclaration],
+) -> Vec<PipelineTrigger> {
+    let mut rows = Vec::new();
+    for trigger in declared {
+        let Some(git) = trigger.git_configuration() else {
+            continue;
+        };
+        let base = PipelineTrigger {
+            provider: trigger.provider_type().as_str().to_string(),
+            source_action: git.source_action_name().to_string(),
+            ..Default::default()
+        };
+        for filter in git.push() {
+            let branches = filter.branches();
+            let tags = filter.tags();
+            let paths = filter.file_paths();
+            rows.push(PipelineTrigger {
+                event: "Push".into(),
+                branches_include: branches.map(|b| names(b.includes())).unwrap_or_default(),
+                branches_exclude: branches.map(|b| names(b.excludes())).unwrap_or_default(),
+                tags_include: tags.map(|t| names(t.includes())).unwrap_or_default(),
+                tags_exclude: tags.map(|t| names(t.excludes())).unwrap_or_default(),
+                file_paths_include: paths.map(|p| names(p.includes())).unwrap_or_default(),
+                file_paths_exclude: paths.map(|p| names(p.excludes())).unwrap_or_default(),
+                ..base.clone()
+            });
+        }
+        for filter in git.pull_request() {
+            let branches = filter.branches();
+            let paths = filter.file_paths();
+            rows.push(PipelineTrigger {
+                event: "PullRequest".into(),
+                pull_request_events: filter
+                    .events()
+                    .iter()
+                    .map(|e| e.as_str().to_string())
+                    .collect(),
+                branches_include: branches.map(|b| names(b.includes())).unwrap_or_default(),
+                branches_exclude: branches.map(|b| names(b.excludes())).unwrap_or_default(),
+                file_paths_include: paths.map(|p| names(p.includes())).unwrap_or_default(),
+                file_paths_exclude: paths.map(|p| names(p.excludes())).unwrap_or_default(),
+                ..base.clone()
+            });
+        }
+    }
+    rows
 }
 
 pub struct CodePipelineClient {
@@ -386,12 +482,43 @@ impl CodePipelineClient {
             actions
         });
         let store = declaration.artifact_store();
+        let mut artifact_stores: Vec<ArtifactStore> = match declaration.artifact_stores() {
+            Some(stores) if !stores.is_empty() => stores
+                .iter()
+                .map(|(region, s)| ArtifactStore {
+                    region: region.clone(),
+                    location: s.location().to_string(),
+                    key: text(s.encryption_key().map(|k| k.id())),
+                })
+                .collect(),
+            _ => store
+                .map(|s| ArtifactStore {
+                    region: String::new(),
+                    location: s.location().to_string(),
+                    key: text(s.encryption_key().map(|k| k.id())),
+                })
+                .into_iter()
+                .collect(),
+        };
+        artifact_stores.sort_by(|a, b| a.region.cmp(&b.region));
+        let variables = declaration
+            .variables()
+            .iter()
+            .map(|v| PipelineVariable {
+                name: v.name().to_string(),
+                default: text(v.default_value()),
+                description: text(v.description()),
+            })
+            .collect();
         let tags = self.tags(&pipeline.arn).await;
         Ok(PipelineDetail {
             role_arn: declaration.role_arn().to_string(),
             artifact_bucket: store.map(|s| s.location().to_string()).unwrap_or_default(),
             artifact_key: text(store.and_then(|s| s.encryption_key()).map(|k| k.id())),
             stages: declaration.stages().len(),
+            artifact_stores,
+            variables,
+            triggers: triggers(declaration.triggers()),
             polling_disabled: crate::time::utc(metadata.and_then(|m| m.polling_disabled_at())),
             pipeline,
             actions,

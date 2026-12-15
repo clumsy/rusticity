@@ -964,8 +964,9 @@ fn codebuild_projects(app: &App) -> Target {
 }
 
 // Pipelines table → list-pipelines. Entered pipeline: Stages → its stage
-// state, Executions → its latest executions, Tags → its tags; never a
-// start, stop or approval.
+// state, Executions → its latest executions, Triggers, Variables and
+// Settings → the pipeline itself, Tags → its tags; never a start, stop or
+// approval.
 fn codepipeline_pipelines(app: &App) -> Target {
     use crate::codepipeline::Tab;
     let Some(pipeline) = app.codepipeline_state.view.as_ref() else {
@@ -984,6 +985,9 @@ fn codepipeline_pipelines(app: &App) -> Target {
                 "maxResults": rusticity_core::codepipeline::EXECUTIONS,
             }),
         ),
+        Tab::Triggers | Tab::Variables | Tab::Settings => {
+            ("codepipeline get-pipeline", json!({ "name": source.name }))
+        }
         Tab::Tags => (
             "codepipeline list-tags-for-resource",
             json!({ "resourceArn": source.arn }),

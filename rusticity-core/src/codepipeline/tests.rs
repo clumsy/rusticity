@@ -33,6 +33,12 @@ fn pipeline() -> Value {
         "pipeline": {
             "name": "web", "roleArn": "arn:aws:iam::123456789012:role/pipeline", "version": 3,
             "pipelineType": "V2", "executionMode": "QUEUED",
+            "variables": [{"name": "STAGE", "defaultValue": "beta", "description": "Where it deploys"}],
+            "triggers": [{"providerType": "CodeStarSourceConnection", "gitConfiguration": {
+                "sourceActionName": "Source",
+                "push": [{"branches": {"includes": ["main"], "excludes": ["wip/*"]}, "tags": {"includes": ["v*"]}}],
+                "pullRequest": [{"events": ["OPEN", "UPDATED"], "filePaths": {"includes": ["src/**"]}}],
+            }}],
             "artifactStore": {"type": "S3", "location": "web-artifacts",
                               "encryptionKey": {"id": "alias/pipeline", "type": "KMS"}},
             "stages": [
@@ -200,6 +206,37 @@ async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
     assert_eq!(detail.artifact_bucket, "web-artifacts");
     assert_eq!(detail.artifact_key, "alias/pipeline");
     assert_eq!(detail.stages, 2);
+    assert_eq!(
+        detail.artifact_stores,
+        [crate::codepipeline::ArtifactStore {
+            region: String::new(),
+            location: "web-artifacts".into(),
+            key: "alias/pipeline".into(),
+        }],
+        "a single-Region pipeline has its one store"
+    );
+    assert_eq!(
+        detail.variables,
+        [crate::codepipeline::PipelineVariable {
+            name: "STAGE".into(),
+            default: "beta".into(),
+            description: "Where it deploys".into(),
+        }]
+    );
+    let triggers: Vec<_> = detail
+        .triggers
+        .iter()
+        .map(|t| (t.source_action.as_str(), t.event.as_str()))
+        .collect();
+    assert_eq!(triggers, [("Source", "Push"), ("Source", "PullRequest")]);
+    let push = &detail.triggers[0];
+    assert_eq!(push.provider, "CodeStarSourceConnection");
+    assert_eq!(push.branches_include, ["main"]);
+    assert_eq!(push.branches_exclude, ["wip/*"]);
+    assert_eq!(push.tags_include, ["v*"]);
+    let pull = &detail.triggers[1];
+    assert_eq!(pull.pull_request_events, ["OPEN", "UPDATED"]);
+    assert_eq!(pull.file_paths_include, ["src/**"]);
     let actions = detail.actions.unwrap();
     let names: Vec<(&str, &str, &str)> = actions
         .iter()

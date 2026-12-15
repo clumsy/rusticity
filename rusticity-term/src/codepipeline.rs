@@ -1,6 +1,6 @@
 //! CodePipeline › Pipelines: the pipelines of the Region on the shared
 //! spec table, then one pipeline with its Details and its Stages,
-//! Executions and Tags tabs. Enter opens a pipeline; one read fills the
+//! Executions, Triggers, Variables, Settings and Tags tabs. Enter opens a pipeline; one read fills the
 //! page, the stage state, executions and tags failing on their own, see
 //! `rusticity_core::codepipeline::PipelineDetail`. Nothing is ever started,
 //! stopped or approved. The list and page behavior is shared, see
@@ -8,6 +8,7 @@
 use crate::{
     app::{App, Service},
     async_read::ReadStatus,
+    codebuild::{section, Setting, SETTING_COLUMNS},
     common::CyclicEnum,
     console::{component, ConsoleUrl},
     elb::{
@@ -21,7 +22,9 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    codepipeline::{PipelineAction, PipelineDetail, PipelineExecution},
+    codepipeline::{
+        PipelineAction, PipelineDetail, PipelineExecution, PipelineTrigger, PipelineVariable,
+    },
     AwsConfig, CodePipelineClient, Pipeline,
 };
 
@@ -128,6 +131,68 @@ const EXECUTIONS_SHOWN: &[&str] = &[
     "Status summary",
 ];
 
+/// The Triggers columns: one row per push or pull request filter.
+pub(crate) const TRIGGER_COLUMNS: Spec<PipelineTrigger> = &[
+    ("Source action", |t| t.source_action.clone()),
+    ("Event type", |t| words::camel(&t.event)),
+    ("Pull request events", |t| {
+        t.pull_request_events
+            .iter()
+            .map(|e| words::sentence(e))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }),
+    ("Branches: include", |t| t.branches_include.join(", ")),
+    ("Branches: exclude", |t| t.branches_exclude.join(", ")),
+    ("Tags: include", |t| t.tags_include.join(", ")),
+    ("Tags: exclude", |t| t.tags_exclude.join(", ")),
+    ("File paths: include", |t| t.file_paths_include.join(", ")),
+    ("File paths: exclude", |t| t.file_paths_exclude.join(", ")),
+    ("Provider", |t| t.provider.clone()),
+];
+
+/// The Variables columns.
+pub(crate) const VARIABLE_COLUMNS: Spec<PipelineVariable> = &[
+    ("Name", |v| v.name.clone()),
+    ("Default value", |v| v.default.clone()),
+    ("Description", |v| v.description.clone()),
+];
+
+/// The Settings tab: General, then the artifact store of each Region.
+fn settings(d: &PipelineDetail) -> Vec<Setting> {
+    let p = &d.pipeline;
+    let mut rows = section(
+        "General",
+        vec![
+            ("Pipeline name", p.name.clone()),
+            ("Pipeline ARN", p.arn.clone()),
+            ("Pipeline type", p.pipeline_type.clone()),
+            ("Execution mode", words::sentence(&p.execution_mode)),
+            ("Version", crate::ui::number::count(p.version)),
+            ("Service role ARN", d.role_arn.clone()),
+            ("Created", p.created.clone()),
+            ("Last updated", p.updated.clone()),
+            ("Polling disabled at", d.polling_disabled.clone()),
+        ],
+    );
+    for store in &d.artifact_stores {
+        let key = if store.key.is_empty() {
+            "Default AWS managed key".to_string()
+        } else {
+            store.key.clone()
+        };
+        let mut fields = Vec::new();
+        if !store.region.is_empty() {
+            fields.push(("Region", store.region.clone()));
+        }
+        fields.push(("Artifact store", "Amazon S3".to_string()));
+        fields.push(("Location", store.location.clone()));
+        fields.push(("Encryption key", key));
+        rows.extend(section("Artifact store", fields));
+    }
+    rows
+}
+
 /// `InProgress` as `In progress`.
 fn status(raw: &str) -> String {
     let mut spaced = String::new();
@@ -155,15 +220,32 @@ pub enum Tab {
     #[default]
     Stages,
     Executions,
+    Triggers,
+    Variables,
+    Settings,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Stages, Self::Executions, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Stages,
+        Self::Executions,
+        Self::Triggers,
+        Self::Variables,
+        Self::Settings,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Stages", "Executions", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Stages",
+        "Executions",
+        "Triggers",
+        "Variables",
+        "Settings",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered pipeline.
@@ -171,6 +253,9 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) actions: Table<PipelineAction>,
     pub(crate) executions: Table<PipelineExecution>,
+    pub(crate) triggers: Table<PipelineTrigger>,
+    pub(crate) variables: Table<PipelineVariable>,
+    pub(crate) settings: Table<Setting>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -270,6 +355,10 @@ impl page::Page for Tables {
                 ))
                 .sorting("Duration", |e| crate::ui::duration::sort_key(e.duration))
                 .showing(EXECUTIONS_SHOWN),
+            // In declaration order.
+            triggers: Table::new(TRIGGER_COLUMNS).sorting("Source action", |_| String::new()),
+            variables: Table::new(VARIABLE_COLUMNS).sorting("Name", |_| String::new()),
+            settings: Table::new(SETTING_COLUMNS).sorting("Section", |_| String::new()),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -277,6 +366,9 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.actions.clear();
         self.executions.clear();
+        self.triggers.clear();
+        self.variables.clear();
+        self.settings.clear();
         self.tags.clear();
     }
 
@@ -284,6 +376,9 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &PipelineDetail) {
         self.actions.rows.items = d.actions.clone().unwrap_or_default().into();
         self.executions.rows.items = d.executions.clone().unwrap_or_default().into();
+        self.triggers.rows.items = d.triggers.clone().into();
+        self.variables.rows.items = d.variables.clone().into();
+        self.settings.rows.items = settings(d).into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
@@ -291,6 +386,9 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Stages => actions,
         Tab::Executions => executions,
+        Tab::Triggers => triggers,
+        Tab::Variables => variables,
+        Tab::Settings => settings,
         Tab::Tags => tags,
     });
 
@@ -302,6 +400,7 @@ impl page::Page for Tables {
         let error = match self.tab {
             Tab::Stages => d.actions.as_ref().err(),
             Tab::Executions => d.executions.as_ref().err(),
+            Tab::Triggers | Tab::Variables | Tab::Settings => None,
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -345,6 +444,33 @@ impl page::Page for Tables {
                     no_items: "This pipeline has not run yet.",
                 };
                 let table = &self.executions;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Triggers => {
+                let texts = Texts {
+                    title: "Triggers",
+                    placeholder: "Filter triggers",
+                    no_items: "No trigger filters: every change to a source starts the pipeline.",
+                };
+                let table = &self.triggers;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Variables => {
+                let texts = Texts {
+                    title: "Variables",
+                    placeholder: "Filter variables",
+                    no_items: "This pipeline declares no variables.",
+                };
+                let table = &self.variables;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Settings => {
+                let texts = Texts {
+                    title: "Settings",
+                    placeholder: "Filter settings",
+                    no_items: "No settings.",
+                };
+                let table = &self.settings;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

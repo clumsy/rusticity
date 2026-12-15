@@ -95,6 +95,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SesIdentities => Ok(Some(ses_identities(app))),
         Service::SageMakerEndpoints => Ok(Some(sagemaker_endpoints(app))),
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
+        Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
@@ -975,6 +976,32 @@ fn codebuild_projects(app: &App) -> Target {
         Tab::Settings | Tab::Triggers | Tab::Tags => {
             ("codebuild batch-get-projects", json!({ "names": [name] }))
         }
+    };
+    view(operation, input, None, None)
+}
+
+// Repositories table → list-repositories. Entered repository: Branches →
+// its branches; Pull requests → its open pull requests; Tags → its tags.
+// Never a file, commit or diff read.
+fn codecommit_repositories(app: &App) -> Target {
+    use crate::codecommit::Tab;
+    let Some(repository) = app.codecommit_state.view.as_ref() else {
+        return view("codecommit list-repositories", json!({}), None, None);
+    };
+    let source = &repository.source;
+    let (operation, input) = match repository.tab {
+        Tab::Branches => (
+            "codecommit list-branches",
+            json!({ "repositoryName": source.name }),
+        ),
+        Tab::PullRequests => (
+            "codecommit list-pull-requests",
+            json!({ "repositoryName": source.name, "pullRequestStatus": "OPEN" }),
+        ),
+        Tab::Tags => (
+            "codecommit list-tags-for-resource",
+            json!({ "resourceArn": source.arn }),
+        ),
     };
     view(operation, input, None, None)
 }

@@ -486,6 +486,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-codecommit"
+version = "1.130.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d17abb186dbb515c62c473c213995c3ca4c01cc63aaa2b0b807d98d7e8595e8"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-codepipeline"
 version = "1.139.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4091,6 +4114,7 @@ dependencies = [
  "aws-sdk-cloudwatch",
  "aws-sdk-cloudwatchlogs",
  "aws-sdk-codebuild",
+ "aws-sdk-codecommit",
  "aws-sdk-codepipeline",
  "aws-sdk-cognitoidentityprovider",
  "aws-sdk-config",

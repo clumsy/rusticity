@@ -182,6 +182,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::WafWebAcls => format!("https://console.aws.amazon.com/wafv2/homev2/web-acls?region={region}"),
         Service::FirehoseStreams => format!("https://{region}.console.aws.amazon.com/firehose/home?region={region}#/streams"),
         Service::HyperPodClusters => format!("https://{region}.console.aws.amazon.com/sagemaker/home?region={region}#/cluster-management"),
+        Service::CodeCommitRepositories => format!("https://{region}.console.aws.amazon.com/codesuite/codecommit/repositories?region={region}"),
         Service::OrganizationsAccounts => "https://console.aws.amazon.com/organizations/v2/home/accounts".into(),
         Service::SageMakerEndpoints => format!("https://{region}.console.aws.amazon.com/sagemaker/home?region={region}#/endpoints"),
         Service::SesIdentities => format!("https://{region}.console.aws.amazon.com/ses/home?region={region}#/identities"),
@@ -265,6 +266,7 @@ impl App {
             Service::VpcEndpoints => self.vpc_endpoints_state.list.rows.selected = selected,
             Service::SsmParameters => self.ssm_state.list.rows.selected = selected,
             Service::CloudFrontDistributions => self.cloudfront_state.list.rows.selected = selected,
+            Service::CodeCommitRepositories => self.codecommit_state.list.rows.selected = selected,
             Service::OrganizationsAccounts => {
                 self.organizations_state.list.rows.selected = selected
             }
@@ -648,6 +650,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::VpcEndpoints,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
+        Service::CodeCommitRepositories,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,
@@ -769,6 +772,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::VpcEndpoints,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
+        Service::CodeCommitRepositories,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

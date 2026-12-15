@@ -14,6 +14,7 @@ aws-sdk-acm = { workspace = true }
 aws-sdk-cloudwatchlogs = { workspace = true }
 aws-sdk-cloudwatch = { workspace = true }
 aws-sdk-codebuild = { workspace = true }
+aws-sdk-codecommit = { workspace = true }
 aws-sdk-codepipeline = { workspace = true }
 aws-sdk-cognitoidentityprovider = { workspace = true }
 aws-sdk-config = { workspace = true }

@@ -15,6 +15,7 @@ pub mod clipboard;
 pub mod cloudfront;
 pub mod cloudtrail;
 pub mod codebuild;
+pub mod codecommit;
 pub mod codepipeline;
 pub mod cognito;
 mod column_filter;

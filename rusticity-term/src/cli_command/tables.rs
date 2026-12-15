@@ -905,7 +905,7 @@ fn codepipeline_pipelines(app: &App) -> Target {
 }
 
 // Data streams table → list-streams. Entered stream: Shards → its shards,
-// Enhanced fan-out → its consumers, Tags → its tags; never a record.
+// Enhanced fan-out → its consumers, Data stream sharing → its policy, Tags → its tags; never a record.
 fn kinesis_data_streams(app: &App) -> Target {
     use crate::kinesis::Tab;
     let Some(stream) = app.kinesis_state.view.as_ref() else {
@@ -915,10 +915,11 @@ fn kinesis_data_streams(app: &App) -> Target {
     let operation = match stream.tab {
         Tab::Shards => "kinesis list-shards",
         Tab::Consumers => "kinesis list-stream-consumers",
+        Tab::Sharing => "kinesis get-resource-policy",
         Tab::Tags => "kinesis list-tags-for-resource",
     };
     let input = match stream.tab {
-        Tab::Tags => json!({ "ResourceARN": arn }),
+        Tab::Tags | Tab::Sharing => json!({ "ResourceARN": arn }),
         _ => json!({ "StreamARN": arn }),
     };
     view(operation, input, None, None)

@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::kinesis::{DataStream, StreamConsumer, StreamShard};
+use crate::kinesis::{DataStream, PolicyStatement, StreamConsumer, StreamShard};
 use crate::KinesisClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -25,7 +25,8 @@ fn summary() -> String {
         r#"{{"StreamDescriptionSummary":{{"StreamName":"orders","StreamARN":"{ORDERS}","StreamStatus":"ACTIVE",
 "StreamModeDetails":{{"StreamMode":"PROVISIONED"}},"RetentionPeriodHours":168,"StreamCreationTimestamp":1700000000,
 "EnhancedMonitoring":[{{"ShardLevelMetrics":["IncomingBytes","OutgoingRecords"]}}],"EncryptionType":"KMS",
-"KeyId":"alias/aws/kinesis","OpenShardCount":2,"ConsumerCount":1,"MaxRecordSizeInKiB":1024}}}}"#
+"KeyId":"alias/aws/kinesis","OpenShardCount":2,"ConsumerCount":1,"MaxRecordSizeInKiB":1024,"StreamId":"abc-123",
+"WarmThroughput":{{"CurrentMiBps":10,"TargetMiBps":20}}}}}}"#
     )
 }
 
@@ -71,6 +72,11 @@ fn tags() -> String {
     r#"{"Tags":[{"Key":"team","Value":"orders"},{"Key":"app","Value":"shop"}]}"#.into()
 }
 
+fn policy() -> String {
+    let document = r#"{"Version":"2012-10-17","Statement":[{"Sid":"share","Effect":"Allow","Principal":{"AWS":["arn:aws:iam::210987654321:root"]},"Action":["kinesis:GetRecords","kinesis:ListShards"],"Resource":"*"}]}"#;
+    serde_json::json!({ "Policy": document }).to_string()
+}
+
 fn denied(operation: &str) -> String {
     format!(
         r#"{{"__type":"AccessDeniedException","message":"User is not authorized to perform: kinesis:{operation}"}}"#
@@ -84,6 +90,7 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
         "ListShards" => (200, shards(body)),
         "ListStreamConsumers" => (200, consumers()),
         "ListTagsForResource" => (200, tags()),
+        "GetResourcePolicy" => (200, policy()),
         other => (400, denied(other)),
     }
 }
@@ -175,6 +182,18 @@ async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
     assert_eq!(detail.kms_key, "alias/aws/kinesis");
     assert_eq!(detail.shard_metrics, ["IncomingBytes", "OutgoingRecords"]);
     assert_eq!(detail.max_record_size_kib, Some(1024));
+    assert_eq!(detail.stream_id, "abc-123");
+    assert_eq!(detail.warm_throughput, Some((Some(10), Some(20))));
+    assert_eq!(
+        detail.sharing,
+        Ok(vec![PolicyStatement {
+            sid: "share".into(),
+            effect: "Allow".into(),
+            principal: "arn:aws:iam::210987654321:root".into(),
+            action: "kinesis:GetRecords, kinesis:ListShards".into(),
+            resource: "*".into(),
+        }])
+    );
     let shards = detail.shards.unwrap();
     let ids: Vec<&str> = shards.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
@@ -218,6 +237,7 @@ async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
         operations(&seen),
         [
             "DescribeStreamSummary",
+            "GetResourcePolicy",
             "ListShards",
             "ListShards",
             "ListStreamConsumers",
@@ -239,7 +259,9 @@ async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
 #[tokio::test]
 async fn a_failed_section_keeps_the_rest_of_the_page() {
     let (kinesis, _) = client(|operation, body| match operation {
-        "ListShards" | "ListStreamConsumers" | "ListTagsForResource" => (400, denied(operation)),
+        "ListShards" | "ListStreamConsumers" | "ListTagsForResource" | "GetResourcePolicy" => {
+            (400, denied(operation))
+        }
         _ => answer(operation, body),
     });
     let detail = kinesis.stream_details(ORDERS).await.unwrap();
@@ -248,6 +270,7 @@ async fn a_failed_section_keeps_the_rest_of_the_page() {
         (detail.shards.unwrap_err(), "ListShards"),
         (detail.consumers.unwrap_err(), "ListStreamConsumers"),
         (detail.tags.unwrap_err(), "ListTagsForResource"),
+        (detail.sharing.unwrap_err(), "GetResourcePolicy"),
     ] {
         assert!(error.starts_with(&format!("Kinesis {call}")), "{error}");
     }

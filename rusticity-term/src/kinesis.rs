@@ -20,7 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    kinesis::{StreamConsumer, StreamDetail, StreamShard},
+    kinesis::{PolicyStatement, StreamConsumer, StreamDetail, StreamShard},
     AwsConfig, DataStream, KinesisClient,
 };
 
@@ -59,6 +59,16 @@ pub(crate) const CONSUMER_COLUMNS: Spec<StreamConsumer> = &[
     ("Status", |c| words::sentence(&c.status)),
     ("Registration time", |c| c.created.clone()),
     ("Consumer ARN", |c| c.arn.clone()),
+];
+
+/// The Data stream sharing columns: the statements of the resource-based
+/// policy.
+pub(crate) const SHARING_COLUMNS: Spec<PolicyStatement> = &[
+    ("Statement ID", |s| s.sid.clone()),
+    ("Effect", |s| s.effect.clone()),
+    ("Principal", |s| s.principal.clone()),
+    ("Action", |s| s.action.clone()),
+    ("Resource", |s| s.resource.clone()),
 ];
 
 /// The console name of a capacity mode.
@@ -102,15 +112,17 @@ pub enum Tab {
     #[default]
     Shards,
     Consumers,
+    Sharing,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Shards, Self::Consumers, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Shards, Self::Consumers, Self::Sharing, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Shards", "Enhanced fan-out", "Tags"];
+    const NAMES: &'static [&'static str] =
+        &["Shards", "Enhanced fan-out", "Data stream sharing", "Tags"];
 }
 
 /// The tables of an entered stream.
@@ -118,6 +130,7 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) shards: Table<StreamShard>,
     pub(crate) consumers: Table<StreamConsumer>,
+    pub(crate) sharing: Table<PolicyStatement>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -197,6 +210,7 @@ impl page::Page for Tables {
             tab: Tab::default(),
             shards: Table::new(SHARD_COLUMNS),
             consumers: Table::new(CONSUMER_COLUMNS),
+            sharing: Table::new(SHARING_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -204,6 +218,7 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.shards.clear();
         self.consumers.clear();
+        self.sharing.clear();
         self.tags.clear();
     }
 
@@ -211,6 +226,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &StreamDetail) {
         self.shards.rows.items = d.shards.clone().unwrap_or_default().into();
         self.consumers.rows.items = d.consumers.clone().unwrap_or_default().into();
+        self.sharing.rows.items = d.sharing.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
@@ -218,6 +234,7 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Shards => shards,
         Tab::Consumers => consumers,
+        Tab::Sharing => sharing,
         Tab::Tags => tags,
     });
 
@@ -229,6 +246,7 @@ impl page::Page for Tables {
         let error = match self.tab {
             Tab::Shards => d.shards.as_ref().err(),
             Tab::Consumers => d.consumers.as_ref().err(),
+            Tab::Sharing => d.sharing.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -272,6 +290,15 @@ impl page::Page for Tables {
                     no_items: "No consumers use enhanced fan-out on this data stream.",
                 };
                 let table = &self.consumers;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Sharing => {
+                let texts = Texts {
+                    title: "Data stream sharing",
+                    placeholder: "Filter policy statements",
+                    no_items: "No resource-based policy is attached to this data stream.",
+                };
+                let table = &self.sharing;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {
@@ -337,6 +364,15 @@ pub(crate) fn fields(
                 d.max_record_size_kib
                     .map(|n| format!("{n} KiB"))
                     .unwrap_or_default()
+            }),
+        ),
+        ("Stream ID", f(|d| d.stream_id.clone())),
+        (
+            "Warm throughput",
+            f(|d| match d.warm_throughput {
+                Some((Some(now), Some(target))) => format!("{now} MiB/s (target {target} MiB/s)"),
+                Some((Some(n), None)) | Some((None, Some(n))) => format!("{n} MiB/s"),
+                _ => String::new(),
             }),
         ),
         ("Creation time", f(|d| d.stream.created.clone())),

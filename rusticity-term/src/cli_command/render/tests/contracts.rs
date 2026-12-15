@@ -427,7 +427,7 @@ fn view_targets() -> Vec<Target> {
             "codepipeline list-pipeline-executions" => json!({"pipelineName":"web","maxResults":25}),
             "codepipeline list-tags-for-resource" => json!({"resourceArn":"arn:aws:codepipeline:us-east-1:123456789012:web"}),
             "kinesis describe-stream-summary" | "kinesis list-shards" | "kinesis list-stream-consumers" => json!({"StreamARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
-            "kinesis list-tags-for-resource" => json!({"ResourceARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
+            "kinesis list-tags-for-resource" | "kinesis get-resource-policy" => json!({"ResourceARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
             "cognito-idp describe-user-pool" | "cognito-idp list-user-pool-clients" | "cognito-idp list-groups" => json!({"UserPoolId":"us-east-1_Web123"}),
             "elasticache describe-cache-clusters" => json!({"CacheClusterId":"sessions","ShowCacheNodeInfo":true}),
             "elasticache list-tags-for-resource" => json!({"ResourceName":"arn:aws:elasticache:us-east-1:123456789012:replicationgroup:web"}),

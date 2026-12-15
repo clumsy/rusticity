@@ -52,6 +52,57 @@ pub struct StreamConsumer {
     pub created: String,
 }
 
+/// One statement of the stream's resource-based policy (Data stream
+/// sharing). Each part is its values joined by `, `.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PolicyStatement {
+    pub sid: String,
+    pub effect: String,
+    pub principal: String,
+    pub action: String,
+    pub resource: String,
+}
+
+/// A policy value as text: a string as is, a list or an object as its
+/// leaves joined by `, `.
+fn leaves(value: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match value {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items.iter().map(leaves).collect::<Vec<_>>().join(", "),
+        Value::Object(map) => map.values().map(leaves).collect::<Vec<_>>().join(", "),
+        other => other.to_string(),
+    }
+}
+
+/// The statements of a policy document; none for an empty document.
+fn statements(document: &str) -> std::result::Result<Vec<PolicyStatement>, String> {
+    if document.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let policy: serde_json::Value =
+        serde_json::from_str(document).map_err(|e| format!("The policy is not JSON: {e}"))?;
+    let list = match policy.get("Statement") {
+        Some(serde_json::Value::Array(list)) => list.iter().collect(),
+        Some(one) => vec![one],
+        None => Vec::new(),
+    };
+    Ok(list
+        .into_iter()
+        .map(|s| {
+            let part = |key: &str| s.get(key).map(leaves).unwrap_or_default();
+            PolicyStatement {
+                sid: part("Sid"),
+                effect: part("Effect"),
+                principal: part("Principal"),
+                action: part("Action"),
+                resource: part("Resource"),
+            }
+        })
+        .collect())
+}
+
 /// The page of one stream. Enum values keep the API names (`KMS`,
 /// `IncomingBytes`); `None` is a field the API did not return.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +117,12 @@ pub struct StreamDetail {
     /// Shard-level metrics turned on: `IncomingBytes`, ..., or `ALL`.
     pub shard_metrics: Vec<String>,
     pub max_record_size_kib: Option<i32>,
+    pub stream_id: String,
+    /// Warm throughput in MiB/s: current, target.
+    pub warm_throughput: Option<(Option<i32>, Option<i32>)>,
+    /// Data stream sharing: the resource-based policy's statements; the
+    /// error alone when the read failed. Empty without a policy.
+    pub sharing: std::result::Result<Vec<PolicyStatement>, String>,
     /// By ID; the error alone when the read failed.
     pub shards: std::result::Result<Vec<StreamShard>, String>,
     /// By name; the error alone when the read failed.
@@ -138,6 +195,11 @@ impl StreamDetail {
                 .map(|m| m.as_str().to_string())
                 .collect(),
             max_record_size_kib: s.max_record_size_in_kib(),
+            stream_id: s.stream_id().unwrap_or_default().to_string(),
+            warm_throughput: s
+                .warm_throughput()
+                .map(|w| (w.current_mibps(), w.target_mibps())),
+            sharing: Ok(Vec::new()),
             shards: Ok(Vec::new()),
             consumers: Ok(Vec::new()),
             tags: Ok(Vec::new()),
@@ -236,6 +298,18 @@ impl KinesisClient {
         ))
     }
 
+    /// The statements of the resource-based policy of `arn`.
+    async fn sharing(&self, arn: &str) -> std::result::Result<Vec<PolicyStatement>, String> {
+        let call = self
+            .config
+            .kinesis_client()
+            .get_resource_policy()
+            .resource_arn(arn)
+            .send();
+        let out = section("Kinesis GetResourcePolicy", call).await?;
+        statements(out.policy())
+    }
+
     /// The page of the stream `arn`: the stream, its shards, consumers and
     /// tags at once.
     pub async fn stream_details(&self, arn: &str) -> Result<StreamDetail> {
@@ -245,11 +319,12 @@ impl KinesisClient {
             .describe_stream_summary()
             .stream_arn(arn)
             .send();
-        let (summary, shards, consumers, tags) = tokio::join!(
+        let (summary, shards, consumers, tags, sharing) = tokio::join!(
             bounded("Kinesis DescribeStreamSummary", call),
             self.shards(arn),
             self.consumers(arn),
-            self.tags(arn)
+            self.tags(arn),
+            self.sharing(arn)
         );
         let summary = summary?;
         // The SDK fills in a summary the response left out: one without a
@@ -262,6 +337,7 @@ impl KinesisClient {
             shards,
             consumers,
             tags,
+            sharing,
             ..StreamDetail::from_sdk(summary)
         })
     }

@@ -187,6 +187,15 @@ fn detail() -> StreamDetail {
         kms_key: "alias/aws/kinesis".into(),
         shard_metrics: vec!["IncomingBytes".into()],
         max_record_size_kib: Some(1024),
+        stream_id: "abc-123".into(),
+        warm_throughput: Some((Some(10), Some(20))),
+        sharing: Ok(vec![PolicyStatement {
+            sid: "share".into(),
+            effect: "Allow".into(),
+            principal: "210987654321".into(),
+            action: "kinesis:GetRecords".into(),
+            resource: "*".into(),
+        }]),
         shards: Ok(vec![
             shard("shardId-000000000000", "4960"),
             StreamShard {
@@ -237,11 +246,14 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Enhanced (shard-level) metrics: IncomingBytes",
         "Consumers with enhanced fan-out: 1",
         "Maximum record size: 1024 KiB",
+        "Stream ID: abc-123",
+        "Warm throughput: 10 MiB/s (target 20 MiB/s)",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Shards ⋮ Enhanced fan-out ⋮ Tags") && text.contains("Shards (2)"),
+        text.contains("Shards ⋮ Enhanced fan-out ⋮ Data stream sharing ⋮ Tags")
+            && text.contains("Shards (2)"),
         "{text}"
     );
     assert!(text.contains("Closed") && text.contains("Open"), "{text}");
@@ -249,6 +261,12 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     let text = screen(&app);
     assert!(
         text.contains("Enhanced fan-out consumers (1)") && text.contains("analytics"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Data stream sharing (1)") && text.contains("kinesis:GetRecords"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -320,6 +338,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_stream() {
     for (operation, key) in [
         ("list-shards", "StreamARN"),
         ("list-stream-consumers", "StreamARN"),
+        ("get-resource-policy", "ResourceARN"),
         ("list-tags-for-resource", "ResourceARN"),
     ] {
         let text = line(&app);

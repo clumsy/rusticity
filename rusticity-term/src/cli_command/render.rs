@@ -243,6 +243,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "kinesis describe-stream-summary",
     "kinesis list-shards",
     "kinesis list-stream-consumers",
+    "kinesis get-resource-policy",
     "kinesis list-tags-for-resource",
     "cognito-idp list-user-pools",
     "cognito-idp describe-user-pool",

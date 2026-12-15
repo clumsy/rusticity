@@ -1,7 +1,8 @@
 //! CodeBuild › Build projects: the build projects of the Region on the
 //! shared spec table, then one project with its Details and its Build
-//! history, Project details, Build triggers and Tags tabs. Enter opens a
-//! project; one read fills the page, its builds failing on their own, see
+//! history, Batch history, Project details, Build triggers and Tags tabs.
+//! Enter opens a project; one read fills the page, its builds and batch
+//! builds failing on their own, see
 //! `rusticity_core::codebuild::ProjectDetail`. Enter on a build opens the
 //! build: its status, Phase details, Artifacts, Reports and Logs, from one
 //! read, its reports failing on their own, see
@@ -27,7 +28,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     codebuild::{
-        BuildArtifact, BuildDetail, BuildPage, BuildPhase, BuildReport, ProjectBuild,
+        BuildArtifact, BuildDetail, BuildPage, BuildPhase, BuildReport, ProjectBatch, ProjectBuild,
         ProjectDetail, Webhook, WebhookFilter,
     },
     AwsConfig, CodeBuildClient, Project,
@@ -75,6 +76,32 @@ const BUILDS_SHOWN: &[&str] = &[
     "Build run",
     "Status",
     "Build number",
+    "Source version",
+    "Submitter",
+    "Duration",
+    "Completed",
+];
+
+/// The Batch history columns, as the console orders them, then the ones
+/// it keeps in Preferences.
+pub(crate) const BATCH_COLUMNS: Spec<ProjectBatch> = &[
+    ("Batch run", |b| b.id.clone()),
+    ("Status", |b| words::sentence(&b.status)),
+    ("Batch number", |b| number::count(b.number)),
+    ("Source version", |b| b.source_version.clone()),
+    ("Submitter", |b| b.initiator.clone()),
+    ("Duration", |b| crate::ui::duration::seconds(b.duration)),
+    ("Completed", |b| b.completed.clone()),
+    ("Started", |b| b.started.clone()),
+    ("Current phase", |b| words::sentence(&b.current_phase)),
+    ("Batch ARN", |b| b.arn.clone()),
+];
+
+/// The Batch history columns shown until Preferences changes them.
+const BATCHES_SHOWN: &[&str] = &[
+    "Batch run",
+    "Status",
+    "Batch number",
     "Source version",
     "Submitter",
     "Duration",
@@ -372,18 +399,30 @@ pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palet
 pub enum Tab {
     #[default]
     Builds,
+    Batches,
     Settings,
     Triggers,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Builds, Self::Settings, Self::Triggers, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Builds,
+        Self::Batches,
+        Self::Settings,
+        Self::Triggers,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] =
-        &["Build history", "Project details", "Build triggers", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Build history",
+        "Batch history",
+        "Project details",
+        "Build triggers",
+        "Tags",
+    ];
 }
 
 /// The Phase details columns of a build, in the order the phases ran.
@@ -587,6 +626,7 @@ pub struct Tables {
     /// The build entered from Build history.
     pub build: Option<BuildView>,
     pub(crate) builds: Table<ProjectBuild>,
+    pub(crate) batches: Table<ProjectBatch>,
     pub(crate) settings: Table<Setting>,
     pub(crate) triggers: Table<TriggerRow>,
     pub(crate) tags: Table<TagRow>,
@@ -678,6 +718,15 @@ impl page::Page for Tables {
                     crate::common::SortDirection::Desc,
                 ))
                 .showing(BUILDS_SHOWN),
+            // Newest first.
+            batches: Table::new(BATCH_COLUMNS)
+                .sorting("Batch number", |b| number::sort_key(b.number))
+                .sorting("Duration", |b| crate::ui::duration::sort_key(b.duration))
+                .sorted_by(crate::sort::SortOrder::new(
+                    "Batch number",
+                    crate::common::SortDirection::Desc,
+                ))
+                .showing(BATCHES_SHOWN),
             // In console order.
             settings: Table::new(SETTING_COLUMNS).sorting("Section", |_| String::new()),
             // By group, in API order.
@@ -689,6 +738,7 @@ impl page::Page for Tables {
 
     fn clear(&mut self) {
         self.builds.clear();
+        self.batches.clear();
         self.settings.clear();
         self.triggers.clear();
         self.tags.clear();
@@ -697,6 +747,7 @@ impl page::Page for Tables {
     /// A failed builds read fills no rows: its error shows instead.
     fn fill(&mut self, d: &ProjectDetail) {
         self.builds.rows.items = d.builds.clone().unwrap_or_default().into();
+        self.batches.rows.items = d.batches.clone().unwrap_or_default().into();
         self.settings.rows.items = settings(&d.project).into();
         self.triggers.rows.items = triggers(d.project.webhook.as_ref()).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.project.tags).into();
@@ -704,6 +755,7 @@ impl page::Page for Tables {
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Builds => builds,
+        Tab::Batches => batches,
         Tab::Settings => settings,
         Tab::Triggers => triggers,
         Tab::Tags => tags,
@@ -716,6 +768,7 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a ProjectDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Builds => d.builds.as_ref().err().map(String::as_str),
+            Tab::Batches => d.batches.as_ref().err().map(String::as_str),
             Tab::Settings | Tab::Triggers | Tab::Tags => None,
         }
     }
@@ -749,6 +802,15 @@ impl page::Page for Tables {
                     no_items: "This project has not built yet.",
                 };
                 let table = &self.builds;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Batches => {
+                let texts = Texts {
+                    title: "Batch history",
+                    placeholder: "Filter batch builds",
+                    no_items: "This project has not run a batch build yet.",
+                };
+                let table = &self.batches;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Settings => {

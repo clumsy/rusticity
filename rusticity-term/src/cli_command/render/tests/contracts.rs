@@ -459,7 +459,7 @@ fn view_targets() -> Vec<Target> {
             "athena list-tags-for-resource" => json!({"ResourceARN":"arn:aws:athena:us-east-1:123456789012:workgroup/primary"}),
             "opensearch describe-domains" => json!({"DomainNames":["logs"]}),
             "opensearch list-tags" => json!({"ARN":"arn:aws:es:us-east-1:123456789012:domain/logs"}),
-            "codebuild list-builds-for-project" => json!({"projectName":"web-build","sortOrder":"DESCENDING"}),
+            "codebuild list-builds-for-project" | "codebuild list-build-batches-for-project" => json!({"projectName":"web-build","sortOrder":"DESCENDING"}),
             "codebuild batch-get-builds" => json!({"ids":["web-build:1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"]}),
             "codebuild batch-get-reports" => json!({"reportArns":["arn:aws:codebuild:us-east-1:123456789012:report/web-tests:1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"]}),
             "codepipeline list-pipeline-executions" => json!({"pipelineName":"web","maxResults":25}),

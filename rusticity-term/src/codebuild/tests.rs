@@ -218,6 +218,14 @@ fn detail() -> ProjectDetail {
             build(9, "SUCCEEDED", Some(125)),
             build(10, "IN_PROGRESS", None),
         ]),
+        batches: Ok(vec![rusticity_core::codebuild::ProjectBatch {
+            id: "web-build:x1".into(),
+            number: Some(3),
+            status: "FAILED".into(),
+            initiator: "alice".into(),
+            duration: Some(300),
+            ..Default::default()
+        }]),
     }
 }
 
@@ -256,7 +264,7 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Build history ⋮ Project details ⋮ Build triggers ⋮ Tags")
+        text.contains("Build history ⋮ Batch history ⋮ Project details ⋮ Build triggers ⋮ Tags")
             && text.contains("Build history (2)"),
         "{text}"
     );
@@ -268,6 +276,12 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
     let order: Vec<_> = view.builds.filtered().iter().map(|b| b.number).collect();
     assert_eq!(order, [Some(10), Some(9)], "newest first, 10 after 9");
     assert_eq!(view.builds.visible, BUILDS_SHOWN, "the console columns");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Batch history (1)") && text.contains("web-build:x1") && text.contains("5m"),
+        "{text}"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(
@@ -359,6 +373,10 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_project() {
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for (operation, input) in [
         ("list-builds-for-project", r#""projectName":"web-build""#),
+        (
+            "list-build-batches-for-project",
+            r#""projectName":"web-build""#,
+        ),
         ("batch-get-projects", r#""names":["web-build"]"#),
         ("batch-get-projects", r#""names":["web-build"]"#),
         ("batch-get-projects", r#""names":["web-build"]"#),

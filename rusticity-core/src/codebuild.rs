@@ -2,7 +2,9 @@
 //! and project page show them: ListProjects, every page, and
 //! BatchGetProjects, 100 a call, for the list; then the one project read
 //! again, with its latest builds (one ListBuildsForProject page, then
-//! BatchGetBuilds), which fail on their own; then one build of it
+//! BatchGetBuilds) and its latest batch builds (one
+//! ListBuildBatchesForProject page, then BatchGetBuildBatches), which fail
+//! on their own; then one build of it
 //! (BatchGetBuilds) with its reports (BatchGetReports), which fail on their
 //! own. No build is ever started, stopped or retried, and no
 //! environment variable, buildspec or log is read out.
@@ -283,12 +285,49 @@ impl BuildReport {
     }
 }
 
+/// One batch build of a project.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectBatch {
+    pub id: String,
+    pub arn: String,
+    pub number: Option<i64>,
+    /// `SUCCEEDED`, `FAILED`, `IN_PROGRESS`, `STOPPED`, ...
+    pub status: String,
+    /// The commit it built, else the version it asked for.
+    pub source_version: String,
+    pub initiator: String,
+    pub started: String,
+    pub completed: String,
+    pub duration: Option<i64>,
+    pub current_phase: String,
+}
+
 /// The page of one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectDetail {
     pub project: Project,
     /// The latest, newest first; the error alone when the read failed.
     pub builds: std::result::Result<Vec<ProjectBuild>, String>,
+    /// The latest batch builds, newest first; the error alone when the read
+    /// failed.
+    pub batches: std::result::Result<Vec<ProjectBatch>, String>,
+}
+
+impl ProjectBatch {
+    fn from_sdk(b: &aws_sdk_codebuild::types::BuildBatch) -> Self {
+        Self {
+            id: text(b.id()),
+            arn: text(b.arn()),
+            number: b.build_batch_number(),
+            status: text(b.build_batch_status().map(|s| s.as_str())),
+            source_version: text(b.resolved_source_version().or(b.source_version())),
+            initiator: text(b.initiator()),
+            started: crate::time::utc(b.start_time()),
+            completed: crate::time::utc(b.end_time()),
+            duration: seconds(b.start_time(), b.end_time()),
+            current_phase: text(b.current_phase()),
+        }
+    }
 }
 
 impl Project {
@@ -633,6 +672,38 @@ impl CodeBuildClient {
         Ok(projects)
     }
 
+    async fn batches(&self, name: &str) -> std::result::Result<Vec<ProjectBatch>, String> {
+        let call = self
+            .config
+            .codebuild_client()
+            .list_build_batches_for_project()
+            .project_name(name)
+            .sort_order(SortOrderType::Descending)
+            .send();
+        let out = section("CodeBuild ListBuildBatchesForProject", call).await?;
+        let ids: Vec<String> = out.ids().iter().take(BUILDS).cloned().collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let call = self
+            .config
+            .codebuild_client()
+            .batch_get_build_batches()
+            .set_ids(Some(ids.clone()))
+            .send();
+        let out = section("CodeBuild BatchGetBuildBatches", call).await?;
+        // Newest first, as ListBuildBatchesForProject ordered them.
+        Ok(ids
+            .iter()
+            .filter_map(|id| {
+                out.build_batches()
+                    .iter()
+                    .find(|b| b.id() == Some(id.as_str()))
+            })
+            .map(ProjectBatch::from_sdk)
+            .collect())
+    }
+
     async fn builds(&self, name: &str) -> std::result::Result<Vec<ProjectBuild>, String> {
         let call = self
             .config
@@ -706,12 +777,17 @@ impl CodeBuildClient {
     /// latest builds at once.
     pub async fn project_details(&self, name: &str) -> Result<ProjectDetail> {
         let names = [name.to_string()];
-        let (projects, builds) = tokio::join!(self.projects(&names), self.builds(name));
+        let (projects, builds, batches) =
+            tokio::join!(self.projects(&names), self.builds(name), self.batches(name));
         let project = projects?
             .into_iter()
             .find(|p| p.name == name)
             .ok_or_else(|| anyhow!("CodeBuild project not found or not accessible: {name}"))?;
-        Ok(ProjectDetail { project, builds })
+        Ok(ProjectDetail {
+            project,
+            builds,
+            batches,
+        })
     }
 }
 

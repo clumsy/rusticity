@@ -93,6 +93,15 @@ fn answer(operation: &str, body: &[u8]) -> (u16, Value) {
         // Newest first.
         "ListBuildsForProject" => (200, json!({"ids": ["web-build:b2", "web-build:b1"]})),
         "BatchGetBuilds" => (200, builds()),
+        "ListBuildBatchesForProject" => (200, json!({"ids": ["web-build:x1"]})),
+        "BatchGetBuildBatches" => (
+            200,
+            json!({"buildBatches": [{
+                "id": "web-build:x1", "buildBatchNumber": 3, "buildBatchStatus": "FAILED",
+                "sourceVersion": "main", "initiator": "alice", "currentPhase": "COMPLETED",
+                "startTime": ts(1700000000), "endTime": ts(1700000300),
+            }]}),
+        ),
         other => denied(other),
     }
 }
@@ -257,12 +266,34 @@ async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
             },
         ])
     );
+    let batches = detail.batches.clone().unwrap();
+    assert_eq!(
+        batches,
+        [crate::codebuild::ProjectBatch {
+            id: "web-build:x1".into(),
+            number: Some(3),
+            status: "FAILED".into(),
+            source_version: "main".into(),
+            initiator: "alice".into(),
+            started: "2023-11-14 22:13:20 (UTC)".into(),
+            completed: "2023-11-14 22:18:20 (UTC)".into(),
+            duration: Some(300),
+            current_phase: "COMPLETED".into(),
+            ..Default::default()
+        }]
+    );
     let seen = seen.lock().unwrap().clone();
     let mut operations: Vec<&str> = seen.iter().map(|(op, _)| op.as_str()).collect();
     operations.sort();
     assert_eq!(
         operations,
-        ["BatchGetBuilds", "BatchGetProjects", "ListBuildsForProject"],
+        [
+            "BatchGetBuildBatches",
+            "BatchGetBuilds",
+            "BatchGetProjects",
+            "ListBuildBatchesForProject",
+            "ListBuildsForProject"
+        ],
         "never a start, a log or a report"
     );
     let list = seen

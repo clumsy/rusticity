@@ -1011,7 +1011,7 @@ fn firehose_streams(app: &App) -> Target {
 }
 
 // Build projects table → list-projects. Entered project: Build history →
-// its latest builds; Project details, Build triggers and Tags → the
+// its latest builds; Batch history → its latest batch builds; Project details, Build triggers and Tags → the
 // project itself. Entered build: Reports → its reports; else the build
 // itself. Never a test case or a log. Never a start, a log or an
 // environment variable.
@@ -1045,6 +1045,10 @@ fn codebuild_projects(app: &App) -> Target {
     let (operation, input) = match project.tab {
         Tab::Builds => (
             "codebuild list-builds-for-project",
+            json!({ "projectName": name, "sortOrder": "DESCENDING" }),
+        ),
+        Tab::Batches => (
+            "codebuild list-build-batches-for-project",
             json!({ "projectName": name, "sortOrder": "DESCENDING" }),
         ),
         Tab::Settings | Tab::Triggers | Tab::Tags => {

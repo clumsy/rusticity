@@ -578,6 +578,25 @@ pub fn selected(app: &App) -> Option<Resource> {
             })
         }
 
+        // An entered execution, by its ARN.
+        Service::StepFunctionsStateMachines
+            if app.stepfunctions_state.executions.execution.is_some() =>
+        {
+            let execution = &app
+                .stepfunctions_state
+                .executions
+                .execution
+                .as_ref()?
+                .source;
+            let name = execution.arn.split_once(":execution:")?.1;
+            Some(Resource {
+                kind: ResourceKind::Execution,
+                id: execution.arn.clone(),
+                name: name.to_string(),
+                arn: execution.arn.clone(),
+                region: region.to_string(),
+            })
+        }
         Service::StepFunctionsStateMachines => {
             let filtered = crate::ui::stepfunctions::filtered_machines(app);
             let machine = app

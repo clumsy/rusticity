@@ -75,6 +75,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::SesIdentity
         | ResourceKind::SageMakerEndpoint
         | ResourceKind::HyperPodCluster
+        | ResourceKind::Execution
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -157,7 +158,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::Queue => Service::SqsQueues,
         ResourceKind::Topic => Service::SnsTopics,
         ResourceKind::Secret => Service::SecretsManagerSecrets,
-        ResourceKind::StateMachine => Service::StepFunctionsStateMachines,
+        ResourceKind::StateMachine | ResourceKind::Execution => Service::StepFunctionsStateMachines,
         ResourceKind::Subnet => Service::VpcSubnets,
         ResourceKind::SecurityGroup => Service::VpcSecurityGroups,
         ResourceKind::RouteTable => Service::VpcRouteTables,
@@ -560,6 +561,17 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             app.stepfunctions_state.open_after_load = true;
             app.stepfunctions_state.machines.filter.clear();
         }
+        ResourceKind::Execution => {
+            // The machine's list first; its page, then the execution's, open
+            // once the list is in.
+            let machine = crate::stepfunctions::inventory::machine_of(&resource.id);
+            app.stepfunctions_state.executions.close();
+            crate::stepfunctions::inventory::request(app);
+            app.stepfunctions_state.pending_focus = Some(machine);
+            app.stepfunctions_state.pending_execution = Some(resource.id.clone());
+            app.stepfunctions_state.open_after_load = true;
+            app.stepfunctions_state.machines.filter.clear();
+        }
         ResourceKind::Secret => {
             // The id is the full ARN. Isolate that exact row so same-named
             // secrets stay distinct; the ordinary Enter path opens its detail.
@@ -741,6 +753,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::SesIdentity
                 | ResourceKind::SageMakerEndpoint
                 | ResourceKind::HyperPodCluster
+                | ResourceKind::Execution
         ))
 }
 

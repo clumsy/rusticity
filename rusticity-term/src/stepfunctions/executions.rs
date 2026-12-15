@@ -467,6 +467,30 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     )
 }
 
+/// Open the page of the execution `arn` of the machine entered: its row is
+/// built from the ARN, and the read fills the rest.
+pub(crate) fn open_arn(app: &mut App, arn: &str) {
+    let Some((_, rest)) = arn.split_once(":execution:") else {
+        return;
+    };
+    let Some((_, name)) = rest.split_once(':') else {
+        return;
+    };
+    let Some(machine) = app.stepfunctions_state.executions.machine.as_ref() else {
+        return;
+    };
+    let source = ExecutionMetadata {
+        name: name.to_string(),
+        arn: arn.to_string(),
+        state_machine_arn: machine.arn.clone(),
+        ..Default::default()
+    };
+    let scope = super::execution::scope(app, arn);
+    app.stepfunctions_state.executions.execution =
+        Some(super::execution::View::open(source, scope));
+    app.update_current_tab_breadcrumb();
+}
+
 /// Enter on an execution opens its page. Nothing is started or stopped.
 fn open_selected(app: &mut App, action: &Action) -> bool {
     let state = &app.stepfunctions_state.executions;

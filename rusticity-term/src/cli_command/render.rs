@@ -621,6 +621,18 @@ fn resource_command(
                 json!({"stateMachineArn":resource.arn}),
             )
         }
+        // The one execution, never a start, a stop or a redrive.
+        Execution => {
+            if resource.arn.is_empty()
+                || Resource::from_arn(&resource.arn).is_none_or(|r| r.kind != Execution)
+            {
+                return Err("A full Step Functions execution ARN is required".into());
+            }
+            (
+                "stepfunctions describe-execution",
+                json!({"executionArn":resource.arn}),
+            )
+        }
         // The metadata of the one certificate; never its body or key.
         Certificate => {
             if resource.arn.is_empty() {

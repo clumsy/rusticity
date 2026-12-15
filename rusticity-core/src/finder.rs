@@ -102,6 +102,9 @@ pub enum ResourceKind {
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
     /// cluster ID, not the name.
     HyperPodCluster,
+    /// A Step Functions execution, by ARN: it ends in the state machine's
+    /// name and the execution's name.
+    Execution,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -136,7 +139,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 35] = [
+    pub const LINKED: [Self; 36] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -172,6 +175,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::CodeArtifactRepository,
+        Self::Execution,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -206,7 +210,7 @@ impl ResourceKind {
             Self::Queue => "sqs",
             Self::Topic => "sns",
             Self::Secret => "secretsmanager",
-            Self::StateMachine => "states",
+            Self::StateMachine | Self::Execution => "states",
             Self::EksCluster => "eks",
             Self::EcsCluster => "ecs",
             Self::HostedZone => "route53",
@@ -291,6 +295,7 @@ impl ResourceKind {
             Self::SesIdentity => "SES identity",
             Self::SageMakerEndpoint => "SageMaker endpoint",
             Self::HyperPodCluster => "HyperPod cluster",
+            Self::Execution => "Execution",
             Self::Reference => "Reference",
         }
     }
@@ -356,6 +361,7 @@ impl ResourceKind {
             Self::SesIdentity => "ses:identity",
             Self::SageMakerEndpoint => "sagemaker:endpoint",
             Self::HyperPodCluster => "sagemaker:cluster",
+            Self::Execution => "states:execution",
             Self::Reference => "",
         }
     }
@@ -449,6 +455,11 @@ impl Resource {
             ResourceKind::StateMachine => tail
                 .strip_prefix("stateMachine:")
                 .filter(|name| !name.contains(':'))?,
+            // `execution:<machine>:<name>`: both parts, nothing after them.
+            ResourceKind::Execution => tail.strip_prefix("execution:").filter(|rest| {
+                rest.split_once(':')
+                    .is_some_and(|(m, n)| !m.is_empty() && !n.is_empty() && !n.contains(':'))
+            })?,
             ResourceKind::LogGroup => tail.strip_prefix("log-group:")?.trim_end_matches(":*"),
             ResourceKind::Api => tail.trim_start_matches('/').split('/').nth(1)?,
             ResourceKind::Stack => tail.strip_prefix("stack/")?.split('/').next()?,
@@ -482,13 +493,15 @@ impl Resource {
         // scopes.
         // A HyperPod cluster's is its full ARN: the ARN ends in the cluster
         // ID, which names nothing the console shows, and SageMaker takes
-        // the ARN wherever it takes the name.
+        // the ARN wherever it takes the name. An execution's is its ARN, as
+        // Step Functions takes it for every call.
         let row_id = match kind {
             ResourceKind::Secret
             | ResourceKind::StateMachine
             | ResourceKind::LoadBalancer
             | ResourceKind::TargetGroup
-            | ResourceKind::HyperPodCluster => arn,
+            | ResourceKind::HyperPodCluster
+            | ResourceKind::Execution => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
             _ => id,
         };

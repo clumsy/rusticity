@@ -38,6 +38,7 @@ pub fn request(app: &mut App) {
     state.inventory_error = None;
     state.pending_focus = None;
     state.open_after_load = false;
+    state.pending_execution = None;
     state.inventory.request(scope);
 }
 
@@ -54,6 +55,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
             state.inventory_error = Some("Cancelled — Ctrl+R to retry".into());
             state.pending_focus = None;
             state.open_after_load = false;
+            state.pending_execution = None;
             true
         }
         (Mode::Normal, Action::Refresh) | (Mode::ErrorModal, Action::RetryLoad) => {
@@ -84,6 +86,7 @@ pub async fn poll(app: &mut App) -> bool {
         state.inventory_error = None;
         state.pending_focus = None;
         state.open_after_load = false;
+        state.pending_execution = None;
         return true;
     }
 
@@ -126,6 +129,7 @@ pub async fn poll(app: &mut App) -> bool {
                 state.machines.reset();
                 state.pending_focus = None;
                 state.open_after_load = false;
+                state.pending_execution = None;
                 state.inventory_error =
                     Some(sanitize(error.into_message("State machines read failed")));
             }
@@ -137,6 +141,7 @@ pub async fn poll(app: &mut App) -> bool {
 
 fn apply_pending_focus(app: &mut App) {
     let open = std::mem::take(&mut app.stepfunctions_state.open_after_load);
+    let execution = app.stepfunctions_state.pending_execution.take();
     let Some(target) = app.stepfunctions_state.pending_focus.take() else {
         return;
     };
@@ -150,11 +155,26 @@ fn apply_pending_focus(app: &mut App) {
         app.stepfunctions_state.machines.selected = index;
         if open {
             crate::finder::navigation::enter_loaded(app);
+            if let Some(arn) = execution {
+                super::executions::open_arn(app, &arn);
+            }
         }
     } else if open {
         app.stepfunctions_state.machines.items.clear();
         app.stepfunctions_state.inventory_error =
             Some(format!("Resource not found or not accessible: {target}"));
+    }
+}
+
+/// `arn:…:execution:<machine>:<name>` → `arn:…:stateMachine:<machine>`; the
+/// ARN itself when it is no execution ARN.
+pub fn machine_of(execution_arn: &str) -> String {
+    match execution_arn.split_once(":execution:") {
+        Some((prefix, rest)) => {
+            let machine = rest.split(':').next().unwrap_or_default();
+            format!("{prefix}:stateMachine:{machine}")
+        }
+        None => execution_arn.to_string(),
     }
 }
 

@@ -419,6 +419,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123",
             ],
         ),
+        // Step Functions calls take the execution ARN.
+        (
+            resource(
+                Execution,
+                "arn:aws:states:us-east-2:123456789012:execution:orders:run-1",
+                "orders:run-1",
+                "arn:aws:states:us-east-2:123456789012:execution:orders:run-1",
+                "us-east-2",
+            ),
+            vec!["arn:aws:states:us-east-2:123456789012:execution:orders:run-1"],
+        ),
         // SES calls take the identity.
         (
             resource(

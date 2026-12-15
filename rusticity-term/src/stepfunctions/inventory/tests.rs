@@ -190,3 +190,43 @@ async fn navigation_enters_exact_machine_and_preserves_express_no_request_rule()
         assert!(!app.stepfunctions_state.open_after_load);
     }
 }
+
+#[tokio::test]
+async fn an_execution_arn_opens_its_machine_then_its_page() {
+    let exec = "arn:aws:states:us-east-1:123456789012:execution:wanted:run-1";
+    assert_eq!(machine_of(exec), machine("wanted").arn);
+    assert_eq!(machine_of("not an execution"), "not an execution");
+    let mut app = app();
+    app.stepfunctions_state.pending_focus = Some(machine_of(exec));
+    app.stepfunctions_state.pending_execution = Some(exec.into());
+    app.stepfunctions_state.open_after_load = true;
+    assert!(finish(&mut app, Ok(vec![machine("other"), machine("wanted")])).await);
+    let state = &app.stepfunctions_state;
+    assert_eq!(state.executions.machine.as_ref().unwrap().name, "wanted");
+    let view = state.executions.execution.as_ref().expect("its page");
+    assert_eq!(view.source.name, "run-1");
+    assert_eq!(view.source.state_machine_arn, machine("wanted").arn);
+    assert!(state.pending_execution.is_none());
+    assert_eq!(
+        app.breadcrumbs(),
+        "Step Functions > State machines > wanted > run-1"
+    );
+}
+
+#[tokio::test]
+async fn a_missing_machine_opens_no_execution_and_says_so() {
+    let exec = "arn:aws:states:us-east-1:123456789012:execution:gone:run-1";
+    let mut app = app();
+    app.stepfunctions_state.pending_focus = Some(machine_of(exec));
+    app.stepfunctions_state.pending_execution = Some(exec.into());
+    app.stepfunctions_state.open_after_load = true;
+    assert!(finish(&mut app, Ok(vec![machine("other")])).await);
+    let state = &app.stepfunctions_state;
+    assert!(state.executions.execution.is_none() && state.executions.machine.is_none());
+    assert!(state
+        .inventory_error
+        .as_deref()
+        .unwrap()
+        .contains("not found"));
+    assert!(state.pending_execution.is_none());
+}

@@ -1,6 +1,7 @@
 use super::*;
 use crate::keymap::Mode;
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::StateMachineMetadata;
 
 const SM: &str = "arn:aws:states:us-east-1:123456789012:stateMachine:orders";
@@ -261,4 +262,57 @@ fn the_page_has_its_own_copy_console_and_cli_targets_and_never_a_mutation() {
 
 fn table(app: &App) -> Option<&dyn crate::spec_table::AnyTable> {
     crate::stepfunctions::machine::table(app)
+}
+
+#[test]
+fn an_execution_is_a_bookmarkable_target_of_event_history_by_arn() {
+    let mut app = app();
+    enter(&mut app);
+    let selected = crate::finder::related::selected(&app).unwrap();
+    let found = (selected.kind, selected.id.as_str(), selected.name.as_str());
+    assert_eq!(found, (ResourceKind::Execution, EXEC, "orders:run-1"));
+    assert_eq!(selected.region, "us-east-1");
+    assert!(crate::bookmarks::available(&app));
+    let (_, names, _) = crate::cloudtrail::history::target(&app).unwrap();
+    assert_eq!(names, [EXEC]);
+}
+
+#[tokio::test]
+async fn an_execution_arn_queues_its_machine_and_then_its_page() {
+    let target = Resource::from_arn(EXEC).unwrap();
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::StepFunctionsStateMachines);
+    assert_eq!(app.aws.config.region, "us-east-1", "the Region of its ARN");
+    let state = &app.stepfunctions_state;
+    assert_eq!(state.pending_focus.as_deref(), Some(SM));
+    assert_eq!(state.pending_execution.as_deref(), Some(EXEC));
+    assert!(state.open_after_load);
+}
+
+#[test]
+fn an_execution_found_by_its_arn_copies_describe_execution() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(EXEC).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws stepfunctions describe-execution ")
+            && line.contains(EXEC)
+            && line.contains("--region='us-east-1'"),
+        "{line}"
+    );
+    app.resource_finder.rows = vec![Resource {
+        arn: String::new(),
+        ..Resource::from_arn(EXEC).unwrap()
+    }];
+    assert!(crate::cli_command::invocation(&app).is_err());
 }

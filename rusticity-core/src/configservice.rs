@@ -94,6 +94,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         | SesIdentity
         | SageMakerEndpoint
         | HyperPodCluster
+        | Execution
         | Reference => &[],
     }
 }

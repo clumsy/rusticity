@@ -532,6 +532,44 @@ fn finder_codeartifact_repository_arns_open_by_domain_and_name() {
 }
 
 #[test]
+fn finder_execution_arns_open_by_arn() {
+    let arn = "arn:aws:states:us-east-2:123456789012:execution:orders:run-1";
+    let execution = Resource::from_arn(arn).unwrap();
+    assert_eq!(execution.kind, ResourceKind::Execution);
+    let found = (
+        execution.id.as_str(),
+        execution.name.as_str(),
+        execution.region.as_str(),
+    );
+    assert_eq!(found, (arn, "orders:run-1", "us-east-2"));
+    assert_eq!(ResourceKind::Execution.service(), "states");
+    assert_eq!(ResourceKind::Execution.label(), "Execution");
+    let indexed = Resource::from_index("states:execution", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        execution,
+        "a Resource Explorer row opens the same"
+    );
+    // The machine of an execution is still its own kind, and so is a machine
+    // named like an execution.
+    let machine = Resource::from_arn("arn:aws:states:us-east-2:123456789012:stateMachine:orders");
+    assert_eq!(machine.unwrap().kind, ResourceKind::StateMachine);
+    // Not an execution of a machine: no name, or a part too many.
+    for bad in [
+        "arn:aws:states:us-east-2:123456789012:execution:orders",
+        "arn:aws:states:us-east-2:123456789012:execution:orders:run-1:extra",
+        "arn:aws:states:us-east-2:123456789012:execution::run-1",
+    ] {
+        assert_ne!(
+            Resource::from_arn(bad).map(|r| r.kind),
+            Some(ResourceKind::Execution),
+            "{bad}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::Execution));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");
@@ -1005,7 +1043,7 @@ fn finder_state_machine_index_id_is_full_arn_and_name_strips_prefix() {
 }
 
 #[test]
-fn finder_state_machine_arns_are_openable_but_execution_arns_remain_references() {
+fn finder_state_machine_arns_are_openable_and_so_are_execution_arns() {
     let arn = "arn:aws:states:us-east-1:123456789012:stateMachine:orders";
     let sm = Resource::from_arn(arn).unwrap();
     assert_eq!(sm.kind, ResourceKind::StateMachine);
@@ -1013,10 +1051,10 @@ fn finder_state_machine_arns_are_openable_but_execution_arns_remain_references()
     assert_eq!(sm.name, "orders");
     assert_eq!(sm.arn, arn);
 
-    // Execution ARNs are not a supported openable kind -> generic reference.
+    // An execution ARN opens its own page, see `finder_execution_arns_open_by_arn`.
     let execution =
         Resource::from_arn("arn:aws:states:us-east-1:123456789012:execution:orders:run-1").unwrap();
-    assert_eq!(execution.kind, ResourceKind::Reference);
+    assert_eq!(execution.kind, ResourceKind::Execution);
 }
 
 #[tokio::test]

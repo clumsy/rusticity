@@ -30,6 +30,8 @@ pub struct State {
     /// Machine ARN/name a finder navigation queued to select once rows arrive.
     pub pending_focus: Option<String>,
     pub(crate) open_after_load: bool,
+    /// The execution whose page opens after its machine's (see `open_resource`).
+    pub(crate) pending_execution: Option<String>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -44,6 +46,7 @@ impl Default for State {
             inventory_error: None,
             pending_focus: None,
             open_after_load: false,
+            pending_execution: None,
         }
     }
 }

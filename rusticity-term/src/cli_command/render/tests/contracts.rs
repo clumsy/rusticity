@@ -47,6 +47,10 @@ fn targets() -> Vec<Target> {
                 "arn:aws:states:us-east-1:123456789012:stateMachine:selected-resource".into();
             resource.id = resource.arn.clone();
         }
+        if kind == ResourceKind::Execution {
+            resource.arn = "arn:aws:states:us-east-1:123456789012:execution:orders:run-1".into();
+            resource.id = resource.arn.clone();
+        }
         if kind == ResourceKind::Secret {
             resource.arn =
                 "arn:aws:secretsmanager:us-east-1:123456789012:secret:selected-resource-AbCdEf"

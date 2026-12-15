@@ -216,7 +216,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Queue => "sqs",
         ResourceKind::Topic => "sns",
         ResourceKind::Secret => "secretsmanager",
-        ResourceKind::StateMachine => "states",
+        ResourceKind::StateMachine | ResourceKind::Execution => "states",
         ResourceKind::EksCluster => "eks",
         ResourceKind::HostedZone => "route53",
         ResourceKind::EcsCluster => "ecs",
@@ -309,6 +309,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::SesIdentity => "ses_identity",
         ResourceKind::SageMakerEndpoint => "sagemaker_endpoint",
         ResourceKind::HyperPodCluster => "hyperpod_cluster",
+        ResourceKind::Execution => "execution",
         // No page to open: not bookmarkable.
         ResourceKind::Reference => return None,
     })
@@ -374,6 +375,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "ses_identity" => ResourceKind::SesIdentity,
         "sagemaker_endpoint" => ResourceKind::SageMakerEndpoint,
         "hyperpod_cluster" => ResourceKind::HyperPodCluster,
+        "execution" => ResourceKind::Execution,
         other => bail!("unknown resource kind `{other}`"),
     };
     Ok(kind)
@@ -870,6 +872,12 @@ mod tests {
                 "arn:aws:states:us-east-2:123456789012:stateMachine:orders",
                 "us-east-2",
             ),
+            ResourceKind::Execution => (
+                "arn:aws:states:us-east-2:123456789012:execution:orders:run-1",
+                "orders:run-1",
+                "arn:aws:states:us-east-2:123456789012:execution:orders:run-1",
+                "us-east-2",
+            ),
             ResourceKind::Subnet => (
                 "subnet-0abc",
                 "public-a",
@@ -1116,7 +1124,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 57);
+        assert_eq!(all.len(), 58);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

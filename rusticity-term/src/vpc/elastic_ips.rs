@@ -12,8 +12,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
@@ -119,23 +118,9 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        &self.tags
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        &mut self.tags
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        crate::spec_table::input(&mut self.tags, keys, action)
-    }
+    crate::vpc::page::tab_tables!(TABS => tags);
 
     fn move_tab(&mut self, _forward: bool) {}
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (TABS, 0)
-    }
 
     fn fields(
         source: &ElasticIp,

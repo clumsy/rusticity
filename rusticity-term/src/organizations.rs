@@ -16,8 +16,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     ui::{flag, palette::Palette, words},
     vpc::{list, page},
 };
@@ -180,33 +179,13 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match self.tab {
-            Tab::Policies => &self.policies,
-            Tab::Tags => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match self.tab {
-            Tab::Policies => &mut self.policies,
-            Tab::Tags => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match self.tab {
-            Tab::Policies => crate::spec_table::input(&mut self.policies, keys, action),
-            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::Policies => policies,
+        Tab::Tags => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn section_error<'a>(&self, d: &'a AccountDetail) -> Option<&'a str> {

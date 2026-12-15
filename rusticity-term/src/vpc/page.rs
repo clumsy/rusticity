@@ -296,6 +296,98 @@ macro_rules! surface {
 }
 pub(crate) use surface;
 
+/// The tab list of a page, written once: which table each tab shows, as
+/// [`Page::table`], [`Page::table_mut`], [`Page::input`] and [`Page::tabs`]
+/// read it. Written inside `impl Page`, in one of three forms:
+///
+/// - `tab_tables!(TABS => tags);` one table, under the one tab of `TABS`;
+/// - `tab_tables!(Tab::NAMES, tab { Tab::Rules => rules, Tab::Tags => tags });`
+///   one table per tab of the field `tab`;
+/// - `tab_tables!(Tab::NAMES, (tab, rules) { (Tab::Acl, Rules::Inbound) =>
+///   inbound, (Tab::Tags, _) => tags });` a tab that holds two tables
+///   picks one by a second field, as [`Page::tables`] names them.
+macro_rules! tab_tables {
+    ($names:expr => $table:ident) => {
+        fn table(&self) -> &dyn $crate::spec_table::AnyTable {
+            &self.$table
+        }
+
+        fn table_mut(&mut self) -> &mut dyn $crate::spec_table::AnyTable {
+            &mut self.$table
+        }
+
+        fn input(
+            &mut self,
+            keys: $crate::spec_table::Keys<'_>,
+            action: &$crate::keymap::Action,
+        ) -> bool {
+            $crate::spec_table::input(&mut self.$table, keys, action)
+        }
+
+        fn tabs(&self) -> (&'static [&'static str], usize) {
+            ($names, 0)
+        }
+    };
+    ($names:expr, $tab:ident { $($on:pat => $table:ident),+ $(,)? }) => {
+        fn table(&self) -> &dyn $crate::spec_table::AnyTable {
+            match self.$tab {
+                $($on => &self.$table,)+
+            }
+        }
+
+        fn table_mut(&mut self) -> &mut dyn $crate::spec_table::AnyTable {
+            match self.$tab {
+                $($on => &mut self.$table,)+
+            }
+        }
+
+        fn input(
+            &mut self,
+            keys: $crate::spec_table::Keys<'_>,
+            action: &$crate::keymap::Action,
+        ) -> bool {
+            match self.$tab {
+                $($on => $crate::spec_table::input(&mut self.$table, keys, action),)+
+            }
+        }
+
+        fn tabs(&self) -> (&'static [&'static str], usize) {
+            ($names, self.$tab as usize)
+        }
+    };
+    // `self` cannot pass from one expansion to the next, so this form
+    // repeats the one above with a pair to match on.
+    ($names:expr, ($tab:ident, $second:ident) { $($on:pat => $table:ident),+ $(,)? }) => {
+        fn table(&self) -> &dyn $crate::spec_table::AnyTable {
+            match (self.$tab, self.$second) {
+                $($on => &self.$table,)+
+            }
+        }
+
+        fn table_mut(&mut self) -> &mut dyn $crate::spec_table::AnyTable {
+            match (self.$tab, self.$second) {
+                $($on => &mut self.$table,)+
+            }
+        }
+
+        fn input(
+            &mut self,
+            keys: $crate::spec_table::Keys<'_>,
+            action: &$crate::keymap::Action,
+        ) -> bool {
+            match (self.$tab, self.$second) {
+                $($on => $crate::spec_table::input(&mut self.$table, keys, action),)+
+            }
+        }
+
+        fn tabs(&self) -> (&'static [&'static str], usize) {
+            ($names, self.$tab as usize)
+        }
+    };
+}
+
+pub(crate) use tab_tables;
+
 pub(crate) fn active<P: Page>(app: &App) -> bool {
     app.service_selected && app.current_service == P::SERVICE
 }

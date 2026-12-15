@@ -14,8 +14,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -293,38 +292,6 @@ pub type View = page::View<Tables>;
 /// Embedded at `app.eks_state`.
 pub type State = page::State<Tables>;
 
-/// The table on screen, as one of its kind.
-macro_rules! on_screen {
-    ($tables:expr, $table:ident => $body:expr) => {
-        match ($tables.tab, $tables.compute) {
-            (Tab::Compute, Compute::NodeGroups) => {
-                let $table = &mut $tables.node_groups;
-                $body
-            }
-            (Tab::Compute, Compute::FargateProfiles) => {
-                let $table = &mut $tables.fargate;
-                $body
-            }
-            (Tab::AddOns, _) => {
-                let $table = &mut $tables.addons;
-                $body
-            }
-            (Tab::Access, _) => {
-                let $table = &mut $tables.access;
-                $body
-            }
-            (Tab::UpdateHistory, _) => {
-                let $table = &mut $tables.updates;
-                $body
-            }
-            (Tab::Tags, _) => {
-                let $table = &mut $tables.tags;
-                $body
-            }
-        }
-    };
-}
-
 impl page::Page for Tables {
     type Row = EksCluster;
     type Detail = EksClusterDetail;
@@ -427,31 +394,17 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match (self.tab, self.compute) {
-            (Tab::Compute, Compute::NodeGroups) => &self.node_groups,
-            (Tab::Compute, Compute::FargateProfiles) => &self.fargate,
-            (Tab::AddOns, _) => &self.addons,
-            (Tab::Access, _) => &self.access,
-            (Tab::UpdateHistory, _) => &self.updates,
-            (Tab::Tags, _) => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        on_screen!(self, table => table as &mut dyn AnyTable)
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        on_screen!(self, table => crate::spec_table::input(table, keys, action))
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, (tab, compute) {
+        (Tab::Compute, Compute::NodeGroups) => node_groups,
+        (Tab::Compute, Compute::FargateProfiles) => fargate,
+        (Tab::AddOns, _) => addons,
+        (Tab::Access, _) => access,
+        (Tab::UpdateHistory, _) => updates,
+        (Tab::Tags, _) => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn tables(&self) -> Option<(&'static [&'static str], usize)> {

@@ -15,8 +15,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     ui::{flag, number, palette::Palette, words},
     vpc::{list, page},
 };
@@ -274,39 +273,15 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.cluster.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match self.tab {
-            Tab::Nodes => &self.nodes,
-            Tab::Logging => &self.logs,
-            Tab::Roles => &self.roles,
-            Tab::Tags => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match self.tab {
-            Tab::Nodes => &mut self.nodes,
-            Tab::Logging => &mut self.logs,
-            Tab::Roles => &mut self.roles,
-            Tab::Tags => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match self.tab {
-            Tab::Nodes => crate::spec_table::input(&mut self.nodes, keys, action),
-            Tab::Logging => crate::spec_table::input(&mut self.logs, keys, action),
-            Tab::Roles => crate::spec_table::input(&mut self.roles, keys, action),
-            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::Nodes => nodes,
+        Tab::Logging => logs,
+        Tab::Roles => roles,
+        Tab::Tags => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn section_error<'a>(&self, d: &'a RedshiftClusterDetail) -> Option<&'a str> {

@@ -14,8 +14,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     ui::{flag, palette::Palette, words},
     vpc::{list, page},
 };
@@ -181,33 +180,13 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match self.tab {
-            Tab::Records => &self.records,
-            Tab::Tags => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match self.tab {
-            Tab::Records => &mut self.records,
-            Tab::Tags => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match self.tab {
-            Tab::Records => crate::spec_table::input(&mut self.records, keys, action),
-            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::Records => records,
+        Tab::Tags => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     /// One read fills every tab: no tab fails on its own.

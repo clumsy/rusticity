@@ -20,7 +20,7 @@ use crate::{
     },
     finder::navigation::{openable, service},
     keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -209,36 +209,14 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match self.tab {
-            Tab::Domains => &self.domains,
-            Tab::Resources => &self.resources,
-            Tab::Tags => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match self.tab {
-            Tab::Domains => &mut self.domains,
-            Tab::Resources => &mut self.resources,
-            Tab::Tags => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match self.tab {
-            Tab::Domains => crate::spec_table::input(&mut self.domains, keys, action),
-            Tab::Resources => crate::spec_table::input(&mut self.resources, keys, action),
-            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::Domains => domains,
+        Tab::Resources => resources,
+        Tab::Tags => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn section_error<'a>(&self, d: &'a CertificateDetail) -> Option<&'a str> {

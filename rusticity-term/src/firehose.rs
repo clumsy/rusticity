@@ -15,8 +15,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     ui::{palette::Palette, words},
     vpc::{list, page},
 };
@@ -212,33 +211,13 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match self.tab {
-            Tab::Destinations => &self.destinations,
-            Tab::Tags => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match self.tab {
-            Tab::Destinations => &mut self.destinations,
-            Tab::Tags => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match self.tab {
-            Tab::Destinations => crate::spec_table::input(&mut self.destinations, keys, action),
-            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::Destinations => destinations,
+        Tab::Tags => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn section_error<'a>(&self, d: &'a FirehoseDetail) -> Option<&'a str> {

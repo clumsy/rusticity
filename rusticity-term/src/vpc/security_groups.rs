@@ -13,8 +13,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
@@ -188,36 +187,14 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match self.tab {
-            Tab::InboundRules => &self.inbound,
-            Tab::OutboundRules => &self.outbound,
-            Tab::Tags => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match self.tab {
-            Tab::InboundRules => &mut self.inbound,
-            Tab::OutboundRules => &mut self.outbound,
-            Tab::Tags => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match self.tab {
-            Tab::InboundRules => crate::spec_table::input(&mut self.inbound, keys, action),
-            Tab::OutboundRules => crate::spec_table::input(&mut self.outbound, keys, action),
-            Tab::Tags => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, tab {
+        Tab::InboundRules => inbound,
+        Tab::OutboundRules => outbound,
+        Tab::Tags => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn section_error<'a>(&self, d: &'a SecurityGroupDetail) -> Option<&'a str> {

@@ -14,8 +14,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -219,34 +218,6 @@ pub type View = page::View<Tables>;
 /// Embedded at `app.ecs_state`.
 pub type State = page::State<Tables>;
 
-/// The table on screen, as one of its kind.
-macro_rules! on_screen {
-    ($tables:expr, $table:ident => $body:expr) => {
-        match ($tables.tab, $tables.infrastructure) {
-            (Tab::Services, _) => {
-                let $table = &mut $tables.services;
-                $body
-            }
-            (Tab::Tasks, _) => {
-                let $table = &mut $tables.tasks;
-                $body
-            }
-            (Tab::Infrastructure, Infrastructure::CapacityProviders) => {
-                let $table = &mut $tables.providers;
-                $body
-            }
-            (Tab::Infrastructure, Infrastructure::ContainerInstances) => {
-                let $table = &mut $tables.instances;
-                $body
-            }
-            (Tab::Tags, _) => {
-                let $table = &mut $tables.tags;
-                $body
-            }
-        }
-    };
-}
-
 impl page::Page for Tables {
     type Row = EcsCluster;
     type Detail = EcsClusterDetail;
@@ -347,30 +318,16 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match (self.tab, self.infrastructure) {
-            (Tab::Services, _) => &self.services,
-            (Tab::Tasks, _) => &self.tasks,
-            (Tab::Infrastructure, Infrastructure::CapacityProviders) => &self.providers,
-            (Tab::Infrastructure, Infrastructure::ContainerInstances) => &self.instances,
-            (Tab::Tags, _) => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        on_screen!(self, table => table as &mut dyn AnyTable)
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        on_screen!(self, table => crate::spec_table::input(table, keys, action))
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, (tab, infrastructure) {
+        (Tab::Services, _) => services,
+        (Tab::Tasks, _) => tasks,
+        (Tab::Infrastructure, Infrastructure::CapacityProviders) => providers,
+        (Tab::Infrastructure, Infrastructure::ContainerInstances) => instances,
+        (Tab::Tags, _) => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn tables(&self) -> Option<(&'static [&'static str], usize)> {

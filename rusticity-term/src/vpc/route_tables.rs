@@ -15,8 +15,7 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
-    keymap::Action,
-    spec_table::{AnyTable, Keys, Spec, Table, Texts},
+    spec_table::{Keys, Spec, Table, Texts},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
@@ -240,46 +239,16 @@ impl page::Page for Tables {
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
-    fn table(&self) -> &dyn AnyTable {
-        match (self.tab, self.subnets) {
-            (Tab::Routes, _) => &self.routes,
-            (Tab::SubnetAssociations, Subnets::Explicit) => &self.explicit,
-            (Tab::SubnetAssociations, Subnets::WithoutExplicit) => &self.implicit,
-            (Tab::EdgeAssociations, _) => &self.edges,
-            (Tab::Tags, _) => &self.tags,
-        }
-    }
-
-    fn table_mut(&mut self) -> &mut dyn AnyTable {
-        match (self.tab, self.subnets) {
-            (Tab::Routes, _) => &mut self.routes,
-            (Tab::SubnetAssociations, Subnets::Explicit) => &mut self.explicit,
-            (Tab::SubnetAssociations, Subnets::WithoutExplicit) => &mut self.implicit,
-            (Tab::EdgeAssociations, _) => &mut self.edges,
-            (Tab::Tags, _) => &mut self.tags,
-        }
-    }
-
-    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
-        match (self.tab, self.subnets) {
-            (Tab::Routes, _) => crate::spec_table::input(&mut self.routes, keys, action),
-            (Tab::SubnetAssociations, Subnets::Explicit) => {
-                crate::spec_table::input(&mut self.explicit, keys, action)
-            }
-            (Tab::SubnetAssociations, Subnets::WithoutExplicit) => {
-                crate::spec_table::input(&mut self.implicit, keys, action)
-            }
-            (Tab::EdgeAssociations, _) => crate::spec_table::input(&mut self.edges, keys, action),
-            (Tab::Tags, _) => crate::spec_table::input(&mut self.tags, keys, action),
-        }
-    }
+    crate::vpc::page::tab_tables!(Tab::NAMES, (tab, subnets) {
+        (Tab::Routes, _) => routes,
+        (Tab::SubnetAssociations, Subnets::Explicit) => explicit,
+        (Tab::SubnetAssociations, Subnets::WithoutExplicit) => implicit,
+        (Tab::EdgeAssociations, _) => edges,
+        (Tab::Tags, _) => tags,
+    });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
-    }
-
-    fn tabs(&self) -> (&'static [&'static str], usize) {
-        (Tab::NAMES, self.tab as usize)
     }
 
     fn tables(&self) -> Option<(&'static [&'static str], usize)> {

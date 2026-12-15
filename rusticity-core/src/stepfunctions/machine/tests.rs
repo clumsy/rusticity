@@ -37,7 +37,14 @@ async fn the_details_pane_reads_one_describe_state_machine() {
     assert_eq!(d.revision_id, "rev-1");
     assert_eq!(d.definition, r#"{"StartAt":"A"}"#);
     assert_eq!(d.description, "Takes orders");
-    assert_eq!(calls.lock().unwrap().len(), 3);
+    assert_eq!(
+        d.tags.unwrap(),
+        [
+            ("env".to_string(), "prod".to_string()),
+            ("team".to_string(), "pay".to_string())
+        ]
+    );
+    assert_eq!(calls.lock().unwrap().len(), 4);
 }
 
 /// What the service answers a list of nothing.
@@ -45,6 +52,9 @@ fn empty(target: &str) -> serde_json::Value {
     match target {
         "ListStateMachineAliases" => json!({"stateMachineAliases": []}),
         "ListStateMachineVersions" => json!({"stateMachineVersions": []}),
+        "ListTagsForResource" => {
+            json!({"tags": [{"key": "team", "value": "pay"}, {"key": "env", "value": "prod"}]})
+        }
         other => panic!("unexpected call {other}"),
     }
 }
@@ -104,6 +114,7 @@ fn versioned(target: &str, request: &serde_json::Value) -> serde_json::Value {
             let arn = request["stateMachineArn"].as_str().unwrap();
             describe(arn, if arn.ends_with(":10") { "Tenth" } else { "" })
         }
+        "ListTagsForResource" => json!({"tags": []}),
         other => panic!("unexpected call {other}"),
     }
 }

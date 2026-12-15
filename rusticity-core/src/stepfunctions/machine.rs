@@ -47,6 +47,8 @@ pub struct StateMachineDetail {
     pub aliases: Result<Vec<StateMachineAlias>, String>,
     /// The published versions, newest first, or why they could not be read.
     pub versions: Result<Vec<StateMachineVersion>, String>,
+    /// The tags as `(key, value)`, or why they could not be read.
+    pub tags: Result<Vec<(String, String)>, String>,
 }
 
 /// Nothing read: no field set, no alias and no version.
@@ -70,6 +72,7 @@ impl Default for StateMachineDetail {
             definition: String::new(),
             aliases: Ok(Vec::new()),
             versions: Ok(Vec::new()),
+            tags: Ok(Vec::new()),
         }
     }
 }
@@ -103,7 +106,9 @@ impl StepFunctionsClient {
     /// its own.
     pub async fn state_machine_detail(&self, arn: &str) -> Result<StateMachineDetail> {
         let mut detail = self.describe_state_machine(arn).await?;
-        let (aliases, versions) = futures::join!(self.aliases(arn), self.versions(arn));
+        let (aliases, versions, tags) =
+            futures::join!(self.aliases(arn), self.versions(arn), self.tags(arn));
+        detail.tags = tags;
         detail.aliases = aliases;
         detail.versions = versions;
         Ok(detail)
@@ -156,7 +161,31 @@ impl StepFunctionsClient {
             definition: out.definition().into(),
             aliases: Ok(Vec::new()),
             versions: Ok(Vec::new()),
+            tags: Ok(Vec::new()),
         })
+    }
+
+    /// The tags of the machine (`ListTagsForResource`; one page, up to 50).
+    async fn tags(&self, arn: &str) -> Result<Vec<(String, String)>, String> {
+        let call = self
+            .config
+            .sfn_client()
+            .list_tags_for_resource()
+            .resource_arn(arn)
+            .send();
+        let out = section("Step Functions ListTagsForResource", call).await?;
+        let mut tags: Vec<_> = out
+            .tags()
+            .iter()
+            .map(|t| {
+                (
+                    t.key().unwrap_or_default().to_string(),
+                    t.value().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        tags.sort();
+        Ok(tags)
     }
 
     /// Every alias of the machine, each described for its routing.

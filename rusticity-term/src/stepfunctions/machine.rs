@@ -38,6 +38,7 @@ pub enum Tab {
     Definition,
     Aliases,
     Versions,
+    Tags,
 }
 
 impl CyclicEnum for Tab {
@@ -46,12 +47,13 @@ impl CyclicEnum for Tab {
         Self::Definition,
         Self::Aliases,
         Self::Versions,
+        Self::Tags,
     ];
 }
 
 impl Tab {
     pub(crate) const NAMES: &'static [&'static str] =
-        &["Executions", "Definition", "Aliases", "Versions"];
+        &["Executions", "Definition", "Aliases", "Versions", "Tags"];
 }
 
 /// What the Definition tab shows: the document, or its states as a table.
@@ -113,6 +115,7 @@ pub struct Tables {
     pub(crate) states: Table<StateRow>,
     pub(crate) aliases: Table<StateMachineAlias>,
     pub(crate) versions: Table<StateMachineVersion>,
+    pub(crate) tags: Table<crate::elb::TagRow>,
 }
 
 impl Default for Tables {
@@ -125,6 +128,7 @@ impl Default for Tables {
             // Definition order until another column is chosen.
             states: Table::new(STATE_COLUMNS)
                 .sorting("State name", |s| format!("{:08}", s.position)),
+            tags: Table::new(crate::elb::TAG_COLUMNS),
             aliases: Table::new(ALIAS_COLUMNS),
             // Newest first, by the number, so 10 comes before 9.
             versions: Table::new(VERSION_COLUMNS)
@@ -147,9 +151,12 @@ impl Tables {
         self.states.clear();
         self.aliases.clear();
         self.versions.clear();
+        self.tags.clear();
     }
 
     pub(crate) fn fill(&mut self, detail: &StateMachineDetail) {
+        self.tags.rows.items =
+            crate::elb::tag_rows(detail.tags.as_deref().unwrap_or_default()).into();
         self.aliases.rows.items = detail.aliases.clone().unwrap_or_default().into();
         self.versions.rows.items = detail.versions.clone().unwrap_or_default().into();
         self.definition = rusticity_core::pretty_definition(&detail.definition);
@@ -162,6 +169,7 @@ impl Tables {
             (Tab::Definition, Part::States) => Some(&self.states),
             (Tab::Aliases, _) => Some(&self.aliases),
             (Tab::Versions, _) => Some(&self.versions),
+            (Tab::Tags, _) => Some(&self.tags),
             _ => None,
         }
     }
@@ -171,6 +179,7 @@ impl Tables {
             (Tab::Definition, Part::States) => Some(&mut self.states),
             (Tab::Aliases, _) => Some(&mut self.aliases),
             (Tab::Versions, _) => Some(&mut self.versions),
+            (Tab::Tags, _) => Some(&mut self.tags),
             _ => None,
         }
     }
@@ -237,6 +246,24 @@ pub(crate) fn render_tab(frame: &mut Frame, app: &App, area: Rect) {
                 frame,
                 app,
                 &state.tables.aliases,
+                texts,
+                status,
+                error,
+                section,
+                area,
+            );
+        }
+        Tab::Tags => {
+            let texts = Texts {
+                title: "Tags",
+                placeholder: "Filter tags",
+                no_items: "No tags are associated with this state machine.",
+            };
+            let section = detail.and_then(|d| d.tags.as_ref().err().map(String::as_str));
+            tab_table(
+                frame,
+                app,
+                &state.tables.tags,
                 texts,
                 status,
                 error,

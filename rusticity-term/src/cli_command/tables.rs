@@ -169,14 +169,15 @@ fn step_functions(app: &App) -> Result<Option<Target>, String> {
             Tab::Definition => Some("stepfunctions describe-state-machine"),
             Tab::Aliases => Some("stepfunctions list-state-machine-aliases"),
             Tab::Versions => Some("stepfunctions list-state-machine-versions"),
+            Tab::Tags => Some("stepfunctions list-tags-for-resource"),
         };
         if let Some(operation) = tab {
-            return Ok(Some(view(
-                operation,
-                json!({ "stateMachineArn": machine.arn }),
-                None,
-                scope,
-            )));
+            let input = if executions.tables.tab == Tab::Tags {
+                json!({ "resourceArn": machine.arn })
+            } else {
+                json!({ "stateMachineArn": machine.arn })
+            };
+            return Ok(Some(view(operation, input, None, scope)));
         }
         if machine.machine_type != "STANDARD" {
             return Err(

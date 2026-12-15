@@ -183,6 +183,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "stepfunctions describe-state-machine",
     "stepfunctions list-state-machine-aliases",
     "stepfunctions list-state-machine-versions",
+    "stepfunctions list-tags-for-resource",
     "stepfunctions describe-execution",
     "stepfunctions get-execution-history",
     "sns list-topics",

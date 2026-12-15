@@ -566,6 +566,7 @@ fn tab_action(app: &mut App, action: &Action) -> Option<bool> {
     Some(match tab {
         Tab::Aliases => crate::spec_table::input(&mut tables.aliases, keys, action),
         Tab::Versions => crate::spec_table::input(&mut tables.versions, keys, action),
+        Tab::Tags => crate::spec_table::input(&mut tables.tags, keys, action),
         _ => crate::spec_table::input(&mut tables.states, keys, action),
     })
 }
@@ -755,9 +756,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     match state.tables.tab {
         super::machine::Tab::Executions => render_executions(frame, app, body),
         super::machine::Tab::Definition => super::machine::render_definition(frame, app, body),
-        super::machine::Tab::Aliases | super::machine::Tab::Versions => {
-            super::machine::render_tab(frame, app, body)
-        }
+        super::machine::Tab::Aliases
+        | super::machine::Tab::Versions
+        | super::machine::Tab::Tags => super::machine::render_tab(frame, app, body),
     }
 }
 

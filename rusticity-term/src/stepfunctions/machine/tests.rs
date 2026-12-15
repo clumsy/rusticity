@@ -40,6 +40,7 @@ fn detail() -> StateMachineDetail {
         kms_key: "arn:aws:kms:us-east-1:123456789012:key/k".into(),
         revision_id: "rev-1".into(),
         definition: DEFINITION.into(),
+        tags: Ok(Vec::new()),
         aliases: Ok(vec![
             StateMachineAlias {
                 name: "live".into(),
@@ -301,4 +302,23 @@ fn ctrl_l_reads_the_role_logs_key_and_calls_of_the_entered_machine() {
     app.handle_action(crate::keymap::handle_key(key, app.mode).unwrap());
     assert_eq!(app.mode, Mode::ResourceFinder);
     assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+}
+
+#[test]
+fn the_tags_tab_lists_tags_and_a_failed_read_says_so() {
+    let mut app = app();
+    let mut d = detail();
+    d.tags = Ok(vec![("env".into(), "prod".into())]);
+    seed(&mut app, d);
+    for _ in 0..4 {
+        app.handle_action(Action::NextDetailTab);
+    }
+    let shown = screen(&app);
+    assert!(shown.contains("Tags (1)") && shown.contains("env") && shown.contains("prod"));
+    let args = crate::cli_command::invocation(&app).unwrap().args;
+    assert_eq!(&args[..2], ["stepfunctions", "list-tags-for-resource"]);
+    let mut failed = detail();
+    failed.tags = Err("ListTagsForResource: AccessDenied".into());
+    seed(&mut app, failed);
+    assert!(screen(&app).contains("AccessDenied"));
 }

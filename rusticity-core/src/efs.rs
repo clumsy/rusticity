@@ -295,6 +295,50 @@ impl EfsClient {
         Ok(out)
     }
 
+    /// The lifecycle management rules and the automatic backups status of a
+    /// file system. A file system without lifecycle rules has them all
+    /// empty. The backup status fails on its own.
+    pub async fn get_lifecycle(&self, file_system_id: &str) -> Result<EfsLifecycle> {
+        let client = self.config.efs_client();
+        let (rules, backup) = tokio::join!(
+            client
+                .describe_lifecycle_configuration()
+                .file_system_id(file_system_id)
+                .send(),
+            client
+                .describe_backup_policy()
+                .file_system_id(file_system_id)
+                .send()
+        );
+        let mut lifecycle = EfsLifecycle {
+            transition_to_ia: String::new(),
+            transition_to_archive: String::new(),
+            transition_to_standard: String::new(),
+            backup: backup
+                .map(|out| {
+                    out.backup_policy()
+                        .map(|p| p.status().as_str().to_string())
+                        .unwrap_or_default()
+                })
+                .map_err(|e| {
+                    let why = aws_sdk_efs::error::DisplayErrorContext(&e);
+                    format!("EFS DescribeBackupPolicy: {why}")
+                }),
+        };
+        for policy in rules?.lifecycle_policies() {
+            if let Some(v) = policy.transition_to_ia() {
+                lifecycle.transition_to_ia = v.as_str().to_string();
+            }
+            if let Some(v) = policy.transition_to_archive() {
+                lifecycle.transition_to_archive = v.as_str().to_string();
+            }
+            if let Some(v) = policy.transition_to_primary_storage_class() {
+                lifecycle.transition_to_standard = v.as_str().to_string();
+            }
+        }
+        Ok(lifecycle)
+    }
+
     /// Fetch the replication configuration for a file system. Returns
     /// `Ok(None)` when the file system is not being replicated
     /// (`ReplicationNotFound`).
@@ -532,6 +576,18 @@ impl EfsClient {
     }
 }
 
+/// The Lifecycle management rules of a file system, as the API names them
+/// (`AFTER_30_DAYS`, `AFTER_1_ACCESS`); empty for a rule that is not set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EfsLifecycle {
+    pub transition_to_ia: String,
+    pub transition_to_archive: String,
+    pub transition_to_standard: String,
+    /// The automatic backups status (`ENABLED`, `ENABLING`, `DISABLED`,
+    /// `DISABLING`); the error alone when that read failed.
+    pub backup: Result<String, String>,
+}
+
 /// An EFS access point.
 #[derive(Clone, Debug, Default)]
 pub struct EfsAccessPoint {
@@ -720,3 +776,6 @@ fn iops_or_throughput_queries(
         ),
     ]
 }
+
+#[cfg(test)]
+mod tests;

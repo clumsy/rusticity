@@ -1146,6 +1146,8 @@ fn kms(app: &App) -> Result<Option<Target>, String> {
 //   * Access points → describe-access-points (FileSystemId)
 //   * Network (mount targets) → describe-mount-targets (FileSystemId)
 //   * Tags → list-tags-for-resource (ResourceId = file system id)
+//   * Lifecycle management → describe-lifecycle-configuration (its backup
+//     status is a second read, describe-backup-policy)
 // The Metered size, Monitoring, File system policy and Replication tabs are
 // summary/JSON panes → None.
 fn efs(app: &App) -> Result<Option<Target>, String> {
@@ -1168,6 +1170,12 @@ fn efs(app: &App) -> Result<Option<Target>, String> {
             ))),
             DetailTab::Network => Ok(Some(view(
                 "efs describe-mount-targets",
+                json!({ "FileSystemId": fs_id }),
+                None,
+                scope,
+            ))),
+            DetailTab::LifecycleManagement => Ok(Some(view(
+                "efs describe-lifecycle-configuration",
                 json!({ "FileSystemId": fs_id }),
                 None,
                 scope,

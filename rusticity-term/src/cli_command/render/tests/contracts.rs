@@ -347,7 +347,7 @@ fn view_targets() -> Vec<Target> {
             "events list-tags-for-resource" => json!({"ResourceARN":"arn:aws:events:us-east-1:123456789012:rule/orders/nightly"}),
             "rds list-tags-for-resource" => json!({"ResourceName":"arn:aws:rds:us-east-1:123456789012:db:orders"}),
             "secretsmanager describe-secret" | "secretsmanager list-secret-version-ids" => json!({"SecretId":"arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf"}),
-            "efs describe-access-points" | "efs describe-mount-targets" => json!({"FileSystemId":"fs-0123456789abcdef0"}),
+            "efs describe-access-points" | "efs describe-mount-targets" | "efs describe-lifecycle-configuration" => json!({"FileSystemId":"fs-0123456789abcdef0"}),
             "efs list-tags-for-resource" => json!({"ResourceId":"fs-0123456789abcdef0"}),
             "fsx describe-backups" => json!({"Filters":[{"Name":"file-system-id","Values":["fs-0123456789abcdef0"]}]}),
             "fsx list-tags-for-resource" => json!({"ResourceARN":"arn:aws:fsx:us-east-1:123456789012:file-system/fs-0123456789abcdef0"}),

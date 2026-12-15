@@ -23,6 +23,7 @@ pub enum DetailTab {
     AccessPoints,
     Network,
     Replication,
+    LifecycleManagement,
 }
 
 impl CyclicEnum for DetailTab {
@@ -34,6 +35,7 @@ impl CyclicEnum for DetailTab {
         Self::AccessPoints,
         Self::Network,
         Self::Replication,
+        Self::LifecycleManagement,
     ];
 }
 
@@ -47,6 +49,7 @@ impl DetailTab {
             DetailTab::AccessPoints => "Access points",
             DetailTab::Network => "Network",
             DetailTab::Replication => "Replication",
+            DetailTab::LifecycleManagement => "Lifecycle management",
         }
     }
 }
@@ -70,6 +73,8 @@ pub struct State {
     pub mt_visible_column_ids: Vec<crate::common::ColumnId>,
     // ── Replication ──
     pub replication_document: String,
+    // ── Lifecycle management ──
+    pub lifecycle: Option<rusticity_core::efs::EfsLifecycle>,
     // ── File system policy ──
     pub policy_document: String,
     pub policy_scroll: usize,
@@ -124,6 +129,7 @@ impl State {
             mt_column_ids: crate::efs::mount_target::Column::ids(),
             mt_visible_column_ids: crate::efs::mount_target::Column::default_visible_ids(),
             replication_document: String::new(),
+            lifecycle: None,
             policy_document: String::new(),
             policy_scroll: 0,
             monitoring_scroll: 0,
@@ -256,6 +262,11 @@ pub fn render_file_system_detail(frame: &mut Frame, app: &App, area: Rect) {
                     render_replication_tab(frame, app, chunks[2]);
                 }
             }
+            DetailTab::LifecycleManagement => {
+                if !render_tab_read(frame, app, chunks[2], "lifecycle management") {
+                    render_lifecycle_tab(frame, app, chunks[2]);
+                }
+            }
         }
     } else {
         // The list is reading again: the page waits for a fresh row.
@@ -343,6 +354,14 @@ fn build_general_lines(fs: &EfsFileSystem) -> Vec<ratatui::text::Line<'static>> 
             format_performance_mode_display(&fs.performance_mode),
         ),
         labeled_field("Throughput mode", fs.throughput_mode.clone()),
+        labeled_field(
+            "Provisioned throughput",
+            if fs.provisioned_throughput.is_empty() {
+                "-".to_string()
+            } else {
+                format!("{} MiB/s", fs.provisioned_throughput)
+            },
+        ),
         labeled_field("Availability zone", az_display),
         labeled_field_colored("Encrypted", encrypted_text, encrypted_color),
         labeled_field_colored("File system state", state_text, state_color),
@@ -578,6 +597,56 @@ fn render_replication_tab(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         frame.render_widget(Paragraph::new(text), inner);
     }
+}
+
+/// `AFTER_30_DAYS` as `30 days since last access`, `AFTER_1_DAY` as `1 day
+/// since last access`, `AFTER_1_ACCESS` as `On first access`; none as `None`.
+fn lifecycle_rule(raw: &str) -> String {
+    match raw {
+        "" => "None".into(),
+        "AFTER_1_ACCESS" => "On first access".into(),
+        "AFTER_1_DAY" => "1 day since last access".into(),
+        other => match other
+            .strip_prefix("AFTER_")
+            .and_then(|n| n.strip_suffix("_DAYS"))
+        {
+            Some(days) => format!("{days} days since last access"),
+            None => crate::ui::words::sentence(other),
+        },
+    }
+}
+
+/// Render the Lifecycle management tab: the lifecycle rules and the
+/// automatic backups status.
+fn render_lifecycle_tab(frame: &mut Frame, app: &App, area: Rect) {
+    use crate::ui::labeled_field;
+    let Some(lifecycle) = app.efs_state.lifecycle.as_ref() else {
+        return;
+    };
+    let backups = match &lifecycle.backup {
+        Ok(status) if status.is_empty() => "-".to_string(),
+        Ok(status) => crate::ui::words::sentence(status),
+        Err(error) => error.clone(),
+    };
+    Summary::new(
+        "Lifecycle management",
+        vec![
+            labeled_field(
+                "Transition into IA",
+                lifecycle_rule(&lifecycle.transition_to_ia),
+            ),
+            labeled_field(
+                "Transition into Archive",
+                lifecycle_rule(&lifecycle.transition_to_archive),
+            ),
+            labeled_field(
+                "Transition into Standard",
+                lifecycle_rule(&lifecycle.transition_to_standard),
+            ),
+            labeled_field("Automatic backups", backups),
+        ],
+    )
+    .render(frame, area);
 }
 
 /// Render the File system policy tab as a scrollable, syntax-highlighted JSON

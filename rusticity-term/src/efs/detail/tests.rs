@@ -198,3 +198,39 @@ async fn refresh_reads_the_list_and_the_tab_again() {
     let text = screen(&app);
     assert!(text.contains("Loading…") && !text.contains("fsap-1"));
 }
+
+#[tokio::test]
+async fn the_lifecycle_tab_shows_the_rules_and_the_backup_status() {
+    let mut app = entered();
+    show(&mut app, DetailTab::LifecycleManagement);
+    let tx = start(&mut app).await;
+    assert!(screen(&app).contains("Loading lifecycle management"));
+    tx.send(Ok(TabData::Lifecycle(EfsLifecycle {
+        transition_to_ia: "AFTER_30_DAYS".into(),
+        transition_to_archive: String::new(),
+        transition_to_standard: "AFTER_1_ACCESS".into(),
+        backup: Ok("ENABLED".into()),
+    })))
+    .unwrap();
+    assert!(settle(&mut app).await);
+    let text = screen(&app);
+    for field in [
+        "Transition into IA: 30 days since last access",
+        "Transition into Archive: None",
+        "Transition into Standard: On first access",
+        "Automatic backups: Enabled",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    let tx = start(&mut app).await;
+    tx.send(Ok(TabData::Lifecycle(EfsLifecycle {
+        transition_to_ia: String::new(),
+        transition_to_archive: String::new(),
+        transition_to_standard: String::new(),
+        backup: Err("EFS DescribeBackupPolicy: denied".into()),
+    })))
+    .unwrap();
+    settle(&mut app).await;
+    let text = screen(&app);
+    assert!(text.contains("Automatic backups: EFS DescribeBackupPolicy: denied"));
+}

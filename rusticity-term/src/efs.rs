@@ -45,6 +45,7 @@ pub fn console_url_file_system_with_tab(
         DetailTab::AccessPoints => Some("accessPoints"),
         DetailTab::Network => Some("network"),
         DetailTab::Replication => Some("replication"),
+        DetailTab::LifecycleManagement => None,
     };
     match tab_id {
         Some(id) => ConsoleUrl::regional(region, "/efs/home")

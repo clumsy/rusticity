@@ -16,7 +16,7 @@ use crate::{
     ui::efs::{DetailTab, State},
 };
 use rusticity_core::{
-    efs::{EfsAccessPoint, EfsMonitoringData, EfsMountTarget},
+    efs::{EfsAccessPoint, EfsLifecycle, EfsMonitoringData, EfsMountTarget},
     EfsClient,
 };
 use std::time::Duration;
@@ -30,6 +30,7 @@ enum Kind {
     AccessPoints,
     MountTargets,
     Replication,
+    Lifecycle,
 }
 
 /// What one tab read returned.
@@ -42,6 +43,7 @@ pub(crate) enum TabData {
     MountTargets(Vec<EfsMountTarget>),
     /// `None`: the file system is not replicated.
     Replication(Option<String>),
+    Lifecycle(EfsLifecycle),
 }
 
 /// The file system and the read of the tab on screen, if it has one.
@@ -53,6 +55,7 @@ fn shown(state: &State) -> Option<(String, Kind)> {
         DetailTab::AccessPoints => Kind::AccessPoints,
         DetailTab::Network => Kind::MountTargets,
         DetailTab::Replication => Kind::Replication,
+        DetailTab::LifecycleManagement => Kind::Lifecycle,
         DetailTab::MeteredSize | DetailTab::Tags => return None,
     };
     Some((id, kind))
@@ -78,6 +81,7 @@ fn clear(state: &mut State) {
     state.policy_document.clear();
     state.policy_scroll = 0;
     state.replication_document.clear();
+    state.lifecycle = None;
     state.clear_metrics();
     state.monitoring_scroll = 0;
 }
@@ -119,6 +123,7 @@ pub(crate) fn label(state: &State) -> &'static str {
         Some(Kind::AccessPoints) => "access points",
         Some(Kind::MountTargets) => "mount targets",
         Some(Kind::Replication) => "replication",
+        Some(Kind::Lifecycle) => "lifecycle management",
         None => "file systems",
     }
 }
@@ -206,6 +211,7 @@ async fn read_tab(client: EfsClient, id: String, kind: Kind) -> anyhow::Result<T
         Kind::AccessPoints => TabData::AccessPoints(client.describe_access_points(&id).await?),
         Kind::MountTargets => TabData::MountTargets(client.describe_mount_targets(&id).await?),
         Kind::Replication => TabData::Replication(client.get_replication(&id).await?),
+        Kind::Lifecycle => TabData::Lifecycle(client.get_lifecycle(&id).await?),
     })
 }
 
@@ -234,6 +240,7 @@ fn fill(state: &mut State) {
         TabData::AccessPoints(rows) => state.access_points.items = rows.clone().into(),
         TabData::MountTargets(rows) => state.mount_targets.items = rows.clone().into(),
         TabData::Replication(doc) => state.replication_document = doc.clone().unwrap_or_default(),
+        TabData::Lifecycle(rules) => state.lifecycle = Some(rules.clone()),
     }
 }
 

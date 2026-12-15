@@ -314,6 +314,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "efs describe-access-points",
     "efs describe-mount-targets",
     "efs list-tags-for-resource",
+    "efs describe-lifecycle-configuration",
     "fsx describe-file-systems",
     "fsx describe-backups",
     "fsx list-tags-for-resource",

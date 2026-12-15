@@ -11949,6 +11949,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             },
             LambdaVersion {
                 version: "2".to_string(),
@@ -11956,6 +11957,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             },
             LambdaVersion {
                 version: "1".to_string(),
@@ -11963,6 +11965,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -11985,6 +11988,7 @@ mod region_latency_tests {
             description: "Production version".to_string(),
             last_modified: "2024-01-01".to_string(),
             architecture: "X86_64".to_string(),
+            ..Default::default()
         };
 
         assert_eq!(version.aliases, "prod, staging");
@@ -12007,6 +12011,7 @@ mod region_latency_tests {
                 description: "Production".to_string(),
                 last_modified: "2024-01-01".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             },
             LambdaVersion {
                 version: "1".to_string(),
@@ -12014,6 +12019,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "2024-01-01".to_string(),
                 architecture: "Arm64".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -12046,6 +12052,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -12078,6 +12085,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -12111,6 +12119,7 @@ mod region_latency_tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -12146,6 +12155,7 @@ mod region_latency_tests {
                 description: "Production".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             },
             LambdaVersion {
                 version: "2".to_string(),
@@ -12153,6 +12163,7 @@ mod region_latency_tests {
                 description: "Staging".to_string(),
                 last_modified: "".to_string(),
                 architecture: "X86_64".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -12185,11 +12196,13 @@ mod region_latency_tests {
                 name: "prod".to_string(),
                 versions: "1".to_string(),
                 description: "Production alias".to_string(),
+                ..Default::default()
             },
             Alias {
                 name: "staging".to_string(),
                 versions: "2".to_string(),
                 description: "Staging alias".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -12237,6 +12250,7 @@ mod region_latency_tests {
             description: "Production".to_string(),
             last_modified: "2024-01-01".to_string(),
             architecture: "X86_64".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -12283,6 +12297,7 @@ mod region_latency_tests {
             description: "Production".to_string(),
             last_modified: "2024-01-01".to_string(),
             architecture: "X86_64".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -12362,6 +12377,7 @@ mod region_latency_tests {
             name: "prod".to_string(),
             versions: "1".to_string(),
             description: "Production alias".to_string(),
+            ..Default::default()
         }]
         .into();
 

@@ -89,6 +89,37 @@ pub struct LambdaTrigger {
     pub batch_size: Option<i32>,
 }
 
+/// One statement of the resource-based policy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaPolicyStatement {
+    pub sid: String,
+    pub effect: String,
+    pub principal: String,
+    pub action: String,
+    pub condition: String,
+}
+
+/// Provisioned concurrency of one alias or version.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaProvisioned {
+    /// The qualified function ARN.
+    pub arn: String,
+    pub requested: Option<i32>,
+    pub available: Option<i32>,
+    pub allocated: Option<i32>,
+    pub status: String,
+}
+
+/// The code signing configuration of a function.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaCodeSigning {
+    pub arn: String,
+    pub description: String,
+    pub signing_profile_version_arns: Vec<String>,
+    /// `Warn` or `Enforce`.
+    pub untrusted_artifact_policy: String,
+}
+
 /// The parts only the function page itself (not a version or alias) reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaFunctionExtras {
@@ -99,6 +130,54 @@ pub struct LambdaFunctionExtras {
     pub function_url: Part<Option<LambdaFunctionUrl>>,
     /// The first page (up to 100) of its event source mappings.
     pub triggers: Part<Vec<LambdaTrigger>>,
+    /// The statements of the resource-based policy; empty when it has none.
+    pub policy: Part<Vec<LambdaPolicyStatement>>,
+    /// The first page of provisioned concurrency configurations.
+    pub provisioned: Part<Vec<LambdaProvisioned>>,
+    /// `None` when no code signing configuration is attached.
+    pub code_signing: Part<Option<LambdaCodeSigning>>,
+    /// `Allow` or `Terminate`.
+    pub recursion: Part<Option<String>>,
+}
+
+/// A JSON policy value as one text: a string as it is, a list or object
+/// as its values joined by `, `.
+fn flat(value: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items.iter().map(flat).collect::<Vec<_>>().join(", "),
+        Value::Object(map) => map.values().map(flat).collect::<Vec<_>>().join(", "),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// The statements of a policy document; text that is not a policy has none.
+fn statements(policy: &str) -> Vec<LambdaPolicyStatement> {
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(policy) else {
+        return Vec::new();
+    };
+    let list = match doc.get("Statement") {
+        Some(serde_json::Value::Array(list)) => list.clone(),
+        Some(one @ serde_json::Value::Object(_)) => vec![one.clone()],
+        _ => Vec::new(),
+    };
+    list.iter()
+        .map(|s| {
+            let field = |key: &str| s.get(key).map(flat).unwrap_or_default();
+            LambdaPolicyStatement {
+                sid: field("Sid"),
+                effect: field("Effect"),
+                principal: field("Principal"),
+                action: field("Action"),
+                condition: s
+                    .get("Condition")
+                    .map(|c| c.to_string())
+                    .unwrap_or_default(),
+            }
+        })
+        .collect()
 }
 
 /// The configuration of one function, version or alias. An empty string is
@@ -468,13 +547,111 @@ impl LambdaClient {
                 .unwrap_or_default()
             })
         };
+        let policy = async {
+            let read = client.get_policy().function_name(name).send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Permissions"))?;
+            absent_or(out).map(|o| {
+                o.and_then(|o| o.policy().map(statements))
+                    .unwrap_or_default()
+            })
+        };
+        let provisioned = async {
+            let read = client
+                .list_provisioned_concurrency_configs()
+                .function_name(name)
+                .max_items(50)
+                .send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Provisioned concurrency"))?;
+            absent_or(out).map(|o| {
+                o.map(|o| {
+                    o.provisioned_concurrency_configs()
+                        .iter()
+                        .map(|c| LambdaProvisioned {
+                            arn: c.function_arn().unwrap_or_default().to_string(),
+                            requested: c.requested_provisioned_concurrent_executions(),
+                            available: c.available_provisioned_concurrent_executions(),
+                            allocated: c.allocated_provisioned_concurrent_executions(),
+                            status: c
+                                .status()
+                                .map(|s| s.as_str().to_string())
+                                .unwrap_or_default(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+            })
+        };
+        let code_signing = async {
+            let read = client
+                .get_function_code_signing_config()
+                .function_name(name)
+                .send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Code signing"))?;
+            let Some(out) = absent_or(out)? else {
+                return Ok(None);
+            };
+            let arn = out.code_signing_config_arn().to_string();
+            if arn.is_empty() {
+                return Ok(None);
+            }
+            let read = client
+                .get_code_signing_config()
+                .code_signing_config_arn(&arn)
+                .send();
+            let detail = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Code signing"))?;
+            let config = absent_or(detail)?.and_then(|d| d.code_signing_config().cloned());
+            Ok(Some(LambdaCodeSigning {
+                description: config
+                    .as_ref()
+                    .and_then(|c| c.description())
+                    .unwrap_or_default()
+                    .to_string(),
+                signing_profile_version_arns: config
+                    .as_ref()
+                    .and_then(|c| c.allowed_publishers())
+                    .map(|p| p.signing_profile_version_arns().to_vec())
+                    .unwrap_or_default(),
+                untrusted_artifact_policy: config
+                    .as_ref()
+                    .and_then(|c| c.code_signing_policies())
+                    .and_then(|p| p.untrusted_artifact_on_deployment())
+                    .map(|p| p.as_str().to_string())
+                    .unwrap_or_default(),
+                arn,
+            }))
+        };
+        let recursion = async {
+            let read = client
+                .get_function_recursion_config()
+                .function_name(name)
+                .send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Recursion detection"))?;
+            absent_or(out)
+                .map(|o| o.and_then(|o| o.recursive_loop().map(|r| r.as_str().to_string())))
+        };
         let (reserved_concurrency, async_invoke, function_url, triggers) =
             tokio::join!(concurrency, invoke, url, triggers);
+        let (policy, provisioned, code_signing, recursion) =
+            tokio::join!(policy, provisioned, code_signing, recursion);
         LambdaFunctionExtras {
             reserved_concurrency,
             async_invoke,
             function_url,
             triggers,
+            policy,
+            provisioned,
+            code_signing,
+            recursion,
         }
     }
 }

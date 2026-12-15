@@ -189,6 +189,7 @@ mod tests {
             description: "Production version".to_string(),
             last_modified: "2024-01-01".to_string(),
             architecture: "X86_64".to_string(),
+            ..Default::default()
         };
 
         let arch_col = VersionColumn::Architecture.to_column();
@@ -204,6 +205,7 @@ mod tests {
             description: "".to_string(),
             last_modified: "".to_string(),
             architecture: "Arm64".to_string(),
+            ..Default::default()
         };
 
         let arch_col = VersionColumn::Architecture.to_column();
@@ -214,7 +216,12 @@ mod tests {
     #[test]
     fn test_version_column_all() {
         let all = VersionColumn::all();
-        assert_eq!(all.len(), 5);
+        assert_eq!(all.len(), 8);
+        assert_eq!(
+            VersionColumn::shown().len(),
+            5,
+            "the rest is Preferences only"
+        );
         assert!(all.contains(&VersionColumn::Version));
         assert!(all.contains(&VersionColumn::Aliases));
         assert!(all.contains(&VersionColumn::Description));
@@ -267,6 +274,7 @@ mod tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "".to_string(),
+                ..Default::default()
             },
             Version {
                 version: "10".to_string(),
@@ -274,6 +282,7 @@ mod tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "".to_string(),
+                ..Default::default()
             },
             Version {
                 version: "2".to_string(),
@@ -281,6 +290,7 @@ mod tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "".to_string(),
+                ..Default::default()
             },
         ];
 
@@ -305,6 +315,7 @@ mod tests {
                 description: "".to_string(),
                 last_modified: "".to_string(),
                 architecture: "".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -567,20 +578,25 @@ pub struct Layer {
     pub version_arn: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Version {
     pub version: String,
     pub aliases: String,
     pub description: String,
     pub last_modified: String,
     pub architecture: String,
+    pub runtime: String,
+    pub code_size: i64,
+    pub code_sha256: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Alias {
     pub name: String,
     pub versions: String,
     pub description: String,
+    pub arn: String,
+    pub revision_id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -842,6 +858,9 @@ pub enum VersionColumn {
     Description,
     LastModified,
     Architecture,
+    Runtime,
+    CodeSize,
+    CodeSha256,
 }
 
 impl VersionColumn {
@@ -852,10 +871,28 @@ impl VersionColumn {
             VersionColumn::Description => "Description",
             VersionColumn::LastModified => "Last modified",
             VersionColumn::Architecture => "Architecture",
+            VersionColumn::Runtime => "Runtime",
+            VersionColumn::CodeSize => "Code size",
+            VersionColumn::CodeSha256 => "Code SHA256",
         }
     }
 
-    pub fn all() -> [VersionColumn; 5] {
+    pub fn all() -> [VersionColumn; 8] {
+        [
+            VersionColumn::Version,
+            VersionColumn::Aliases,
+            VersionColumn::Description,
+            VersionColumn::LastModified,
+            VersionColumn::Architecture,
+            VersionColumn::Runtime,
+            VersionColumn::CodeSize,
+            VersionColumn::CodeSha256,
+        ]
+    }
+
+    /// The columns shown until Preferences changes them; the rest are
+    /// Preferences only.
+    pub fn shown() -> [VersionColumn; 5] {
         [
             VersionColumn::Version,
             VersionColumn::Aliases,
@@ -882,6 +919,9 @@ impl VersionColumn {
                     VersionColumn::Description => 40,
                     VersionColumn::LastModified => UTC_TIMESTAMP_WIDTH,
                     VersionColumn::Architecture => 15,
+                    VersionColumn::Runtime => 14,
+                    VersionColumn::CodeSize => 12,
+                    VersionColumn::CodeSha256 => 46,
                 }
             }
 
@@ -892,6 +932,9 @@ impl VersionColumn {
                     VersionColumn::Description => item.description.clone(),
                     VersionColumn::LastModified => item.last_modified.clone(),
                     VersionColumn::Architecture => format_architecture(&item.architecture),
+                    VersionColumn::Runtime => format_runtime(&item.runtime),
+                    VersionColumn::CodeSize => format_bytes(item.code_size),
+                    VersionColumn::CodeSha256 => item.code_sha256.clone(),
                 };
                 (text, Style::default())
             }
@@ -906,6 +949,8 @@ pub enum AliasColumn {
     Name,
     Versions,
     Description,
+    Arn,
+    RevisionId,
 }
 
 impl AliasColumn {
@@ -914,10 +959,23 @@ impl AliasColumn {
             AliasColumn::Name => "Name",
             AliasColumn::Versions => "Versions",
             AliasColumn::Description => "Description",
+            AliasColumn::Arn => "Alias ARN",
+            AliasColumn::RevisionId => "Revision ID",
         }
     }
 
-    pub fn all() -> [AliasColumn; 3] {
+    pub fn all() -> [AliasColumn; 5] {
+        [
+            AliasColumn::Name,
+            AliasColumn::Versions,
+            AliasColumn::Description,
+            AliasColumn::Arn,
+            AliasColumn::RevisionId,
+        ]
+    }
+
+    /// The columns shown until Preferences changes them.
+    pub fn shown() -> [AliasColumn; 3] {
         [
             AliasColumn::Name,
             AliasColumn::Versions,
@@ -940,6 +998,8 @@ impl AliasColumn {
                     AliasColumn::Name => 20,
                     AliasColumn::Versions => 15,
                     AliasColumn::Description => 50,
+                    AliasColumn::Arn => 60,
+                    AliasColumn::RevisionId => 38,
                 }
             }
 
@@ -948,6 +1008,8 @@ impl AliasColumn {
                     AliasColumn::Name => item.name.clone(),
                     AliasColumn::Versions => item.versions.clone(),
                     AliasColumn::Description => item.description.clone(),
+                    AliasColumn::Arn => item.arn.clone(),
+                    AliasColumn::RevisionId => item.revision_id.clone(),
                 };
                 (text, Style::default())
             }

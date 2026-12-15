@@ -30,20 +30,25 @@ pub struct LambdaLayer {
     pub code_size: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct LambdaVersion {
     pub version: String,
     pub aliases: String,
     pub description: String,
     pub last_modified: String,
     pub architecture: String,
+    pub runtime: String,
+    pub code_size: i64,
+    pub code_sha256: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct LambdaAlias {
     pub name: String,
     pub versions: String,
     pub description: String,
+    pub arn: String,
+    pub revision_id: String,
 }
 
 pub struct LambdaClient {
@@ -195,6 +200,13 @@ impl LambdaClient {
                         .unwrap_or_default();
 
                     versions.push(LambdaVersion {
+                        runtime: ver
+                            .runtime
+                            .as_ref()
+                            .map(|r| format!("{r:?}"))
+                            .unwrap_or_default(),
+                        code_size: ver.code_size,
+                        code_sha256: ver.code_sha256.clone().unwrap_or_default(),
                         version: ver.version.unwrap_or_default(),
                         aliases: String::new(), // Will be populated below
                         description: ver.description.unwrap_or_default(),
@@ -299,6 +311,8 @@ impl LambdaClient {
                 }
 
                 aliases.push(LambdaAlias {
+                    arn: alias.alias_arn.unwrap_or_default(),
+                    revision_id: alias.revision_id.unwrap_or_default(),
                     name: alias.name.unwrap_or_default(),
                     versions: versions_str,
                     description: alias.description.unwrap_or_default(),

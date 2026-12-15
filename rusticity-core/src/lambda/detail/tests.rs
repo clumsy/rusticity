@@ -243,6 +243,25 @@ async fn the_function_reads_its_settings_and_extras_never_an_environment_value()
             )
         } else if path.ends_with("/url") {
             not_found()
+        } else if path.ends_with("/policy") {
+            (
+                200,
+                json!({"Policy": r#"{"Version":"2012-10-17","Statement":[{"Sid":"s3","Effect":"Allow","Principal":{"Service":"s3.amazonaws.com"},"Action":"lambda:InvokeFunction","Condition":{"ArnLike":{"AWS:SourceArn":"arn:aws:s3:::b"}}}]}"#}),
+            )
+        } else if path.contains("provisioned-concurrency") {
+            (
+                200,
+                json!({"ProvisionedConcurrencyConfigs": [{"FunctionArn": format!("{ARN}:live"), "RequestedProvisionedConcurrentExecutions": 2, "AvailableProvisionedConcurrentExecutions": 2, "AllocatedProvisionedConcurrentExecutions": 2, "Status": "READY"}]}),
+            )
+        } else if path.ends_with("/code-signing-config") && path.contains("functions") {
+            (200, json!({"CodeSigningConfigArn": "arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-1", "FunctionName": "orders"}))
+        } else if path.contains("/code-signing-configs/") {
+            (
+                200,
+                json!({"CodeSigningConfig": {"CodeSigningConfigId": "csc-1", "CodeSigningConfigArn": "arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-1", "Description": "prod", "AllowedPublishers": {"SigningProfileVersionArns": ["arn:aws:signer:us-east-1:123456789012:/signing-profiles/p/1"]}, "CodeSigningPolicies": {"UntrustedArtifactOnDeployment": "Enforce"}, "LastModified": "2026-01-01T00:00:00.000+0000"}}),
+            )
+        } else if path.ends_with("/recursion-config") {
+            (200, json!({"RecursiveLoop": "Terminate"}))
         } else if path.contains("event-source-mappings") {
             (
                 200,
@@ -275,6 +294,26 @@ async fn the_function_reads_its_settings_and_extras_never_an_environment_value()
     assert_eq!(invoke.maximum_event_age_seconds, Some(3600));
     assert!(invoke.on_failure.ends_with(":dlq") && invoke.on_success.is_empty());
     assert_eq!(extras.function_url, Ok(None));
+    let policy = extras.policy.unwrap();
+    assert_eq!(policy.len(), 1);
+    assert_eq!(
+        (
+            policy[0].sid.as_str(),
+            policy[0].principal.as_str(),
+            policy[0].action.as_str()
+        ),
+        ("s3", "s3.amazonaws.com", "lambda:InvokeFunction")
+    );
+    assert!(policy[0].condition.contains("SourceArn"));
+    let provisioned = extras.provisioned.unwrap();
+    assert_eq!(
+        (provisioned[0].allocated, provisioned[0].status.as_str()),
+        (Some(2), "READY")
+    );
+    let signing = extras.code_signing.unwrap().unwrap();
+    assert_eq!(signing.untrusted_artifact_policy, "Enforce");
+    assert_eq!(signing.signing_profile_version_arns.len(), 1);
+    assert_eq!(extras.recursion, Ok(Some("Terminate".to_string())));
     let triggers = extras.triggers.unwrap();
     assert_eq!(triggers.len(), 1);
     assert_eq!(

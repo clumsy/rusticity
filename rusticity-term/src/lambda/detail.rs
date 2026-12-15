@@ -437,6 +437,9 @@ fn version_rows(versions: Vec<rusticity_core::lambda::LambdaVersion>) -> Vec<Ver
             description: v.description,
             last_modified: v.last_modified,
             architecture: v.architecture,
+            runtime: v.runtime,
+            code_size: v.code_size,
+            code_sha256: v.code_sha256,
         })
         .collect();
     rows.sort_by_key(|v| std::cmp::Reverse(v.version.parse::<i32>().unwrap_or(0)));
@@ -450,6 +453,8 @@ fn alias_rows(aliases: Vec<rusticity_core::lambda::LambdaAlias>) -> Vec<Alias> {
             name: a.name,
             versions: a.versions,
             description: a.description,
+            arn: a.arn,
+            revision_id: a.revision_id,
         })
         .collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name));

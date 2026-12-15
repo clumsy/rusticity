@@ -292,6 +292,7 @@ fn version(number: &str, aliases: &str, description: &str) -> crate::lambda::Ver
         description: description.into(),
         last_modified: String::new(),
         architecture: "X86_64".into(),
+        ..Default::default()
     }
 }
 
@@ -300,6 +301,7 @@ fn alias(name: &str, versions: &str) -> crate::lambda::Alias {
         name: name.into(),
         versions: versions.into(),
         description: String::new(),
+        ..Default::default()
     }
 }
 

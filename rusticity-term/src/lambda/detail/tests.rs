@@ -28,6 +28,7 @@ fn version(number: &str) -> Version {
         description: format!("row-{number}"),
         last_modified: String::new(),
         architecture: String::new(),
+        ..Default::default()
     }
 }
 
@@ -36,6 +37,7 @@ fn alias(name: &str, versions: &str) -> Alias {
         name: name.into(),
         versions: versions.into(),
         description: String::new(),
+        ..Default::default()
     }
 }
 
@@ -571,6 +573,7 @@ fn version_rows_are_newest_first_and_alias_rows_by_name() {
         description: String::new(),
         last_modified: String::new(),
         architecture: String::new(),
+        ..Default::default()
     });
     let order: Vec<_> = version_rows(versions.into())
         .into_iter()
@@ -581,6 +584,7 @@ fn version_rows_are_newest_first_and_alias_rows_by_name() {
         name: name.into(),
         versions: "1".into(),
         description: String::new(),
+        ..Default::default()
     });
     let order: Vec<_> = alias_rows(aliases.into())
         .into_iter()
@@ -592,7 +596,8 @@ fn version_rows_are_newest_first_and_alias_rows_by_name() {
 #[tokio::test]
 async fn the_function_page_shows_its_state_settings_and_extras() {
     use rusticity_core::lambda::detail::{
-        LambdaAsyncInvoke, LambdaFunctionExtras, LambdaSettings, LambdaTrigger,
+        LambdaAsyncInvoke, LambdaFunctionExtras, LambdaPolicyStatement, LambdaProvisioned,
+        LambdaSettings, LambdaTrigger,
     };
     let mut app = entering();
     finish_config(
@@ -614,6 +619,22 @@ async fn the_function_page_shows_its_state_settings_and_extras() {
                     ..Default::default()
                 })),
                 function_url: Err("denied".into()),
+                policy: Ok(vec![LambdaPolicyStatement {
+                    sid: "s3".into(),
+                    effect: "Allow".into(),
+                    principal: "s3.amazonaws.com".into(),
+                    action: "lambda:InvokeFunction".into(),
+                    condition: String::new(),
+                }]),
+                provisioned: Ok(vec![LambdaProvisioned {
+                    arn: "arn:aws:lambda:us-east-1:123456789012:function:orders:live".into(),
+                    requested: Some(2),
+                    allocated: Some(2),
+                    available: Some(2),
+                    status: "READY".into(),
+                }]),
+                code_signing: Ok(None),
+                recursion: Ok(Some("Terminate".into())),
                 triggers: Ok(vec![LambdaTrigger {
                     source_arn: "arn:aws:sqs:us-east-1:123456789012:in".into(),
                     state: "Enabled".into(),
@@ -637,6 +658,10 @@ async fn the_function_page_shows_its_state_settings_and_extras() {
         "Retry attempts: 1",
         "Function URL: unavailable",
         "Triggers: arn:aws:sqs:us-east-1:123456789012:in (Enabled)",
+        "Provisioned concurrency: live: 2 of 2 allocated (Ready)",
+        "Recursive loop detection: Terminate",
+        "Resource-based policy statements (1)",
+        "s3.amazonaws.com",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }

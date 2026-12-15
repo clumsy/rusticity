@@ -102,7 +102,7 @@ impl State {
             function_visible_column_ids: LambdaColumn::visible(),
             function_column_ids: LambdaColumn::ids(),
             version_table: TableState::new(),
-            version_visible_column_ids: VersionColumn::all()
+            version_visible_column_ids: VersionColumn::shown()
                 .iter()
                 .map(|c| c.name().to_string())
                 .collect(),
@@ -111,7 +111,7 @@ impl State {
                 .map(|c| c.name().to_string())
                 .collect(),
             alias_table: TableState::new(),
-            alias_visible_column_ids: AliasColumn::all()
+            alias_visible_column_ids: AliasColumn::shown()
                 .iter()
                 .map(|c| c.name().to_string())
                 .collect(),
@@ -505,6 +505,9 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 "Description" => Some(VersionColumn::Description),
                 "Last modified" => Some(VersionColumn::LastModified),
                 "Architecture" => Some(VersionColumn::Architecture),
+                "Runtime" => Some(VersionColumn::Runtime),
+                "Code size" => Some(VersionColumn::CodeSize),
+                "Code SHA256" => Some(VersionColumn::CodeSha256),
                 _ => None,
             };
             if let Some(c) = column {
@@ -581,6 +584,8 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 "Name" => Some(AliasColumn::Name),
                 "Versions" => Some(AliasColumn::Versions),
                 "Description" => Some(AliasColumn::Description),
+                "Alias ARN" => Some(AliasColumn::Arn),
+                "Revision ID" => Some(AliasColumn::RevisionId),
                 _ => None,
             };
             if let Some(c) = column {
@@ -880,6 +885,8 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
                     "Name" => Some(AliasColumn::Name),
                     "Versions" => Some(AliasColumn::Versions),
                     "Description" => Some(AliasColumn::Description),
+                    "Alias ARN" => Some(AliasColumn::Arn),
+                    "Revision ID" => Some(AliasColumn::RevisionId),
                     _ => None,
                 };
                 if let Some(c) = column {
@@ -1101,6 +1108,49 @@ fn extras_lines(e: &rusticity_core::lambda::detail::LambdaFunctionExtras) -> Vec
         Err(_) => lines.push(labeled_field("Function URL", unavailable())),
     }
     lines.push(labeled_field(
+        "Provisioned concurrency",
+        match &e.provisioned {
+            Ok(p) if p.is_empty() => "-".to_string(),
+            Ok(p) => p
+                .iter()
+                .map(|c| {
+                    let version = c.arn.rsplit(':').next().unwrap_or_default();
+                    let n = |n: Option<i32>| n.map_or_else(|| "-".to_string(), |n| n.to_string());
+                    format!(
+                        "{version}: {} of {} allocated ({})",
+                        n(c.allocated),
+                        n(c.requested),
+                        crate::ui::words::sentence(&c.status)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            Err(_) => unavailable(),
+        },
+    ));
+    match &e.code_signing {
+        Ok(Some(c)) => {
+            lines.push(labeled_field("Code signing configuration", c.arn.clone()));
+            lines.push(labeled_field(
+                "Signing profile versions",
+                or_dash(&c.signing_profile_version_arns.join(", ")),
+            ));
+            lines.push(labeled_field(
+                "Signature validation policy",
+                or_dash(&c.untrusted_artifact_policy),
+            ));
+        }
+        Ok(None) => lines.push(labeled_field("Code signing configuration", "-".to_string())),
+        Err(_) => lines.push(labeled_field("Code signing configuration", unavailable())),
+    }
+    lines.push(labeled_field(
+        "Recursive loop detection",
+        match &e.recursion {
+            Ok(r) => or_dash(r.as_deref().unwrap_or_default()),
+            Err(_) => unavailable(),
+        },
+    ));
+    lines.push(labeled_field(
         "Triggers",
         match &e.triggers {
             Ok(t) if t.is_empty() => "-".to_string(),
@@ -1155,6 +1205,78 @@ fn render_general_configuration(frame: &mut Frame, app: &App, area: Rect) {
     });
     let parts = vertical([Constraint::Length(height), Constraint::Min(0)], area);
     render_read_pane(frame, app, parts[0], "General configuration", lines);
+    if let Some(extras) =
+        crate::lambda::detail::config(&app.lambda_state).and_then(|d| d.extras.as_ref())
+    {
+        render_permissions(frame, app, extras, parts[1]);
+    }
+}
+
+/// The statements of the resource-based policy, as the Permissions pane
+/// of the console lists them.
+fn render_permissions(
+    frame: &mut Frame,
+    app: &App,
+    extras: &rusticity_core::lambda::detail::LambdaFunctionExtras,
+    area: Rect,
+) {
+    use rusticity_core::lambda::detail::LambdaPolicyStatement;
+    struct Col(&'static str, u16, fn(&LambdaPolicyStatement) -> String);
+    impl TableColumn<LambdaPolicyStatement> for Col {
+        fn name(&self) -> std::borrow::Cow<'_, str> {
+            self.0.into()
+        }
+        fn width(&self) -> u16 {
+            self.1
+        }
+        fn render(&self, item: &LambdaPolicyStatement) -> (String, Style) {
+            (or_dash(&(self.2)(item)), Style::default())
+        }
+    }
+    let columns: Vec<Box<dyn TableColumn<LambdaPolicyStatement>>> = vec![
+        Box::new(Col("Statement ID", 30, |s| s.sid.clone())),
+        Box::new(Col("Effect", 8, |s| s.effect.clone())),
+        Box::new(Col("Principal", 40, |s| s.principal.clone())),
+        Box::new(Col("Action", 28, |s| s.action.clone())),
+        Box::new(Col("Condition", 50, |s| s.condition.clone())),
+    ];
+    let (rows, status, error) = match &extras.policy {
+        Ok(rows) => (rows.clone(), crate::async_read::ReadStatus::UNTIMED, None),
+        Err(error) => (
+            Vec::new(),
+            crate::async_read::ReadStatus::Failed,
+            Some(error.as_str()),
+        ),
+    };
+    let config = TableConfig {
+        items: rows.iter().collect(),
+        selected_index: 0,
+        expanded_index: None,
+        columns: &columns,
+        sort_column: "",
+        sort_direction: SortDirection::Asc,
+        title: format_title(&format!(
+            "Resource-based policy statements ({})",
+            rows.len()
+        )),
+        area,
+        get_expanded_content: None,
+        column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
+        row_scroll: &app.row_scroll,
+        is_active: false,
+    };
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        status,
+        "Permissions",
+        error,
+        crate::ui::loading::EmptyState {
+            no_items: "No resource-based policy statements.",
+            has_unfiltered_items: !rows.is_empty(),
+        },
+    );
 }
 
 /// The Code tab of a function or version: code properties, runtime settings
@@ -2359,6 +2481,7 @@ mod prepared_detail_tests {
                 description: String::new(),
                 last_modified: String::new(),
                 architecture: String::new(),
+                ..Default::default()
             })
             .collect();
         app.lambda_state.alias_table.items = (0..25)
@@ -2366,6 +2489,7 @@ mod prepared_detail_tests {
                 name: format!("alias{i:02}"),
                 versions: "1".into(),
                 description: String::new(),
+                ..Default::default()
             })
             .collect();
         for (tab, name) in [(DetailTab::Versions, "v"), (DetailTab::Aliases, "alias")] {

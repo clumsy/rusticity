@@ -13,6 +13,7 @@ aws-config = { workspace = true }
 aws-sdk-acm = { workspace = true }
 aws-sdk-cloudwatchlogs = { workspace = true }
 aws-sdk-cloudwatch = { workspace = true }
+aws-sdk-codeartifact = { workspace = true }
 aws-sdk-codebuild = { workspace = true }
 aws-sdk-codecommit = { workspace = true }
 aws-sdk-codedeploy = { workspace = true }

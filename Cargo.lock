@@ -461,6 +461,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-codeartifact"
+version = "1.129.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03af142acaffa7639fb1c9773d9e5003d7c42906a26296c3d846e454149ded98"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-codebuild"
 version = "1.153.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4138,6 +4162,7 @@ dependencies = [
  "aws-sdk-cloudtrail",
  "aws-sdk-cloudwatch",
  "aws-sdk-cloudwatchlogs",
+ "aws-sdk-codeartifact",
  "aws-sdk-codebuild",
  "aws-sdk-codecommit",
  "aws-sdk-codedeploy",

@@ -163,6 +163,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::hyperpod::Tables>(&mut app),
         poll_size::<crate::organizations::Tables>(&mut app),
         poll_size::<crate::codecommit::Tables>(&mut app),
+        poll_size::<crate::codeartifact::Tables>(&mut app),
         poll_size::<crate::codedeploy::Tables>(&mut app),
         poll_size::<crate::waf::Tables>(&mut app),
     ];

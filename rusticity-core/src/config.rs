@@ -424,6 +424,10 @@ impl AwsConfig {
         aws_sdk_codedeploy::Client::new(&self.sdk_config)
     }
 
+    pub fn codeartifact_client(&self) -> aws_sdk_codeartifact::Client {
+        aws_sdk_codeartifact::Client::new(&self.sdk_config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

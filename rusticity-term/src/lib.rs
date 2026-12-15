@@ -14,6 +14,7 @@ pub mod cli_output;
 pub mod clipboard;
 pub mod cloudfront;
 pub mod cloudtrail;
+pub mod codeartifact;
 pub mod codebuild;
 pub mod codecommit;
 pub mod codedeploy;

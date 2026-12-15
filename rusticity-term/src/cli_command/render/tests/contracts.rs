@@ -421,6 +421,8 @@ fn view_targets() -> Vec<Target> {
             "deploy get-application" => json!({"applicationName":"web"}),
             "deploy list-deployment-groups" | "deploy list-deployments" => json!({"applicationName":"web"}),
             "deploy list-tags-for-resource" => json!({"ResourceArn":"arn:aws:codedeploy:us-east-1:123456789012:application:web"}),
+            "codeartifact list-packages" => json!({"domain":"acme","domainOwner":"123456789012","repository":"web"}),
+            "codeartifact list-tags-for-resource" => json!({"resourceArn":"arn:aws:codeartifact:us-east-1:123456789012:repository/acme/web"}),
             "codecommit get-repository" => json!({"repositoryName":"web"}),
             "codecommit list-branches" => json!({"repositoryName":"web"}),
             "codecommit list-pull-requests" => json!({"repositoryName":"web","pullRequestStatus":"OPEN"}),

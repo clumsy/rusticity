@@ -53,6 +53,7 @@ enum Source {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    CodeArtifactRepositories,
     CodeDeployApplications,
     CodeCommitRepositories,
     OrganizationsAccounts,
@@ -230,6 +231,7 @@ impl Source {
             Service::VpcEndpoints => Self::VpcEndpoints,
             Service::SsmParameters => Self::SsmParameters,
             Service::CloudFrontDistributions => Self::CloudFrontDistributions,
+            Service::CodeArtifactRepositories => Self::CodeArtifactRepositories,
             Service::CodeDeployApplications => Self::CodeDeployApplications,
             Service::CodeCommitRepositories => Self::CodeCommitRepositories,
             Service::OrganizationsAccounts => Self::OrganizationsAccounts,
@@ -462,6 +464,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::CodeArtifactRepositories
             | Self::CodeDeployApplications
             | Self::CodeCommitRepositories
             | Self::OrganizationsAccounts
@@ -612,6 +615,7 @@ impl Source {
             Self::VpcEndpoints => crate::vpc::endpoints::table(app).page_size(),
             Self::SsmParameters => crate::ssm::table(app).page_size(),
             Self::CloudFrontDistributions => crate::cloudfront::table(app).page_size(),
+            Self::CodeArtifactRepositories => crate::codeartifact::table(app).page_size(),
             Self::CodeDeployApplications => crate::codedeploy::table(app).page_size(),
             Self::CodeCommitRepositories => crate::codecommit::table(app).page_size(),
             Self::OrganizationsAccounts => crate::organizations::table(app).page_size(),
@@ -708,6 +712,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::CodeArtifactRepositories
             | Self::CodeDeployApplications
             | Self::CodeCommitRepositories
             | Self::OrganizationsAccounts
@@ -803,6 +808,7 @@ impl Source {
             | Self::VpcEndpoints
             | Self::SsmParameters
             | Self::CloudFrontDistributions
+            | Self::CodeArtifactRepositories
             | Self::CodeDeployApplications
             | Self::CodeCommitRepositories
             | Self::OrganizationsAccounts
@@ -853,6 +859,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcEndpoints => Some(crate::vpc::endpoints::table(app)),
         Source::SsmParameters => Some(crate::ssm::table(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table(app)),
+        Source::CodeArtifactRepositories => Some(crate::codeartifact::table(app)),
         Source::CodeDeployApplications => Some(crate::codedeploy::table(app)),
         Source::CodeCommitRepositories => Some(crate::codecommit::table(app)),
         Source::OrganizationsAccounts => Some(crate::organizations::table(app)),
@@ -897,6 +904,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcEndpoints => Some(crate::vpc::endpoints::table_mut(app)),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+        Source::CodeArtifactRepositories => Some(crate::codeartifact::table_mut(app)),
         Source::CodeDeployApplications => Some(crate::codedeploy::table_mut(app)),
         Source::CodeCommitRepositories => Some(crate::codecommit::table_mut(app)),
         Source::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),

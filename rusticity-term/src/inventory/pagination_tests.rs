@@ -220,6 +220,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cloudfront_state.list.rows.selected,
         ),
         (
+            Service::CodeArtifactRepositories,
+            |a| fill(&mut a.codeartifact_state.list.rows),
+            |a| a.codeartifact_state.list.rows.selected,
+        ),
+        (
             Service::CodeDeployApplications,
             |a| fill(&mut a.codedeploy_state.list.rows),
             |a| a.codedeploy_state.list.rows.selected,

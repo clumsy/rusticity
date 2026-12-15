@@ -95,6 +95,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SesIdentities => Ok(Some(ses_identities(app))),
         Service::SageMakerEndpoints => Ok(Some(sagemaker_endpoints(app))),
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
+        Service::CodeArtifactRepositories => Ok(Some(codeartifact_repositories(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
@@ -977,6 +978,31 @@ fn codebuild_projects(app: &App) -> Target {
         Tab::Settings | Tab::Triggers | Tab::Tags => {
             ("codebuild batch-get-projects", json!({ "names": [name] }))
         }
+    };
+    view(operation, input, None, None)
+}
+
+// Repositories table → list-repositories. Entered repository: Packages → its
+// packages; Tags → its tags. Never a version, asset or token read.
+fn codeartifact_repositories(app: &App) -> Target {
+    use crate::codeartifact::Tab;
+    let Some(repository) = app.codeartifact_state.view.as_ref() else {
+        return view("codeartifact list-repositories", json!({}), None, None);
+    };
+    let source = &repository.source;
+    let (operation, input) = match repository.tab {
+        Tab::Packages => (
+            "codeartifact list-packages",
+            json!({
+                "domain": source.domain,
+                "domainOwner": source.domain_owner,
+                "repository": source.name,
+            }),
+        ),
+        Tab::Tags => (
+            "codeartifact list-tags-for-resource",
+            json!({ "resourceArn": source.arn }),
+        ),
     };
     view(operation, input, None, None)
 }

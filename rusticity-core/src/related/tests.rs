@@ -876,12 +876,12 @@ fn from_arn_efs_access_point_stays_reference() {
 
 #[test]
 fn from_arn_unsupported_service_returns_reference() {
-    // CodeBuild projects now open, so use CodeDeploy, a service with no
-    // view, to exercise the Reference fallback.
-    let arn = "arn:aws:codedeploy:us-east-1:123456789012:application:my-app";
+    // Services open one by one, so use X-Ray, a service with no view, to
+    // exercise the Reference fallback.
+    let arn = "arn:aws:xray:us-east-1:123456789012:group/my-app";
     let r = Resource::from_arn(arn).unwrap();
     assert_eq!(r.kind, ResourceKind::Reference);
-    assert_eq!(r.id, "application:my-app");
+    assert_eq!(r.id, "group/my-app");
 }
 
 #[test]
@@ -1475,6 +1475,7 @@ mod autoscaling;
 mod cloudfront;
 mod codebuild;
 mod codecommit;
+mod codedeploy;
 mod codepipeline;
 mod cognito;
 mod ebs;

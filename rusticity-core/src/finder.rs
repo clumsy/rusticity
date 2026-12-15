@@ -94,6 +94,8 @@ pub enum ResourceKind {
     SageMakerEndpoint,
     /// A CodeCommit repository, by name.
     CodeCommitRepository,
+    /// A CodeDeploy application, by name.
+    CodeDeployApplication,
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
     /// cluster ID, not the name.
     HyperPodCluster,
@@ -131,7 +133,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 33] = [
+    pub const LINKED: [Self; 34] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -165,6 +167,7 @@ impl ResourceKind {
         Self::SageMakerEndpoint,
         Self::HyperPodCluster,
         Self::CodeCommitRepository,
+        Self::CodeDeployApplication,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -212,6 +215,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis",
             Self::Pipeline => "codepipeline",
             Self::CodeCommitRepository => "codecommit",
+            Self::CodeDeployApplication => "codedeploy",
             Self::Volume => "ec2",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
@@ -269,6 +273,7 @@ impl ResourceKind {
             Self::DataStream => "Data stream",
             Self::Pipeline => "Pipeline",
             Self::CodeCommitRepository => "CodeCommit repository",
+            Self::CodeDeployApplication => "CodeDeploy application",
             Self::Volume => "Volume",
             Self::BuildProject => "Build project",
             Self::DeliveryStream => "Firehose stream",
@@ -332,6 +337,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis:stream",
             Self::Pipeline => "codepipeline:pipeline",
             Self::CodeCommitRepository => "codecommit:repository",
+            Self::CodeDeployApplication => "codedeploy:application",
             Self::Volume => "ec2:volume",
             Self::BuildProject => "codebuild:project",
             Self::DeliveryStream => "firehose:deliverystream",
@@ -426,7 +432,8 @@ impl Resource {
             | ResourceKind::Function
             | ResourceKind::Alarm
             | ResourceKind::Cache
-            | ResourceKind::RedshiftCluster => tail.split_once(':')?.1,
+            | ResourceKind::RedshiftCluster
+            | ResourceKind::CodeDeployApplication => tail.split_once(':')?.1,
             // The random suffix makes same-named secrets distinct, so display the
             // full `Name-AbCdEf` (strip only the `secret:` prefix, never the suffix).
             ResourceKind::Secret => tail.strip_prefix("secret:")?,
@@ -527,6 +534,11 @@ impl Resource {
                 Some(ResourceKind::CodeCommitRepository)
             }
             "codecommit" => None,
+            // `application:<name>`; a deployment group or config is no target.
+            "codedeploy" if tail.starts_with("application:") && !tail.contains('/') => {
+                Some(ResourceKind::CodeDeployApplication)
+            }
+            "codedeploy" => None,
             _ => ResourceKind::resolvable().find(|kind| {
                 kind.resource_types().split(',').any(|resource_type| {
                     let Some((expected_service, resource_type)) = resource_type.split_once(':')

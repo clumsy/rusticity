@@ -168,6 +168,7 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
             last_succeeded: "2023-11-14 22:23:20 (UTC)".into(),
             auto_scaling_groups: vec!["web-asg".into()],
             load_balancers: vec!["classic".into(), "web-tg".into()],
+            target_groups: vec!["web-tg".into()],
             ecs_services: vec!["prod/svc".into()],
             trigger_targets: vec![TOPIC.into()],
         }

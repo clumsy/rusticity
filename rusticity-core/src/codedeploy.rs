@@ -53,6 +53,8 @@ pub struct DeploymentGroup {
     pub auto_scaling_groups: Vec<String>,
     /// Target group names and classic load balancer names.
     pub load_balancers: Vec<String>,
+    /// Target group names alone.
+    pub target_groups: Vec<String>,
     /// `cluster/service`.
     pub ecs_services: Vec<String>,
     /// Trigger target ARNs (SNS topics).
@@ -100,12 +102,14 @@ fn group(g: &DeploymentGroupInfo) -> DeploymentGroup {
     let last = g.last_attempted_deployment();
     let load_balancers = g.load_balancer_info();
     let mut balancers: Vec<String> = Vec::new();
+    let mut target_groups: Vec<String> = Vec::new();
     if let Some(info) = load_balancers {
         balancers.extend(info.elb_info_list().iter().map(|e| text(e.name())));
-        balancers.extend(info.target_group_info_list().iter().map(|t| text(t.name())));
+        target_groups.extend(info.target_group_info_list().iter().map(|t| text(t.name())));
         for pair in info.target_group_pair_info_list() {
-            balancers.extend(pair.target_groups().iter().map(|t| text(t.name())));
+            target_groups.extend(pair.target_groups().iter().map(|t| text(t.name())));
         }
+        balancers.extend(target_groups.iter().cloned());
     }
     DeploymentGroup {
         name: text(g.deployment_group_name()),
@@ -123,6 +127,7 @@ fn group(g: &DeploymentGroupInfo) -> DeploymentGroup {
             .map(|a| text(a.name()))
             .collect(),
         load_balancers: balancers,
+        target_groups,
         ecs_services: g
             .ecs_services()
             .iter()
@@ -203,7 +208,8 @@ impl CodeDeployClient {
             .ok_or_else(|| anyhow!("CodeDeploy application not found or not accessible: {name}"))
     }
 
-    async fn groups(&self, name: &str) -> std::result::Result<Vec<DeploymentGroup>, String> {
+    /// The deployment groups of the application `name`, by name.
+    pub async fn groups(&self, name: &str) -> std::result::Result<Vec<DeploymentGroup>, String> {
         let client = self.config.codedeploy_client();
         let what = "CodeDeploy ListDeploymentGroups";
         let names: Vec<String> = every_page(what, PAGES, String::from, |token| {

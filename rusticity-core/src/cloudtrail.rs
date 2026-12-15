@@ -321,10 +321,33 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         // calls the workgroup name, Glue calls the job name, Redshift calls
         // the cluster identifier, SES calls the identity, SageMaker calls the
         // endpoint name.
-        Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
-        | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache | UserPool
-        | DataStream | Pipeline | CodeCommitRepository | BuildProject | DeliveryStream | WebAcl
-        | OpenSearchDomain | Workgroup | GlueJob | RedshiftCluster | SesIdentity
+        Stack
+        | Alarm
+        | LogGroup
+        | Table
+        | User
+        | Role
+        | Key
+        | Database
+        | EksCluster
+        | EcsCluster
+        | HostedZone
+        | Parameter
+        | AutoScalingGroup
+        | Cache
+        | UserPool
+        | DataStream
+        | Pipeline
+        | CodeCommitRepository
+        | CodeDeployApplication
+        | BuildProject
+        | DeliveryStream
+        | WebAcl
+        | OpenSearchDomain
+        | Workgroup
+        | GlueJob
+        | RedshiftCluster
+        | SesIdentity
         | SageMakerEndpoint => {
             vec![Some(resource.id.clone()), arn]
         }

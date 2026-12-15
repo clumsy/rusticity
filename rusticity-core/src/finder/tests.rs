@@ -472,6 +472,36 @@ fn finder_codecommit_repository_arns_open_by_name() {
 }
 
 #[test]
+fn finder_codedeploy_application_arns_open_by_name() {
+    let arn = "arn:aws:codedeploy:us-east-2:123456789012:application:web";
+    let application = Resource::from_arn(arn).unwrap();
+    assert_eq!(application.kind, ResourceKind::CodeDeployApplication);
+    let found = (
+        application.id.as_str(),
+        application.name.as_str(),
+        application.region.as_str(),
+    );
+    assert_eq!(found, ("web", "web", "us-east-2"));
+    let indexed = Resource::from_index("codedeploy:application", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        application,
+        "a Resource Explorer row opens the same"
+    );
+    for other in [
+        "arn:aws:codedeploy:us-east-2:123456789012:deploymentgroup:web/prod",
+        "arn:aws:codedeploy:us-east-2:123456789012:application:web/prod",
+    ] {
+        assert_eq!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::Reference,
+            "{other}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::CodeDeployApplication));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");

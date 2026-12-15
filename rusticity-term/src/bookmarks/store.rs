@@ -230,6 +230,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::DataStream => "kinesis",
         ResourceKind::Pipeline => "codepipeline",
         ResourceKind::CodeCommitRepository => "codecommit",
+        ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::Volume => "ec2",
         ResourceKind::BuildProject => "codebuild",
         ResourceKind::DeliveryStream => "firehose",
@@ -294,6 +295,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::DataStream => "kinesis_data_stream",
         ResourceKind::Pipeline => "codepipeline_pipeline",
         ResourceKind::CodeCommitRepository => "codecommit_repository",
+        ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::Volume => "ebs_volume",
         ResourceKind::BuildProject => "codebuild_project",
         ResourceKind::DeliveryStream => "firehose_stream",
@@ -357,6 +359,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "kinesis_data_stream" => ResourceKind::DataStream,
         "codepipeline_pipeline" => ResourceKind::Pipeline,
         "codecommit_repository" => ResourceKind::CodeCommitRepository,
+        "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "ebs_volume" => ResourceKind::Volume,
         "codebuild_project" => ResourceKind::BuildProject,
         "firehose_stream" => ResourceKind::DeliveryStream,
@@ -972,6 +975,12 @@ mod tests {
                 "arn:aws:codecommit:us-east-2:123456789012:web",
                 "us-east-2",
             ),
+            ResourceKind::CodeDeployApplication => (
+                "web",
+                "web",
+                "arn:aws:codedeploy:us-east-2:123456789012:application:web",
+                "us-east-2",
+            ),
             ResourceKind::Volume => (
                 "vol-0data",
                 "data",
@@ -1098,7 +1107,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 55);
+        assert_eq!(all.len(), 56);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

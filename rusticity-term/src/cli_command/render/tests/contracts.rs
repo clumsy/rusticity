@@ -418,6 +418,7 @@ fn view_targets() -> Vec<Target> {
             "sesv2 get-configuration-set-event-destinations" => json!({"ConfigurationSetName":"default"}),
             "sagemaker describe-endpoint" => json!({"EndpointName":"churn"}),
             "sagemaker describe-cluster" | "sagemaker list-cluster-nodes" => json!({"ClusterName":"train"}),
+            "deploy get-application" => json!({"applicationName":"web"}),
             "deploy list-deployment-groups" | "deploy list-deployments" => json!({"applicationName":"web"}),
             "deploy list-tags-for-resource" => json!({"ResourceArn":"arn:aws:codedeploy:us-east-1:123456789012:application:web"}),
             "codecommit get-repository" => json!({"repositoryName":"web"}),

@@ -207,6 +207,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "codecommit list-branches",
     "codecommit list-pull-requests",
     "codecommit list-tags-for-resource",
+    "deploy get-application",
     "deploy list-applications",
     "deploy list-deployment-groups",
     "deploy list-deployments",
@@ -536,6 +537,7 @@ fn resource_command(
         BuildProject => ("codebuild batch-get-projects", json!({"names":[id]})),
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
+        CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.

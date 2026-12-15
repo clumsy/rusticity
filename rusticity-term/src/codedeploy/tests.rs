@@ -1,14 +1,16 @@
 //! App-level tests for CodeDeploy › Applications: registration, the console
 //! columns, filter, fresh-only refresh and failure, console and CLI; then
 //! the application page: Details from the fresh read only, the Deployment
-//! groups, Deployments and Tags tabs, and a failed section or page read. No
-//! test makes an AWS request.
+//! groups, Deployments and Tags tabs, a failed section or page read,
+//! bookmarks, Event history, related resources and an ARN open. No test
+//! makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB_ARN: &str = "arn:aws:codedeploy:us-east-2:999999999999:application:web";
 
@@ -283,5 +285,107 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_application() {
         let start = format!("aws deploy {operation} ");
         assert!(text.starts_with(&start) && text.contains(input), "{text}");
         press(&mut app, KeyCode::Tab);
+    }
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn applications_are_bookmarkable_targets_of_event_history() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, name) in [(&list, "api"), (&page, "web")] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        let found = (
+            selected.kind,
+            selected.id.as_str(),
+            selected.name.as_str(),
+            selected.region.as_str(),
+        );
+        assert_eq!(
+            found,
+            (ResourceKind::CodeDeployApplication, name, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names[0], name);
+        assert!(names[1].ends_with(&format!(":{name}")), "{names:?}");
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn an_application_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(WEB_ARN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::CodeDeployApplication, "web")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::CodeDeployApplications);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.codedeploy_state.pending.as_deref(), Some("web"));
+    let scope = scope(&app);
+    let state = &mut app.codedeploy_state;
+    let what = "CodeDeploy applications read";
+    state
+        .drive(&scope, what, async { Ok(vec![api(), web()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.codedeploy_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "web");
+    assert_eq!(
+        app.codedeploy_state.list.rows.items.len(),
+        1,
+        "only its row"
+    );
+    assert_eq!(app.breadcrumbs(), "CodeDeploy > Applications > web");
+}
+
+#[test]
+fn an_application_found_by_its_arn_copies_get_application() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(WEB_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws deploy get-application ")
+            && line.contains(r#""applicationName":"web""#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_application_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, name) in [(list, "api"), (page, "web")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, name, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }

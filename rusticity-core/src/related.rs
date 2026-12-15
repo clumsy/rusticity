@@ -126,6 +126,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::CodeCommitRepository => {
                             codecommit_repository_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::CodeDeployApplication => {
+                            codedeploy_application_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
                         ResourceKind::BuildProject => {
                             build_project_inner(config, source, tx.clone()).await
@@ -265,6 +268,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
             | ResourceKind::CodeCommitRepository
+            | ResourceKind::CodeDeployApplication
             | ResourceKind::Volume
             | ResourceKind::BuildProject
             | ResourceKind::DeliveryStream
@@ -1313,6 +1317,77 @@ async fn codecommit_repository_inner(
         .await?;
     push_arns(&tx, arns).await;
     Ok(false)
+}
+
+/// What a CodeDeploy application deploys with and to: for each deployment
+/// group its service role, Auto Scaling groups, target groups, ECS clusters
+/// and services and the topics of its triggers. No deployment is read.
+async fn codedeploy_application_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let groups = crate::CodeDeployClient::new(config.clone())
+        .groups(&source.id)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let region = config.region.clone();
+    let mut arns: Vec<String> = Vec::new();
+    let mut found: Vec<Resource> = Vec::new();
+    let mut target_groups: Vec<String> = Vec::new();
+    for group in &groups {
+        arns.push(group.service_role.clone());
+        arns.extend(group.trigger_targets.iter().cloned());
+        for name in &group.auto_scaling_groups {
+            let asg = Resource::new(ResourceKind::AutoScalingGroup, name, name, &region);
+            if !found.iter().any(|r| r.id == asg.id) {
+                found.push(asg);
+            }
+        }
+        for service in &group.ecs_services {
+            if let Some((cluster, _)) = service.split_once('/') {
+                arns.push(arn_str(
+                    &config,
+                    "ecs",
+                    &region,
+                    &format!("cluster/{cluster}"),
+                ));
+                arns.push(arn_str(
+                    &config,
+                    "ecs",
+                    &region,
+                    &format!("service/{service}"),
+                ));
+            }
+        }
+        target_groups.extend(group.target_groups.iter().cloned());
+    }
+    target_groups.sort();
+    target_groups.dedup();
+    let mut partial = false;
+    for names in target_groups.chunks(20) {
+        let call = config
+            .elbv2_client()
+            .describe_target_groups()
+            .set_names(Some(names.to_vec()))
+            .send();
+        match crate::call::section("ELB DescribeTargetGroups", call).await {
+            Ok(out) => arns.extend(
+                out.target_groups()
+                    .iter()
+                    .filter_map(|t| t.target_group_arn().map(str::to_string)),
+            ),
+            Err(warning) => {
+                partial = true;
+                let _ = tx.send(SearchUpdate::Warning(warning)).await;
+            }
+        }
+    }
+    for r in found {
+        push(&tx, r).await;
+    }
+    push_arns(&tx, arns).await;
+    Ok(partial)
 }
 
 /// What a HyperPod cluster runs on and with: the EKS cluster that

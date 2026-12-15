@@ -369,6 +369,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
             ],
         ),
+        // CodeDeploy calls take the application name.
+        (
+            resource(
+                CodeDeployApplication,
+                "web",
+                "web",
+                "arn:aws:codedeploy:us-east-2:123456789012:application:web",
+                "us-east-2",
+            ),
+            vec!["web", "arn:aws:codedeploy:us-east-2:123456789012:application:web"],
+        ),
         // CodeCommit calls take the repository name.
         (
             resource(

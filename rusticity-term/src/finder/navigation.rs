@@ -62,6 +62,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::DataStream
         | ResourceKind::Pipeline
         | ResourceKind::CodeCommitRepository
+        | ResourceKind::CodeDeployApplication
         | ResourceKind::Volume
         | ResourceKind::BuildProject
         | ResourceKind::DeliveryStream
@@ -175,6 +176,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::DataStream => Service::KinesisDataStreams,
         ResourceKind::Pipeline => Service::CodePipelinePipelines,
         ResourceKind::CodeCommitRepository => Service::CodeCommitRepositories,
+        ResourceKind::CodeDeployApplication => Service::CodeDeployApplications,
         ResourceKind::Volume => Service::Ec2Volumes,
         ResourceKind::BuildProject => Service::CodeBuildProjects,
         ResourceKind::DeliveryStream => Service::FirehoseStreams,
@@ -656,6 +658,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::CodeCommitRepository => {
             vpc::page::request_focus::<crate::codecommit::Tables>(app, &resource.id)
         }
+        ResourceKind::CodeDeployApplication => {
+            vpc::page::request_focus::<crate::codedeploy::Tables>(app, &resource.id)
+        }
         ResourceKind::Volume => vpc::page::request_focus::<crate::ebs::Tables>(app, &resource.id),
         ResourceKind::BuildProject => {
             vpc::page::request_focus::<crate::codebuild::Tables>(app, &resource.id)
@@ -718,6 +723,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::DataStream
                 | ResourceKind::Pipeline
                 | ResourceKind::CodeCommitRepository
+                | ResourceKind::CodeDeployApplication
                 | ResourceKind::Volume
                 | ResourceKind::BuildProject
                 | ResourceKind::DeliveryStream

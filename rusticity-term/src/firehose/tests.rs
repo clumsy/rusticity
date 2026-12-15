@@ -19,6 +19,11 @@ fn s3(id: &str, bucket: &str) -> Destination {
         kind: "Amazon S3".into(),
         target: format!("arn:aws:s3:::{bucket}"),
         role_arn: "arn:aws:iam::123456789012:role/write".into(),
+        prefix: "orders/".into(),
+        buffer_size_mib: Some(5),
+        compression: "GZIP".into(),
+        transformation: Some(true),
+        ..Default::default()
     }
 }
 
@@ -241,6 +246,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Server-side encryption: Customer managed key",
         "KMS key: arn:aws:kms:us-east-2:123456789012:key/k1",
         "Failure: -",
+        "Data transformation: Enabled",
+        "Record format conversion: -",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
@@ -399,4 +406,20 @@ async fn ctrl_l_reads_what_the_stream_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[test]
+fn a_destination_shows_its_settings_in_preferences_columns() {
+    let destination = s3("destinationId-000000000001", "orders-archive");
+    let cell = |name: &str| {
+        let column = DESTINATION_COLUMNS.iter().find(|(n, _)| *n == name);
+        (column.unwrap().1)(&destination)
+    };
+    assert_eq!(cell("S3 bucket prefix"), "orders/");
+    assert_eq!(cell("Buffer size"), "5 MiB");
+    assert_eq!(cell("Compression for data records"), "GZIP");
+    assert_eq!(cell("Data transformation"), "Enabled");
+    assert_eq!(cell("Retry duration"), "");
+    let table = <Tables as page::Page>::new();
+    assert_eq!(table.destinations.visible, DESTINATION_SHOWN);
 }

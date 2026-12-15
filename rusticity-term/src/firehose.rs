@@ -16,7 +16,7 @@ use crate::{
         TagRow, TAG_COLUMNS,
     },
     spec_table::{Keys, Spec, Table, Texts},
-    ui::{palette::Palette, words},
+    ui::{flag, palette::Palette, words},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -52,7 +52,50 @@ pub(crate) const DESTINATION_COLUMNS: Spec<Destination> = &[
     ("Target", |d| d.target.clone()),
     ("IAM role", |d| d.role_arn.clone()),
     ("Destination ID", |d| d.id.clone()),
+    ("S3 bucket prefix", |d| d.prefix.clone()),
+    ("S3 bucket error output prefix", |d| {
+        d.error_output_prefix.clone()
+    }),
+    ("Buffer size", |d| unit(d.buffer_size_mib, "MiB")),
+    ("Buffer interval", |d| {
+        unit(d.buffer_interval_seconds, "seconds")
+    }),
+    ("Compression for data records", |d| {
+        compression(&d.compression)
+    }),
+    ("File extension format", |d| d.file_extension.clone()),
+    ("Encryption for data records", |d| d.s3_encryption.clone()),
+    ("Dynamic partitioning", |d| {
+        flag::enabled(d.dynamic_partitioning)
+    }),
+    ("Data transformation", |d| flag::enabled(d.transformation)),
+    ("Lambda function", |d| d.lambda_function.clone()),
+    ("Record format conversion", |d| {
+        flag::enabled(d.record_format_conversion)
+    }),
+    ("Source record backup", |d| words::sentence(&d.backup_mode)),
+    ("Retry duration", |d| unit(d.retry_seconds, "seconds")),
+    ("Index", |d| d.index_name.clone()),
+    ("Index rotation", |d| words::sentence(&d.index_rotation)),
+    ("Destination error logging", |d| {
+        flag::enabled(d.error_logging)
+    }),
 ];
+
+/// The Destinations columns shown until Preferences changes them.
+const DESTINATION_SHOWN: &[&str] = &["Destination", "Target", "IAM role", "Destination ID"];
+
+fn unit(n: Option<i32>, unit: &str) -> String {
+    crate::ui::number::unit(n, unit)
+}
+
+/// `GZIP` as `GZIP`, `UNCOMPRESSED` as `Disabled`, the console's word.
+fn compression(raw: &str) -> String {
+    match raw {
+        "UNCOMPRESSED" => "Disabled".into(),
+        other => other.into(),
+    }
+}
 
 /// Active green; changing yellow; failed red.
 pub(crate) const STATES: Palette = Palette {
@@ -81,6 +124,17 @@ fn destinations(stream: &FirehoseStream) -> String {
         }
     }
     kinds.join(", ")
+}
+
+/// `Enabled` when `setting` is on for any destination, `Disabled` when it
+/// is off for all that return it, empty when none does.
+fn any_destination(stream: &FirehoseStream, setting: fn(&Destination) -> Option<bool>) -> String {
+    let flags: Vec<bool> = stream.destinations.iter().filter_map(setting).collect();
+    if flags.is_empty() {
+        String::new()
+    } else {
+        flag::enabled(Some(flags.contains(&true)))
+    }
 }
 
 /// The console words of a key type, `Disabled` when off.
@@ -191,10 +245,12 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             // In the order the stream lists them.
-            destinations: Table::new(DESTINATION_COLUMNS).sorted_by(crate::sort::SortOrder::new(
-                "Destination ID",
-                crate::common::SortDirection::Asc,
-            )),
+            destinations: Table::new(DESTINATION_COLUMNS)
+                .showing(DESTINATION_SHOWN)
+                .sorted_by(crate::sort::SortOrder::new(
+                    "Destination ID",
+                    crate::common::SortDirection::Asc,
+                )),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -291,6 +347,14 @@ pub(crate) fn fields(
         ("Source", f(|s| self::source(&s.stream_type))),
         ("Source stream", f(|s| s.source.clone())),
         ("Destination", f(destinations)),
+        (
+            "Data transformation",
+            f(|s| any_destination(s, |d| d.transformation)),
+        ),
+        (
+            "Record format conversion",
+            f(|s| any_destination(s, |d| d.record_format_conversion)),
+        ),
         ("Server-side encryption", f(|s| encryption(&s.encryption))),
         ("KMS key", f(|s| s.kms_key.clone())),
         ("Creation time", f(|s| s.created.clone())),

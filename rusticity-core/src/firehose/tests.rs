@@ -18,7 +18,10 @@ fn description(name: &str) -> String {
 "Destinations":[{{"DestinationId":"destinationId-000000000001","ExtendedS3DestinationDescription":{{
 "RoleARN":"arn:aws:iam::123456789012:role/write","BucketARN":"arn:aws:s3:::orders-archive",
 "BufferingHints":{{"SizeInMBs":5,"IntervalInSeconds":300}},"CompressionFormat":"GZIP",
-"EncryptionConfiguration":{{"NoEncryptionConfig":"NoEncryption"}}}}}}],"HasMoreDestinations":false}}}}"#
+"EncryptionConfiguration":{{"NoEncryptionConfig":"NoEncryption"}},"Prefix":"orders/","ErrorOutputPrefix":"errors/",
+"DynamicPartitioningConfiguration":{{"Enabled":false}},"S3BackupMode":"Disabled",
+"ProcessingConfiguration":{{"Enabled":true,"Processors":[{{"Type":"Lambda","Parameters":[{{"ParameterName":"LambdaArn","ParameterValue":"arn:aws:lambda:us-east-2:123456789012:function:enrich"}}]}}]}},
+"CloudWatchLoggingOptions":{{"Enabled":true}}}}}}],"HasMoreDestinations":false}}}}"#
         ),
         "clicks-to-http" => r#"{"DeliveryStreamDescription":{"DeliveryStreamName":"clicks-to-http",
 "DeliveryStreamARN":"arn:aws:firehose:us-east-2:123456789012:deliverystream/clicks-to-http",
@@ -117,6 +120,18 @@ fn expected_orders() -> FirehoseStream {
             kind: "Amazon S3".into(),
             target: "arn:aws:s3:::orders-archive".into(),
             role_arn: "arn:aws:iam::123456789012:role/write".into(),
+            prefix: "orders/".into(),
+            error_output_prefix: "errors/".into(),
+            buffer_size_mib: Some(5),
+            buffer_interval_seconds: Some(300),
+            compression: "GZIP".into(),
+            s3_encryption: "-".into(),
+            dynamic_partitioning: Some(false),
+            backup_mode: "Disabled".into(),
+            error_logging: Some(true),
+            transformation: Some(true),
+            lambda_function: "arn:aws:lambda:us-east-2:123456789012:function:enrich".into(),
+            ..Default::default()
         }],
         encryption: "CUSTOMER_MANAGED_CMK".into(),
         kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
@@ -145,12 +160,14 @@ async fn streams_are_every_page_each_described_by_name() {
                 kind: "HTTP endpoint".into(),
                 target: "https://hooks.example.com/ingest".into(),
                 role_arn: "arn:aws:iam::123456789012:role/http".into(),
+                ..Default::default()
             },
             Destination {
                 id: "destinationId-000000000002".into(),
                 kind: "Splunk".into(),
                 target: "https://splunk.example.com:8088".into(),
                 role_arn: String::new(),
+                ..Default::default()
             },
         ]
     );

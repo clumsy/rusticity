@@ -9,7 +9,10 @@ use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
 use anyhow::{anyhow, Result};
-use aws_sdk_firehose::types::{DeliveryStreamDescription, DestinationDescription};
+use aws_sdk_firehose::types::{
+    CloudWatchLoggingOptions, DeliveryStreamDescription, DestinationDescription,
+    ProcessingConfiguration,
+};
 use futures::stream::{self, StreamExt, TryStreamExt};
 
 /// The most names one ListDeliveryStreams call returns.
@@ -29,6 +32,27 @@ pub struct Destination {
     pub target: String,
     /// The IAM role it writes with.
     pub role_arn: String,
+    /// Destination settings, as the console shows them. `None` or empty is
+    /// not returned (or not a setting of this destination).
+    pub prefix: String,
+    pub error_output_prefix: String,
+    pub buffer_size_mib: Option<i32>,
+    pub buffer_interval_seconds: Option<i32>,
+    /// `UNCOMPRESSED`, `GZIP`, `ZIP`, `Snappy` or `HADOOP_SNAPPY`.
+    pub compression: String,
+    pub file_extension: String,
+    /// The KMS key ARN of the S3 encryption, `-` for none.
+    pub s3_encryption: String,
+    pub dynamic_partitioning: Option<bool>,
+    pub record_format_conversion: Option<bool>,
+    /// Source record backup mode: `Disabled`, `Enabled`, `FailedDocumentsOnly`, ...
+    pub backup_mode: String,
+    pub retry_seconds: Option<i32>,
+    pub index_name: String,
+    pub index_rotation: String,
+    pub error_logging: Option<bool>,
+    pub transformation: Option<bool>,
+    pub lambda_function: String,
 }
 
 /// One Firehose stream. Enum values keep the API names (`ACTIVE`,
@@ -69,7 +93,136 @@ fn without_query(url: &str) -> String {
 }
 
 impl Destination {
+    fn processing(&mut self, p: Option<&ProcessingConfiguration>) {
+        let Some(p) = p else { return };
+        self.transformation = p.enabled();
+        self.lambda_function = p
+            .processors()
+            .iter()
+            .flat_map(|processor| processor.parameters())
+            .find(|param| param.parameter_name().as_str() == "LambdaArn")
+            .map(|param| param.parameter_value().to_string())
+            .unwrap_or_default();
+    }
+
+    fn logging(&mut self, l: Option<&CloudWatchLoggingOptions>) {
+        self.error_logging = l.and_then(|l| l.enabled());
+    }
+
+    /// The settings every destination kind has in its own types.
+    fn settings(&mut self, d: &DestinationDescription) {
+        if let Some(s) = d.extended_s3_destination_description() {
+            self.s3(
+                s.prefix(),
+                s.error_output_prefix(),
+                s.buffering_hints()
+                    .map(|b| (b.size_in_mbs(), b.interval_in_seconds())),
+                s.compression_format().as_str(),
+                s.encryption_configuration(),
+            );
+            self.file_extension = text(s.file_extension());
+            self.dynamic_partitioning = s
+                .dynamic_partitioning_configuration()
+                .and_then(|c| c.enabled());
+            self.record_format_conversion = s
+                .data_format_conversion_configuration()
+                .and_then(|c| c.enabled());
+            self.backup_mode = text(s.s3_backup_mode().map(|m| m.as_str()));
+            self.processing(s.processing_configuration());
+            self.logging(s.cloud_watch_logging_options());
+        } else if let Some(s) = d.s3_destination_description() {
+            self.s3(
+                s.prefix(),
+                s.error_output_prefix(),
+                s.buffering_hints()
+                    .map(|b| (b.size_in_mbs(), b.interval_in_seconds())),
+                s.compression_format().as_str(),
+                s.encryption_configuration(),
+            );
+            self.logging(s.cloud_watch_logging_options());
+        } else if let Some(r) = d.redshift_destination_description() {
+            self.retry_seconds = r.retry_options().and_then(|o| o.duration_in_seconds());
+            self.backup_mode = text(r.s3_backup_mode().map(|m| m.as_str()));
+            self.processing(r.processing_configuration());
+            self.logging(r.cloud_watch_logging_options());
+        } else if let Some(o) = d.amazonopensearchservice_destination_description() {
+            self.buffer(
+                o.buffering_hints()
+                    .map(|b| (b.size_in_mbs(), b.interval_in_seconds())),
+            );
+            self.retry_seconds = o.retry_options().and_then(|r| r.duration_in_seconds());
+            self.index_name = text(o.index_name());
+            self.index_rotation = text(o.index_rotation_period().map(|p| p.as_str()));
+            self.backup_mode = text(o.s3_backup_mode().map(|m| m.as_str()));
+            self.processing(o.processing_configuration());
+            self.logging(o.cloud_watch_logging_options());
+        } else if let Some(o) = d.elasticsearch_destination_description() {
+            self.buffer(
+                o.buffering_hints()
+                    .map(|b| (b.size_in_mbs(), b.interval_in_seconds())),
+            );
+            self.retry_seconds = o.retry_options().and_then(|r| r.duration_in_seconds());
+            self.index_name = text(o.index_name());
+            self.index_rotation = text(o.index_rotation_period().map(|p| p.as_str()));
+            self.backup_mode = text(o.s3_backup_mode().map(|m| m.as_str()));
+            self.processing(o.processing_configuration());
+            self.logging(o.cloud_watch_logging_options());
+        } else if let Some(s) = d.splunk_destination_description() {
+            self.buffer(
+                s.buffering_hints()
+                    .map(|b| (b.size_in_mbs(), b.interval_in_seconds())),
+            );
+            self.retry_seconds = s.retry_options().and_then(|r| r.duration_in_seconds());
+            self.backup_mode = text(s.s3_backup_mode().map(|m| m.as_str()));
+            self.processing(s.processing_configuration());
+            self.logging(s.cloud_watch_logging_options());
+        } else if let Some(h) = d.http_endpoint_destination_description() {
+            self.buffer(
+                h.buffering_hints()
+                    .map(|b| (b.size_in_mbs(), b.interval_in_seconds())),
+            );
+            self.retry_seconds = h.retry_options().and_then(|r| r.duration_in_seconds());
+            self.backup_mode = text(h.s3_backup_mode().map(|m| m.as_str()));
+            self.processing(h.processing_configuration());
+            self.logging(h.cloud_watch_logging_options());
+        }
+    }
+
+    fn buffer(&mut self, hints: Option<(Option<i32>, Option<i32>)>) {
+        if let Some((size, interval)) = hints {
+            self.buffer_size_mib = size;
+            self.buffer_interval_seconds = interval;
+        }
+    }
+
+    fn s3(
+        &mut self,
+        prefix: Option<&str>,
+        error_prefix: Option<&str>,
+        hints: Option<(Option<i32>, Option<i32>)>,
+        compression: &str,
+        encryption: Option<&aws_sdk_firehose::types::EncryptionConfiguration>,
+    ) {
+        self.prefix = text(prefix);
+        self.error_output_prefix = text(error_prefix);
+        self.buffer(hints);
+        self.compression = compression.to_string();
+        self.s3_encryption = match encryption {
+            Some(e) => e
+                .kms_encryption_config()
+                .map(|k| k.awskms_key_arn().to_string())
+                .unwrap_or_else(|| "-".into()),
+            None => String::new(),
+        };
+    }
+
     fn from_sdk(d: &DestinationDescription) -> Self {
+        let mut out = Self::kind_from_sdk(d);
+        out.settings(d);
+        out
+    }
+
+    fn kind_from_sdk(d: &DestinationDescription) -> Self {
         let (kind, target, role) = if let Some(s) = d.extended_s3_destination_description() {
             (
                 "Amazon S3",
@@ -140,6 +293,7 @@ impl Destination {
             kind: kind.to_string(),
             target,
             role_arn: role,
+            ..Self::default()
         }
     }
 }

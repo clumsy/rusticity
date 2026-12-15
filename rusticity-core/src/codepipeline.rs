@@ -8,7 +8,9 @@ use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::text::text;
 use anyhow::{anyhow, Result};
-use aws_sdk_codepipeline::types::{PipelineExecutionSummary, PipelineSummary, StageState};
+use aws_sdk_codepipeline::types::{
+    PipelineExecutionSummary, PipelineSummary, StageConditionState, StageState,
+};
 
 /// The most items one List call returns.
 const PAGE_SIZE: i32 = 100;
@@ -50,6 +52,29 @@ pub struct PipelineAction {
     pub status: String,
     pub summary: String,
     pub last_change: String,
+    /// The latest execution status of its stage: `InProgress`, `Failed`, ...
+    pub stage_status: String,
+    /// `AWS`, `ThirdParty` or `Custom`.
+    pub owner: String,
+    pub execution_id: String,
+    pub percent_complete: Option<i32>,
+    pub external_url: String,
+    /// `{code}: {message}` of its latest execution.
+    pub error: String,
+    pub current_revision: String,
+    pub revision_url: String,
+    pub input_artifacts: Vec<String>,
+    pub output_artifacts: Vec<String>,
+    pub namespace: String,
+    pub region: String,
+    pub role_arn: String,
+    pub timeout_minutes: Option<i32>,
+    /// Whether runs may enter its stage; `None` when not read.
+    pub inbound_transition: Option<bool>,
+    /// The latest status of each condition of its stage: `Succeeded`, ...
+    pub before_entry: String,
+    pub on_success: String,
+    pub on_failure: String,
 }
 
 /// One execution of a pipeline.
@@ -65,6 +90,18 @@ pub struct PipelineExecution {
     pub source_revisions: String,
     pub started: String,
     pub updated: String,
+    /// Seconds from its start to its last update.
+    pub duration: Option<i64>,
+    /// What started it: a commit, a user ARN, ...
+    pub trigger_detail: String,
+    /// `QUEUED`, `SUPERSEDED` or `PARALLEL`.
+    pub execution_mode: String,
+    /// `STANDARD` or `ROLLBACK`.
+    pub execution_type: String,
+    /// The execution a rollback returned to.
+    pub rollback_target: String,
+    /// Why it was stopped.
+    pub stop_reason: String,
 }
 
 /// The page of one pipeline. Enum values keep the API names.
@@ -77,6 +114,8 @@ pub struct PipelineDetail {
     /// The KMS key of its artifacts; empty for the default key.
     pub artifact_key: String,
     pub stages: usize,
+    /// `2024-01-02 03:04:05 (UTC)` when polling for source changes stopped.
+    pub polling_disabled: String,
     /// In stage and run order; the error alone when the state read failed.
     pub actions: std::result::Result<Vec<PipelineAction>, String>,
     /// The latest, newest first; the error alone when the read failed.
@@ -133,6 +172,18 @@ impl PipelineExecution {
             source_revisions,
             started: crate::time::utc(e.start_time()),
             updated: crate::time::utc(e.last_update_time()),
+            duration: match (e.start_time(), e.last_update_time()) {
+                (Some(start), Some(end)) => Some(end.secs() - start.secs()),
+                _ => None,
+            },
+            trigger_detail: text(e.trigger().and_then(|t| t.trigger_detail())),
+            execution_mode: text(e.execution_mode().map(|m| m.as_str())),
+            execution_type: text(e.execution_type().map(|t| t.as_str())),
+            rollback_target: text(
+                e.rollback_metadata()
+                    .and_then(|r| r.rollback_target_pipeline_execution_id()),
+            ),
+            stop_reason: text(e.stop_trigger().and_then(|s| s.reason())),
         }
     }
 }
@@ -251,14 +302,31 @@ impl CodePipelineClient {
             let mut actions = Vec::new();
             for (stage_order, stage) in declaration.stages().iter().enumerate() {
                 let stage_state = states.iter().find(|s| s.stage_name() == Some(stage.name()));
+                let condition = |state: Option<&StageConditionState>| {
+                    text(
+                        state
+                            .and_then(|c| c.latest_execution())
+                            .and_then(|e| e.status())
+                            .map(|s| s.as_str()),
+                    )
+                };
                 for action in stage.actions() {
-                    let latest = stage_state
-                        .and_then(|s| {
-                            s.action_states()
-                                .iter()
-                                .find(|a| a.action_name() == Some(action.name()))
-                        })
-                        .and_then(|a| a.latest_execution());
+                    let action_state = stage_state.and_then(|s| {
+                        s.action_states()
+                            .iter()
+                            .find(|a| a.action_name() == Some(action.name()))
+                    });
+                    let latest = action_state.and_then(|a| a.latest_execution());
+                    let error = latest.and_then(|l| l.error_details()).map(|e| {
+                        match (
+                            e.code().unwrap_or_default(),
+                            e.message().unwrap_or_default(),
+                        ) {
+                            ("", message) => message.to_string(),
+                            (code, "") => code.to_string(),
+                            (code, message) => format!("{code}: {message}"),
+                        }
+                    });
                     let kind = action.action_type_id();
                     actions.push(PipelineAction {
                         stage: stage.name().to_string(),
@@ -270,6 +338,48 @@ impl CodePipelineClient {
                         status: text(latest.and_then(|l| l.status()).map(|s| s.as_str())),
                         summary: text(latest.and_then(|l| l.summary())),
                         last_change: crate::time::utc(latest.and_then(|l| l.last_status_change())),
+                        stage_status: text(
+                            stage_state
+                                .and_then(|s| s.latest_execution())
+                                .map(|e| e.status().as_str()),
+                        ),
+                        owner: text(kind.map(|k| k.owner().as_str())),
+                        execution_id: text(latest.and_then(|l| l.action_execution_id())),
+                        percent_complete: latest.and_then(|l| l.percent_complete()),
+                        external_url: text(latest.and_then(|l| l.external_execution_url())),
+                        error: error.unwrap_or_default(),
+                        current_revision: text(
+                            action_state
+                                .and_then(|a| a.current_revision())
+                                .map(|r| r.revision_id()),
+                        ),
+                        revision_url: text(action_state.and_then(|a| a.revision_url())),
+                        input_artifacts: action
+                            .input_artifacts()
+                            .iter()
+                            .map(|a| a.name().to_string())
+                            .collect(),
+                        output_artifacts: action
+                            .output_artifacts()
+                            .iter()
+                            .map(|a| a.name().to_string())
+                            .collect(),
+                        namespace: text(action.namespace()),
+                        region: text(action.region()),
+                        role_arn: text(action.role_arn()),
+                        timeout_minutes: action.timeout_in_minutes(),
+                        inbound_transition: stage_state
+                            .and_then(|s| s.inbound_transition_state())
+                            .map(|t| t.enabled()),
+                        before_entry: condition(
+                            stage_state.and_then(|s| s.before_entry_condition_state()),
+                        ),
+                        on_success: condition(
+                            stage_state.and_then(|s| s.on_success_condition_state()),
+                        ),
+                        on_failure: condition(
+                            stage_state.and_then(|s| s.on_failure_condition_state()),
+                        ),
                     });
                 }
             }
@@ -282,6 +392,7 @@ impl CodePipelineClient {
             artifact_bucket: store.map(|s| s.location().to_string()).unwrap_or_default(),
             artifact_key: text(store.and_then(|s| s.encryption_key()).map(|k| k.id())),
             stages: declaration.stages().len(),
+            polling_disabled: crate::time::utc(metadata.and_then(|m| m.polling_disabled_at())),
             pipeline,
             actions,
             executions,

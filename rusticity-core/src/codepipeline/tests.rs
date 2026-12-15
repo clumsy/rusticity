@@ -25,7 +25,8 @@ fn pipelines(body: &[u8]) -> Value {
 
 fn pipeline() -> Value {
     let action = |name: &str, category: &str, provider: &str| {
-        json!({"name": name, "runOrder": 1,
+        json!({"name": name, "runOrder": 1, "namespace": format!("{name}Variables"),
+               "inputArtifacts": [{"name": "SourceArtifact"}], "outputArtifacts": [{"name": format!("{name}Artifact")}],
                "actionTypeId": {"category": category, "owner": "AWS", "provider": provider, "version": "1"}})
     };
     json!({
@@ -39,7 +40,8 @@ fn pipeline() -> Value {
                 {"name": "Build", "actions": [action("Build", "Build", "CodeBuild"), action("Test", "Test", "CodeBuild")]},
             ],
         },
-        "metadata": {"pipelineArn": WEB, "created": ts(1700000000), "updated": ts(1700007200)},
+        "metadata": {"pipelineArn": WEB, "created": ts(1700000000), "updated": ts(1700007200),
+                     "pollingDisabledAt": ts(1700003600)},
     })
 }
 
@@ -48,11 +50,20 @@ fn state() -> Value {
         "pipelineName": "web",
         "stageStates": [
             {"stageName": "Source", "latestExecution": {"pipelineExecutionId": "e2", "status": "Succeeded"},
+             "inboundTransitionState": {"enabled": true},
              "actionStates": [{"actionName": "Source",
+                               "currentRevision": {"revisionId": "1a2b3c", "revisionChangeId": "c1", "created": ts(1700010000)},
+                               "revisionUrl": "https://github.com/acme/web/commit/1a2b3c",
                                "latestExecution": {"status": "Succeeded", "summary": "Fix the build",
+                                                   "actionExecutionId": "a1",
                                                    "lastStatusChange": ts(1700010000)}}]},
             {"stageName": "Build", "latestExecution": {"pipelineExecutionId": "e2", "status": "Failed"},
+             "inboundTransitionState": {"enabled": false, "disabledReason": "freeze"},
+             "beforeEntryConditionState": {"latestExecution": {"status": "Succeeded"}},
              "actionStates": [{"actionName": "Build", "latestExecution": {"status": "Failed",
+                               "errorDetails": {"code": "JobFailed", "message": "Build failed"},
+                               "externalExecutionUrl": "https://console.aws.amazon.com/codebuild",
+                               "percentComplete": 40,
                                "lastStatusChange": ts(1700010600)}}]},
         ],
     })
@@ -61,7 +72,9 @@ fn state() -> Value {
 fn executions() -> Value {
     json!({"pipelineExecutionSummaries": [
         {"pipelineExecutionId": "e2", "status": "Failed", "startTime": ts(1700010000),
-         "lastUpdateTime": ts(1700010600), "trigger": {"triggerType": "Webhook"},
+         "lastUpdateTime": ts(1700010600),
+         "trigger": {"triggerType": "Webhook", "triggerDetail": "arn:aws:codeconnections:us-east-2:123456789012:connection/c1"},
+         "executionMode": "QUEUED", "executionType": "STANDARD", "stopTrigger": {"reason": "Superseded by hand"},
          "sourceRevisions": [{"actionName": "Source", "revisionId": "1a2b3c",
                               "revisionSummary": "Fix the build\n\nLong body"}]},
         {"pipelineExecutionId": "e1", "status": "Succeeded", "statusSummary": "Done",
@@ -214,8 +227,30 @@ async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
             status: "Succeeded".into(),
             summary: "Fix the build".into(),
             last_change: "2023-11-15 01:00:00 (UTC)".into(),
+            stage_status: "Succeeded".into(),
+            owner: "AWS".into(),
+            execution_id: "a1".into(),
+            current_revision: "1a2b3c".into(),
+            revision_url: "https://github.com/acme/web/commit/1a2b3c".into(),
+            input_artifacts: vec!["SourceArtifact".into()],
+            output_artifacts: vec!["SourceArtifact".into()],
+            namespace: "SourceVariables".into(),
+            inbound_transition: Some(true),
+            ..Default::default()
         }
     );
+    let build = &actions[1];
+    assert_eq!(build.stage_status, "Failed");
+    assert_eq!(build.error, "JobFailed: Build failed");
+    assert_eq!(build.percent_complete, Some(40));
+    assert_eq!(
+        build.external_url,
+        "https://console.aws.amazon.com/codebuild"
+    );
+    assert_eq!(build.inbound_transition, Some(false));
+    assert_eq!(build.before_entry, "Succeeded");
+    assert_eq!(build.on_success, "", "no such condition");
+    assert_eq!(detail.polling_disabled, "2023-11-14 23:13:20 (UTC)");
     let executions = detail.executions.unwrap();
     assert_eq!(
         executions[0],
@@ -227,6 +262,12 @@ async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
             source_revisions: "Source: Fix the build".into(),
             started: "2023-11-15 01:00:00 (UTC)".into(),
             updated: "2023-11-15 01:10:00 (UTC)".into(),
+            duration: Some(600),
+            trigger_detail: "arn:aws:codeconnections:us-east-2:123456789012:connection/c1".into(),
+            execution_mode: "QUEUED".into(),
+            execution_type: "STANDARD".into(),
+            rollback_target: String::new(),
+            stop_reason: "Superseded by hand".into(),
         },
         "the first line of a revision summary"
     );

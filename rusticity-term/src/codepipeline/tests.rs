@@ -200,13 +200,21 @@ fn detail() -> PipelineDetail {
         artifact_bucket: "web-artifacts".into(),
         artifact_key: String::new(),
         stages: 2,
+        polling_disabled: String::new(),
         actions: Ok(vec![
             action("Build", 1, "Test", 2, ""),
             action("Source", 0, "Source", 1, "Succeeded"),
-            action("Build", 1, "Build", 1, "InProgress"),
+            PipelineAction {
+                stage_status: "InProgress".into(),
+                error: "JobFailed: Build failed".into(),
+                ..action("Build", 1, "Build", 1, "InProgress")
+            },
         ]),
         executions: Ok(vec![
-            execution("e1", "Succeeded", "2026-12-01 10:00:00 (UTC)"),
+            PipelineExecution {
+                duration: Some(125),
+                ..execution("e1", "Succeeded", "2026-12-01 10:00:00 (UTC)")
+            },
             execution("e2", "InProgress", "2026-12-03 10:00:00 (UTC)"),
         ]),
         tags: Ok(vec![("team".into(), "web".into())]),
@@ -263,7 +271,16 @@ async fn the_details_and_tabs_show_the_fresh_read_in_pipeline_order() {
         .map(|a| a.name.clone())
         .collect();
     assert_eq!(order, ["Source", "Build", "Test"], "stage, then run order");
-    assert!(text.contains("In progress"), "{text}");
+    assert!(
+        text.contains("In progress") && text.contains("Stage status"),
+        "{text}"
+    );
+    assert_eq!(
+        view.actions.visible, ACTIONS_SHOWN,
+        "the rest in Preferences"
+    );
+    assert!(!text.contains("JobFailed"), "{text}");
+    assert_eq!(owner("ThirdParty"), "Third party");
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Latest executions (2)"), "{text}");
@@ -275,6 +292,11 @@ async fn the_details_and_tabs_show_the_fresh_read_in_pipeline_order() {
         .map(|e| e.id.clone())
         .collect();
     assert_eq!(order, ["e2", "e1"], "newest first");
+    assert_eq!(view.executions.visible, EXECUTIONS_SHOWN);
+    assert!(
+        text.contains("Duration") && text.contains("2m 5s"),
+        "{text}"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");

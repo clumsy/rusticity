@@ -39,9 +39,11 @@ pub(crate) const COLUMNS: Spec<Pipeline> = &[
 /// The columns shown until Preferences changes them.
 const SHOWN: &[&str] = &["Name", "Type", "Execution mode", "Created", "Last updated"];
 
-/// The Stages columns: one row per action, in stage and run order.
+/// The Stages columns: one row per action, in stage and run order, then
+/// the ones in Preferences.
 pub(crate) const ACTION_COLUMNS: Spec<PipelineAction> = &[
     ("Stage", |a| a.stage.clone()),
+    ("Stage status", |a| status(&a.stage_status)),
     ("Action", |a| a.name.clone()),
     ("Status", |a| status(&a.status)),
     ("Category", |a| a.category.clone()),
@@ -49,17 +51,81 @@ pub(crate) const ACTION_COLUMNS: Spec<PipelineAction> = &[
     ("Run order", |a| crate::ui::number::count(a.run_order)),
     ("Last status change", |a| a.last_change.clone()),
     ("Summary", |a| a.summary.clone()),
+    ("Owner", |a| owner(&a.owner)),
+    ("Action execution ID", |a| a.execution_id.clone()),
+    ("Percent complete", |a| {
+        a.percent_complete
+            .map(|p| format!("{p}%"))
+            .unwrap_or_default()
+    }),
+    ("Error details", |a| a.error.clone()),
+    ("External execution URL", |a| a.external_url.clone()),
+    ("Current revision", |a| a.current_revision.clone()),
+    ("Revision URL", |a| a.revision_url.clone()),
+    ("Input artifacts", |a| a.input_artifacts.join(", ")),
+    ("Output artifacts", |a| a.output_artifacts.join(", ")),
+    ("Variable namespace", |a| a.namespace.clone()),
+    ("Region", |a| a.region.clone()),
+    ("Role ARN", |a| a.role_arn.clone()),
+    ("Timeout", |a| {
+        crate::ui::number::unit(a.timeout_minutes, "minutes")
+    }),
+    ("Inbound transition", |a| {
+        crate::ui::flag::enabled(a.inbound_transition)
+    }),
+    ("Entry conditions", |a| status(&a.before_entry)),
+    ("Success conditions", |a| status(&a.on_success)),
+    ("Failure conditions", |a| status(&a.on_failure)),
 ];
 
-/// The Executions columns.
+/// The Stages columns shown until Preferences changes them.
+const ACTIONS_SHOWN: &[&str] = &[
+    "Stage",
+    "Stage status",
+    "Action",
+    "Status",
+    "Category",
+    "Provider",
+    "Run order",
+    "Last status change",
+    "Summary",
+];
+
+/// `ThirdParty` as `Third party`.
+fn owner(raw: &str) -> String {
+    match raw {
+        "AWS" => "AWS".into(),
+        other => words::camel(other),
+    }
+}
+
+/// The Executions columns, then the ones in Preferences.
 pub(crate) const EXECUTION_COLUMNS: Spec<PipelineExecution> = &[
     ("Execution ID", |e| e.id.clone()),
     ("Status", |e| status(&e.status)),
     ("Source revisions", |e| e.source_revisions.clone()),
     ("Trigger", |e| e.trigger.clone()),
     ("Started", |e| e.started.clone()),
+    ("Duration", |e| crate::ui::duration::seconds(e.duration)),
     ("Last updated", |e| e.updated.clone()),
     ("Status summary", |e| e.status_summary.clone()),
+    ("Trigger detail", |e| e.trigger_detail.clone()),
+    ("Execution mode", |e| words::sentence(&e.execution_mode)),
+    ("Execution type", |e| words::sentence(&e.execution_type)),
+    ("Rollback target", |e| e.rollback_target.clone()),
+    ("Stop reason", |e| e.stop_reason.clone()),
+];
+
+/// The Executions columns shown until Preferences changes them.
+const EXECUTIONS_SHOWN: &[&str] = &[
+    "Execution ID",
+    "Status",
+    "Source revisions",
+    "Trigger",
+    "Started",
+    "Duration",
+    "Last updated",
+    "Status summary",
 ];
 
 /// `InProgress` as `In progress`.
@@ -191,14 +257,19 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             // In stage and run order, as the console draws the pipeline.
-            actions: Table::new(ACTION_COLUMNS).sorting("Stage", |a| {
-                format!("{:05} {:05}", a.stage_order, a.run_order.unwrap_or(0))
-            }),
+            actions: Table::new(ACTION_COLUMNS)
+                .sorting("Stage", |a| {
+                    format!("{:05} {:05}", a.stage_order, a.run_order.unwrap_or(0))
+                })
+                .showing(ACTIONS_SHOWN),
             // Newest first.
-            executions: Table::new(EXECUTION_COLUMNS).sorted_by(crate::sort::SortOrder::new(
-                "Started",
-                crate::common::SortDirection::Desc,
-            )),
+            executions: Table::new(EXECUTION_COLUMNS)
+                .sorted_by(crate::sort::SortOrder::new(
+                    "Started",
+                    crate::common::SortDirection::Desc,
+                ))
+                .sorting("Duration", |e| crate::ui::duration::sort_key(e.duration))
+                .showing(EXECUTIONS_SHOWN),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -323,6 +394,7 @@ pub(crate) fn fields(
         ("Artifact encryption key", f(|d| d.artifact_key.clone())),
         ("Created", f(|d| d.pipeline.created.clone())),
         ("Last updated", f(|d| d.pipeline.updated.clone())),
+        ("Polling disabled at", f(|d| d.polling_disabled.clone())),
     ]
 }
 

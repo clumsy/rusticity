@@ -42,6 +42,7 @@ enum Source {
     SfnStateMachines,
     SfnExecutions,
     SfnMachineTab,
+    CwFilters,
     SecretsManagerSecrets,
     SecretsManagerSecretDetails,
     AcmCertificates,
@@ -209,6 +210,9 @@ impl Source {
                 Self::VpcFlowLogs
             }
             Service::VpcVpcs => Self::VpcVpcs,
+            Service::CloudWatchLogGroups if crate::cw::filters::table(app).is_some() => {
+                Self::CwFilters
+            }
             Service::SnsTopics if app.sns_state.subscriptions.topic.is_some() => {
                 use crate::sns::subscriptions::Tab;
                 match app.sns_state.subscriptions.tab {
@@ -522,6 +526,7 @@ impl Source {
             | Self::VpcFlowLogs
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
+            | Self::CwFilters
             | Self::ApiGatewayApis => {
                 // Panes carry no columns.
                 let Some(table) = spec_table_of(app, self) else {
@@ -661,6 +666,9 @@ impl Source {
             Self::FirehoseStreams => crate::firehose::table(app).page_size(),
             Self::CodeBuildProjects => crate::codebuild::table(app).page_size(),
             Self::Ec2Volumes => crate::ebs::table(app).page_size(),
+            Self::CwFilters => crate::cw::filters::table(app)
+                .map(|t| t.page_size())
+                .expect("cw filters source"),
             Self::SfnMachineTab => crate::stepfunctions::machine::table(app)
                 .map(|t| t.page_size())
                 .unwrap_or(app.stepfunctions_state.executions.table.page_size),
@@ -780,6 +788,7 @@ impl Source {
             | Self::VpcFlowLogs
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
+            | Self::CwFilters
             | Self::ApiGatewayApis => {
                 if let Some(table) = spec_table_mut(app, self) {
                     table.set_page_size(size);
@@ -879,6 +888,7 @@ impl Source {
             | Self::VpcFlowLogs
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
+            | Self::CwFilters
             | Self::ApiGatewayApis => return spec_table_mut(app, self).map(|t| t.visible_mut()),
             Self::RdsInstanceDetails => {
                 &mut rds_detail_mut(app).active_table_mut().visible_column_ids
@@ -918,6 +928,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::CodeBuildProjects => Some(crate::codebuild::table(app)),
         Source::Ec2Volumes => Some(crate::ebs::table(app)),
         Source::SfnMachineTab => crate::stepfunctions::machine::table(app),
+        Source::CwFilters => crate::cw::filters::table(app),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table(app)),
         Source::KinesisDataStreams => Some(crate::kinesis::table(app)),
         Source::CognitoUserPools => Some(crate::cognito::table(app)),
@@ -966,6 +977,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::CodeBuildProjects => Some(crate::codebuild::table_mut(app)),
         Source::Ec2Volumes => Some(crate::ebs::table_mut(app)),
         Source::SfnMachineTab => crate::stepfunctions::machine::table_mut(app),
+        Source::CwFilters => crate::cw::filters::table_mut(app),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table_mut(app)),
         Source::KinesisDataStreams => Some(crate::kinesis::table_mut(app)),
         Source::CognitoUserPools => Some(crate::cognito::table_mut(app)),

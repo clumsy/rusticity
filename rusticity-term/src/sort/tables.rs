@@ -203,6 +203,9 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::fsx::default_sort(),
             )
         }
+        Service::CloudWatchLogGroups if crate::cw::filters::table(app).is_some() => {
+            spec_dyn(crate::cw::filters::table(app)?)
+        }
         Service::CloudWatchLogGroups if app.view_mode == crate::app::ViewMode::List => {
             Described::choice(
                 columns(
@@ -573,6 +576,13 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         Service::FsxFileSystems => {
             toggle_choice(&mut app.fsx_state.sort);
             app.fsx_state.file_systems.reset();
+        }
+        Service::CloudWatchLogGroups if crate::cw::filters::table(app).is_some() => {
+            let Some(table) = crate::cw::filters::table_mut(app) else {
+                return false;
+            };
+            table.toggle_sort(value);
+            table.reset();
         }
         Service::CloudWatchLogGroups => {
             toggle_choice(&mut app.log_groups_state.sort);

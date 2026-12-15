@@ -88,6 +88,35 @@ fn active(app: &App) -> bool {
         )
 }
 
+/// The table of the filters tab on screen, for preferences and sort.
+pub(crate) fn table(app: &App) -> Option<&dyn spec_table::AnyTable> {
+    if !active(app) {
+        return None;
+    }
+    let filters = &app.log_groups_state.filters;
+    Some(
+        if app.log_groups_state.detail_tab == DetailTab::MetricFilters {
+            &filters.metric as &dyn spec_table::AnyTable
+        } else {
+            &filters.subscription
+        },
+    )
+}
+
+pub(crate) fn table_mut(app: &mut App) -> Option<&mut dyn spec_table::AnyTable> {
+    if !active(app) {
+        return None;
+    }
+    let filters = &mut app.log_groups_state.filters;
+    Some(
+        if app.log_groups_state.detail_tab == DetailTab::MetricFilters {
+            &mut filters.metric as &mut dyn spec_table::AnyTable
+        } else {
+            &mut filters.subscription
+        },
+    )
+}
+
 /// Ctrl+R reads the tab again; every key of the tab's table is the shared
 /// one. Tab, Esc and the global keys are the page's.
 pub fn handle_action(app: &mut App, action: &Action) -> bool {

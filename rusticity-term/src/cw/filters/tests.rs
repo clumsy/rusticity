@@ -134,3 +134,30 @@ fn leaving_the_tab_drops_the_reads() {
     assert!(runtime.block_on(poll(&mut app)));
     assert!(app.log_groups_state.filters.metric_read.is_none());
 }
+
+#[test]
+fn preferences_and_sort_follow_the_filters_tab_on_screen() {
+    let mut app = entered();
+    app.log_groups_state.detail_tab = DetailTab::MetricFilters;
+    let labels = |app: &App| {
+        crate::preferences::bindings::model_for(app, Service::CloudWatchLogGroups)
+            .columns()
+            .map(|c| c.label.clone())
+            .collect::<Vec<_>>()
+    };
+    let metric = labels(&app);
+    assert!(
+        metric.contains(&"Metric namespace".to_string()),
+        "{metric:?}"
+    );
+    assert!(!metric.contains(&"Log stream".to_string()), "{metric:?}");
+    assert!(crate::sort::tables::choose(
+        &mut app,
+        Service::CloudWatchLogGroups,
+        "Filter name"
+    ));
+    app.log_groups_state.detail_tab = DetailTab::SubscriptionFilters;
+    let sub = labels(&app);
+    assert!(sub.contains(&"Destination ARN".to_string()), "{sub:?}");
+    assert!(!sub.contains(&"Metric namespace".to_string()), "{sub:?}");
+}

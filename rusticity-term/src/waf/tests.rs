@@ -241,7 +241,7 @@ async fn the_details_and_tabs_show_the_fresh_read_rules_by_priority() {
     }
     assert!(
         text.contains(
-            "Rules ⋮ Associated resources ⋮ Firewall Manager rule groups ⋮ Custom response bodies ⋮ Logging and metrics ⋮ Tags"
+            "Rules (2) ⋮ Associated resources (1) ⋮ Firewall Manager rule groups (1) ⋮ Custom response bodies (1) ⋮ Logging and metrics ⋮ Tags (1)"
         ) && text.contains("Rules (2)"),
         "{text}"
     );

@@ -244,7 +244,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Packages ⋮ Tags") && text.contains("Packages (1)"),
+        text.contains("Packages (1) ⋮ Tags (1)") && text.contains("Packages (1)"),
         "{text}"
     );
     for cell in ["widgets", "npm", "Allow", "Block"] {

@@ -315,7 +315,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Nodes ⋮ Shards ⋮ Network and security ⋮ Logs ⋮ Maintenance and backups ⋮ Backups ⋮ Service updates ⋮ Tags")
+        text.contains("Nodes (3) ⋮ Shards (1) ⋮ Network and security ⋮ Logs (1) ⋮ Maintenance and backups ⋮ Backups (1) ⋮ Service updates ⋮ Tags (1)")
             && text.contains("Nodes (3)"),
         "{text}"
     );

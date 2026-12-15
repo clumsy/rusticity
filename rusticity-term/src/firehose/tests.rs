@@ -252,7 +252,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Destinations ⋮ Tags") && text.contains("Destinations (2)"),
+        text.contains("Destinations (2) ⋮ Tags (1)") && text.contains("Destinations (2)"),
         "{text}"
     );
     let view = app.firehose_state.view.as_ref().unwrap();

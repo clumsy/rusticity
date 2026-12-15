@@ -292,7 +292,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("App clients ⋮ Groups ⋮ Identity providers ⋮ Resource servers ⋮ MFA ⋮ Tags")
+        text.contains("App clients (2) ⋮ Groups (3) ⋮ Identity providers (1) ⋮ Resource servers (1) ⋮ MFA (2) ⋮ Tags (1)")
             && text.contains("App clients (2)"),
         "{text}"
     );

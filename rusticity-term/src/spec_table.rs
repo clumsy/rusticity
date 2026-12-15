@@ -330,9 +330,14 @@ pub(crate) trait AnyTable {
     fn reset(&mut self);
     /// The name column `id` shows.
     fn label(&self, id: &str) -> String;
+    /// How many rows were read, before any filter.
+    fn len(&self) -> usize;
 }
 
 impl<T: 'static> AnyTable for Table<T> {
+    fn len(&self) -> usize {
+        self.rows.items.len()
+    }
     fn columns(&self) -> (Vec<&'static str>, Vec<&'static str>) {
         self.ids()
     }

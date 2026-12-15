@@ -296,8 +296,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Cluster configuration ⋮ Logs ⋮ Packages ⋮ VPC endpoints ⋮ Tags")
-            && text.contains("Cluster configuration (2)"),
+        text.contains(
+            "Cluster configuration (2) ⋮ Logs (2) ⋮ Packages (1) ⋮ VPC endpoints (1) ⋮ Tags (1)"
+        ) && text.contains("Cluster configuration (2)"),
         "{text}"
     );
     let view = app.opensearch_state.view.as_ref().unwrap();

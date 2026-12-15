@@ -444,7 +444,7 @@ async fn each_tab_shows_its_table_from_the_fresh_read() {
     let mut app = entered(Ok(detail())).await;
     let text = screen(&app);
     assert!(
-        text.contains("Instance management ⋮ Lifecycle hooks ⋮ Warm pool ⋮ Activity ⋮ Instance refresh ⋮ Tags"),
+        text.contains("Instance management (2) ⋮ Lifecycle hooks (1) ⋮ Warm pool (1) ⋮ Activity (1) ⋮ Instance refresh ⋮ Tags (1)"),
         "{text}"
     );
     assert!(

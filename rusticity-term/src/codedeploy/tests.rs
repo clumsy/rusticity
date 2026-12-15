@@ -228,7 +228,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Deployment groups ⋮ Deployments ⋮ Revisions ⋮ Tags")
+        text.contains("Deployment groups (1) ⋮ Deployments (1) ⋮ Revisions (1) ⋮ Tags (1)")
             && text.contains("Deployment groups (1)"),
         "{text}"
     );

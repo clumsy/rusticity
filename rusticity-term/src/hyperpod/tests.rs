@@ -259,8 +259,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Instance groups ⋮ Restricted instance groups ⋮ Nodes ⋮ Tags")
-            && text.contains("Instance groups (2)"),
+        text.contains(
+            "Instance groups (2) ⋮ Restricted instance groups (1) ⋮ Nodes (1) ⋮ Tags (1)"
+        ) && text.contains("Instance groups (2)"),
         "{text}"
     );
     assert!(

@@ -264,7 +264,7 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Build history ⋮ Batch history ⋮ Project details ⋮ Build triggers ⋮ Tags")
+        text.contains("Build history (2) ⋮ Batch history (1) ⋮ Project details ⋮ Build triggers (3) ⋮ Tags (1)")
             && text.contains("Build history (2)"),
         "{text}"
     );

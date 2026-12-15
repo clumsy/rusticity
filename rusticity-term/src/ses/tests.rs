@@ -235,7 +235,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("DNS records ⋮ Tags")
+        text.contains("DNS records (3) ⋮ Tags (1)")
             && text.contains("DNS records (3)")
             && text.contains("tok1._domainkey.example.com")
             && text.contains("tok1.dkim.amazonses.com"),

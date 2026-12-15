@@ -372,7 +372,7 @@ pub use definition::{
     call_targets as definition_targets, pretty as pretty_definition, states as definition_states,
     StateRow,
 };
-pub use machine::StateMachineDetail;
+pub use machine::{StateMachineAlias, StateMachineDetail, StateMachineVersion};
 
 #[cfg(test)]
 mod tests;

@@ -11,7 +11,9 @@ use crate::{
     ui::{flag, palette::Palette, words},
 };
 use ratatui::{prelude::*, style::Color};
-use rusticity_core::{StateMachineDetail, StateMachineMetadata, StateRow};
+use rusticity_core::{
+    StateMachineAlias, StateMachineDetail, StateMachineMetadata, StateMachineVersion, StateRow,
+};
 
 /// A state machine that can run is green; one being removed is yellow.
 const STATES: Palette = Palette {
@@ -34,14 +36,22 @@ pub enum Tab {
     #[default]
     Executions,
     Definition,
+    Aliases,
+    Versions,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Executions, Self::Definition];
+    const ALL: &'static [Self] = &[
+        Self::Executions,
+        Self::Definition,
+        Self::Aliases,
+        Self::Versions,
+    ];
 }
 
 impl Tab {
-    pub(crate) const NAMES: &'static [&'static str] = &["Executions", "Definition"];
+    pub(crate) const NAMES: &'static [&'static str] =
+        &["Executions", "Definition", "Aliases", "Versions"];
 }
 
 /// What the Definition tab shows: the document, or its states as a table.
@@ -68,6 +78,31 @@ pub(crate) const STATE_COLUMNS: Spec<StateRow> = &[
     ("Next/End", |s| s.next.clone()),
 ];
 
+/// The Aliases table. The routing names each version and its share.
+pub(crate) const ALIAS_COLUMNS: Spec<StateMachineAlias> = &[
+    ("Name", |a| a.name.clone()),
+    ("Description", |a| a.description.clone()),
+    ("Routing", |a| routing(&a.routing)),
+    ("Created", |a| a.created.clone()),
+    ("Updated", |a| a.updated.clone()),
+];
+
+/// `Version 3 (90%), Version 2 (10%)`.
+fn routing(routing: &[(String, i32)]) -> String {
+    routing
+        .iter()
+        .map(|(version, weight)| format!("Version {version} ({weight}%)"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The Versions table, newest first.
+pub(crate) const VERSION_COLUMNS: Spec<StateMachineVersion> = &[
+    ("Version", |v| v.version.clone()),
+    ("Description", |v| v.description.clone()),
+    ("Created", |v| v.created.clone()),
+];
+
 /// What the tabs of an entered machine show once its read is in.
 pub struct Tables {
     pub tab: Tab,
@@ -76,6 +111,8 @@ pub struct Tables {
     pub definition: String,
     pub definition_scroll: usize,
     pub(crate) states: Table<StateRow>,
+    pub(crate) aliases: Table<StateMachineAlias>,
+    pub(crate) versions: Table<StateMachineVersion>,
 }
 
 impl Default for Tables {
@@ -88,6 +125,16 @@ impl Default for Tables {
             // Definition order until another column is chosen.
             states: Table::new(STATE_COLUMNS)
                 .sorting("State name", |s| format!("{:08}", s.position)),
+            aliases: Table::new(ALIAS_COLUMNS),
+            // Newest first, by the number, so 10 comes before 9.
+            versions: Table::new(VERSION_COLUMNS)
+                .sorting("Version", |v| {
+                    format!("{:012}", v.version.parse::<u64>().unwrap_or(0))
+                })
+                .sorted_by(crate::sort::SortOrder::new(
+                    "Version",
+                    crate::common::SortDirection::Desc,
+                )),
         }
     }
 }
@@ -98,40 +145,46 @@ impl Tables {
         self.definition.clear();
         self.definition_scroll = 0;
         self.states.clear();
+        self.aliases.clear();
+        self.versions.clear();
     }
 
     pub(crate) fn fill(&mut self, detail: &StateMachineDetail) {
+        self.aliases.rows.items = detail.aliases.clone().unwrap_or_default().into();
+        self.versions.rows.items = detail.versions.clone().unwrap_or_default().into();
         self.definition = rusticity_core::pretty_definition(&detail.definition);
         self.states.rows.items = rusticity_core::definition_states(&detail.definition).into();
     }
 
     /// The table on screen, none on the Executions tab and on the document.
-    pub(crate) fn table(&self) -> Option<&Table<StateRow>> {
-        (self.tab == Tab::Definition && self.part == Part::States).then_some(&self.states)
+    pub(crate) fn table(&self) -> Option<&dyn AnyTable> {
+        match (self.tab, self.part) {
+            (Tab::Definition, Part::States) => Some(&self.states),
+            (Tab::Aliases, _) => Some(&self.aliases),
+            (Tab::Versions, _) => Some(&self.versions),
+            _ => None,
+        }
     }
 
-    pub(crate) fn table_mut(&mut self) -> Option<&mut Table<StateRow>> {
-        (self.tab == Tab::Definition && self.part == Part::States).then_some(&mut self.states)
+    pub(crate) fn table_mut(&mut self) -> Option<&mut dyn AnyTable> {
+        match (self.tab, self.part) {
+            (Tab::Definition, Part::States) => Some(&mut self.states),
+            (Tab::Aliases, _) => Some(&mut self.aliases),
+            (Tab::Versions, _) => Some(&mut self.versions),
+            _ => None,
+        }
     }
 }
 
 /// The table of the tab on screen, for preferences and sort.
 pub(crate) fn table(app: &App) -> Option<&dyn AnyTable> {
     let state = &app.stepfunctions_state.executions;
-    state
-        .machine
-        .as_ref()
-        .and_then(|_| state.tables.table())
-        .map(|t| t as &dyn AnyTable)
+    state.machine.as_ref().and_then(|_| state.tables.table())
 }
 
 pub(crate) fn table_mut(app: &mut App) -> Option<&mut dyn AnyTable> {
     let state = &mut app.stepfunctions_state.executions;
-    state
-        .machine
-        .as_ref()
-        .and(state.tables.table_mut())
-        .map(|t| t as &mut dyn AnyTable)
+    state.machine.as_ref().and(state.tables.table_mut())
 }
 
 /// Status bar label for `f`/`F` while the Definition tab is on screen.
@@ -154,6 +207,54 @@ pub(crate) fn viewer_text(app: &App) -> Option<&str> {
         && state.tables.part == Part::Json
         && state.detail.as_ref().is_some_and(|d| d.status().is_ready());
     (on_screen && !state.tables.definition.is_empty()).then_some(state.tables.definition.as_str())
+}
+
+/// The Aliases and Versions tabs: a table each, or why it is unavailable.
+pub(crate) fn render_tab(frame: &mut Frame, app: &App, area: Rect) {
+    let state = &app.stepfunctions_state.executions;
+    let (status, error) = match &state.detail {
+        Some(read) => (read.status(), read.error()),
+        None => (ReadStatus::Idle, None),
+    };
+    let detail = state.detail.as_ref().and_then(|read| read.detail());
+    match state.tables.tab {
+        Tab::Aliases => {
+            let texts = Texts {
+                title: "Aliases",
+                placeholder: "Filter aliases",
+                no_items: "This state machine has no aliases.",
+            };
+            let section = detail.and_then(|d| d.aliases.as_ref().err().map(String::as_str));
+            tab_table(
+                frame,
+                app,
+                &state.tables.aliases,
+                texts,
+                status,
+                error,
+                section,
+                area,
+            );
+        }
+        _ => {
+            let texts = Texts {
+                title: "Versions",
+                placeholder: "Filter versions",
+                no_items: "This state machine has no published versions.",
+            };
+            let section = detail.and_then(|d| d.versions.as_ref().err().map(String::as_str));
+            tab_table(
+                frame,
+                app,
+                &state.tables.versions,
+                texts,
+                status,
+                error,
+                section,
+                area,
+            );
+        }
+    }
 }
 
 /// The Definition tab: the document in the shared text viewer, or its States.

@@ -1,12 +1,24 @@
 //! One state machine's page: `DescribeStateMachine` fills the Details pane.
 //! Read-only; the definition is text, never run.
 use super::{parse_state_machine_arn, validate_scope, StepFunctionsClient};
-use crate::call::bounded;
+use crate::call::{bounded, section};
+use crate::pagination::{Pagination, StopReason};
 use anyhow::Result;
+use futures::{stream, StreamExt};
+
+/// Aliases and versions list 100 at a time, the most the service returns.
+const PAGE_SIZE: i32 = 100;
+const MAX_PAGES: usize = 50;
+/// The versions read for their description, newest first, and how many reads
+/// run at once.
+/// shortcut: a description is a read per version, so only the newest 100
+/// have one; read the rest when a console field needs it.
+const DESCRIBED_VERSIONS: usize = 100;
+const PARALLEL: usize = 8;
 
 /// What `DescribeStateMachine` returns of one state machine, as the console's
 /// Details pane shows it. Empty text is a value the service did not return.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StateMachineDetail {
     pub name: String,
     pub arn: String,
@@ -31,6 +43,58 @@ pub struct StateMachineDetail {
     pub revision_id: String,
     /// The Amazon States Language definition, as the service holds it.
     pub definition: String,
+    /// The aliases, or why they could not be read.
+    pub aliases: Result<Vec<StateMachineAlias>, String>,
+    /// The published versions, newest first, or why they could not be read.
+    pub versions: Result<Vec<StateMachineVersion>, String>,
+}
+
+/// Nothing read: no field set, no alias and no version.
+impl Default for StateMachineDetail {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            arn: String::new(),
+            status: String::new(),
+            machine_type: String::new(),
+            role_arn: String::new(),
+            description: String::new(),
+            creation_date: String::new(),
+            tracing: None,
+            log_level: String::new(),
+            include_execution_data: None,
+            log_groups: Vec::new(),
+            encryption_type: String::new(),
+            kms_key: String::new(),
+            revision_id: String::new(),
+            definition: String::new(),
+            aliases: Ok(Vec::new()),
+            versions: Ok(Vec::new()),
+        }
+    }
+}
+
+/// One alias of a state machine, as `DescribeStateMachineAlias` returns it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StateMachineAlias {
+    pub name: String,
+    pub arn: String,
+    pub description: String,
+    /// The versions the alias sends executions to, and their weights in
+    /// percent, as `(version, weight)`.
+    pub routing: Vec<(String, i32)>,
+    pub created: String,
+    pub updated: String,
+}
+
+/// One published version of a state machine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StateMachineVersion {
+    /// The version number, the end of its ARN.
+    pub version: String,
+    pub arn: String,
+    pub description: String,
+    pub created: String,
 }
 
 impl StepFunctionsClient {
@@ -49,6 +113,7 @@ impl StepFunctionsClient {
         .await?;
         let logging = out.logging_configuration();
         let encryption = out.encryption_configuration();
+        let (aliases, versions) = futures::join!(self.aliases(arn), self.versions(arn));
         Ok(StateMachineDetail {
             name: out.name().into(),
             arn: out.state_machine_arn().into(),
@@ -79,8 +144,158 @@ impl StepFunctionsClient {
                 .into(),
             revision_id: out.revision_id().unwrap_or_default().into(),
             definition: out.definition().into(),
+            aliases,
+            versions,
         })
     }
+
+    /// Every alias of the machine, each described for its routing.
+    async fn aliases(&self, arn: &str) -> Result<Vec<StateMachineAlias>, String> {
+        let client = self.config.sfn_client();
+        let mut arns = Vec::new();
+        let mut token = None;
+        let mut pagination = Pagination::new(MAX_PAGES);
+        loop {
+            let call = client
+                .list_state_machine_aliases()
+                .state_machine_arn(arn)
+                .max_results(PAGE_SIZE)
+                .set_next_token(token)
+                .send();
+            let page = section("Step Functions ListStateMachineAliases", call).await?;
+            arns.extend(
+                page.state_machine_aliases()
+                    .iter()
+                    .map(|a| a.state_machine_alias_arn().to_string()),
+            );
+            match pagination.advance(page.next_token) {
+                Ok(Some(next)) => token = Some(next),
+                Ok(None) => break,
+                Err(StopReason::RepeatedToken) => return Err(
+                    "Step Functions ListStateMachineAliases returned a repeated pagination token"
+                        .into(),
+                ),
+                Err(_) => {
+                    return Err(
+                        "Step Functions ListStateMachineAliases returned too many pages".into(),
+                    )
+                }
+            }
+        }
+        let reads = arns.into_iter().map(|alias| {
+            let client = client.clone();
+            async move {
+                let call = client
+                    .describe_state_machine_alias()
+                    .state_machine_alias_arn(&alias)
+                    .send();
+                let out = section("Step Functions DescribeStateMachineAlias", call).await?;
+                Ok::<_, String>(StateMachineAlias {
+                    name: out
+                        .name()
+                        .map(String::from)
+                        .unwrap_or_else(|| name_of(&alias)),
+                    arn: alias,
+                    description: out.description().unwrap_or_default().into(),
+                    routing: out
+                        .routing_configuration()
+                        .iter()
+                        .map(|r| (name_of(r.state_machine_version_arn()), r.weight()))
+                        .collect(),
+                    created: crate::time::utc(out.creation_date()),
+                    updated: crate::time::utc(out.update_date()),
+                })
+            }
+        });
+        let mut aliases: Vec<StateMachineAlias> = stream::iter(reads)
+            .buffer_unordered(PARALLEL)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<_, _>>()?;
+        aliases.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(aliases)
+    }
+
+    /// Every version of the machine, newest first; the newest few with the
+    /// description they were published with.
+    async fn versions(&self, arn: &str) -> Result<Vec<StateMachineVersion>, String> {
+        let client = self.config.sfn_client();
+        let mut versions: Vec<StateMachineVersion> = Vec::new();
+        let mut token = None;
+        let mut pagination = Pagination::new(MAX_PAGES);
+        loop {
+            let call = client
+                .list_state_machine_versions()
+                .state_machine_arn(arn)
+                .max_results(PAGE_SIZE)
+                .set_next_token(token)
+                .send();
+            let page = section("Step Functions ListStateMachineVersions", call).await?;
+            versions.extend(
+                page.state_machine_versions()
+                    .iter()
+                    .map(|v| StateMachineVersion {
+                        version: name_of(v.state_machine_version_arn()),
+                        arn: v.state_machine_version_arn().into(),
+                        description: String::new(),
+                        created: crate::time::utc(Some(v.creation_date())),
+                    }),
+            );
+            match pagination.advance(page.next_token) {
+                Ok(Some(next)) => token = Some(next),
+                Ok(None) => break,
+                Err(StopReason::RepeatedToken) => return Err(
+                    "Step Functions ListStateMachineVersions returned a repeated pagination token"
+                        .into(),
+                ),
+                Err(_) => {
+                    return Err(
+                        "Step Functions ListStateMachineVersions returned too many pages".into(),
+                    )
+                }
+            }
+        }
+        // The service lists the newest first; keep it so for what is read.
+        versions.sort_by_key(|v| std::cmp::Reverse(number(&v.version)));
+        // Owned, so no borrow of `versions` is held across the reads.
+        let arns: Vec<String> = versions
+            .iter()
+            .take(DESCRIBED_VERSIONS)
+            .map(|v| v.arn.clone())
+            .collect();
+        let reads = arns.into_iter().map(|version| {
+            let client = client.clone();
+            async move {
+                let call = client
+                    .describe_state_machine()
+                    .state_machine_arn(&version)
+                    .send();
+                let out = section("Step Functions DescribeStateMachine", call).await?;
+                Ok::<_, String>(out.description().unwrap_or_default().to_string())
+            }
+        });
+        let descriptions = stream::iter(reads)
+            .buffered(PARALLEL)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        for (version, description) in versions.iter_mut().zip(descriptions) {
+            version.description = description;
+        }
+        Ok(versions)
+    }
+}
+
+/// The last `:`-separated part of an ARN: a version number or an alias name.
+fn name_of(arn: &str) -> String {
+    arn.rsplit(':').next().unwrap_or_default().into()
+}
+
+/// A version number as a number, so 10 follows 9.
+fn number(version: &str) -> u64 {
+    version.parse().unwrap_or(0)
 }
 
 #[cfg(test)]

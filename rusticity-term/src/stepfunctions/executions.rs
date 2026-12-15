@@ -491,7 +491,7 @@ fn tab_action(app: &mut App, action: &Action) -> Option<bool> {
     if tab == Tab::Executions {
         return None;
     }
-    if part == Part::Json {
+    if tab == Tab::Definition && part == Part::Json {
         return Some(definition_key(app, action));
     }
     let arn = app
@@ -509,7 +509,11 @@ fn tab_action(app: &mut App, action: &Action) -> Option<bool> {
         selected_arn: crate::spec_table::on_yank(action, || arn),
     };
     let tables = &mut app.stepfunctions_state.executions.tables;
-    Some(crate::spec_table::input(&mut tables.states, keys, action))
+    Some(match tab {
+        Tab::Aliases => crate::spec_table::input(&mut tables.aliases, keys, action),
+        Tab::Versions => crate::spec_table::input(&mut tables.versions, keys, action),
+        _ => crate::spec_table::input(&mut tables.states, keys, action),
+    })
 }
 
 /// The scroll keys of the definition and `y`; the viewer took its own.
@@ -692,6 +696,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     match state.tables.tab {
         super::machine::Tab::Executions => render_executions(frame, app, body),
         super::machine::Tab::Definition => super::machine::render_definition(frame, app, body),
+        super::machine::Tab::Aliases | super::machine::Tab::Versions => {
+            super::machine::render_tab(frame, app, body)
+        }
     }
 }
 

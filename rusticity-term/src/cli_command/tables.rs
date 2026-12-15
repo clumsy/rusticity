@@ -127,7 +127,8 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
 
 // ── Step Functions ─────────────────────────────────────────────────────────
 // Top inventory → list-state-machines (EXPRESS machines included; no selection
-// needed). Entered machine → the Definition tab describes it; the Executions
+// needed). Entered machine → its Definition, Aliases and Versions tabs read the
+// machine; the Executions
 // tab lists executions scoped to the parent ARN, but only for STANDARD machines
 // — EXPRESS execution history is not listable, so that is an explicit error
 // rather than a silent fall-through.
@@ -147,10 +148,17 @@ fn step_functions(app: &App) -> Result<Option<Target>, String> {
             &machine.arn,
             &region,
         ));
-        // The Definition tab is the machine itself, Express or not.
-        if executions.tables.tab == Tab::Definition {
+        // The other tabs are the machine itself, its aliases or its versions,
+        // Express or not.
+        let tab = match executions.tables.tab {
+            Tab::Executions => None,
+            Tab::Definition => Some("stepfunctions describe-state-machine"),
+            Tab::Aliases => Some("stepfunctions list-state-machine-aliases"),
+            Tab::Versions => Some("stepfunctions list-state-machine-versions"),
+        };
+        if let Some(operation) = tab {
             return Ok(Some(view(
-                "stepfunctions describe-state-machine",
+                operation,
                 json!({ "stateMachineArn": machine.arn }),
                 None,
                 scope,

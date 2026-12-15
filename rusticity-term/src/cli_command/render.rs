@@ -181,6 +181,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "stepfunctions list-state-machines",
     "stepfunctions list-executions",
     "stepfunctions describe-state-machine",
+    "stepfunctions list-state-machine-aliases",
+    "stepfunctions list-state-machine-versions",
     "sns list-topics",
     "sns list-subscriptions-by-topic",
     "sns get-topic-attributes",

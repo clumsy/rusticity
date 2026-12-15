@@ -6,6 +6,7 @@ use crate::{
     keymap::{Action, Mode},
 };
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::{StateMachineAlias, StateMachineVersion};
 
 const DEFINITION: &str = r#"{"StartAt":"Charge","States":{
   "Charge":{"Type":"Task","Resource":"arn:aws:lambda:us-east-1:123456789012:function:charge","Next":"Notify"},
@@ -39,6 +40,34 @@ fn detail() -> StateMachineDetail {
         kms_key: "arn:aws:kms:us-east-1:123456789012:key/k".into(),
         revision_id: "rev-1".into(),
         definition: DEFINITION.into(),
+        aliases: Ok(vec![
+            StateMachineAlias {
+                name: "live".into(),
+                arn: format!("{ARN}:live"),
+                description: "Production".into(),
+                routing: vec![("10".into(), 90), ("9".into(), 10)],
+                created: "2024-01-02 03:04:05 (UTC)".into(),
+                updated: "2024-02-03 04:05:06 (UTC)".into(),
+            },
+            StateMachineAlias {
+                name: "beta".into(),
+                ..Default::default()
+            },
+        ]),
+        versions: Ok(vec![
+            StateMachineVersion {
+                version: "9".into(),
+                description: "Nine".into(),
+                created: "2024-01-01 00:00:00 (UTC)".into(),
+                ..Default::default()
+            },
+            StateMachineVersion {
+                version: "10".into(),
+                description: "Ten".into(),
+                created: "2024-01-02 00:00:00 (UTC)".into(),
+                ..Default::default()
+            },
+        ]),
     }
 }
 
@@ -194,4 +223,60 @@ fn the_definition_tab_commands_describe_the_machine_even_when_express() {
     assert!(crate::cli_command::invocation(&app).is_ok());
     app.handle_action(Action::PrevDetailTab);
     assert!(crate::cli_command::invocation(&app).is_err());
+}
+
+#[test]
+fn the_aliases_tab_shows_routing_and_the_versions_tab_the_newest_first() {
+    let mut app = app();
+    seed(&mut app, detail());
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::NextDetailTab);
+    let aliases = screen(&app);
+    for text in [
+        "Aliases (2)",
+        "Name",
+        "Routing",
+        "Created",
+        "Updated",
+        "Production",
+        "Version 10 (90%), Version 9 (10%)",
+        "2024-02-03 04:05:06 (UTC)",
+    ] {
+        assert!(aliases.contains(text), "missing {text:?}");
+    }
+    app.handle_action(Action::NextDetailTab);
+    let versions = screen(&app);
+    assert!(versions.contains("Versions (2)") && versions.contains("Description"));
+    // 10 above 9, not 10 below 9 as text would order them.
+    assert!(versions.find("Ten").unwrap() < versions.find("Nine").unwrap());
+    assert_eq!(
+        table(&app).unwrap().columns().0,
+        ["Version", "Description", "Created"]
+    );
+}
+
+#[test]
+fn a_failed_aliases_read_says_so_on_its_tab_and_not_on_the_others() {
+    let mut app = app();
+    let mut failed = detail();
+    failed.aliases = Err("Step Functions ListStateMachineAliases: AccessDenied".into());
+    seed(&mut app, failed);
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::NextDetailTab);
+    assert!(screen(&app).contains("AccessDenied"));
+    app.handle_action(Action::NextDetailTab);
+    let versions = screen(&app);
+    assert!(!versions.contains("AccessDenied") && versions.contains("Ten"));
+}
+
+#[test]
+fn the_alias_and_version_tabs_commands_read_those_lists() {
+    let mut app = app();
+    app.handle_action(Action::NextDetailTab);
+    app.handle_action(Action::NextDetailTab);
+    let args = crate::cli_command::invocation(&app).unwrap().args;
+    assert_eq!(&args[..2], ["stepfunctions", "list-state-machine-aliases"]);
+    app.handle_action(Action::NextDetailTab);
+    let args = crate::cli_command::invocation(&app).unwrap().args;
+    assert_eq!(&args[..2], ["stepfunctions", "list-state-machine-versions"]);
 }

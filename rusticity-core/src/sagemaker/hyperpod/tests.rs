@@ -203,3 +203,38 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
         "{error}"
     );
 }
+
+#[tokio::test]
+async fn a_cluster_with_auto_scaling_off_reads_though_its_status_is_left_out() {
+    // SageMaker leaves the auto scaling status out when the mode is Disable.
+    let (sagemaker, seen) = client(|operation, body| match operation {
+        "DescribeCluster" => (
+            200,
+            cluster().replacen('{', r#"{"AutoScaling":{"Mode":"Disable"},"#, 1),
+        ),
+        _ => answer(operation, body),
+    });
+    let detail = sagemaker.cluster_details(TRAIN).await.unwrap();
+    assert_eq!(detail.cluster.name, "train");
+    assert_eq!(detail.eks_cluster, EKS);
+    assert_eq!(detail.groups.len(), 1);
+    let describes = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.starts_with("DescribeCluster "))
+        .count();
+    assert_eq!(describes, 1, "read once, never asked again");
+}
+
+#[test]
+fn only_an_auto_scaling_with_no_status_is_dropped() {
+    let off = br#"{"ClusterName":"train","AutoScaling":{"Mode":"Disable"}}"#;
+    let dropped = super::without_statusless_auto_scaling(off).unwrap();
+    let dropped: serde_json::Value = serde_json::from_slice(&dropped).unwrap();
+    assert_eq!(dropped, serde_json::json!({"ClusterName":"train"}));
+    let on = br#"{"AutoScaling":{"Mode":"Enable","Status":"InService"}}"#;
+    assert_eq!(super::without_statusless_auto_scaling(on), None, "kept");
+    assert_eq!(super::without_statusless_auto_scaling(b"{}"), None);
+    assert_eq!(super::without_statusless_auto_scaling(b"not json"), None);
+}

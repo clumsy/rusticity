@@ -62,6 +62,7 @@ aws-sdk-ssm = { workspace = true }
 aws-sdk-sts = { workspace = true }
 aws-sdk-wafv2 = { workspace = true }
 aws-smithy-types = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

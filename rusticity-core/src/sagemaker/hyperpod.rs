@@ -9,6 +9,12 @@ use crate::pagination::every_page;
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
+use aws_sdk_sagemaker::config::{
+    interceptors::FinalizerInterceptorContextMut, ConfigBag, Intercept, RuntimeComponents,
+};
+use aws_sdk_sagemaker::error::BoxError;
+use aws_smithy_runtime_api::client::ser_de::{DeserializeResponse, SharedResponseDeserializer};
+use aws_smithy_types::body::SdkBody;
 
 /// The most clusters or nodes one call returns.
 const PAGE_SIZE: i32 = 100;
@@ -150,6 +156,8 @@ impl SageMakerClient {
             .sagemaker_client()
             .describe_cluster()
             .cluster_name(name)
+            .customize()
+            .interceptor(StatuslessAutoScaling)
             .send();
         let (out, nodes) = tokio::join!(
             bounded("SageMaker DescribeCluster", call),
@@ -206,6 +214,63 @@ impl SageMakerClient {
             tags,
         })
     }
+}
+
+/// SageMaker leaves the status out of a cluster's auto scaling while auto
+/// scaling is off (`{"Mode":"Disable"}`). The SDK requires that status, so
+/// it fails the whole DescribeCluster read. On such a failure this drops
+/// the auto scaling, which the page never shows, and parses the same
+/// answer again. Nothing is sent twice.
+#[derive(Debug)]
+struct StatuslessAutoScaling;
+
+impl Intercept for StatuslessAutoScaling {
+    fn name(&self) -> &'static str {
+        "StatuslessAutoScaling"
+    }
+
+    fn modify_before_attempt_completion(
+        &self,
+        context: &mut FinalizerInterceptorContextMut<'_>,
+        _: &RuntimeComponents,
+        cfg: &mut ConfigBag,
+    ) -> std::result::Result<(), BoxError> {
+        // A parse failure is no error of the operation: the service answered.
+        let unparsed = matches!(context.output_or_error(), Some(Err(e)) if !e.is_operation_error());
+        let Some(response) = context.response_mut().filter(|_| unparsed) else {
+            return Ok(());
+        };
+        let Some(body) = response
+            .body()
+            .bytes()
+            .and_then(without_statusless_auto_scaling)
+        else {
+            return Ok(());
+        };
+        *response.body_mut() = SdkBody::from(body);
+        let (Some(parse), Some(response)) =
+            (cfg.load::<SharedResponseDeserializer>(), context.response())
+        else {
+            return Ok(());
+        };
+        let parsed = parse.deserialize_nonstreaming_with_config(response, cfg);
+        if let Some(read) = context.output_or_error_mut() {
+            *read = parsed;
+        }
+        Ok(())
+    }
+}
+
+/// `body` without its `AutoScaling` when that has no `Status`; None when
+/// there is none to drop.
+fn without_statusless_auto_scaling(body: &[u8]) -> Option<Vec<u8>> {
+    let mut answer: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let fields = answer.as_object_mut()?;
+    if fields.get("AutoScaling")?.get("Status").is_some() {
+        return None;
+    }
+    fields.remove("AutoScaling");
+    serde_json::to_vec(&answer).ok()
 }
 
 #[cfg(test)]

@@ -669,7 +669,7 @@ fn waf_web_acls(app: &App) -> Target {
     let global = source.scope == rusticity_core::waf::CLOUDFRONT;
     let region = global.then(|| "us-east-1".to_string());
     let (operation, input) = match acl.tab {
-        Tab::Rules => (
+        Tab::Rules | Tab::Bodies => (
             "wafv2 get-web-acl",
             json!({ "Name": source.name, "Scope": source.scope, "Id": source.id }),
         ),
@@ -680,6 +680,10 @@ fn waf_web_acls(app: &App) -> Target {
         Tab::Resources => (
             "wafv2 list-resources-for-web-acl",
             json!({ "WebACLArn": source.arn, "ResourceType": "APPLICATION_LOAD_BALANCER" }),
+        ),
+        Tab::Logging => (
+            "wafv2 get-logging-configuration",
+            json!({ "ResourceArn": source.arn }),
         ),
         Tab::Tags => (
             "wafv2 list-tags-for-resource",

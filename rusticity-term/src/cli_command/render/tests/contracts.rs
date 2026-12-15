@@ -400,6 +400,7 @@ fn view_targets() -> Vec<Target> {
             "wafv2 list-web-acls" => json!({"Scope":"REGIONAL"}),
             "wafv2 get-web-acl" => json!({"Name":"api-acl","Scope":"REGIONAL","Id":"a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"}),
             "wafv2 list-resources-for-web-acl" => json!({"WebACLArn":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/api-acl/a1b2c3d4-5678-90ab-cdef-EXAMPLE11111","ResourceType":"APPLICATION_LOAD_BALANCER"}),
+            "wafv2 get-logging-configuration" => json!({"ResourceArn":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/api-acl/a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"}),
             "wafv2 list-tags-for-resource" => json!({"ResourceARN":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/api-acl/a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"}),
             "cloudfront list-distributions-by-web-acl-id" => json!({"WebACLId":"arn:aws:wafv2:us-east-1:123456789012:global/webacl/site-acl/a1b2c3d4-5678-90ab-cdef-EXAMPLE22222"}),
             "firehose describe-delivery-stream" | "firehose list-tags-for-delivery-stream" => json!({"DeliveryStreamName":"orders-to-s3"}),

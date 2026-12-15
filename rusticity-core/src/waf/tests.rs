@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::waf::{scope_of, WafRule, WebAcl, CLOUDFRONT, REGIONAL};
+use crate::waf::{scope_of, WafLogging, WafRule, WebAcl, CLOUDFRONT, REGIONAL};
 use crate::WafClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -28,9 +28,11 @@ fn web_acl() -> String {
     format!(
         r#"{{"WebACL":{{"Name":"api-acl","Id":"a1","ARN":"{API}","Description":"API","DefaultAction":{{"Allow":{{}}}},
 "Capacity":725,"ManagedByFirewallManager":false,
+"TokenDomains":["example.com"],"CaptchaConfig":{{"ImmunityTimeProperty":{{"ImmunityTime":300}}}},
+"CustomResponseBodies":{{"busy":{{"ContentType":"TEXT_HTML","Content":"<p>busy</p>"}},"a":{{"ContentType":"TEXT_PLAIN","Content":"x"}}}},
 "VisibilityConfig":{{"SampledRequestsEnabled":true,"CloudWatchMetricsEnabled":true,"MetricName":"api-acl"}},
 "Rules":[
- {{"Name":"rate","Priority":2,"Action":{{"Block":{{}}}},"Statement":{{"RateBasedStatement":{{"Limit":2000,"AggregateKeyType":"IP"}}}},
+ {{"Name":"rate","Priority":2,"Action":{{"Block":{{"CustomResponse":{{"ResponseCode":429,"CustomResponseBodyKey":"busy"}}}}}},"Statement":{{"RateBasedStatement":{{"Limit":2000,"AggregateKeyType":"IP"}}}},
   "VisibilityConfig":{{"SampledRequestsEnabled":true,"CloudWatchMetricsEnabled":true,"MetricName":"rate"}}}},
  {{"Name":"common","Priority":0,"OverrideAction":{{"None":{{}}}},
   "Statement":{{"ManagedRuleGroupStatement":{{"VendorName":"AWS","Name":"AWSManagedRulesCommonRuleSet"}}}},
@@ -66,6 +68,12 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
         "ListWebACLs" => (200, acls(body)),
         "GetWebACL" => (200, web_acl()),
         "ListResourcesForWebACL" => (200, resources(body)),
+        "GetLoggingConfiguration" => (
+            200,
+            format!(
+                r#"{{"LoggingConfiguration":{{"ResourceArn":"{API}","LogDestinationConfigs":["arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api"],"RedactedFields":[{{"UriPath":{{}}}},{{"SingleHeader":{{"Name":"cookie"}}}}],"LoggingFilter":{{"DefaultBehavior":"KEEP","Filters":[{{"Behavior":"DROP","Requirement":"MEETS_ANY","Conditions":[{{"ActionCondition":{{"Action":"ALLOW"}}}}]}}]}}}}}}"#
+            ),
+        ),
         "ListTagsForResource" => (
             200,
             format!(r#"{{"TagInfoForResource":{{"ResourceARN":"{API}","TagList":[{{"Key":"team","Value":"api"}},{{"Key":"app","Value":"shop"}}]}}}}"#),
@@ -180,6 +188,28 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
     assert_eq!(detail.capacity, 725);
     assert_eq!(detail.metric, "api-acl");
     assert_eq!(detail.sampled_requests, Some(true));
+    assert_eq!(detail.metrics_enabled, Some(true));
+    assert_eq!(detail.token_domains, ["example.com"]);
+    assert_eq!(detail.captcha_immunity, Some(300));
+    assert_eq!(detail.challenge_immunity, None);
+    assert_eq!(
+        detail.custom_response_bodies,
+        [
+            ("a".to_string(), "TEXT_PLAIN".to_string()),
+            ("busy".to_string(), "TEXT_HTML".to_string())
+        ],
+        "by key"
+    );
+    assert_eq!(
+        detail.logging,
+        Ok(WafLogging {
+            destinations: vec![
+                "arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api".into()
+            ],
+            redacted_fields: vec!["URI path".into(), "Single header: cookie".into()],
+            filtering: "Keep, 1 filter".into(),
+        })
+    );
     assert_eq!(
         detail.rules,
         [
@@ -189,6 +219,7 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
                 action: "Use rule actions".into(),
                 kind: "AWS AWSManagedRulesCommonRuleSet".into(),
                 reference: String::new(),
+                custom_response: String::new(),
             },
             WafRule {
                 priority: 1,
@@ -196,6 +227,7 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
                 action: "Allow".into(),
                 kind: "IP set".into(),
                 reference: IP_SET.into(),
+                custom_response: String::new(),
             },
             WafRule {
                 priority: 2,
@@ -203,6 +235,7 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
                 action: "Block".into(),
                 kind: "Rate-based, 2000 requests".into(),
                 reference: String::new(),
+                custom_response: "429 (busy)".into(),
             },
         ],
         "by priority"

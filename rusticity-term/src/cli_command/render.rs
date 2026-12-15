@@ -197,6 +197,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "wafv2 get-web-acl",
     "wafv2 list-resources-for-web-acl",
     "wafv2 list-tags-for-resource",
+    "wafv2 get-logging-configuration",
     "cloudfront list-distributions-by-web-acl-id",
     "organizations list-accounts",
     "organizations list-policies-for-target",

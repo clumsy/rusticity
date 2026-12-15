@@ -21,7 +21,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     finder::Resource,
-    waf::{WafRule, WebAclDetail, CLOUDFRONT},
+    waf::{WafLogging, WafRule, WebAclDetail, CLOUDFRONT},
     AwsConfig, WafClient, WebAcl,
 };
 
@@ -43,7 +43,38 @@ pub(crate) const RULE_COLUMNS: Spec<WafRule> = &[
     ("Name", |r| r.name.clone()),
     ("Action", |r| r.action.clone()),
     ("Type", |r| r.kind.clone()),
+    ("Custom response", |r| r.custom_response.clone()),
 ];
+
+/// The Custom response bodies columns, by key.
+pub(crate) const BODY_COLUMNS: Spec<(String, String)> =
+    &[("Name", |b| b.0.clone()), ("Content type", |b| b.1.clone())];
+
+/// The Logging and metrics columns: one row per setting.
+pub(crate) const LOGGING_COLUMNS: Spec<(String, String)> =
+    &[("Setting", |l| l.0.clone()), ("Value", |l| l.1.clone())];
+
+/// The Logging and metrics rows: nothing when the web ACL does not log.
+fn logging_rows(logging: &WafLogging) -> Vec<(String, String)> {
+    let mut rows: Vec<_> = logging
+        .destinations
+        .iter()
+        .map(|d| ("Logging destination".to_string(), d.clone()))
+        .collect();
+    if !logging.destinations.is_empty() {
+        rows.push((
+            "Redacted fields".into(),
+            match logging.redacted_fields.join(", ") {
+                none if none.is_empty() => "-".into(),
+                some => some,
+            },
+        ));
+        if !logging.filtering.is_empty() {
+            rows.push(("Filtered logging".into(), logging.filtering.clone()));
+        }
+    }
+    rows
+}
 
 /// The Associated resources columns: what each ARN names.
 pub(crate) const RESOURCE_COLUMNS: Spec<String> = &[
@@ -82,15 +113,29 @@ pub enum Tab {
     #[default]
     Rules,
     Resources,
+    Bodies,
+    Logging,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Rules, Self::Resources, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Rules,
+        Self::Resources,
+        Self::Bodies,
+        Self::Logging,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Rules", "Associated resources", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Rules",
+        "Associated resources",
+        "Custom response bodies",
+        "Logging and metrics",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered web ACL.
@@ -98,6 +143,8 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) rules: Table<WafRule>,
     pub(crate) resources: Table<String>,
+    pub(crate) bodies: Table<(String, String)>,
+    pub(crate) logging: Table<(String, String)>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -196,6 +243,8 @@ impl page::Page for Tables {
             rules: Table::new(RULE_COLUMNS)
                 .sorting("Priority", |r| number::sort_key(Some(r.priority))),
             resources: Table::new(RESOURCE_COLUMNS),
+            bodies: Table::new(BODY_COLUMNS),
+            logging: Table::new(LOGGING_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -203,6 +252,8 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.rules.clear();
         self.resources.clear();
+        self.bodies.clear();
+        self.logging.clear();
         self.tags.clear();
     }
 
@@ -210,6 +261,9 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &WebAclDetail) {
         self.rules.rows.items = d.rules.clone().into();
         self.resources.rows.items = d.resources.clone().unwrap_or_default().into();
+        self.bodies.rows.items = d.custom_response_bodies.clone().into();
+        let logging = d.logging.as_ref().map(logging_rows).unwrap_or_default();
+        self.logging.rows.items = logging.into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
@@ -217,6 +271,8 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Rules => rules,
         Tab::Resources => resources,
+        Tab::Bodies => bodies,
+        Tab::Logging => logging,
         Tab::Tags => tags,
     });
 
@@ -228,7 +284,8 @@ impl page::Page for Tables {
         let error = match self.tab {
             Tab::Resources => d.resources.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
-            Tab::Rules => None,
+            Tab::Logging => d.logging.as_ref().err(),
+            Tab::Rules | Tab::Bodies => None,
         };
         error.map(String::as_str)
     }
@@ -273,6 +330,24 @@ impl page::Page for Tables {
                 let table = &self.resources;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
+            Tab::Bodies => {
+                let texts = Texts {
+                    title: "Custom response bodies",
+                    placeholder: "Filter custom response bodies",
+                    no_items: "This web ACL has no custom response bodies.",
+                };
+                let table = &self.bodies;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Logging => {
+                let texts = Texts {
+                    title: "Logging and metrics",
+                    placeholder: "Filter settings",
+                    no_items: "Logging is not enabled for this web ACL.",
+                };
+                let table = &self.logging;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
             Tab::Tags => {
                 let texts = Texts {
                     title: "Tags",
@@ -307,7 +382,20 @@ pub(crate) fn fields(
         ("Rules", f(|d| d.rules.len().to_string())),
         ("Capacity (WCUs)", f(|d| d.capacity.to_string())),
         ("CloudWatch metric", f(|d| d.metric.clone())),
+        (
+            "CloudWatch metrics",
+            f(|d| flag::enabled(d.metrics_enabled)),
+        ),
         ("Sampled requests", f(|d| flag::enabled(d.sampled_requests))),
+        ("Token domains", f(|d| d.token_domains.join(", "))),
+        (
+            "CAPTCHA immunity time",
+            f(|d| crate::ui::duration::seconds(d.captcha_immunity)),
+        ),
+        (
+            "Challenge immunity time",
+            f(|d| crate::ui::duration::seconds(d.challenge_immunity)),
+        ),
         (
             "Managed by Firewall Manager",
             f(|d| flag::yes_no(Some(d.firewall_manager))),

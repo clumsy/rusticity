@@ -11,7 +11,7 @@ use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
 use anyhow::{anyhow, Result};
-use aws_sdk_wafv2::types::{ResourceType, Rule, Scope, Statement};
+use aws_sdk_wafv2::types::{FieldToMatch, ResourceType, Rule, Scope, Statement};
 
 /// The most web ACLs one ListWebACLs call returns.
 const PAGE_SIZE: i32 = 100;
@@ -56,6 +56,22 @@ pub struct WafRule {
     pub kind: String,
     /// The IP set, rule group or regex pattern set it references, by ARN.
     pub reference: String,
+    /// What a blocking rule answers with: `403`, or `403 (body key)`; empty
+    /// when it answers as WAF does by default or does not block.
+    pub custom_response: String,
+}
+
+/// Where a web ACL logs and what it logs, as its Logging and metrics tab
+/// shows it. All empty when logging is off.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WafLogging {
+    /// The log destination ARNs.
+    pub destinations: Vec<String>,
+    /// The redacted request parts, such as `URI path`, `Single header: cookie`.
+    pub redacted_fields: Vec<String>,
+    /// `Keep, 2 filters` or `Drop, 1 filter`: the default behavior and the
+    /// filters; empty when none is set.
+    pub filtering: String,
 }
 
 /// The page of one web ACL.
@@ -70,6 +86,16 @@ pub struct WebAclDetail {
     pub sampled_requests: Option<bool>,
     pub firewall_manager: bool,
     pub rules: Vec<WafRule>,
+    pub metrics_enabled: Option<bool>,
+    pub token_domains: Vec<String>,
+    /// Seconds a solved CAPTCHA is accepted for; none when not set.
+    pub captcha_immunity: Option<i64>,
+    /// Seconds a solved challenge is accepted for; none when not set.
+    pub challenge_immunity: Option<i64>,
+    /// The custom response bodies as (key, content type), by key.
+    pub custom_response_bodies: Vec<(String, String)>,
+    /// Where it logs; the error alone when the read failed.
+    pub logging: std::result::Result<WafLogging, String>,
     /// The ARNs of what it protects; the error alone when a read failed.
     pub resources: std::result::Result<Vec<String>, String>,
     /// Sorted by key; the error alone when the read failed.
@@ -116,6 +142,38 @@ fn kind(statement: Option<&Statement>) -> String {
         "Geo match".into()
     } else {
         "Custom".into()
+    }
+}
+
+/// A blocking rule's custom response.
+fn custom_response(rule: &Rule) -> String {
+    let custom = rule
+        .action()
+        .and_then(|a| a.block())
+        .and_then(|b| b.custom_response());
+    match custom {
+        Some(r) => match r.custom_response_body_key() {
+            Some(key) => format!("{} ({key})", r.response_code()),
+            None => r.response_code().to_string(),
+        },
+        None => String::new(),
+    }
+}
+
+/// The name of a redacted request part.
+fn redacted(field: &FieldToMatch) -> String {
+    if let Some(h) = field.single_header() {
+        format!("Single header: {}", h.name())
+    } else if field.uri_path().is_some() {
+        "URI path".into()
+    } else if field.query_string().is_some() {
+        "Query string".into()
+    } else if field.method().is_some() {
+        "HTTP method".into()
+    } else if field.body().is_some() {
+        "Body".into()
+    } else {
+        "Other".into()
     }
 }
 
@@ -258,8 +316,8 @@ impl WafClient {
         Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 
-    /// Where the web ACL `acl` logs, by ARN: none when it does not.
-    pub async fn logging(&self, acl: &WebAcl) -> std::result::Result<Vec<String>, String> {
+    /// Where `acl` logs and what it logs: all empty when it does not log.
+    async fn logging_config(&self, acl: &WebAcl) -> std::result::Result<WafLogging, String> {
         let client = self.client(&acl.scope);
         let call = async move {
             let read = client
@@ -278,10 +336,32 @@ impl WafClient {
             }
         };
         let out = section("WAF GetLoggingConfiguration", call).await?;
-        let logging = out.as_ref().and_then(|o| o.logging_configuration());
-        Ok(logging
-            .map(|l| l.log_destination_configs().to_vec())
-            .unwrap_or_default())
+        let Some(logging) = out.as_ref().and_then(|o| o.logging_configuration()) else {
+            return Ok(WafLogging::default());
+        };
+        let filtering = logging
+            .logging_filter()
+            .map(|f| {
+                let n = f.filters().len();
+                let s = if n == 1 { "" } else { "s" };
+                let behavior = match f.default_behavior().as_str() {
+                    "KEEP" => "Keep",
+                    "DROP" => "Drop",
+                    other => other,
+                };
+                format!("{behavior}, {n} filter{s}")
+            })
+            .unwrap_or_default();
+        Ok(WafLogging {
+            destinations: logging.log_destination_configs().to_vec(),
+            redacted_fields: logging.redacted_fields().iter().map(redacted).collect(),
+            filtering,
+        })
+    }
+
+    /// Where the web ACL `acl` logs, by ARN: none when it does not.
+    pub async fn logging(&self, acl: &WebAcl) -> std::result::Result<Vec<String>, String> {
+        Ok(self.logging_config(acl).await?.destinations)
     }
 
     /// The page of the web ACL `acl`: the web ACL, what it protects and its
@@ -294,10 +374,11 @@ impl WafClient {
             .scope(Scope::from(acl.scope.as_str()))
             .id(&acl.id)
             .send();
-        let (out, resources, tags) = tokio::join!(
+        let (out, resources, tags, logging) = tokio::join!(
             bounded("WAF GetWebACL", call),
             self.resources(acl),
-            self.tags(acl)
+            self.tags(acl),
+            self.logging_config(acl)
         );
         let out = out?;
         let web_acl = out
@@ -315,6 +396,7 @@ impl WafClient {
                 action: action(r),
                 kind: kind(r.statement()),
                 reference: reference(r.statement()),
+                custom_response: custom_response(r),
             })
             .collect();
         rules.sort_by_key(|r| r.priority);
@@ -338,6 +420,29 @@ impl WafClient {
             sampled_requests: visibility.map(|v| v.sampled_requests_enabled()),
             firewall_manager: web_acl.managed_by_firewall_manager(),
             rules,
+            metrics_enabled: visibility.map(|v| v.cloud_watch_metrics_enabled()),
+            token_domains: web_acl.token_domains().to_vec(),
+            captcha_immunity: web_acl
+                .captcha_config()
+                .and_then(|c| c.immunity_time_property())
+                .map(|i| i.immunity_time()),
+            challenge_immunity: web_acl
+                .challenge_config()
+                .and_then(|c| c.immunity_time_property())
+                .map(|i| i.immunity_time()),
+            custom_response_bodies: {
+                let mut bodies: Vec<(String, String)> = web_acl
+                    .custom_response_bodies()
+                    .map(|m| {
+                        m.iter()
+                            .map(|(k, v)| (k.clone(), v.content_type().as_str().to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                bodies.sort();
+                bodies
+            },
+            logging,
             resources,
             tags,
         })

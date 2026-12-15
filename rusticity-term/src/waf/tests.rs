@@ -11,7 +11,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::finder::{Resource, ResourceKind};
-use rusticity_core::waf::REGIONAL;
+use rusticity_core::waf::{WafLogging, REGIONAL};
 
 const API: &str = "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/a1";
 const SITE: &str = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/site-acl/s1";
@@ -169,8 +169,23 @@ fn detail() -> WebAclDetail {
         metric: "api-acl".into(),
         sampled_requests: Some(true),
         firewall_manager: false,
+        metrics_enabled: Some(true),
+        token_domains: vec!["example.com".into()],
+        captcha_immunity: Some(300),
+        challenge_immunity: Some(4500),
+        custom_response_bodies: vec![("busy".into(), "TEXT_HTML".into())],
+        logging: Ok(WafLogging {
+            destinations: vec![
+                "arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api".into(),
+            ],
+            redacted_fields: vec!["URI path".into(), "Single header: cookie".into()],
+            filtering: "Keep, 2 filters".into(),
+        }),
         rules: vec![
-            rule(10, "rate", "Block", "Rate-based, 2000 requests"),
+            WafRule {
+                custom_response: "429 (busy)".into(),
+                ..rule(10, "rate", "Block", "Rate-based, 2000 requests")
+            },
             rule(9, "office", "Allow", "IP set"),
         ],
         resources: Ok(vec![
@@ -209,13 +224,23 @@ async fn the_details_and_tabs_show_the_fresh_read_rules_by_priority() {
         "Rules: 2",
         "Capacity (WCUs): 725",
         "Sampled requests: Enabled",
+        "CloudWatch metrics: Enabled",
+        "Token domains: example.com",
+        "CAPTCHA immunity time: 5m",
+        "Challenge immunity time: 1h 15m",
         "Managed by Firewall Manager: No",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Rules ⋮ Associated resources ⋮ Tags") && text.contains("Rules (2)"),
+        text.contains(
+            "Rules ⋮ Associated resources ⋮ Custom response bodies ⋮ Logging and metrics ⋮ Tags"
+        ) && text.contains("Rules (2)"),
         "{text}"
+    );
+    assert!(
+        text.contains("429 (busy)"),
+        "custom response column: {text}"
     );
     let view = app.waf_state.view.as_ref().unwrap();
     let order: Vec<_> = view.rules.filtered().iter().map(|r| r.priority).collect();
@@ -224,6 +249,22 @@ async fn the_details_and_tabs_show_the_fresh_read_rules_by_priority() {
     let text = screen(&app);
     assert!(
         text.contains("Associated resources (1)") && text.contains("Load balancer"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Custom response bodies (1)") && text.contains("TEXT_HTML"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Logging and metrics (3)")
+            && text.contains("Logging destination")
+            && text.contains("aws-waf-logs-api")
+            && text.contains("URI path, Single header: cookie")
+            && text.contains("Keep, 2 filters"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -277,6 +318,11 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_web_acl() {
         (
             "list-resources-for-web-acl",
             format!(r#""WebACLArn":"{API}""#),
+        ),
+        ("get-web-acl", r#""Id":"a1""#.to_string()),
+        (
+            "get-logging-configuration",
+            format!(r#""ResourceArn":"{API}""#),
         ),
         (
             "list-tags-for-resource",

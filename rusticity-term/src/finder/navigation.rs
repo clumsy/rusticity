@@ -71,6 +71,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::RedshiftCluster
         | ResourceKind::SesIdentity
         | ResourceKind::SageMakerEndpoint
+        | ResourceKind::HyperPodCluster
         | ResourceKind::Subnet
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
@@ -182,6 +183,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::RedshiftCluster => Service::RedshiftClusters,
         ResourceKind::SesIdentity => Service::SesIdentities,
         ResourceKind::SageMakerEndpoint => Service::SageMakerEndpoints,
+        ResourceKind::HyperPodCluster => Service::HyperPodClusters,
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
@@ -675,6 +677,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::SageMakerEndpoint => {
             vpc::page::request_focus::<crate::sagemaker::Tables>(app, &resource.id)
         }
+        ResourceKind::HyperPodCluster => {
+            vpc::page::request_focus::<crate::hyperpod::Tables>(app, &resource.id)
+        }
     }
     app.tabs[app.current_tab].breadcrumb = app.breadcrumbs();
     Ok(has_detail(resource.kind)
@@ -717,6 +722,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::RedshiftCluster
                 | ResourceKind::SesIdentity
                 | ResourceKind::SageMakerEndpoint
+                | ResourceKind::HyperPodCluster
         ))
 }
 

@@ -1,16 +1,19 @@
 //! App-level tests for SageMaker › HyperPod clusters: registration, the
 //! console columns, filter, fresh-only refresh and failure, console and
 //! CLI; then the cluster page: Details from the fresh read only, the
-//! Instance groups, Nodes and Tags tabs, and a failed section or page read.
-//! No test makes an AWS request.
+//! Instance groups, Nodes and Tags tabs, a failed section or page read,
+//! bookmarks, Event history, related resources and an ARN open. No test
+//! makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const TRAIN: &str = "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123";
+const EVAL: &str = "arn:aws:sagemaker:us-east-2:123456789012:cluster/def456";
 
 fn train() -> HyperPodCluster {
     HyperPodCluster {
@@ -24,7 +27,7 @@ fn train() -> HyperPodCluster {
 fn eval() -> HyperPodCluster {
     HyperPodCluster {
         name: "eval".into(),
-        arn: "arn:aws:sagemaker:us-east-2:123456789012:cluster/def456".into(),
+        arn: EVAL.into(),
         status: "RollingBack".into(),
         created: "2026-12-02 10:00:00 (UTC)".into(),
     }
@@ -201,7 +204,7 @@ async fn entered(result: Result<HyperPodClusterDetail, String>) -> Box<App> {
     let mut app = Box::new(app());
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    let scope = crate::async_read::ReadScope::from_app(&app, "hyperpod:cluster:train");
+    let scope = crate::async_read::ReadScope::from_app(&app, format!("hyperpod:cluster:{TRAIN}"));
     let view = app.hyperpod_state.view.as_mut().expect("Enter opens it");
     let what = "HyperPod cluster read failed";
     let read = || async move { result.map(Box::new) };
@@ -293,5 +296,106 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_cluster() {
         let start = format!("aws sagemaker {operation} ");
         assert!(text.starts_with(&start) && text.contains(&input), "{text}");
         press(&mut app, KeyCode::Tab);
+    }
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn clusters_are_bookmarkable_targets_of_event_history_by_arn() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, name, arn) in [(&list, "eval", EVAL), (&page, "train", TRAIN)] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::HyperPodCluster, arn, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [name, arn]);
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn a_cluster_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(TRAIN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::HyperPodCluster, TRAIN)
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::HyperPodClusters);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.hyperpod_state.pending.as_deref(), Some(TRAIN));
+    let scope = scope(&app);
+    let state = &mut app.hyperpod_state;
+    let what = "HyperPod clusters read";
+    state
+        .drive(&scope, what, async { Ok(vec![eval(), train()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.hyperpod_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "train");
+    assert_eq!(app.hyperpod_state.list.rows.items.len(), 1, "only its row");
+    assert_eq!(
+        app.breadcrumbs(),
+        "SageMaker > HyperPod clusters > train",
+        "named by its name, not its ARN"
+    );
+}
+
+#[test]
+fn a_cluster_found_by_its_arn_copies_describe_cluster() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(TRAIN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    let input = format!(r#""ClusterName":"{TRAIN}""#);
+    assert!(
+        line.starts_with("aws sagemaker describe-cluster ")
+            && line.contains(&input)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_cluster_runs_on() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, arn) in [(list, EVAL), (page, TRAIN)] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, arn, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
 }

@@ -308,8 +308,9 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         Topic | StateMachine | Certificate | LoadBalancer | TargetGroup => vec![arn],
         // CloudFront calls take the distribution ID.
         Distribution => vec![Some(resource.id.clone()), arn],
-        // Secrets Manager calls take the name or the ARN.
-        Secret => vec![Some(resource.name.clone()), arn],
+        // Secrets Manager and SageMaker HyperPod calls take the name or the
+        // ARN.
+        Secret | HyperPodCluster => vec![Some(resource.name.clone()), arn],
         // Route 53 calls take the zone ID, Systems Manager calls the
         // parameter name.
         // Auto Scaling calls take the group name, ElastiCache calls the

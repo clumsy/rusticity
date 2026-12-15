@@ -413,6 +413,39 @@ fn finder_sagemaker_endpoint_arns_open_by_name() {
 }
 
 #[test]
+fn finder_hyperpod_cluster_arns_open_by_arn() {
+    let arn = "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123def456";
+    let cluster = Resource::from_arn(arn).unwrap();
+    assert_eq!(cluster.kind, ResourceKind::HyperPodCluster);
+    let found = (
+        cluster.id.as_str(),
+        cluster.name.as_str(),
+        cluster.region.as_str(),
+    );
+    assert_eq!(
+        found,
+        (arn, "abc123def456", "us-east-2"),
+        "the ARN ends in the cluster ID, not the name"
+    );
+    let indexed = Resource::from_index("sagemaker:cluster", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        cluster,
+        "a Resource Explorer row opens the same"
+    );
+    for other in [
+        "arn:aws:eks:us-east-2:123456789012:cluster/ml",
+        "arn:aws:ecs:us-east-2:123456789012:cluster/web",
+    ] {
+        assert_ne!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::HyperPodCluster
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::HyperPodCluster));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");

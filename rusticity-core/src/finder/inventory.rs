@@ -423,7 +423,8 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::GlueJob
         | ResourceKind::RedshiftCluster
         | ResourceKind::SesIdentity
-        | ResourceKind::SageMakerEndpoint => {
+        | ResourceKind::SageMakerEndpoint
+        | ResourceKind::HyperPodCluster => {
             // Not inventory-search kinds (outside `ALL`) — no rows.
         }
     }

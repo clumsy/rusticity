@@ -500,6 +500,8 @@ fn resource_command(
         ),
         SesIdentity => ("sesv2 get-email-identity", json!({"EmailIdentity":id})),
         SageMakerEndpoint => ("sagemaker describe-endpoint", json!({"EndpointName":id})),
+        // The ID is the ARN, which SageMaker takes as the name.
+        HyperPodCluster => ("sagemaker describe-cluster", json!({"ClusterName":id})),
         WebAcl => (
             "wafv2 get-web-acl",
             json!({"Name":resource.name,"Scope":scope_of(&resource.arn),"Id":id}),

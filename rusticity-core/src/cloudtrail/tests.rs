@@ -369,6 +369,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
             ],
         ),
+        // SageMaker HyperPod calls take the cluster name or ARN.
+        (
+            resource(
+                HyperPodCluster,
+                "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123",
+                "train",
+                "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123",
+                "us-east-2",
+            ),
+            vec![
+                "train",
+                "arn:aws:sagemaker:us-east-2:123456789012:cluster/abc123",
+            ],
+        ),
         // SES calls take the identity.
         (
             resource(

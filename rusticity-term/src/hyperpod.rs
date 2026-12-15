@@ -2,8 +2,9 @@
 //! Region on the shared spec table, then one cluster with its Details and
 //! its Instance groups, Nodes and Tags tabs. Enter opens a cluster; one read
 //! fills the page, its nodes and tags failing on their own, see
-//! `rusticity_core::sagemaker::hyperpod::HyperPodClusterDetail`. No node is
-//! ever reached or changed. The list and page behavior is shared, see
+//! `rusticity_core::sagemaker::hyperpod::HyperPodClusterDetail`. A cluster
+//! goes by its ARN, so one opened from its ARN or from `Ctrl+L` finds its
+//! row. No node is ever reached or changed. The list and page behavior is shared, see
 //! `crate::vpc::page`.
 use crate::{
     app::{App, Service},
@@ -153,8 +154,15 @@ impl page::Page for Tables {
         list::table(COLUMNS, SHOWN, "Name")
     }
 
+    /// The ARN, as a cluster opened from its ARN goes by: the ARN ends in
+    /// the cluster ID, not the name.
     fn id(row: &HyperPodCluster) -> &str {
-        &row.name
+        &row.arn
+    }
+
+    /// The console names a cluster by its name.
+    fn label(row: &HyperPodCluster) -> String {
+        row.name.clone()
     }
 
     fn arn(row: &HyperPodCluster) -> &str {

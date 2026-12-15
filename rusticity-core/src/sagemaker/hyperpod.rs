@@ -142,7 +142,8 @@ impl SageMakerClient {
         .await
     }
 
-    /// The cluster `name`, read fresh, with its nodes and tags at once.
+    /// The cluster `name`, its name or ARN, read fresh, with its nodes and
+    /// tags at once.
     pub async fn cluster_details(&self, name: &str) -> Result<HyperPodClusterDetail> {
         let call = self
             .config

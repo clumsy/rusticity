@@ -1481,6 +1481,7 @@ mod elasticache;
 mod elb;
 mod firehose;
 mod glue;
+mod hyperpod;
 mod kinesis;
 mod opensearch;
 mod pagination;

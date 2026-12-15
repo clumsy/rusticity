@@ -45,7 +45,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         Service::CliOutput(_)
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
-        | Service::HyperPodClusters
         | Service::OrganizationsAccounts
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
@@ -132,6 +131,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::SageMakerEndpoint,
             page::selected::<crate::sagemaker::Tables>(app),
             |e| (&e.name, &e.name, &e.arn),
+            region,
+        ),
+        // The entered cluster, else the selected row: by ARN, which ends
+        // in the cluster ID, not the name.
+        Service::HyperPodClusters => vpc_row(
+            ResourceKind::HyperPodCluster,
+            page::selected::<crate::hyperpod::Tables>(app),
+            |c| (&c.arn, &c.name, &c.arn),
             region,
         ),
         // The entered identity, else the selected row.

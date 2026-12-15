@@ -147,6 +147,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::SageMakerEndpoint => {
                             sagemaker_endpoint_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::HyperPodCluster => {
+                            hyperpod_cluster_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -268,6 +271,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::RedshiftCluster
             | ResourceKind::SesIdentity
             | ResourceKind::SageMakerEndpoint
+            | ResourceKind::HyperPodCluster
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1290,6 +1294,35 @@ async fn sagemaker_endpoint_inner(
     }
     push_arns(&tx, arns).await;
     Ok(partial)
+}
+
+/// What a HyperPod cluster runs on and with: the EKS cluster that
+/// orchestrates it, its subnets and security groups, the role it runs
+/// with, then the role and the lifecycle scripts bucket of each instance
+/// group. Its nodes are not listed: none is reached.
+async fn hyperpod_cluster_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    // SageMaker takes the ARN wherever it takes the name.
+    let detail = crate::sagemaker::SageMakerClient::new(config.clone())
+        .cluster_details(&source.id)
+        .await?;
+    let subnets = detail.subnets.iter().map(String::as_str);
+    let groups = detail.security_groups.iter().map(String::as_str);
+    let found = network(&config, None, subnets, groups);
+    let mut arns = vec![detail.cluster_role.clone()];
+    for group in &detail.groups {
+        arns.push(group.execution_role.clone());
+        arns.push(crate::arn::bucket(&config, &group.lifecycle_scripts));
+    }
+    push_arns(&tx, vec![detail.eks_cluster.clone()]).await;
+    for r in found {
+        push(&tx, r).await;
+    }
+    push_arns(&tx, arns).await;
+    Ok(false)
 }
 
 // ── SES ────────────────────────────────────────────────────────────────────────

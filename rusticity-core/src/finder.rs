@@ -92,6 +92,9 @@ pub enum ResourceKind {
     SesIdentity,
     /// A SageMaker AI endpoint, by name.
     SageMakerEndpoint,
+    /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
+    /// cluster ID, not the name.
+    HyperPodCluster,
     /// Generic linked target unsupported as an inventory-search kind.
     /// Related-resource discovery uses this for ARNs that don't map to a
     /// supported top-level inventory kind (e.g. subnets, volumes, layers).
@@ -126,7 +129,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 31] = [
+    pub const LINKED: [Self; 32] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -158,6 +161,7 @@ impl ResourceKind {
         Self::RedshiftCluster,
         Self::SesIdentity,
         Self::SageMakerEndpoint,
+        Self::HyperPodCluster,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -213,7 +217,7 @@ impl ResourceKind {
             Self::GlueJob => "glue",
             Self::RedshiftCluster => "redshift",
             Self::SesIdentity => "ses",
-            Self::SageMakerEndpoint => "sagemaker",
+            Self::SageMakerEndpoint | Self::HyperPodCluster => "sagemaker",
             Self::Distribution => "cloudfront",
             Self::Reference => "",
         }
@@ -270,6 +274,7 @@ impl ResourceKind {
             Self::RedshiftCluster => "Redshift cluster",
             Self::SesIdentity => "SES identity",
             Self::SageMakerEndpoint => "SageMaker endpoint",
+            Self::HyperPodCluster => "HyperPod cluster",
             Self::Reference => "Reference",
         }
     }
@@ -331,6 +336,7 @@ impl ResourceKind {
             Self::RedshiftCluster => "redshift:cluster",
             Self::SesIdentity => "ses:identity",
             Self::SageMakerEndpoint => "sagemaker:endpoint",
+            Self::HyperPodCluster => "sagemaker:cluster",
             Self::Reference => "",
         }
     }
@@ -453,11 +459,15 @@ impl Resource {
         // pages go by the ARN.
         // A web ACL's is its ID, the last segment: a name repeats across
         // scopes.
+        // A HyperPod cluster's is its full ARN: the ARN ends in the cluster
+        // ID, which names nothing the console shows, and SageMaker takes
+        // the ARN wherever it takes the name.
         let row_id = match kind {
             ResourceKind::Secret
             | ResourceKind::StateMachine
             | ResourceKind::LoadBalancer
-            | ResourceKind::TargetGroup => arn,
+            | ResourceKind::TargetGroup
+            | ResourceKind::HyperPodCluster => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
             _ => id,
         };

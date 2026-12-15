@@ -20,7 +20,8 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    kinesis::{PolicyStatement, StreamConsumer, StreamDetail, StreamShard},
+    kinesis::{StreamConsumer, StreamDetail, StreamShard},
+    policy::Statement,
     AwsConfig, DataStream, KinesisClient,
 };
 
@@ -61,15 +62,9 @@ pub(crate) const CONSUMER_COLUMNS: Spec<StreamConsumer> = &[
     ("Consumer ARN", |c| c.arn.clone()),
 ];
 
-/// The Data stream sharing columns: the statements of the resource-based
-/// policy.
-pub(crate) const SHARING_COLUMNS: Spec<PolicyStatement> = &[
-    ("Statement ID", |s| s.sid.clone()),
-    ("Effect", |s| s.effect.clone()),
-    ("Principal", |s| s.principal.clone()),
-    ("Action", |s| s.action.clone()),
-    ("Resource", |s| s.resource.clone()),
-];
+/// The Data stream sharing columns shown: the statements of the
+/// resource-based policy; Condition is in Preferences.
+const SHARING_SHOWN: &[&str] = &["Statement ID", "Effect", "Principal", "Action", "Resource"];
 
 /// The console name of a capacity mode.
 fn mode(raw: &str) -> String {
@@ -130,7 +125,7 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) shards: Table<StreamShard>,
     pub(crate) consumers: Table<StreamConsumer>,
-    pub(crate) sharing: Table<PolicyStatement>,
+    pub(crate) sharing: Table<Statement>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -210,7 +205,7 @@ impl page::Page for Tables {
             tab: Tab::default(),
             shards: Table::new(SHARD_COLUMNS),
             consumers: Table::new(CONSUMER_COLUMNS),
-            sharing: Table::new(SHARING_COLUMNS),
+            sharing: crate::ui::policy::table(SHARING_SHOWN),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -299,7 +294,7 @@ impl page::Page for Tables {
                     no_items: "No resource-based policy is attached to this data stream.",
                 };
                 let table = &self.sharing;
-                tab_table(frame, app, table, texts, status, error, section, area)
+                crate::ui::policy::render(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {
                 let texts = Texts {

@@ -41,6 +41,7 @@ pub mod metrics;
 pub mod opensearch;
 pub mod organizations;
 mod pagination;
+pub mod policy;
 pub mod rds;
 pub mod redshift;
 pub mod related;

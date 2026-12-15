@@ -58,6 +58,17 @@ fn screen(app: &App) -> String {
         .join("\n")
 }
 
+/// The color of the first cell of `text` on screen.
+fn color_of(app: &App, text: &str) -> Option<Color> {
+    let mut terminal = Terminal::new(TestBackend::new(200, 45)).unwrap();
+    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let lines = screen(app);
+    let (y, line) = lines.lines().enumerate().find(|(_, l)| l.contains(text))?;
+    let x = line[..line.find(text)?].chars().count() as u16;
+    Some(buffer[(x, y as u16)].fg)
+}
+
 fn names(app: &App) -> Vec<String> {
     let list = &app.kinesis_state.list;
     list.filtered().iter().map(|s| s.name.clone()).collect()
@@ -189,12 +200,13 @@ fn detail() -> StreamDetail {
         max_record_size_kib: Some(1024),
         stream_id: "abc-123".into(),
         warm_throughput: Some((Some(10), Some(20))),
-        sharing: Ok(vec![PolicyStatement {
+        sharing: Ok(vec![Statement {
             sid: "share".into(),
             effect: "Allow".into(),
-            principal: "210987654321".into(),
+            principal: "AWS: 210987654321".into(),
             action: "kinesis:GetRecords".into(),
             resource: "*".into(),
+            condition: String::new(),
         }]),
         shards: Ok(vec![
             shard("shardId-000000000000", "4960"),
@@ -269,6 +281,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         text.contains("Data stream sharing (1)") && text.contains("kinesis:GetRecords"),
         "{text}"
     );
+    assert!(!text.contains("Condition"), "in Preferences: {text}");
+    assert_eq!(color_of(&app, "● Allow"), Some(Color::Green), "{text}");
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");

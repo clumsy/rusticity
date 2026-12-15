@@ -1,5 +1,6 @@
 use crate::config::AwsConfig;
-use crate::kinesis::{DataStream, PolicyStatement, StreamConsumer, StreamShard};
+use crate::kinesis::{DataStream, StreamConsumer, StreamShard};
+use crate::policy::Statement;
 use crate::KinesisClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -186,12 +187,13 @@ async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
     assert_eq!(detail.warm_throughput, Some((Some(10), Some(20))));
     assert_eq!(
         detail.sharing,
-        Ok(vec![PolicyStatement {
+        Ok(vec![Statement {
             sid: "share".into(),
             effect: "Allow".into(),
-            principal: "arn:aws:iam::210987654321:root".into(),
+            principal: "AWS: arn:aws:iam::210987654321:root".into(),
             action: "kinesis:GetRecords, kinesis:ListShards".into(),
             resource: "*".into(),
+            condition: String::new(),
         }])
     );
     let shards = detail.shards.unwrap();

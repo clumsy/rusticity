@@ -23,6 +23,7 @@ pub mod monitoring;
 pub mod number;
 mod pagination;
 pub mod palette;
+pub(crate) mod policy;
 mod preferences;
 pub mod prefs;
 mod query_editor;

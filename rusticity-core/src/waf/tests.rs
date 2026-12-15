@@ -1,5 +1,7 @@
 use crate::config::AwsConfig;
-use crate::waf::{scope_of, WafLogging, WafRule, WebAcl, CLOUDFRONT, REGIONAL};
+use crate::waf::{
+    scope_of, FirewallManagerGroup, WafLogging, WafRule, WebAcl, CLOUDFRONT, REGIONAL,
+};
 use crate::WafClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -29,6 +31,7 @@ fn web_acl() -> String {
         r#"{{"WebACL":{{"Name":"api-acl","Id":"a1","ARN":"{API}","Description":"API","DefaultAction":{{"Allow":{{}}}},
 "Capacity":725,"ManagedByFirewallManager":false,
 "TokenDomains":["example.com"],"CaptchaConfig":{{"ImmunityTimeProperty":{{"ImmunityTime":300}}}},
+"PreProcessFirewallManagerRuleGroups":[{{"Name":"fms-common","Priority":1,"OverrideAction":{{"Count":{{}}}},"FirewallManagerStatement":{{"ManagedRuleGroupStatement":{{"VendorName":"AWS","Name":"AWSManagedRulesCommonRuleSet"}}}},"VisibilityConfig":{{"SampledRequestsEnabled":true,"CloudWatchMetricsEnabled":true,"MetricName":"fms"}}}}],
 "CustomResponseBodies":{{"busy":{{"ContentType":"TEXT_HTML","Content":"<p>busy</p>"}},"a":{{"ContentType":"TEXT_PLAIN","Content":"x"}}}},
 "VisibilityConfig":{{"SampledRequestsEnabled":true,"CloudWatchMetricsEnabled":true,"MetricName":"api-acl"}},
 "Rules":[
@@ -190,6 +193,16 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
     assert_eq!(detail.sampled_requests, Some(true));
     assert_eq!(detail.metrics_enabled, Some(true));
     assert_eq!(detail.token_domains, ["example.com"]);
+    assert_eq!(
+        detail.firewall_manager_groups,
+        [FirewallManagerGroup {
+            position: "First".into(),
+            priority: 1,
+            name: "fms-common".into(),
+            action: "Override to count".into(),
+            kind: "AWS AWSManagedRulesCommonRuleSet".into(),
+        }]
+    );
     assert_eq!(detail.captcha_immunity, Some(300));
     assert_eq!(detail.challenge_immunity, None);
     assert_eq!(

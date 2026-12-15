@@ -814,7 +814,7 @@ fn waf_web_acls(app: &App) -> Target {
     let global = source.scope == rusticity_core::waf::CLOUDFRONT;
     let region = global.then(|| "us-east-1".to_string());
     let (operation, input) = match acl.tab {
-        Tab::Rules | Tab::Bodies => (
+        Tab::Rules | Tab::FirewallManager | Tab::Bodies => (
             "wafv2 get-web-acl",
             json!({ "Name": source.name, "Scope": source.scope, "Id": source.id }),
         ),

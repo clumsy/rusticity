@@ -21,7 +21,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     finder::Resource,
-    waf::{WafLogging, WafRule, WebAclDetail, CLOUDFRONT},
+    waf::{FirewallManagerGroup, WafLogging, WafRule, WebAclDetail, CLOUDFRONT},
     AwsConfig, WafClient, WebAcl,
 };
 
@@ -44,6 +44,15 @@ pub(crate) const RULE_COLUMNS: Spec<WafRule> = &[
     ("Action", |r| r.action.clone()),
     ("Type", |r| r.kind.clone()),
     ("Custom response", |r| r.custom_response.clone()),
+];
+
+/// The Firewall Manager rule groups columns.
+pub(crate) const FIREWALL_MANAGER_COLUMNS: Spec<FirewallManagerGroup> = &[
+    ("Name", |g| g.name.clone()),
+    ("Position", |g| g.position.clone()),
+    ("Priority", |g| g.priority.to_string()),
+    ("Action", |g| g.action.clone()),
+    ("Type", |g| g.kind.clone()),
 ];
 
 /// The Custom response bodies columns, by key.
@@ -113,6 +122,7 @@ pub enum Tab {
     #[default]
     Rules,
     Resources,
+    FirewallManager,
     Bodies,
     Logging,
     Tags,
@@ -122,6 +132,7 @@ impl CyclicEnum for Tab {
     const ALL: &'static [Self] = &[
         Self::Rules,
         Self::Resources,
+        Self::FirewallManager,
         Self::Bodies,
         Self::Logging,
         Self::Tags,
@@ -132,6 +143,7 @@ impl Tab {
     const NAMES: &'static [&'static str] = &[
         "Rules",
         "Associated resources",
+        "Firewall Manager rule groups",
         "Custom response bodies",
         "Logging and metrics",
         "Tags",
@@ -143,6 +155,7 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) rules: Table<WafRule>,
     pub(crate) resources: Table<String>,
+    pub(crate) firewall_manager: Table<FirewallManagerGroup>,
     pub(crate) bodies: Table<(String, String)>,
     pub(crate) logging: Table<(String, String)>,
     pub(crate) tags: Table<TagRow>,
@@ -243,6 +256,7 @@ impl page::Page for Tables {
             rules: Table::new(RULE_COLUMNS)
                 .sorting("Priority", |r| number::sort_key(Some(r.priority))),
             resources: Table::new(RESOURCE_COLUMNS),
+            firewall_manager: Table::new(FIREWALL_MANAGER_COLUMNS),
             bodies: Table::new(BODY_COLUMNS),
             logging: Table::new(LOGGING_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
@@ -252,6 +266,7 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.rules.clear();
         self.resources.clear();
+        self.firewall_manager.clear();
         self.bodies.clear();
         self.logging.clear();
         self.tags.clear();
@@ -261,6 +276,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &WebAclDetail) {
         self.rules.rows.items = d.rules.clone().into();
         self.resources.rows.items = d.resources.clone().unwrap_or_default().into();
+        self.firewall_manager.rows.items = d.firewall_manager_groups.clone().into();
         self.bodies.rows.items = d.custom_response_bodies.clone().into();
         let logging = d.logging.as_ref().map(logging_rows).unwrap_or_default();
         self.logging.rows.items = logging.into();
@@ -271,6 +287,7 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Rules => rules,
         Tab::Resources => resources,
+        Tab::FirewallManager => firewall_manager,
         Tab::Bodies => bodies,
         Tab::Logging => logging,
         Tab::Tags => tags,
@@ -285,7 +302,7 @@ impl page::Page for Tables {
             Tab::Resources => d.resources.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
             Tab::Logging => d.logging.as_ref().err(),
-            Tab::Rules | Tab::Bodies => None,
+            Tab::Rules | Tab::FirewallManager | Tab::Bodies => None,
         };
         error.map(String::as_str)
     }
@@ -328,6 +345,15 @@ impl page::Page for Tables {
                     no_items: "This web ACL protects no resource.",
                 };
                 let table = &self.resources;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::FirewallManager => {
+                let texts = Texts {
+                    title: "Firewall Manager rule groups",
+                    placeholder: "Filter rule groups",
+                    no_items: "Firewall Manager adds no rule groups to this web ACL.",
+                };
+                let table = &self.firewall_manager;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Bodies => {

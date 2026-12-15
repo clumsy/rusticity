@@ -61,6 +61,20 @@ pub struct WafRule {
     pub custom_response: String,
 }
 
+/// A rule group Firewall Manager runs before (`First`) or after (`Last`) the
+/// rules of the web ACL.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FirewallManagerGroup {
+    /// `First` or `Last`.
+    pub position: String,
+    pub priority: i32,
+    pub name: String,
+    /// `Use rule actions` or `Override to count`.
+    pub action: String,
+    /// `AWS AWSManagedRulesCommonRuleSet` or `Rule group`.
+    pub kind: String,
+}
+
 /// Where a web ACL logs and what it logs, as its Logging and metrics tab
 /// shows it. All empty when logging is off.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,6 +108,8 @@ pub struct WebAclDetail {
     pub challenge_immunity: Option<i64>,
     /// The custom response bodies as (key, content type), by key.
     pub custom_response_bodies: Vec<(String, String)>,
+    /// The rule groups Firewall Manager adds, first ones then last ones.
+    pub firewall_manager_groups: Vec<FirewallManagerGroup>,
     /// Where it logs; the error alone when the read failed.
     pub logging: std::result::Result<WafLogging, String>,
     /// The ARNs of what it protects; the error alone when a read failed.
@@ -441,6 +457,42 @@ impl WafClient {
                     .unwrap_or_default();
                 bodies.sort();
                 bodies
+            },
+            firewall_manager_groups: {
+                let group = |position: &str, g: &aws_sdk_wafv2::types::FirewallManagerRuleGroup| {
+                    let s = g.firewall_manager_statement();
+                    FirewallManagerGroup {
+                        position: position.into(),
+                        priority: g.priority(),
+                        name: g.name().to_string(),
+                        action: match g.override_action() {
+                            Some(o) if o.count().is_some() => "Override to count".into(),
+                            Some(_) => "Use rule actions".into(),
+                            None => String::new(),
+                        },
+                        kind: if let Some(m) = s.and_then(|s| s.managed_rule_group_statement()) {
+                            format!("{} {}", m.vendor_name(), m.name())
+                        } else if s.and_then(|s| s.rule_group_reference_statement()).is_some() {
+                            "Rule group".into()
+                        } else {
+                            String::new()
+                        },
+                    }
+                };
+                let mut groups: Vec<_> = web_acl
+                    .pre_process_firewall_manager_rule_groups()
+                    .iter()
+                    .map(|g| group("First", g))
+                    .collect();
+                groups.sort_by_key(|g| g.priority);
+                let mut last: Vec<_> = web_acl
+                    .post_process_firewall_manager_rule_groups()
+                    .iter()
+                    .map(|g| group("Last", g))
+                    .collect();
+                last.sort_by_key(|g| g.priority);
+                groups.extend(last);
+                groups
             },
             logging,
             resources,

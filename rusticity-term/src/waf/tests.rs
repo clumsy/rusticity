@@ -11,7 +11,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::finder::{Resource, ResourceKind};
-use rusticity_core::waf::{WafLogging, REGIONAL};
+use rusticity_core::waf::{FirewallManagerGroup, WafLogging, REGIONAL};
 
 const API: &str = "arn:aws:wafv2:us-east-2:123456789012:regional/webacl/api-acl/a1";
 const SITE: &str = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/site-acl/s1";
@@ -173,6 +173,13 @@ fn detail() -> WebAclDetail {
         token_domains: vec!["example.com".into()],
         captcha_immunity: Some(300),
         challenge_immunity: Some(4500),
+        firewall_manager_groups: vec![FirewallManagerGroup {
+            position: "First".into(),
+            priority: 1,
+            name: "fms-common".into(),
+            action: "Use rule actions".into(),
+            kind: "AWS AWSManagedRulesCommonRuleSet".into(),
+        }],
         custom_response_bodies: vec![("busy".into(), "TEXT_HTML".into())],
         logging: Ok(WafLogging {
             destinations: vec![
@@ -234,7 +241,7 @@ async fn the_details_and_tabs_show_the_fresh_read_rules_by_priority() {
     }
     assert!(
         text.contains(
-            "Rules ⋮ Associated resources ⋮ Custom response bodies ⋮ Logging and metrics ⋮ Tags"
+            "Rules ⋮ Associated resources ⋮ Firewall Manager rule groups ⋮ Custom response bodies ⋮ Logging and metrics ⋮ Tags"
         ) && text.contains("Rules (2)"),
         "{text}"
     );
@@ -249,6 +256,12 @@ async fn the_details_and_tabs_show_the_fresh_read_rules_by_priority() {
     let text = screen(&app);
     assert!(
         text.contains("Associated resources (1)") && text.contains("Load balancer"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Firewall Manager rule groups (1)") && text.contains("fms-common"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -319,6 +332,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_web_acl() {
             "list-resources-for-web-acl",
             format!(r#""WebACLArn":"{API}""#),
         ),
+        ("get-web-acl", r#""Id":"a1""#.to_string()),
         ("get-web-acl", r#""Id":"a1""#.to_string()),
         (
             "get-logging-configuration",

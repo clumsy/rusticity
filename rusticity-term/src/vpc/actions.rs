@@ -40,6 +40,7 @@ pub fn select_item(app: &mut App) {
         app.vpc_state.detail_tab = crate::ui::vpc::DetailTab::Cidrs;
         app.vpc_state.tags.items.clear();
         app.vpc_state.tags.reset();
+        app.vpc_state.clear_sections();
         app.vpc_state.detail_loading = true;
         app.vpc_state.detail_error = None;
         app.update_current_tab_breadcrumb();
@@ -52,6 +53,7 @@ pub fn go_back(app: &mut App) {
     app.vpc_state.detail_tab = crate::ui::vpc::DetailTab::Cidrs;
     app.vpc_state.tags.items.clear();
     app.vpc_state.tags.reset();
+    app.vpc_state.clear_sections();
     app.vpc_state.detail_error = None;
     app.update_current_tab_breadcrumb();
 }
@@ -89,9 +91,14 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                 return true;
             }
             (_, Action::Refresh) => {
+                app.vpc_state.clear_sections();
                 app.vpc_state.detail_loading = true;
                 app.vpc_state.detail_error = None;
                 return true;
+            }
+            _ if app.vpc_state.detail_tab == crate::ui::vpc::DetailTab::FlowLogs => {
+                let (state, keys) = crate::elb::keys!(app, vpc_state, None);
+                return crate::spec_table::input(&mut state.flow_logs, keys, action);
             }
             _ => return false,
         }

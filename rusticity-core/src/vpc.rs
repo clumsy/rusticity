@@ -3,7 +3,7 @@ use anyhow::Result;
 use aws_sdk_ec2::types::{
     AvailabilityZone, Filter, IpPermission, NetworkAcl as SdkNetworkAcl,
     RouteTable as SdkRouteTable, SecurityGroup as SdkSecurityGroup, Subnet as SdkSubnet, Tag,
-    Vpc as SdkVpc,
+    Vpc as SdkVpc, VpcAttributeName,
 };
 
 mod elastic_ip;
@@ -43,6 +43,37 @@ pub struct Vpc {
     pub owner_id: String,
     pub region: String,
     pub arn: String,
+    /// The IPv4 CIDR blocks the CIDRs tab lists, in API order.
+    pub ipv4_blocks: Vec<VpcCidr>,
+    /// The IPv6 CIDR blocks, with their pool and network border group.
+    pub ipv6_blocks: Vec<VpcCidr>,
+}
+
+/// One CIDR block of a VPC. Empty strings are fields the API did not
+/// return; an IPv4 block has no pool or network border group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VpcCidr {
+    pub cidr: String,
+    /// `associated`, `associating` and so on, as the API names it.
+    pub status: String,
+    pub network_border_group: String,
+    pub pool: String,
+}
+
+/// The DNS and Network Address Usage settings of one VPC.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VpcAttributes {
+    pub dns_hostnames: Option<bool>,
+    pub dns_resolution: Option<bool>,
+    pub address_usage_metrics: Option<bool>,
+}
+
+/// What the page of one VPC reads beyond the VPC and its tags; each part
+/// fails on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VpcSections {
+    pub attributes: Result<VpcAttributes, String>,
+    pub flow_logs: crate::ec2::detail::Section<FlowLog>,
 }
 
 /// One subnet as the console lists it. Empty strings and `None` are fields
@@ -190,6 +221,41 @@ impl VpcClient {
             .into_iter()
             .find(|vpc| vpc.vpc_id == vpc_id)
             .ok_or_else(|| anyhow::anyhow!("VPC {vpc_id} was not found in this Region"))
+    }
+
+    /// The attributes and flow logs of one VPC: three DescribeVpcAttribute
+    /// calls and DescribeFlowLogs, in parallel. Either part failing marks
+    /// only itself.
+    pub async fn vpc_sections(&self, vpc_id: &str) -> VpcSections {
+        let client = self.config.ec2_client();
+        let attribute = |name: VpcAttributeName| {
+            let read = client
+                .describe_vpc_attribute()
+                .vpc_id(vpc_id)
+                .attribute(name)
+                .send();
+            crate::call::section("EC2 DescribeVpcAttribute", read)
+        };
+        let (hostnames, resolution, metrics, flow_logs) = tokio::join!(
+            attribute(VpcAttributeName::EnableDnsHostnames),
+            attribute(VpcAttributeName::EnableDnsSupport),
+            attribute(VpcAttributeName::EnableNetworkAddressUsageMetrics),
+            self.flow_logs(vpc_id),
+        );
+        let attributes = match (hostnames, resolution, metrics) {
+            (Ok(hostnames), Ok(resolution), Ok(metrics)) => Ok(VpcAttributes {
+                dns_hostnames: hostnames.enable_dns_hostnames().and_then(|v| v.value()),
+                dns_resolution: resolution.enable_dns_support().and_then(|v| v.value()),
+                address_usage_metrics: metrics
+                    .enable_network_address_usage_metrics()
+                    .and_then(|v| v.value()),
+            }),
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
+        };
+        VpcSections {
+            attributes,
+            flow_logs,
+        }
     }
 
     /// Tags of one VPC, read-only, sorted by key.
@@ -547,6 +613,44 @@ impl Vpc {
                 }
             }
         }
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        let mut ipv4_blocks: Vec<VpcCidr> = vpc
+            .cidr_block_association_set()
+            .iter()
+            .map(|a| VpcCidr {
+                cidr: text(a.cidr_block()),
+                status: text(
+                    a.cidr_block_state()
+                        .and_then(|s| s.state())
+                        .map(|s| s.as_str()),
+                ),
+                ..Default::default()
+            })
+            .filter(|b| !b.cidr.is_empty() && b.status != "disassociated")
+            .collect();
+        if ipv4_blocks.is_empty() {
+            if let Some(cidr) = vpc.cidr_block().filter(|c| !c.is_empty()) {
+                ipv4_blocks.push(VpcCidr {
+                    cidr: cidr.into(),
+                    ..Default::default()
+                });
+            }
+        }
+        let ipv6_blocks: Vec<VpcCidr> = vpc
+            .ipv6_cidr_block_association_set()
+            .iter()
+            .map(|a| VpcCidr {
+                cidr: text(a.ipv6_cidr_block()),
+                status: text(
+                    a.ipv6_cidr_block_state()
+                        .and_then(|s| s.state())
+                        .map(|s| s.as_str()),
+                ),
+                network_border_group: text(a.network_border_group()),
+                pool: text(a.ipv6_pool()),
+            })
+            .filter(|b| !b.cidr.is_empty() && b.status != "disassociated")
+            .collect();
         let mut ipv6 = Vec::new();
         for association in vpc.ipv6_cidr_block_association_set() {
             if let Some(cidr) = cidr_label(
@@ -594,6 +698,8 @@ impl Vpc {
                 .map(|t| t.as_str().into())
                 .unwrap_or_default(),
             dhcp_options_id: vpc.dhcp_options_id().unwrap_or_default().into(),
+            ipv4_blocks,
+            ipv6_blocks,
             ..Default::default()
         }
     }
@@ -636,6 +742,8 @@ mod tests {
             .ipv6_cidr_block_association_set(
                 VpcIpv6CidrBlockAssociation::builder()
                     .ipv6_cidr_block("2001:db8::/56")
+                    .network_border_group("us-east-2")
+                    .ipv6_pool("Amazon")
                     .ipv6_cidr_block_state(
                         VpcCidrBlockState::builder()
                             .state(VpcCidrBlockStateCode::Associated)
@@ -655,6 +763,25 @@ mod tests {
             )
             .build();
         let vpc = Vpc::from_sdk(&sdk, "us-east-2", "aws");
+        let blocks = |b: &[VpcCidr]| {
+            b.iter()
+                .map(|b| (b.cidr.clone(), b.status.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            blocks(&vpc.ipv4_blocks),
+            [
+                ("10.0.0.0/16".to_string(), "associated".to_string()),
+                ("10.1.0.0/16".to_string(), String::new()),
+            ]
+        );
+        assert_eq!(
+            blocks(&vpc.ipv6_blocks),
+            [("2001:db8::/56".to_string(), "associated".to_string())],
+            "a disassociated block is gone"
+        );
+        assert_eq!(vpc.ipv6_blocks[0].network_border_group, "us-east-2");
+        assert_eq!(vpc.ipv6_blocks[0].pool, "Amazon");
         assert_eq!(vpc.name, "test-network");
         assert_eq!(vpc.state, "available");
         assert_eq!(vpc.ipv4_cidrs, "10.0.0.0/16, 10.1.0.0/16");

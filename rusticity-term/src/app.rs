@@ -4969,18 +4969,25 @@ impl App {
         rows
     }
 
-    /// Inline VPC detail read (describe plus tags) for the detail view.
+    /// Inline VPC detail read (describe, tags, attributes and flow logs) for
+    /// the detail view.
     pub async fn load_vpc_detail(&mut self) -> anyhow::Result<()> {
         let Some(vpc_id) = self.vpc_state.current_vpc.clone() else {
             return Ok(());
         };
         let config = self.aws.config.clone();
         let client = rusticity_core::VpcClient::new(config);
-        let vpc = client.describe_vpc(&vpc_id).await?;
-        let tags = client.list_vpc_tags(&vpc_id).await?;
-        self.vpc_state.detail = Some(vpc);
-        self.vpc_state.tags.items = tags.into();
+        let (vpc, tags, sections) = tokio::join!(
+            client.describe_vpc(&vpc_id),
+            client.list_vpc_tags(&vpc_id),
+            client.vpc_sections(&vpc_id),
+        );
+        self.vpc_state.detail = Some(vpc?);
+        self.vpc_state.tags.items = tags?.into();
         self.vpc_state.tags.reset();
+        self.vpc_state.flow_logs.rows.items = sections.flow_logs.clone().unwrap_or_default().into();
+        self.vpc_state.flow_logs.rows.reset();
+        self.vpc_state.sections = Some(sections);
         Ok(())
     }
 

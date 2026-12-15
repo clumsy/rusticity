@@ -3,6 +3,7 @@ use crate::common::{
     filter_by_fields, render_pagination_text, ColumnId, CyclicEnum, InputFocus, SortDirection,
 };
 use crate::keymap::Mode;
+use crate::spec_table::{Spec, Table, Texts};
 use crate::table::{TableState, TableWindow};
 use crate::ui::filter::{render_simple_filter, SimpleFilterConfig};
 use crate::ui::format_title;
@@ -10,7 +11,7 @@ use crate::ui::loading::render_table;
 use crate::ui::table::{expanded_from_columns, TableConfig};
 use crate::vpc::columns::Column;
 use ratatui::prelude::*;
-use rusticity_core::vpc::Vpc;
+use rusticity_core::vpc::{FlowLog, Vpc, VpcCidr, VpcSections};
 
 pub struct State {
     pub vpcs: TableState<Vpc>,
@@ -31,27 +32,85 @@ pub struct State {
     pub tags_sort: crate::sort::SortOrder,
     pub detail_loading: bool,
     pub detail_error: Option<String>,
+    /// The attributes and flow logs of the entered VPC, once read.
+    pub sections: Option<VpcSections>,
+    pub(crate) flow_logs: Table<FlowLog>,
 }
 
 /// Detail sub-tabs in console ribbon order. Only tabs Rusticity fully reads
-/// are listed; the console Resource map, Flow logs, Related resources and
-/// Integrations tabs are left out until they are.
+/// are listed; the console Resource map and Integrations tabs are left out
+/// until they are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailTab {
     Cidrs,
+    FlowLogs,
     Tags,
 }
 
 impl crate::common::CyclicEnum for DetailTab {
-    const ALL: &'static [Self] = &[Self::Cidrs, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Cidrs, Self::FlowLogs, Self::Tags];
 }
 
 impl DetailTab {
     pub fn name(self) -> &'static str {
         match self {
             Self::Cidrs => "CIDRs",
+            Self::FlowLogs => "Flow logs",
             Self::Tags => "Tags",
         }
+    }
+}
+
+/// The IPv4 CIDRs table of the CIDRs tab, in console order.
+pub(crate) const IPV4_COLUMNS: Spec<VpcCidr> = &[
+    ("CIDR", |b| b.cidr.clone()),
+    ("Status", |b| crate::ui::words::sentence(&b.status)),
+];
+
+/// The IPv6 CIDRs table of the CIDRs tab, in console order.
+pub(crate) const IPV6_COLUMNS: Spec<VpcCidr> = &[
+    ("IPv6 CIDR", |b| b.cidr.clone()),
+    ("Network border group", |b| b.network_border_group.clone()),
+    ("IPv6 pool", |b| b.pool.clone()),
+    ("Status", |b| crate::ui::words::sentence(&b.status)),
+];
+
+/// `2001:db8::/56 (us-east-1)` for each IPv6 block, as the Details pane
+/// writes the network border group after its CIDR.
+fn ipv6_with_border_group(vpc: &Vpc) -> String {
+    vpc.ipv6_blocks
+        .iter()
+        .map(|b| match b.network_border_group.as_str() {
+            "" => b.cidr.clone(),
+            group => format!("{} ({group})", b.cidr),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A Details field the attribute read fills: `…` until it is in.
+fn attribute(
+    state: &State,
+    read: fn(&rusticity_core::vpc::VpcAttributes) -> Option<bool>,
+) -> String {
+    match &state.sections {
+        Some(VpcSections {
+            attributes: Ok(a), ..
+        }) => match crate::ui::flag::enabled(read(a)) {
+            word if word.is_empty() => "-".into(),
+            word => word,
+        },
+        Some(_) => "unavailable".into(),
+        None if state.detail_loading => crate::ui::field::PENDING.into(),
+        None => "-".into(),
+    }
+}
+
+impl State {
+    /// Forget what the page of the last VPC read.
+    pub(crate) fn clear_sections(&mut self) {
+        self.sections = None;
+        self.flow_logs.clear();
     }
 }
 /// The table default order.
@@ -83,10 +142,19 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
             // hostnames and resolution, IPv6 pool, Network Address Usage
             // metrics, firewall coverage and Route 53 Resolver rule groups
             // need further reads and are left out until they exist.
+            let ipv6_pools = vpc
+                .ipv6_blocks
+                .iter()
+                .map(|b| b.pool.as_str())
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ");
             vec![
                 ("Name", vpc.name.clone()),
                 ("VPC ID", vpc.vpc_id.clone()),
                 ("State", vpc.state.clone()),
+                ("DNS hostnames", attribute(state, |a| a.dns_hostnames)),
+                ("DNS resolution", attribute(state, |a| a.dns_resolution)),
                 ("Main route table", vpc.main_route_table.clone()),
                 ("Owner ID", vpc.owner_id.clone()),
                 ("Main network ACL", vpc.main_network_acl.clone()),
@@ -100,7 +168,15 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
                 ),
                 ("DHCP option set", vpc.dhcp_options_id.clone()),
                 ("IPv4 CIDR", vpc.ipv4_cidrs.clone()),
-                ("IPv6 CIDR", vpc.ipv6_cidrs.clone()),
+                ("IPv6 pool", ipv6_pools),
+                (
+                    "IPv6 CIDR (Network border group)",
+                    ipv6_with_border_group(vpc),
+                ),
+                (
+                    "Network Address Usage metrics",
+                    attribute(state, |a| a.address_usage_metrics),
+                ),
                 ("ARN", vpc.arn.clone()),
             ]
         }
@@ -163,12 +239,59 @@ fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
         }
         DetailTab::Cidrs => {
             if let Some(vpc) = &state.detail {
-                let fields = [
-                    ("IPv4 CIDR", vpc.ipv4_cidrs.clone()),
-                    ("IPv6 CIDR", vpc.ipv6_cidrs.clone()),
-                ];
-                crate::ui::summary::render_summary(frame, content, "CIDRs", &fields);
+                let parts = Layout::vertical([Constraint::Percentage(50), Constraint::Min(0)])
+                    .split(content);
+                for (blocks, spec, title, area) in [
+                    (&vpc.ipv4_blocks, IPV4_COLUMNS, "IPv4 CIDRs", parts[0]),
+                    (&vpc.ipv6_blocks, IPV6_COLUMNS, "IPv6 CIDRs", parts[1]),
+                ] {
+                    let mut table = Table::new(spec);
+                    table.rows.items = blocks.clone().into();
+                    crate::spec_table::render(
+                        frame,
+                        app,
+                        &table,
+                        Texts {
+                            title,
+                            placeholder: "Filter CIDRs",
+                            no_items: "No CIDRs of this kind in this VPC.",
+                        },
+                        crate::async_read::ReadStatus::UNTIMED,
+                        None,
+                        crate::vpc::list::style,
+                        area,
+                    );
+                }
             }
+        }
+        DetailTab::FlowLogs => {
+            let (status, section) = match &state.sections {
+                Some(sections) => (
+                    crate::async_read::ReadStatus::UNTIMED,
+                    sections.flow_logs.as_ref().err().map(String::as_str),
+                ),
+                None if state.detail_loading => (
+                    crate::async_read::ReadStatus::Loading {
+                        started: std::time::Instant::now(),
+                    },
+                    None,
+                ),
+                None => (crate::async_read::ReadStatus::UNTIMED, None),
+            };
+            crate::elb::view::tab_table(
+                frame,
+                app,
+                &state.flow_logs,
+                Texts {
+                    title: "Flow logs",
+                    placeholder: "Filter flow logs",
+                    no_items: "No flow logs are published for this VPC.",
+                },
+                status,
+                None,
+                section,
+                content,
+            );
         }
     }
     if state.detail_loading && state.detail.is_some() {
@@ -227,6 +350,8 @@ impl Default for State {
             tags_sort: tags_default_sort(),
             detail_loading: false,
             detail_error: None,
+            sections: None,
+            flow_logs: Table::new(crate::vpc::subnets::FLOW_LOG_COLUMNS),
         }
     }
 }

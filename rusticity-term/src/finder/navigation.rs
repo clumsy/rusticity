@@ -443,6 +443,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
             app.vpc_state.detail_tab = ui::vpc::DetailTab::Cidrs;
             app.vpc_state.tags.items.clear();
             app.vpc_state.tags.reset();
+            app.vpc_state.clear_sections();
             app.vpc_state.detail_loading = true;
             app.vpc_state.detail_error = None;
             app.update_current_tab_breadcrumb();

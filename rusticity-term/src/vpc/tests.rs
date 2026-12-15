@@ -764,7 +764,7 @@ mod detail_tests {
             .map(|tab| tab.name())
             .collect();
         // Only tabs Rusticity fully reads, in console order.
-        assert_eq!(names, ["CIDRs", "Tags"]);
+        assert_eq!(names, ["CIDRs", "Flow logs", "Tags"]);
     }
 
     /// Nothing unfinished reaches the screen: no placeholder tabs, no
@@ -779,14 +779,9 @@ mod detail_tests {
             let text = screen(&app);
             for hidden in [
                 "Resource map",
-                "Flow logs",
                 "Related resources",
                 "Integrations",
                 "not available",
-                "DNS hostnames",
-                "DNS resolution",
-                "IPv6 pool",
-                "Network Address Usage",
                 "firewall coverage",
                 "Route 53 Resolver",
             ] {
@@ -827,6 +822,11 @@ mod detail_tests {
         }
 
         app.handle_action(Action::NextDetailTab);
+        assert_eq!(
+            app.vpc_state.detail_tab,
+            crate::ui::vpc::DetailTab::FlowLogs
+        );
+        app.handle_action(Action::NextDetailTab);
         assert_eq!(app.vpc_state.detail_tab, crate::ui::vpc::DetailTab::Tags);
         app.handle_action(Action::NextDetailTab);
         assert_eq!(app.vpc_state.detail_tab, crate::ui::vpc::DetailTab::Cidrs);
@@ -836,6 +836,86 @@ mod detail_tests {
         app.handle_action(Action::GoBack);
         assert!(app.vpc_state.current_vpc.is_none());
         assert!(app.vpc_state.detail.is_none());
+    }
+
+    #[test]
+    fn the_page_shows_attributes_cidr_tables_and_flow_logs_once_read() {
+        use rusticity_core::vpc::{FlowLog, VpcAttributes, VpcCidr, VpcSections};
+        let screen = |app: &App| {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 50)).unwrap();
+            terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+        };
+        let mut app = app_with_vpc();
+        app.handle_action(Action::Select);
+        let text = screen(&app);
+        assert!(text.contains("DNS hostnames: …"), "pending: {text}");
+        let vpc = app.vpc_state.detail.as_mut().unwrap();
+        vpc.ipv4_blocks = vec![VpcCidr {
+            cidr: "10.0.0.0/16".into(),
+            status: "associated".into(),
+            ..Default::default()
+        }];
+        vpc.ipv6_blocks = vec![VpcCidr {
+            cidr: "2001:db8::/56".into(),
+            status: "associated".into(),
+            network_border_group: "us-east-1".into(),
+            pool: "Amazon".into(),
+        }];
+        app.vpc_state.detail_loading = false;
+        app.vpc_state.sections = Some(VpcSections {
+            attributes: Ok(VpcAttributes {
+                dns_hostnames: Some(true),
+                dns_resolution: Some(true),
+                address_usage_metrics: Some(false),
+            }),
+            flow_logs: Ok(Vec::new()),
+        });
+        app.vpc_state.flow_logs.rows.items = vec![FlowLog {
+            flow_log_id: "fl-1".into(),
+            filter: "REJECT".into(),
+            destination_type: "s3".into(),
+            destination: "arn:aws:s3:::logs".into(),
+            ..Default::default()
+        }]
+        .into();
+        let text = screen(&app);
+        for field in [
+            "DNS hostnames: Enabled",
+            "DNS resolution: Enabled",
+            "Network Address Usage metrics: Disabled",
+            "IPv6 pool: Amazon",
+            "2001:db8::/56 (us-east-1)",
+        ] {
+            assert!(text.contains(field), "{field}: {text}");
+        }
+        assert!(text.contains("IPv4 CIDRs") && text.contains("IPv6 CIDRs"));
+        assert!(text.contains("Associated") && text.contains("Network border group"));
+
+        app.handle_action(Action::NextDetailTab);
+        let cli = crate::cli_command::invocation(&app).unwrap().display;
+        assert!(
+            cli.contains("describe-flow-logs") && cli.contains("vpc-1"),
+            "{cli}"
+        );
+        let text = screen(&app);
+        assert!(text.contains("fl-1") && text.contains("Reject"), "{text}");
+        assert!(text.contains("S3") && text.contains("arn:aws:s3:::logs"));
+
+        app.vpc_state.sections = Some(VpcSections {
+            attributes: Err("EC2 DescribeVpcAttribute: denied".into()),
+            flow_logs: Err("EC2 DescribeFlowLogs: denied".into()),
+        });
+        let text = screen(&app);
+        assert!(text.contains("DescribeFlowLogs: denied"), "{text}");
+        assert!(text.contains("DNS hostnames: unavailable"), "{text}");
     }
 
     #[test]

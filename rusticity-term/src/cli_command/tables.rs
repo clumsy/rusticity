@@ -337,9 +337,16 @@ fn eventbridge(app: &App) -> Target {
 }
 
 // ── VPC ────────────────────────────────────────────────────────────────────────
-// VPCs table → describe-vpcs with no VpcIds. No entered table.
-fn vpc(_app: &App) -> Result<Option<Target>, String> {
-    Ok(Some(view("ec2 describe-vpcs", json!({}), None, None)))
+// VPCs table → describe-vpcs with no VpcIds. Entered VPC: Flow logs → its
+// flow logs; no other tab is a table.
+fn vpc(app: &App) -> Result<Option<Target>, String> {
+    let state = &app.vpc_state;
+    match &state.current_vpc {
+        Some(id) if state.detail_tab == crate::ui::vpc::DetailTab::FlowLogs => {
+            Ok(Some(flow_logs(id)))
+        }
+        _ => Ok(Some(view("ec2 describe-vpcs", json!({}), None, None))),
+    }
 }
 
 // ── EC2 ────────────────────────────────────────────────────────────────────────

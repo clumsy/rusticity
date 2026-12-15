@@ -67,3 +67,6 @@ impl VpcClient {
         Ok(rows)
     }
 }
+
+#[cfg(test)]
+mod tests;

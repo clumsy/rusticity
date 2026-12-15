@@ -35,7 +35,7 @@ const ZONE: &str = r#"<HostedZone><Id>/hostedzone/Z1</Id><Name>web.example.</Nam
 
 fn zone() -> String {
     format!(
-        r#"<?xml version="1.0"?><GetHostedZoneResponse {NS}>{ZONE}<DelegationSet><NameServers><NameServer>ns-1.awsdns-01.com</NameServer><NameServer>ns-2.awsdns-02.org</NameServer></NameServers></DelegationSet></GetHostedZoneResponse>"#
+        r#"<?xml version="1.0"?><GetHostedZoneResponse {NS}>{ZONE}<DelegationSet><Id>/delegationset/N1</Id><NameServers><NameServer>ns-1.awsdns-01.com</NameServer><NameServer>ns-2.awsdns-02.org</NameServer></NameServers></DelegationSet><VPCs><VPC><VPCRegion>us-east-2</VPCRegion><VPCId>vpc-1</VPCId></VPC></VPCs></GetHostedZoneResponse>"#
     )
 }
 
@@ -73,6 +73,8 @@ fn tags() -> String {
 fn operation(path: &str) -> &'static str {
     match path.trim_start_matches("/2013-04-01/") {
         "hostedzone" => "ListHostedZones",
+        "queryloggingconfig" => "ListQueryLoggingConfigs",
+        p if p.ends_with("/dnssec") => "GetDNSSEC",
         p if p.starts_with("tags/") => "ListTagsForResource",
         p if p.ends_with("/rrset") => "ListResourceRecordSets",
         p if p.starts_with("hostedzone/") => "GetHostedZone",
@@ -127,6 +129,18 @@ fn answer(operation: &str, query: &str) -> (u16, String) {
         "GetHostedZone" => (200, zone()),
         "ListResourceRecordSets" => (200, records(query)),
         "ListTagsForResource" => (200, tags()),
+        "GetDNSSEC" => (
+            200,
+            format!(
+                r#"<?xml version="1.0"?><GetDNSSECResponse {NS}><Status><ServeSignature>SIGNING</ServeSignature></Status><KeySigningKeys/></GetDNSSECResponse>"#
+            ),
+        ),
+        "ListQueryLoggingConfigs" => (
+            200,
+            format!(
+                r#"<?xml version="1.0"?><ListQueryLoggingConfigsResponse {NS}><QueryLoggingConfigs><QueryLoggingConfig><Id>q1</Id><HostedZoneId>Z1</HostedZoneId><CloudWatchLogsLogGroupArn>arn:aws:logs:us-east-1:123456789012:log-group:/aws/route53/web</CloudWatchLogsLogGroupArn></QueryLoggingConfig></QueryLoggingConfigs></ListQueryLoggingConfigsResponse>"#
+            ),
+        ),
         _ => (400, denied("Unexpected")),
     }
 }
@@ -150,6 +164,7 @@ async fn every_page_of_zones_reads_from_the_global_endpoint() {
             linked_service: String::new(),
             change_history: "ENABLED".into(),
             public_dns_fallback: String::new(),
+            caller_reference: "r1".into(),
         }
     );
     let private = &zones[1];
@@ -185,6 +200,15 @@ async fn a_zone_page_reads_every_record_page_and_its_tags() {
         ["ns-1.awsdns-01.com", "ns-2.awsdns-02.org"]
     );
     assert_eq!(detail.tags, Ok(vec![("team".into(), "web".into())]));
+    assert_eq!(detail.delegation_set_id, "N1");
+    assert_eq!(detail.vpcs, ["vpc-1 (us-east-2)"]);
+    assert_eq!(detail.dnssec, Ok("SIGNING".into()));
+    assert_eq!(
+        detail.query_logs,
+        Ok(vec![
+            "arn:aws:logs:us-east-1:123456789012:log-group:/aws/route53/web".into()
+        ])
+    );
 
     let records = detail.records.unwrap();
     assert_eq!(records.len(), 8, "both pages: {records:?}");

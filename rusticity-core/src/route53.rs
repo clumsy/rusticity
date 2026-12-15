@@ -1,7 +1,9 @@
 //! Amazon Route 53 hosted zones as the console Hosted zones list shows them,
 //! and the page of one zone. Read-only: ListHostedZones (every page); a zone
 //! page reads GetHostedZone, then its records (ListResourceRecordSets, every
-//! page) and its tags (ListTagsForResource) at once, each on its own. Route
+//! page), its tags (ListTagsForResource), and for a public zone its DNSSEC
+//! status (GetDNSSEC) and query logging (ListQueryLoggingConfigs) at once,
+//! each on its own. Route
 //! 53 is global: every Region reads the same zones.
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
@@ -37,6 +39,7 @@ pub struct HostedZone {
     /// Public DNS fallback of a private zone: `ENABLED`, `DISABLED`,
     /// `ENABLING` or `DISABLING`.
     pub public_dns_fallback: String,
+    pub caller_reference: String,
 }
 
 impl HostedZone {
@@ -71,6 +74,7 @@ impl HostedZone {
                 .and_then(|f| f.public_dns_fallback_status())
                 .map(|s| s.as_str().to_string())
                 .unwrap_or_default(),
+            caller_reference: zone.caller_reference().to_string(),
             id,
         }
     }
@@ -203,6 +207,15 @@ pub struct HostedZoneDetail {
     pub zone: HostedZone,
     /// The name servers Route 53 assigned; none for a private zone.
     pub name_servers: Vec<String>,
+    /// The reusable delegation set the zone uses, when it has one.
+    pub delegation_set_id: String,
+    /// `vpc-123 (us-east-2)` per VPC a private zone is associated with.
+    pub vpcs: Vec<String>,
+    /// `SIGNING`, `NOT_SIGNING`, ...; read for a public zone only.
+    pub dnssec: Result<String, String>,
+    /// The CloudWatch Logs log group of each query logging configuration;
+    /// read for a public zone only.
+    pub query_logs: Result<Vec<String>, String>,
     pub records: Result<Vec<Record>, String>,
     pub tags: Result<Vec<(String, String)>, String>,
 }
@@ -213,6 +226,10 @@ impl Default for HostedZoneDetail {
         Self {
             zone: HostedZone::default(),
             name_servers: Vec::new(),
+            delegation_set_id: String::new(),
+            vpcs: Vec::new(),
+            dnssec: Ok(String::new()),
+            query_logs: Ok(Vec::new()),
             records: Ok(Vec::new()),
             tags: Ok(Vec::new()),
         }
@@ -272,9 +289,33 @@ impl Route53Client {
         let Some(zone) = got.hosted_zone() else {
             return Err(anyhow!("Route 53 hosted zone {id}: not returned"));
         };
-        let (records, tags) = tokio::join!(records(&client, id), tags(&client, id));
+        let private = zone.config().is_some_and(|c| c.private_zone());
+        let (records, tags, dnssec, query_logs) = tokio::join!(
+            records(&client, id),
+            tags(&client, id),
+            dnssec(&client, id, private),
+            query_logs(&client, id, private)
+        );
         Ok(HostedZoneDetail {
             zone: HostedZone::from_sdk(zone, crate::arn::partition(&self.config)),
+            delegation_set_id: got
+                .delegation_set()
+                .and_then(|d| d.id())
+                .map(|i| bare_id(i).to_string())
+                .unwrap_or_default(),
+            vpcs: got
+                .vpcs()
+                .iter()
+                .filter_map(|v| {
+                    let id = v.vpc_id()?;
+                    Some(match v.vpc_region() {
+                        Some(region) => format!("{id} ({})", region.as_str()),
+                        None => id.to_string(),
+                    })
+                })
+                .collect(),
+            dnssec,
+            query_logs,
             name_servers: got
                 .delegation_set()
                 .map(|d| d.name_servers().to_vec())
@@ -283,6 +324,45 @@ impl Route53Client {
             tags: tags.map_err(failed),
         })
     }
+}
+
+/// The DNSSEC signing status of a public zone, from GetDNSSEC.
+async fn dnssec(
+    client: &aws_sdk_route53::Client,
+    zone: &str,
+    private: bool,
+) -> Result<String, String> {
+    if private {
+        return Ok(String::new());
+    }
+    let call = client.get_dnssec().hosted_zone_id(zone).send();
+    let out = crate::call::section("Route 53 GetDNSSEC", call).await?;
+    Ok(out
+        .status()
+        .and_then(|s| s.serve_signature())
+        .unwrap_or_default()
+        .to_string())
+}
+
+/// The log groups the queries of a public zone are logged to.
+async fn query_logs(
+    client: &aws_sdk_route53::Client,
+    zone: &str,
+    private: bool,
+) -> Result<Vec<String>, String> {
+    if private {
+        return Ok(Vec::new());
+    }
+    let call = client
+        .list_query_logging_configs()
+        .hosted_zone_id(zone)
+        .send();
+    let out = crate::call::section("Route 53 ListQueryLoggingConfigs", call).await?;
+    Ok(out
+        .query_logging_configs()
+        .iter()
+        .map(|c| c.cloud_watch_logs_log_group_arn().to_string())
+        .collect())
 }
 
 /// The Records tab: every record, page after page from where the last one

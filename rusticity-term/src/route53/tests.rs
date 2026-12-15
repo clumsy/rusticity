@@ -290,7 +290,7 @@ fn enter_opens_the_zone_by_name_with_nothing_from_the_list_but_its_identity() {
     );
     assert!(text.contains("Records (_)") && !text.contains("No records"));
     assert!(text.contains("Hosted zone tags"), "{text}");
-    assert!(!text.contains("DNSSEC"), "not read, not shown: {text}");
+    assert!(text.contains("DNSSEC signing: …"), "{text}");
 }
 
 fn record(name: &str, kind: &str) -> Record {
@@ -313,6 +313,10 @@ fn detail() -> HostedZoneDetail {
             ..zone("Z1", "web.example.")
         },
         name_servers: vec!["ns-1.awsdns-01.com".into(), "ns-2.awsdns-02.org".into()],
+        delegation_set_id: "N1".into(),
+        vpcs: vec![],
+        dnssec: Ok("SIGNING".into()),
+        query_logs: Ok(vec!["arn:aws:logs:us-east-1:1:log-group:/r53".into()]),
         records: Ok(vec![
             Record {
                 values: vec!["192.0.2.10".into()],
@@ -390,9 +394,13 @@ async fn hosted_zone_details_show_the_fresh_read_in_console_order() {
             "Description",
             "Type",
             "Name servers",
+            "Delegation set ID",
+            "Caller reference",
             "Record count",
             "Tier",
             "Change history",
+            "DNSSEC signing",
+            "Query logging",
         ]
     );
     let text = screen(&app);
@@ -403,6 +411,9 @@ async fn hosted_zone_details_show_the_fresh_read_in_console_order() {
         "Record count: 5",
         "Tier: Advanced",
         "Change history: Enabled",
+        "Delegation set ID: N1",
+        "DNSSEC signing: Signing",
+        "Query logging: arn:aws:logs:us-east-1:1:log-group:/r53",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
@@ -427,6 +438,9 @@ async fn hosted_zone_details_show_the_fresh_read_in_console_order() {
             "Hosted zone ID",
             "Description",
             "Type",
+            "Delegation set ID",
+            "Associated VPCs",
+            "Caller reference",
             "Record count",
             "Tier",
             "Change history",
@@ -438,8 +452,8 @@ async fn hosted_zone_details_show_the_fresh_read_in_console_order() {
         .map(|(_, value)| value)
         .collect();
     assert_eq!(values[3], "Private hosted zone");
-    assert_eq!(values[6], "-", "Change history not returned: not claimed");
-    assert_eq!(values[7], "Enabling");
+    assert_eq!(values[9], "-", "Change history not returned: not claimed");
+    assert_eq!(values[10], "Enabling");
 }
 
 #[tokio::test]

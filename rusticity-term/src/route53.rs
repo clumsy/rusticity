@@ -2,9 +2,10 @@
 //! spec table, then one zone with its Hosted zone details and its console
 //! tabs: Records and Hosted zone tags. Enter opens a zone; one read fills the
 //! page, each tab table failing on its own, see
-//! `rusticity_core::route53::HostedZoneDetail`. DNSSEC signing, the query
-//! log and Change History entries need reads of their own, so they are not
-//! shown. Route 53 is global: every Region lists the same zones, and the
+//! `rusticity_core::route53::HostedZoneDetail`. Its Details carry the DNSSEC
+//! status and query logging of a public zone, each failing on its own;
+//! Change History entries need reads of their own, so they are not shown.
+//! Route 53 is global: every Region lists the same zones, and the
 //! console links and CLI commands name no Region. The list and page
 //! behavior is shared, see `crate::vpc::page`.
 use crate::{
@@ -163,7 +164,6 @@ fn named(raw: &str) -> String {
 }
 
 /// Console tabs, in console order, below the fixed Hosted zone details.
-/// DNSSEC signing needs a read of its own, so it is not shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -391,6 +391,11 @@ pub(crate) fn fields(
     if !source.private {
         fields.push(("Name servers", f(|d| d.name_servers.join(", "))));
     }
+    fields.push(("Delegation set ID", f(|d| d.delegation_set_id.clone())));
+    if source.private {
+        fields.push(("Associated VPCs", f(|d| d.vpcs.join(", "))));
+    }
+    fields.push(("Caller reference", z(|z| z.caller_reference.clone())));
     fields.extend([
         (
             "Record count",
@@ -401,6 +406,21 @@ pub(crate) fn fields(
     ]);
     if source.private {
         fields.push(("Public DNS fallback", z(|z| named(&z.public_dns_fallback))));
+    } else {
+        fields.push((
+            "DNSSEC signing",
+            f(|d| match &d.dnssec {
+                Ok(status) => named(status),
+                Err(_) => "unavailable".into(),
+            }),
+        ));
+        fields.push((
+            "Query logging",
+            f(|d| match &d.query_logs {
+                Ok(groups) => groups.join(", "),
+                Err(_) => "unavailable".into(),
+            }),
+        ));
     }
     fields
 }

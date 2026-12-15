@@ -102,6 +102,9 @@ pub enum ResourceKind {
     CodeCommitRepository,
     /// A CodeDeploy application, by name.
     CodeDeployApplication,
+    /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
+    /// name, and MSK calls take the ARN only.
+    MskCluster,
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
     /// cluster ID, not the name.
     HyperPodCluster,
@@ -142,7 +145,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 37] = [
+    pub const LINKED: [Self; 38] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -177,6 +180,7 @@ impl ResourceKind {
         Self::HyperPodCluster,
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
+        Self::MskCluster,
         Self::CodeArtifactRepository,
         Self::Execution,
         Self::CodeConnection,
@@ -230,6 +234,7 @@ impl ResourceKind {
             Self::CodeConnection => "codeconnections",
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
+            Self::MskCluster => "kafka",
             Self::Volume => "ec2",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
@@ -290,6 +295,7 @@ impl ResourceKind {
             Self::CodeConnection => "CodeConnections connection",
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
+            Self::MskCluster => "MSK cluster",
             Self::Volume => "Volume",
             Self::BuildProject => "Build project",
             Self::DeliveryStream => "Firehose stream",
@@ -357,6 +363,7 @@ impl ResourceKind {
             Self::CodeConnection => "codeconnections:connection,codestar-connections:connection",
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
+            Self::MskCluster => "kafka:cluster",
             Self::Volume => "ec2:volume",
             Self::BuildProject => "codebuild:project",
             Self::DeliveryStream => "firehose:deliverystream",
@@ -477,6 +484,8 @@ impl Resource {
             ResourceKind::LoadBalancer => tail.split('/').nth(2)?,
             // `targetgroup/<name>/<id>`: the name is the second.
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
+            // `cluster/<name>/<uuid>`: the name is the second.
+            ResourceKind::MskCluster => tail.split('/').nth(1)?,
             // `regional/webacl/<name>/<id>`: the name is the third.
             ResourceKind::WebAcl => tail.split('/').nth(2)?,
             // `autoScalingGroup:<uuid>:autoScalingGroupName/<name>`.
@@ -508,6 +517,7 @@ impl Resource {
             | ResourceKind::LoadBalancer
             | ResourceKind::TargetGroup
             | ResourceKind::HyperPodCluster
+            | ResourceKind::MskCluster
             | ResourceKind::Execution
             | ResourceKind::CodeConnection => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,

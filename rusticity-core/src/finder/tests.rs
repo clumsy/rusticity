@@ -446,6 +446,38 @@ fn finder_hyperpod_cluster_arns_open_by_arn() {
 }
 
 #[test]
+fn finder_msk_cluster_arns_open_by_arn_and_show_the_name() {
+    let arn = "arn:aws:kafka:us-east-2:123456789012:cluster/web/abc-1";
+    let cluster = Resource::from_arn(arn).unwrap();
+    assert_eq!(cluster.kind, ResourceKind::MskCluster);
+    assert_eq!(
+        (
+            cluster.id.as_str(),
+            cluster.name.as_str(),
+            cluster.region.as_str()
+        ),
+        (arn, "web", "us-east-2")
+    );
+    let indexed = Resource::from_index("kafka:cluster", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        cluster,
+        "a Resource Explorer row opens the same"
+    );
+    for other in [
+        "arn:aws:kafka:us-east-2:123456789012:configuration/conf/c-1",
+        "arn:aws:kafka:us-east-2:123456789012:cluster-operation/web/abc-1/op-1",
+    ] {
+        assert_ne!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::MskCluster,
+            "{other}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::MskCluster));
+}
+
+#[test]
 fn finder_codecommit_repository_arns_open_by_name() {
     let arn = "arn:aws:codecommit:us-east-2:123456789012:web";
     let repository = Resource::from_arn(arn).unwrap();

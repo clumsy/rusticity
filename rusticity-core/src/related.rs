@@ -135,6 +135,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::CodeDeployApplication => {
                             codedeploy_application_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::MskCluster => {
+                            msk_cluster_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
                         ResourceKind::BuildProject => {
                             build_project_inner(config, source, tx.clone()).await
@@ -283,6 +286,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeConnection
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
+            | ResourceKind::MskCluster
             | ResourceKind::Volume
             | ResourceKind::BuildProject
             | ResourceKind::DeliveryStream
@@ -1470,6 +1474,28 @@ async fn hyperpod_cluster_inner(
     }
     push_arns(&tx, vec![detail.eks_cluster.clone()]).await;
     for r in found {
+        push(&tx, r).await;
+    }
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an MSK cluster runs in and with: its subnets and security groups,
+/// its KMS key, the log group, bucket and Firehose stream its brokers log
+/// to, its configuration and its SASL/SCRAM secrets, by ARN only. No topic,
+/// message or secret value is read.
+async fn msk_cluster_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    // The id is the ARN, as MSK takes it.
+    let (detail, arns) = crate::MskClient::new(config.clone())
+        .references(&source.id)
+        .await?;
+    let subnets = detail.subnets.iter().map(String::as_str);
+    let groups = detail.security_groups.iter().map(String::as_str);
+    for r in network(&config, None, subnets, groups) {
         push(&tx, r).await;
     }
     push_arns(&tx, arns).await;

@@ -227,6 +227,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "codecommit list-associated-approval-rule-templates-for-repository",
     "codecommit list-tags-for-resource",
     "kafka list-clusters-v2",
+    "kafka describe-cluster-v2",
     "kafka list-nodes",
     "kafka get-bootstrap-brokers",
     "kafka list-cluster-operations-v2",
@@ -599,6 +600,7 @@ fn resource_command(
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
+        MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),
         // The ID is `domain/name`.
         CodeArtifactRepository => {
             let (domain, name) = id.split_once('/').unwrap_or_default();

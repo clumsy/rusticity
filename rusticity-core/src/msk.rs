@@ -303,9 +303,8 @@ impl MskClient {
         Ok(clusters)
     }
 
-    /// The page of the cluster `arn`: the cluster, then its brokers,
-    /// bootstrap servers and operations at once.
-    pub async fn cluster_details(&self, arn: &str) -> Result<ClusterDetail> {
+    /// The cluster `arn` alone, with no tab read.
+    async fn cluster(&self, arn: &str) -> Result<ClusterDetail> {
         let call = self
             .config
             .kafka_client()
@@ -313,12 +312,63 @@ impl MskClient {
             .cluster_arn(arn)
             .send();
         let out = bounded("MSK DescribeClusterV2", call).await?;
-        let found = out
-            .cluster_info()
+        out.cluster_info()
             .filter(|c| !c.cluster_arn().unwrap_or_default().is_empty())
-            .ok_or_else(|| anyhow!("MSK cluster not found or not accessible: {arn}"))?;
-        let mut d = detail(found);
-        let provisioned = found.cluster_type() != Some(&ClusterType::Serverless);
+            .map(detail)
+            .ok_or_else(|| anyhow!("MSK cluster not found or not accessible: {arn}"))
+    }
+
+    /// What the cluster `arn` runs in and with: its subnets and security
+    /// groups, then the ARNs of its KMS key, broker log group, bucket and
+    /// Firehose stream, its configuration and its SASL/SCRAM secrets
+    /// (ListScramSecrets: their ARNs only, never a value).
+    pub async fn references(&self, arn: &str) -> Result<(ClusterDetail, Vec<String>)> {
+        let d = self.cluster(arn).await?;
+        let config = &self.config;
+        let mut arns = vec![
+            d.kms_key.clone(),
+            match d.log_group.as_str() {
+                "" => String::new(),
+                group => crate::arn::regional(config, "logs", &format!("log-group:{group}")),
+            },
+            crate::arn::bucket(config, &d.log_bucket),
+            match d.firehose_stream.as_str() {
+                "" => String::new(),
+                stream => {
+                    crate::arn::regional(config, "firehose", &format!("deliverystream/{stream}"))
+                }
+            },
+            d.configuration_arn.clone(),
+        ];
+        if d.authentication.contains(&"SASL/SCRAM") {
+            let client = config.kafka_client();
+            let what = "MSK ListScramSecrets";
+            let secrets: Vec<String> = every_page(what, PAGES, anyhow::Error::msg, |token| {
+                let call = client
+                    .list_scram_secrets()
+                    .cluster_arn(arn)
+                    .set_next_token(token)
+                    .send();
+                async move {
+                    let page = bounded(what, call).await?;
+                    Ok((
+                        page.secret_arn_list().to_vec(),
+                        page.next_token().map(str::to_string),
+                    ))
+                }
+            })
+            .await?;
+            arns.extend(secrets);
+        }
+        arns.retain(|a| !a.is_empty());
+        Ok((d, arns))
+    }
+
+    /// The page of the cluster `arn`: the cluster, then its brokers,
+    /// bootstrap servers and operations at once.
+    pub async fn cluster_details(&self, arn: &str) -> Result<ClusterDetail> {
+        let mut d = self.cluster(arn).await?;
+        let provisioned = d.cluster.cluster_type != ClusterType::Serverless.as_str();
         let (brokers, bootstrap, operations) = tokio::join!(
             self.brokers(arn, provisioned),
             self.bootstrap(arn),

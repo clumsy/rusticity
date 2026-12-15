@@ -1487,6 +1487,7 @@ mod firehose;
 mod glue;
 mod hyperpod;
 mod kinesis;
+mod msk;
 mod opensearch;
 mod pagination;
 mod redshift;

@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::MskClusters
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -132,6 +131,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::SageMakerEndpoint,
             page::selected::<crate::sagemaker::Tables>(app),
             |e| (&e.name, &e.name, &e.arn),
+            region,
+        ),
+        // The entered cluster, else the selected row: by ARN, as MSK takes
+        // it.
+        Service::MskClusters => vpc_row(
+            ResourceKind::MskCluster,
+            page::selected::<crate::msk::Tables>(app),
+            |c| (&c.arn, &c.name, &c.arn),
             region,
         ),
         // The entered cluster, else the selected row: by ARN, which ends

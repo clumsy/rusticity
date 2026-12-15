@@ -293,3 +293,42 @@ async fn failed_sections_keep_the_page_and_a_failed_cluster_fails_it() {
     let error = msk.cluster_details(ARN).await.unwrap_err().to_string();
     assert!(error.contains("not found or not accessible"), "{error}");
 }
+
+#[tokio::test]
+async fn references_are_arns_of_what_the_cluster_uses_and_its_scram_secrets() {
+    let (msk, seen) = client(|method, path, query| {
+        if path.ends_with("/scram-secrets") {
+            let arn = "arn:aws:secretsmanager:us-east-2:999999999999:secret:AmazonMSK_web-AbCdEf";
+            return (200, format!(r#"{{"secretArnList":["{arn}"]}}"#));
+        }
+        answer(method, path, query)
+    });
+    let (d, arns) = msk.references(ARN).await.unwrap();
+    assert_eq!(d.subnets, ["subnet-a", "subnet-b"]);
+    assert_eq!(
+        arns,
+        [
+            "arn:aws:kms:us-east-2:999999999999:key/k-1",
+            "arn:aws:logs:us-east-2:999999999999:log-group:/msk/web",
+            "arn:aws:firehose:us-east-2:999999999999:deliverystream/msk-stream",
+            "arn:aws:kafka:us-east-2:999999999999:configuration/conf/c-1",
+            "arn:aws:secretsmanager:us-east-2:999999999999:secret:AmazonMSK_web-AbCdEf",
+        ]
+    );
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.iter().all(|c| c.starts_with("GET ")), "{seen:?}");
+    assert!(
+        !seen
+            .iter()
+            .any(|c| c.contains("/nodes") || c.contains("/bootstrap")),
+        "no tab read: {seen:?}"
+    );
+
+    let (msk, seen) = client(answer);
+    msk.references(SERVERLESS).await.unwrap();
+    let seen = seen.lock().unwrap().clone();
+    assert!(
+        !seen.iter().any(|c| c.contains("scram")),
+        "no SASL/SCRAM, no secrets read: {seen:?}"
+    );
+}

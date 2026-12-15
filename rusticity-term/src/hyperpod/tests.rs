@@ -164,6 +164,9 @@ fn detail() -> HyperPodClusterDetail {
         orchestrator: "EKS".into(),
         eks_cluster: "arn:aws:eks:us-east-2:123456789012:cluster/ml".into(),
         node_recovery: "Automatic".into(),
+        node_provisioning: "Continuous".into(),
+        auto_scaling: "Enable".into(),
+        auto_scaling_status: "InService".into(),
         cluster_role: String::new(),
         subnets: vec!["subnet-0a".into()],
         security_groups: vec!["sg-0hp".into()],
@@ -196,6 +199,14 @@ fn detail() -> HyperPodClusterDetail {
                 ..Default::default()
             },
         ],
+        restricted_groups: vec![RestrictedGroup {
+            name: "forge".into(),
+            status: "InService".into(),
+            instance_type: "ml.p5.48xlarge".into(),
+            current: Some(1),
+            storage: Some(200),
+            ..Default::default()
+        }],
         nodes: Ok(vec![ClusterNode {
             instance_id: "i-0a".into(),
             group: "workers".into(),
@@ -203,6 +214,9 @@ fn detail() -> HyperPodClusterDetail {
             status: "Running".into(),
             launched: "2026-12-01 10:05:00 (UTC)".into(),
             private_dns: "ip-10-0-0-1.ec2.internal".into(),
+            last_software_update: "2026-12-02 10:05:00 (UTC)".into(),
+            image_version: "3.0.8".into(),
+            image_status: "UpdateAvailable".into(),
         }]),
         tags: Ok(vec![("team".into(), "ml".into())]),
     }
@@ -239,15 +253,24 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Subnets: subnet-0a",
         "Instances: 3",
         "Cluster role: -",
+        "Node provisioning mode: Continuous",
+        "Autoscaling: Enabled (In service)",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Instance groups ⋮ Nodes ⋮ Tags") && text.contains("Instance groups (2)"),
+        text.contains("Instance groups ⋮ Restricted instance groups ⋮ Nodes ⋮ Tags")
+            && text.contains("Instance groups (2)"),
         "{text}"
     );
     assert!(
         text.contains("ml.p5.48xlarge") && text.contains("Updating"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Restricted instance groups (1)") && text.contains("forge"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -279,6 +302,7 @@ async fn failed_nodes_leave_the_page_and_a_failed_read_fails_it() {
     }))
     .await;
     press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("ListClusterNodes"), "{text}");
     assert!(text.contains("Orchestrator: EKS"), "the details stay");
@@ -298,6 +322,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_cluster() {
     assert_eq!(selected_arn(&app).as_deref(), Some(TRAIN));
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for (operation, input) in [
+        ("describe-cluster", r#""ClusterName":"train""#.to_string()),
         ("describe-cluster", r#""ClusterName":"train""#.to_string()),
         ("list-cluster-nodes", r#""ClusterName":"train""#.to_string()),
         ("list-tags", format!(r#""ResourceArn":"{TRAIN}""#)),

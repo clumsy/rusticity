@@ -13,7 +13,7 @@ use aws_sdk_sagemaker::config::{
     interceptors::FinalizerInterceptorContextMut, ConfigBag, Intercept, RuntimeComponents,
 };
 use aws_sdk_sagemaker::error::BoxError;
-use aws_sdk_sagemaker::types::ClusterInstanceGroupDetails;
+use aws_sdk_sagemaker::types::{ClusterInstanceGroupDetails, ClusterInstanceStorageConfig};
 use aws_smithy_runtime_api::client::ser_de::{DeserializeResponse, SharedResponseDeserializer};
 use aws_smithy_types::body::SdkBody;
 
@@ -78,6 +78,25 @@ pub struct ClusterNode {
     pub status: String,
     pub launched: String,
     pub private_dns: String,
+    /// `2024-01-02 03:04:05 (UTC)`; empty when never updated.
+    pub last_software_update: String,
+    /// `3.0.8`.
+    pub image_version: String,
+    /// `UpToDate`, `UpdateAvailable`, `SecurityUpdateRequired` or `EndOfLife`.
+    pub image_status: String,
+}
+
+/// One restricted instance group of a cluster.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RestrictedGroup {
+    pub name: String,
+    pub status: String,
+    pub instance_type: String,
+    pub current: Option<i32>,
+    pub training_plan: String,
+    pub execution_role: String,
+    /// GiB of the EBS volumes it adds to each instance.
+    pub storage: Option<i32>,
 }
 
 /// The page of one cluster.
@@ -91,10 +110,17 @@ pub struct HyperPodClusterDetail {
     pub eks_cluster: String,
     /// `Automatic` or `None`.
     pub node_recovery: String,
+    /// `Continuous`; empty when the cluster has none.
+    pub node_provisioning: String,
+    /// `Enable` or `Disable`; empty when the API left the auto scaling out.
+    pub auto_scaling: String,
+    /// `InService`, `Failed`, ...; empty with no auto scaling.
+    pub auto_scaling_status: String,
     pub cluster_role: String,
     pub subnets: Vec<String>,
     pub security_groups: Vec<String>,
     pub groups: Vec<InstanceGroup>,
+    pub restricted_groups: Vec<RestrictedGroup>,
     /// The error alone when the read failed.
     pub nodes: std::result::Result<Vec<ClusterNode>, String>,
     /// Sorted by key; the error alone when the read failed.
@@ -160,6 +186,9 @@ impl SageMakerClient {
                         ),
                         launched: utc(n.launch_time()),
                         private_dns: text(n.private_dns_hostname()),
+                        last_software_update: utc(n.last_software_update_time()),
+                        image_version: text(n.current_image_release_version()),
+                        image_status: text(n.image_version_status().map(|s| s.as_str())),
                     })
                     .collect();
                 Ok((nodes, page.next_token().map(str::to_string)))
@@ -223,6 +252,9 @@ impl SageMakerClient {
             },
             eks_cluster: text(eks.and_then(|e| e.cluster_arn())),
             node_recovery: text(out.node_recovery().map(|r| r.as_str())),
+            node_provisioning: text(out.node_provisioning_mode().map(|m| m.as_str())),
+            auto_scaling: text(out.auto_scaling().map(|a| a.mode().as_str())),
+            auto_scaling_status: text(out.auto_scaling().map(|a| a.status().as_str())),
             cluster_role: text(out.cluster_role()),
             subnets: vpc.map(|v| v.subnets().to_vec()).unwrap_or_default(),
             security_groups: vpc
@@ -239,6 +271,19 @@ impl SageMakerClient {
                     zones.sort();
                     zones.dedup();
                     instance_group(g, zones)
+                })
+                .collect(),
+            restricted_groups: out
+                .restricted_instance_groups()
+                .iter()
+                .map(|g| RestrictedGroup {
+                    name: text(g.instance_group_name()),
+                    status: text(g.status().map(|s| s.as_str())),
+                    instance_type: text(g.instance_type().map(|t| t.as_str())),
+                    current: g.current_count(),
+                    training_plan: text(g.training_plan_arn()),
+                    execution_role: text(g.execution_role()),
+                    storage: ebs_storage(g.instance_storage_configs()),
                 })
                 .collect(),
             nodes,
@@ -275,6 +320,16 @@ impl SageMakerClient {
     }
 }
 
+/// GiB of the EBS volumes added to each instance, the root volume apart.
+fn ebs_storage(configs: &[ClusterInstanceStorageConfig]) -> Option<i32> {
+    configs
+        .iter()
+        .filter_map(|c| c.as_ebs_volume_config().ok())
+        .filter(|v| v.root_volume() != Some(true))
+        .filter_map(|v| v.volume_size_in_gb())
+        .reduce(|a, b| a + b)
+}
+
 /// One instance group as its page shows it, in `zones`.
 fn instance_group(g: &ClusterInstanceGroupDetails, zones: Vec<String>) -> InstanceGroup {
     let lifecycle = g.life_cycle_config();
@@ -288,13 +343,7 @@ fn instance_group(g: &ClusterInstanceGroupDetails, zones: Vec<String>) -> Instan
         })
         .unwrap_or_default();
     operations.sort();
-    let ebs = g
-        .instance_storage_configs()
-        .iter()
-        .filter_map(|c| c.as_ebs_volume_config().ok())
-        .filter(|v| v.root_volume() != Some(true))
-        .filter_map(|v| v.volume_size_in_gb());
-    let storage = ebs.reduce(|a, b| a + b);
+    let storage = ebs_storage(g.instance_storage_configs());
     InstanceGroup {
         name: text(g.instance_group_name()),
         instance_type: text(g.instance_type().map(|t| t.as_str())),

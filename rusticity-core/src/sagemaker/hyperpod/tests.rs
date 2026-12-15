@@ -1,4 +1,4 @@
-use super::{ClusterNode, InstanceGroup};
+use super::{ClusterNode, InstanceGroup, RestrictedGroup};
 use crate::config::AwsConfig;
 use crate::SageMakerClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -34,6 +34,10 @@ fn cluster() -> String {
   "KubernetesConfig":{{"CurrentLabels":{{"nvidia.com/mig.config":"all-1g.10gb"}}}}}}
 ],
 "VpcConfig":{{"SecurityGroupIds":["sg-0hp"],"Subnets":["subnet-0a"]}},
+"RestrictedInstanceGroups":[{{"InstanceGroupName":"forge","Status":"InService","InstanceType":"ml.p5.48xlarge","CurrentCount":1,
+  "ExecutionRole":"{ROLE}","TrainingPlanArn":"arn:aws:sagemaker:us-east-2:123456789012:training-plan/p5-week",
+  "InstanceStorageConfigs":[{{"EbsVolumeConfig":{{"VolumeSizeInGB":200}}}}]}}],
+"NodeProvisioningMode":"Continuous",
 "Orchestrator":{{"Eks":{{"ClusterArn":"{EKS}"}}}},"NodeRecovery":"Automatic"}}"#
     )
 }
@@ -45,7 +49,8 @@ fn nodes(body: &str) -> String {
             .into()
     } else {
         r#"{"ClusterNodeSummaries":[{"InstanceGroupName":"workers","InstanceId":"i-0a","InstanceType":"ml.p5.48xlarge",
-"LaunchTime":1700000000,"InstanceStatus":{"Status":"Running"},"PrivateDnsHostname":"ip-10-0-0-1.ec2.internal"}],"NextToken":"n2"}"#
+"LaunchTime":1700000000,"InstanceStatus":{"Status":"Running"},"PrivateDnsHostname":"ip-10-0-0-1.ec2.internal",
+"LastSoftwareUpdateTime":1700000300,"CurrentImageReleaseVersion":"3.0.8","ImageVersionStatus":"UpdateAvailable"}],"NextToken":"n2"}"#
             .into()
     }
 }
@@ -169,7 +174,24 @@ async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
             status: "Running".into(),
             launched: "2023-11-14 22:13:20 (UTC)".into(),
             private_dns: "ip-10-0-0-1.ec2.internal".into(),
+            last_software_update: "2023-11-14 22:18:20 (UTC)".into(),
+            image_version: "3.0.8".into(),
+            image_status: "UpdateAvailable".into(),
         }
+    );
+    assert_eq!(detail.node_provisioning, "Continuous");
+    assert_eq!(detail.auto_scaling, "", "none returned");
+    assert_eq!(
+        detail.restricted_groups,
+        [RestrictedGroup {
+            name: "forge".into(),
+            status: "InService".into(),
+            instance_type: "ml.p5.48xlarge".into(),
+            current: Some(1),
+            training_plan: "arn:aws:sagemaker:us-east-2:123456789012:training-plan/p5-week".into(),
+            execution_role: ROLE.into(),
+            storage: Some(200),
+        }]
     );
     assert_eq!(nodes[1].status, "Pending");
     assert_eq!(detail.tags, Ok(vec![("team".into(), "ml".into())]));
@@ -246,6 +268,24 @@ async fn a_cluster_with_auto_scaling_off_reads_though_its_status_is_left_out() {
         .filter(|c| c.starts_with("DescribeCluster "))
         .count();
     assert_eq!(describes, 1, "read once, never asked again");
+}
+
+#[tokio::test]
+async fn auto_scaling_reads_its_mode_and_status() {
+    let (sagemaker, _) = client(|operation, body| match operation {
+        "DescribeCluster" => (
+            200,
+            cluster().replacen(
+                '{',
+                r#"{"AutoScaling":{"Mode":"Enable","Status":"InService"},"#,
+                1,
+            ),
+        ),
+        _ => answer(operation, body),
+    });
+    let detail = sagemaker.cluster_details(TRAIN).await.unwrap();
+    assert_eq!(detail.auto_scaling, "Enable");
+    assert_eq!(detail.auto_scaling_status, "InService");
 }
 
 #[test]

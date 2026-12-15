@@ -1,6 +1,6 @@
 //! SageMaker › HyperPod clusters: the SageMaker HyperPod clusters of the
 //! Region on the shared spec table, then one cluster with its Details and
-//! its Instance groups, Nodes and Tags tabs. Enter opens a cluster; one read
+//! its Instance groups, Restricted instance groups, Nodes and Tags tabs. Enter opens a cluster; one read
 //! fills the page, its nodes and tags failing on their own, see
 //! `rusticity_core::sagemaker::hyperpod::HyperPodClusterDetail`. A cluster
 //! goes by its ARN, so one opened from its ARN or from `Ctrl+L` finds its
@@ -22,7 +22,9 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    sagemaker::hyperpod::{ClusterNode, HyperPodCluster, HyperPodClusterDetail, InstanceGroup},
+    sagemaker::hyperpod::{
+        ClusterNode, HyperPodCluster, HyperPodClusterDetail, InstanceGroup, RestrictedGroup,
+    },
     AwsConfig, SageMakerClient,
 };
 
@@ -79,6 +81,26 @@ pub(crate) const NODE_COLUMNS: Spec<ClusterNode> = &[
     ("Instance type", |n| n.instance_type.clone()),
     ("Launch time", |n| n.launched.clone()),
     ("Private DNS", |n| n.private_dns.clone()),
+    ("Last software update", |n| n.last_software_update.clone()),
+    ("AMI release version", |n| n.image_version.clone()),
+    ("AMI status", |n| words::camel(&n.image_status)),
+];
+
+/// The Restricted instance groups columns.
+pub(crate) const RESTRICTED_COLUMNS: Spec<RestrictedGroup> = &[
+    ("Instance group", |g| g.name.clone()),
+    ("Status", |g| words::camel(&g.status)),
+    ("Instance type", |g| g.instance_type.clone()),
+    ("Current count", |g| number::count(g.current)),
+    ("Training plan", |g| {
+        g.training_plan
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    }),
+    ("Execution role ARN", |g| g.execution_role.clone()),
+    ("Instance storage size in GB", |g| number::count(g.storage)),
 ];
 
 /// In service and running green; changing yellow; failed red.
@@ -113,22 +135,29 @@ pub(crate) const STATES: Palette = Palette {
 pub enum Tab {
     #[default]
     Groups,
+    Restricted,
     Nodes,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Groups, Self::Nodes, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Groups, Self::Restricted, Self::Nodes, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Instance groups", "Nodes", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Instance groups",
+        "Restricted instance groups",
+        "Nodes",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered cluster.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) groups: Table<InstanceGroup>,
+    pub(crate) restricted: Table<RestrictedGroup>,
     pub(crate) nodes: Table<ClusterNode>,
     pub(crate) tags: Table<TagRow>,
 }
@@ -216,6 +245,7 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             groups: Table::new(GROUP_COLUMNS),
+            restricted: Table::new(RESTRICTED_COLUMNS),
             nodes: Table::new(NODE_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
@@ -223,6 +253,7 @@ impl page::Page for Tables {
 
     fn clear(&mut self) {
         self.groups.clear();
+        self.restricted.clear();
         self.nodes.clear();
         self.tags.clear();
     }
@@ -230,6 +261,7 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &HyperPodClusterDetail) {
         self.groups.rows.items = d.groups.clone().into();
+        self.restricted.rows.items = d.restricted_groups.clone().into();
         self.nodes.rows.items = d.nodes.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
@@ -237,6 +269,7 @@ impl page::Page for Tables {
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Groups => groups,
+        Tab::Restricted => restricted,
         Tab::Nodes => nodes,
         Tab::Tags => tags,
     });
@@ -249,7 +282,7 @@ impl page::Page for Tables {
         let error = match self.tab {
             Tab::Nodes => d.nodes.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
-            Tab::Groups => None,
+            Tab::Groups | Tab::Restricted => None,
         };
         error.map(String::as_str)
     }
@@ -285,6 +318,15 @@ impl page::Page for Tables {
                 let table = &self.groups;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
+            Tab::Restricted => {
+                let texts = Texts {
+                    title: "Restricted instance groups",
+                    placeholder: "Filter restricted instance groups",
+                    no_items: "This cluster has no restricted instance group.",
+                };
+                let table = &self.restricted;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
             Tab::Nodes => {
                 let texts = Texts {
                     title: "Nodes",
@@ -309,6 +351,19 @@ impl page::Page for Tables {
 
 crate::vpc::page::surface!(Tables, scope, handle_action);
 
+/// `Enabled (In service)`; empty when the API left the auto scaling out.
+fn auto_scaling(d: &HyperPodClusterDetail) -> String {
+    let mode = match d.auto_scaling.as_str() {
+        "Enable" => "Enabled".to_string(),
+        "Disable" => "Disabled".to_string(),
+        other => words::camel(other),
+    };
+    match d.auto_scaling_status.as_str() {
+        "" => mode,
+        status => format!("{mode} ({})", words::camel(status)),
+    }
+}
+
 /// The Details pane. The name comes from the entered row; every other
 /// field only from the fresh read.
 pub(crate) fn fields(
@@ -327,6 +382,11 @@ pub(crate) fn fields(
         ("Orchestrator", f(|d| d.orchestrator.clone())),
         ("EKS cluster", f(|d| d.eks_cluster.clone())),
         ("Node recovery", f(|d| d.node_recovery.clone())),
+        (
+            "Node provisioning mode",
+            f(|d| words::camel(&d.node_provisioning)),
+        ),
+        ("Autoscaling", f(auto_scaling)),
         ("Cluster role", f(|d| d.cluster_role.clone())),
         ("Subnets", f(|d| d.subnets.join(", "))),
         ("Security groups", f(|d| d.security_groups.join(", "))),

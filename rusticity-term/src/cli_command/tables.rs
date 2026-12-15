@@ -786,7 +786,7 @@ fn hyperpod_clusters(app: &App) -> Target {
     };
     let source = &cluster.source;
     let (operation, input) = match cluster.tab {
-        Tab::Groups => (
+        Tab::Groups | Tab::Restricted => (
             "sagemaker describe-cluster",
             json!({ "ClusterName": source.name }),
         ),

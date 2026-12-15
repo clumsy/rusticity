@@ -104,6 +104,7 @@ fn addresses_show_association_and_reverse_dns_in_address_order() {
         [
             "Name",
             "Allocated IPv4 address",
+            "Type",
             "Allocation ID",
             "Reverse DNS record",
             "Associated instance ID",
@@ -226,7 +227,7 @@ fn enter_opens_the_address_and_shows_only_what_is_read() {
         "the list row is not the fresh read: {text}"
     );
     // Not read, so not shown.
-    for hidden in ["Type", "Public DNS", "NAT Gateway ID"] {
+    for hidden in ["Public DNS", "NAT Gateway ID"] {
         assert!(!text.contains(hidden), "{hidden}");
     }
 }

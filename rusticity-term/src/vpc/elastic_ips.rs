@@ -20,10 +20,20 @@ use rusticity_core::{
     AwsConfig, VpcClient,
 };
 
+/// `Public IP` for an address with one, as the console types it.
+fn kind(a: &ElasticIp) -> String {
+    if a.public_ip.is_empty() {
+        String::new()
+    } else {
+        "Public IP".into()
+    }
+}
+
 /// The console columns, in console order.
 pub(crate) const COLUMNS: Spec<ElasticIp> = &[
     ("Name", |a| a.name.clone()),
     ("Allocated IPv4 address", |a| a.public_ip.clone()),
+    ("Type", kind),
     ("Allocation ID", |a| a.allocation_id.clone()),
     ("Reverse DNS record", |a| a.reverse_dns.clone()),
     ("Associated instance ID", |a| a.instance_id.clone()),
@@ -188,6 +198,7 @@ pub(crate) fn fields(
     let f = |read: fn(&ElasticIp) -> String| fresh(status, detail, |d| read(&d.address));
     vec![
         ("Allocated IPv4 address", f(|a| value(&a.public_ip))),
+        ("Type", f(|a| value(&kind(a)))),
         ("Allocation ID", value(&source.allocation_id)),
         ("Reverse DNS record", f(|a| value(&a.reverse_dns))),
         ("Association ID", f(|a| value(&a.association_id))),

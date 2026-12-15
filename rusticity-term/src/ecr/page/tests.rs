@@ -118,19 +118,35 @@ async fn each_tab_reads_once_when_opened_and_shows_its_rows() {
     press(&mut app, KeyCode::Tab);
     finish(
         &mut app,
-        Ok(vec![row(&[
-            ("Sid", "pull"),
-            ("Effect", "Allow"),
-            ("Principal", "AWS: arn:aws:iam::111111111111:root"),
-            ("Actions", "ecr:BatchGetImage"),
-        ])]),
+        Ok(vec![permission_row(&rusticity_core::policy::Statement {
+            sid: "pull".into(),
+            effect: "Allow".into(),
+            principal: "AWS: arn:aws:iam::111111111111:root".into(),
+            action: "ecr:BatchGetImage".into(),
+            resource: String::new(),
+            condition: r#"{"Bool":{"aws:SecureTransport":"true"}}"#.into(),
+        })]),
     )
     .await;
     let text = screen(&app);
     assert!(
-        text.contains("Permissions (1)") && text.contains("ecr:BatchGetImage"),
+        text.contains("Permissions (1)")
+            && text.contains("Sid")
+            && text.contains("Actions")
+            && text.contains("● Allow")
+            && text.contains("ecr:BatchGetImage"),
         "{text}"
     );
+    assert!(
+        !text.contains("aws:SecureTransport"),
+        "a hidden part: {text}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        screen(&app).contains(r#"Condition: {"Bool":{"aws:SecureTransport":"true"}}"#),
+        "an expanded row shows every part"
+    );
+    press(&mut app, KeyCode::Enter);
 
     // Back on a loaded tab starts no read.
     press(&mut app, KeyCode::BackTab);

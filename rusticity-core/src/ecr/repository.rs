@@ -3,6 +3,7 @@
 //! alone; a repository with no policy reads as no rows. No policy text is
 //! ever written back and no image is touched.
 use super::EcrClient;
+use crate::policy::Statement;
 use anyhow::{anyhow, ensure, Result};
 use aws_sdk_ecr::error::ProvideErrorMetadata;
 use serde_json::Value;
@@ -40,8 +41,8 @@ fn timed_out(call: &str) -> anyhow::Error {
     anyhow!("{call}: request timed out after 30 seconds")
 }
 
-/// A JSON string or array of strings, or an object of them (`Principal`),
-/// as one comma separated text.
+/// A JSON string or array of strings, or an object of them, as one comma
+/// separated text.
 fn flat(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
@@ -58,29 +59,6 @@ fn flat(value: Option<&Value>) -> String {
             .join("; "),
         Some(other) => other.to_string(),
     }
-}
-
-/// The statements of a repository policy document.
-pub(crate) fn policy_rows(document: &str) -> Result<RepositoryRows> {
-    let json: Value = serde_json::from_str(document)
-        .map_err(|e| anyhow!("The repository policy is not valid JSON: {e}"))?;
-    let statements = match json.get("Statement") {
-        Some(Value::Array(items)) => items.clone(),
-        Some(one @ Value::Object(_)) => vec![one.clone()],
-        _ => Vec::new(),
-    };
-    let rows = statements
-        .iter()
-        .map(|s| {
-            row(&[
-                ("Sid", flat(s.get("Sid"))),
-                ("Effect", flat(s.get("Effect"))),
-                ("Principal", flat(s.get("Principal"))),
-                ("Actions", flat(s.get("Action"))),
-            ])
-        })
-        .collect();
-    Ok(RepositoryRows { rows })
 }
 
 /// The rules of a lifecycle policy document, by priority.
@@ -180,7 +158,7 @@ impl EcrClient {
     }
 
     /// The statements of the permissions policy; none when it has none.
-    pub async fn repository_permissions(&self, name: &str) -> Result<RepositoryRows> {
+    pub async fn repository_permissions(&self, name: &str) -> Result<Vec<Statement>> {
         ensure!(!name.is_empty(), "Missing ECR repository name");
         let call = self
             .config
@@ -189,12 +167,13 @@ impl EcrClient {
             .repository_name(name)
             .send();
         match timeout(TIMEOUT, call).await {
-            Ok(Ok(out)) => policy_rows(out.policy_text().unwrap_or_default()),
+            Ok(Ok(out)) => crate::policy::statements(out.policy_text().unwrap_or_default())
+                .map_err(|e| anyhow!(e)),
             Ok(Err(e)) => {
                 if e.as_service_error()
                     .is_some_and(|s| s.is_repository_policy_not_found_exception())
                 {
-                    Ok(RepositoryRows::default())
+                    Ok(Vec::new())
                 } else {
                     Err(failed("ECR GetRepositoryPolicy", e))
                 }

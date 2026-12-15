@@ -9,10 +9,12 @@ use crate::{
     common::{CyclicEnum, SortDirection},
     ecr::scan::Row,
     keymap::{Action, Mode},
+    spec_table::Spec,
     table::{TableState, TableWindow},
     ui::{
         self,
         ecr::Tab,
+        policy,
         table::{render_table, Column, TableConfig},
     },
 };
@@ -20,7 +22,7 @@ use ratatui::{
     prelude::*,
     widgets::{Clear, Paragraph, Wrap},
 };
-use rusticity_core::EcrClient;
+use rusticity_core::{policy::Statement, EcrClient};
 use tokio::task::JoinHandle;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,7 +63,7 @@ impl RepoTab {
             Self::Details => &[("Field", 30), ("Value", 80)],
             Self::Permissions => &[
                 ("Sid", 24),
-                ("Effect", 8),
+                ("Effect", 9),
                 ("Principal", 48),
                 ("Actions", 60),
             ],
@@ -84,6 +86,25 @@ impl RepoTab {
             Self::Images | Self::Details => "Nothing to show.",
         }
     }
+}
+
+/// The parts of a permissions statement under the console's names; the
+/// columns show the first four, an expanded row every part.
+const PERMISSION_COLUMNS: Spec<Statement> = &[
+    ("Sid", policy::sid),
+    ("Effect", policy::effect),
+    ("Principal", policy::principal),
+    ("Actions", policy::action),
+    ("Resource", policy::resource),
+    ("Condition", policy::condition),
+];
+
+/// A permissions statement as a row of the Permissions tab.
+fn permission_row(statement: &Statement) -> Row {
+    Row(PERMISSION_COLUMNS
+        .iter()
+        .map(|(name, cell)| (name.to_string(), cell(statement)))
+        .collect())
 }
 
 #[derive(Default)]
@@ -245,7 +266,13 @@ pub async fn poll(app: &mut App) -> bool {
                 let client = EcrClient::new(config);
                 let rows = match tab {
                     RepoTab::Details => client.repository_details(&name).await,
-                    RepoTab::Permissions => client.repository_permissions(&name).await,
+                    RepoTab::Permissions => {
+                        return client
+                            .repository_permissions(&name)
+                            .await
+                            .map(|statements| statements.iter().map(permission_row).collect())
+                            .map_err(|error| clean(&format!("{error:#}")));
+                    }
                     RepoTab::Lifecycle => client.repository_lifecycle(&name).await,
                     RepoTab::Tags => client.repository_tags(&arn).await,
                     RepoTab::Images => return Ok(Vec::new()),
@@ -304,6 +331,10 @@ impl Column<Row> for Field {
             .map(|(_, value)| value.as_str())
             .filter(|value| !value.is_empty())
             .unwrap_or("-");
+        if self.0 == "Effect" {
+            let style = policy::style(text);
+            return (ui::palette::dotted(clean(text), style), style);
+        }
         (clean(text), Style::default())
     }
 }

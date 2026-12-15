@@ -104,11 +104,16 @@ async fn the_repository_reads_as_field_and_value_rows() {
 #[tokio::test]
 async fn permissions_list_each_statement() {
     let (ecr, seen) = client(answer);
-    let rows = ecr.repository_permissions("web").await.unwrap().rows;
+    let rows = ecr.repository_permissions("web").await.unwrap();
     assert_eq!(rows.len(), 2);
-    let first: Vec<&str> = rows[0].iter().map(|(_, v)| v.as_str()).collect();
+    let first = &rows[0];
     assert_eq!(
-        first,
+        [
+            first.sid.as_str(),
+            &first.effect,
+            &first.principal,
+            &first.action
+        ],
         [
             "pull",
             "Allow",
@@ -116,7 +121,7 @@ async fn permissions_list_each_statement() {
             "ecr:GetDownloadUrlForLayer, ecr:BatchGetImage"
         ]
     );
-    assert_eq!(rows[1][2].1, "*");
+    assert_eq!(rows[1].principal, "*");
     assert_eq!(seen.lock().unwrap()[0].0, "GetRepositoryPolicy");
 }
 
@@ -175,12 +180,7 @@ async fn no_policy_is_no_rows_and_other_errors_name_the_call() {
             json!({"__type":"AccessDeniedException","message":"not authorized"}),
         ),
     });
-    assert!(ecr
-        .repository_permissions("web")
-        .await
-        .unwrap()
-        .rows
-        .is_empty());
+    assert!(ecr.repository_permissions("web").await.unwrap().is_empty());
     assert!(ecr
         .repository_lifecycle("web")
         .await

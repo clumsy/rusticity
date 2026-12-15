@@ -302,7 +302,7 @@ async fn the_function_reads_its_settings_and_extras_never_an_environment_value()
             policy[0].principal.as_str(),
             policy[0].action.as_str()
         ),
-        ("s3", "s3.amazonaws.com", "lambda:InvokeFunction")
+        ("s3", "Service: s3.amazonaws.com", "lambda:InvokeFunction")
     );
     assert!(policy[0].condition.contains("SourceArn"));
     let provisioned = extras.provisioned.unwrap();

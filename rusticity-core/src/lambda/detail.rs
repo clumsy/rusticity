@@ -89,16 +89,6 @@ pub struct LambdaTrigger {
     pub batch_size: Option<i32>,
 }
 
-/// One statement of the resource-based policy.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LambdaPolicyStatement {
-    pub sid: String,
-    pub effect: String,
-    pub principal: String,
-    pub action: String,
-    pub condition: String,
-}
-
 /// Provisioned concurrency of one alias or version.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LambdaProvisioned {
@@ -130,54 +120,15 @@ pub struct LambdaFunctionExtras {
     pub function_url: Part<Option<LambdaFunctionUrl>>,
     /// The first page (up to 100) of its event source mappings.
     pub triggers: Part<Vec<LambdaTrigger>>,
-    /// The statements of the resource-based policy; empty when it has none.
-    pub policy: Part<Vec<LambdaPolicyStatement>>,
+    /// The statements of the resource-based policy; empty when it has none,
+    /// the error alone when it is not JSON.
+    pub policy: Part<Vec<crate::policy::Statement>>,
     /// The first page of provisioned concurrency configurations.
     pub provisioned: Part<Vec<LambdaProvisioned>>,
     /// `None` when no code signing configuration is attached.
     pub code_signing: Part<Option<LambdaCodeSigning>>,
     /// `Allow` or `Terminate`.
     pub recursion: Part<Option<String>>,
-}
-
-/// A JSON policy value as one text: a string as it is, a list or object
-/// as its values joined by `, `.
-fn flat(value: &serde_json::Value) -> String {
-    use serde_json::Value;
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(flat).collect::<Vec<_>>().join(", "),
-        Value::Object(map) => map.values().map(flat).collect::<Vec<_>>().join(", "),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
-}
-
-/// The statements of a policy document; text that is not a policy has none.
-fn statements(policy: &str) -> Vec<LambdaPolicyStatement> {
-    let Ok(doc) = serde_json::from_str::<serde_json::Value>(policy) else {
-        return Vec::new();
-    };
-    let list = match doc.get("Statement") {
-        Some(serde_json::Value::Array(list)) => list.clone(),
-        Some(one @ serde_json::Value::Object(_)) => vec![one.clone()],
-        _ => Vec::new(),
-    };
-    list.iter()
-        .map(|s| {
-            let field = |key: &str| s.get(key).map(flat).unwrap_or_default();
-            LambdaPolicyStatement {
-                sid: field("Sid"),
-                effect: field("Effect"),
-                principal: field("Principal"),
-                action: field("Action"),
-                condition: s
-                    .get("Condition")
-                    .map(|c| c.to_string())
-                    .unwrap_or_default(),
-            }
-        })
-        .collect()
 }
 
 /// The configuration of one function, version or alias. An empty string is
@@ -552,9 +503,8 @@ impl LambdaClient {
             let out = tokio::time::timeout(TIMEOUT, read)
                 .await
                 .map_err(within("Permissions"))?;
-            absent_or(out).map(|o| {
-                o.and_then(|o| o.policy().map(statements))
-                    .unwrap_or_default()
+            absent_or(out).and_then(|o| {
+                crate::policy::statements(o.as_ref().and_then(|o| o.policy()).unwrap_or_default())
             })
         };
         let provisioned = async {

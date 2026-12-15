@@ -1237,26 +1237,11 @@ fn render_permissions(
     extras: &rusticity_core::lambda::detail::LambdaFunctionExtras,
     area: Rect,
 ) {
-    use rusticity_core::lambda::detail::LambdaPolicyStatement;
-    struct Col(&'static str, u16, fn(&LambdaPolicyStatement) -> String);
-    impl TableColumn<LambdaPolicyStatement> for Col {
-        fn name(&self) -> std::borrow::Cow<'_, str> {
-            self.0.into()
-        }
-        fn width(&self) -> u16 {
-            self.1
-        }
-        fn render(&self, item: &LambdaPolicyStatement) -> (String, Style) {
-            (or_dash(&(self.2)(item)), Style::default())
-        }
-    }
-    let columns: Vec<Box<dyn TableColumn<LambdaPolicyStatement>>> = vec![
-        Box::new(Col("Statement ID", 30, |s| s.sid.clone())),
-        Box::new(Col("Effect", 8, |s| s.effect.clone())),
-        Box::new(Col("Principal", 40, |s| s.principal.clone())),
-        Box::new(Col("Action", 28, |s| s.action.clone())),
-        Box::new(Col("Condition", 50, |s| s.condition.clone())),
-    ];
+    // Resource is not in the console's Permissions table.
+    let columns = crate::ui::policy::columns(
+        crate::ui::policy::COLUMNS,
+        &["Statement ID", "Effect", "Principal", "Action", "Condition"],
+    );
     let (rows, status, error) = match &extras.policy {
         Ok(rows) => (rows.clone(), crate::async_read::ReadStatus::UNTIMED, None),
         Err(error) => (

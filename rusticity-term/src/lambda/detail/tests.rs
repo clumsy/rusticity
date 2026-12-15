@@ -596,9 +596,9 @@ fn version_rows_are_newest_first_and_alias_rows_by_name() {
 #[tokio::test]
 async fn the_function_page_shows_its_state_settings_and_extras() {
     use rusticity_core::lambda::detail::{
-        LambdaAsyncInvoke, LambdaFunctionExtras, LambdaPolicyStatement, LambdaProvisioned,
-        LambdaSettings, LambdaTrigger,
+        LambdaAsyncInvoke, LambdaFunctionExtras, LambdaProvisioned, LambdaSettings, LambdaTrigger,
     };
+    use rusticity_core::policy::Statement;
     let mut app = entering();
     finish_config(
         &mut app,
@@ -619,11 +619,12 @@ async fn the_function_page_shows_its_state_settings_and_extras() {
                     ..Default::default()
                 })),
                 function_url: Err("denied".into()),
-                policy: Ok(vec![LambdaPolicyStatement {
+                policy: Ok(vec![Statement {
                     sid: "s3".into(),
                     effect: "Allow".into(),
-                    principal: "s3.amazonaws.com".into(),
+                    principal: "Service: s3.amazonaws.com".into(),
                     action: "lambda:InvokeFunction".into(),
+                    resource: "arn:aws:lambda:us-east-1:123456789012:function:orders".into(),
                     condition: String::new(),
                 }]),
                 provisioned: Ok(vec![LambdaProvisioned {
@@ -661,10 +662,15 @@ async fn the_function_page_shows_its_state_settings_and_extras() {
         "Provisioned concurrency: live: 2 of 2 allocated (Ready)",
         "Recursive loop detection: Terminate",
         "Resource-based policy statements (1)",
-        "s3.amazonaws.com",
+        "Service: s3.amazonaws.com",
+        "● Allow",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
+    assert!(
+        !text.contains("function:orders "),
+        "no Resource column: {text}"
+    );
 }
 
 #[tokio::test]

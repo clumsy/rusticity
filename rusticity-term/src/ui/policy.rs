@@ -5,7 +5,7 @@ use crate::{
     app::App,
     async_read::ReadStatus,
     spec_table::{self, Spec, Table, Texts},
-    ui::palette::Palette,
+    ui::{palette::Palette, table::Column},
 };
 use ratatui::prelude::*;
 use rusticity_core::policy::Statement;
@@ -61,6 +61,29 @@ pub(crate) fn table(shown: &[&'static str]) -> Table<Statement> {
     Table::new(COLUMNS).showing(shown)
 }
 
+/// The columns of `spec` named in `shown`, in spec order, for a table
+/// with no filter or Preferences of its own: each fits its header and
+/// rows, its effects in their colors.
+pub(crate) fn columns(spec: Spec<Statement>, shown: &[&str]) -> Vec<Box<dyn Column<Statement>>> {
+    spec.iter()
+        .filter(|(id, _)| shown.contains(id))
+        .map(|(id, cell)| {
+            let cell = *cell;
+            Box::new(crate::ui::table::OwnedColumn::new(
+                id,
+                id,
+                u16::MAX,
+                true,
+                move |s: &Statement| {
+                    let text = spec_table::value(&cell(s));
+                    let color = style(&text);
+                    (crate::ui::palette::dotted(text, color), color)
+                },
+            )) as Box<dyn Column<Statement>>
+        })
+        .collect()
+}
+
 /// A tab of statements: the filter bar, then the table, its effects in
 /// their colors. A failed section shows its error once the page is read.
 #[allow(clippy::too_many_arguments)]
@@ -103,5 +126,14 @@ mod tests {
         assert_eq!(cells, ["a", "Allow", "*", "x:Y", "r", "{}"]);
         let shown = table(&["Effect", "Statement ID"]).visible;
         assert_eq!(shown, ["Statement ID", "Effect"], "in spec order");
+        let columns = columns(COLUMNS, &["Effect", "Condition"]);
+        let names: Vec<String> = columns.iter().map(|c| c.name().into_owned()).collect();
+        assert_eq!(names, ["Effect", "Condition"]);
+        assert_eq!(
+            columns[0].render(&s),
+            ("● Allow".to_string(), Style::default().fg(Color::Green))
+        );
+        let empty = Statement::default();
+        assert_eq!(columns[1].render(&empty).0, "-");
     }
 }

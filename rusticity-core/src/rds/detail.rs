@@ -36,6 +36,9 @@ pub struct RdsInstanceDetail {
     pub port: Option<i32>,
     pub vpc: String,
     pub subnet_group: String,
+    pub subnet_group_description: String,
+    pub subnet_group_status: String,
+    pub subnet_group_arn: String,
     pub subnets: Vec<String>,
     pub network_type: String,
     /// `sg-123 (active)` per VPC security group.
@@ -102,6 +105,9 @@ pub struct RdsInstanceDetail {
     pub auto_minor_version_upgrade: Option<bool>,
     pub maintenance_window: String,
     pub pending_changes: String,
+    /// `system-update (auto-applied 2024-01-02 03:04:05 (UTC))`, `, ` apart;
+    /// `None` when nothing is pending, `Unavailable` when the read failed.
+    pub pending_maintenance: String,
     pub backup_retention_days: Option<i32>,
     pub backup_window: String,
     pub copy_tags_to_snapshot: Option<bool>,
@@ -194,7 +200,16 @@ pub(crate) async fn instance_details(config: &AwsConfig, arn: &str) -> Result<Rd
         ),
         sections::bounded("Replication", connectivity::replication(config, instance)),
     );
-    let ((cpu, current_activity), mut sections, (vcpu, memory), kms_key, compute, rules, replicas) = tokio::join!(
+    let (
+        (cpu, current_activity),
+        mut sections,
+        (vcpu, memory),
+        kms_key,
+        compute,
+        rules,
+        replicas,
+        pending_maintenance,
+    ) = tokio::join!(
         enrich_summary(config, instance),
         sections::read(
             config,
@@ -208,7 +223,9 @@ pub(crate) async fn instance_details(config: &AwsConfig, arn: &str) -> Result<Rd
         compute,
         security_group_rules,
         replication,
+        pending_maintenance(config, arn),
     );
+    detail.pending_maintenance = pending_maintenance;
     sections.compute = compute;
     sections.security_group_rules = rules;
     sections.replication = replicas;
@@ -220,6 +237,44 @@ pub(crate) async fn instance_details(config: &AwsConfig, arn: &str) -> Result<Rd
     detail.recommendations = sections::active_count(&sections.recommendations);
     detail.sections = sections;
     Ok(detail)
+}
+
+/// The maintenance actions pending for the instance at `arn`, from
+/// DescribePendingMaintenanceActions. A slow or failed read is `Unavailable`.
+async fn pending_maintenance(config: &AwsConfig, arn: &str) -> String {
+    let filter = aws_sdk_rds::types::Filter::builder()
+        .name("db-instance-id")
+        .values(arn)
+        .build();
+    let read = config
+        .rds_client()
+        .describe_pending_maintenance_actions()
+        .filters(filter)
+        .send();
+    match tokio::time::timeout(ENRICH_TIMEOUT, read).await {
+        Ok(Ok(out)) => {
+            let actions: Vec<String> = out
+                .pending_maintenance_actions()
+                .iter()
+                .flat_map(|r| r.pending_maintenance_action_details())
+                .filter_map(|a| {
+                    let name = a.action()?;
+                    Some(match a.auto_applied_after_date() {
+                        Some(date) => {
+                            format!("{name} (auto-applied {})", crate::time::utc(Some(date)))
+                        }
+                        None => name.to_string(),
+                    })
+                })
+                .collect();
+            if actions.is_empty() {
+                "None".into()
+            } else {
+                actions.join(", ")
+            }
+        }
+        _ => "Unavailable".into(),
+    }
 }
 
 /// CPU and current activity (DBLoad) for the Summary. Reuses the list
@@ -336,6 +391,9 @@ fn map(i: &DbInstance, region: &str) -> RdsInstanceDetail {
         port: row.port,
         vpc: row.vpc,
         subnet_group: row.subnet_group,
+        subnet_group_description: text(group.and_then(|g| g.db_subnet_group_description())),
+        subnet_group_status: text(group.and_then(|g| g.subnet_group_status())),
+        subnet_group_arn: text(group.and_then(|g| g.db_subnet_group_arn())),
         subnets: names(
             group
                 .map(|g| g.subnets())
@@ -431,6 +489,7 @@ fn map(i: &DbInstance, region: &str) -> RdsInstanceDetail {
         auto_minor_version_upgrade: i.auto_minor_version_upgrade(),
         maintenance_window: text(i.preferred_maintenance_window()),
         pending_changes: row.pending_changes,
+        pending_maintenance: String::new(),
         backup_retention_days: i.backup_retention_period(),
         backup_window: text(i.preferred_backup_window()),
         copy_tags_to_snapshot: i.copy_tags_to_snapshot(),

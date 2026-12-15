@@ -194,6 +194,19 @@ fn absent_values_show_a_dash_and_zero_retention_is_disabled() {
         "Disabled"
     );
     assert_eq!(get(view::connectivity_fields(&d), "Port"), "-");
+    let d = RdsInstanceDetail {
+        subnet_group_description: "Private subnets".into(),
+        pending_maintenance: "system-update".into(),
+        ..d
+    };
+    assert_eq!(
+        get(view::connectivity_fields(&d), "Subnet group description"),
+        "Private subnets"
+    );
+    assert_eq!(
+        get(view::maintenance_fields(&d), "Pending maintenance"),
+        "system-update"
+    );
     assert_eq!(
         get(view::connectivity_fields(&d), "Publicly accessible"),
         "-"

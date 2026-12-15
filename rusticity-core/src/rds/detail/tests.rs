@@ -162,6 +162,9 @@ fn maps_every_tab_field_and_keeps_absent_values_absent() {
         .db_subnet_group(
             DbSubnetGroup::builder()
                 .db_subnet_group_name("private")
+                .db_subnet_group_description("Private subnets")
+                .subnet_group_status("Complete")
+                .db_subnet_group_arn("arn:aws:rds:us-east-2:1:subgrp:private")
                 .vpc_id("vpc-1")
                 .subnets(
                     Subnet::builder()
@@ -497,6 +500,13 @@ fn maps_configuration_fields() {
         .db_instance_identifier("orders")
         .db_instance_arn(ARN)
         .engine_lifecycle_support("open-source-rds-extended-support")
+        .db_subnet_group(
+            aws_sdk_rds::types::DbSubnetGroup::builder()
+                .db_subnet_group_description("Private subnets")
+                .subnet_group_status("Complete")
+                .db_subnet_group_arn("arn:aws:rds:us-east-2:1:subgrp:private")
+                .build(),
+        )
         .option_group_memberships(
             OptionGroupMembership::builder()
                 .option_group_name("default:postgres-18")
@@ -536,6 +546,9 @@ fn maps_configuration_fields() {
         .automation_mode(aws_sdk_rds::types::AutomationMode::Full)
         .build();
     let d = map(&sdk, "us-east-2");
+    assert_eq!(d.subnet_group_description, "Private subnets");
+    assert_eq!(d.subnet_group_status, "Complete");
+    assert_eq!(d.subnet_group_arn, "arn:aws:rds:us-east-2:1:subgrp:private");
     assert_eq!(d.performance_insights_retention_days, Some(7));
     assert_eq!(d.performance_insights_kms_key, "alias/pi");
     assert_eq!(d.monitoring_role_arn, "arn:aws:iam::1:role/mon");

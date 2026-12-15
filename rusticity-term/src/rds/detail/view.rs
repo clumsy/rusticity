@@ -98,6 +98,12 @@ pub(crate) fn connectivity_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, S
         ("Availability Zone", value(&d.availability_zone)),
         ("VPC", value(&d.vpc)),
         ("Subnet group", value(&d.subnet_group)),
+        (
+            "Subnet group description",
+            value(&d.subnet_group_description),
+        ),
+        ("Subnet group status", value(&d.subnet_group_status)),
+        ("Subnet group ARN", value(&d.subnet_group_arn)),
         ("Subnets", list(&d.subnets)),
         ("Network type", value(&d.network_type)),
         ("VPC security groups", list(&d.security_groups)),
@@ -375,6 +381,7 @@ pub(crate) fn maintenance_fields(d: &RdsInstanceDetail) -> Vec<(&'static str, St
         ),
         ("Maintenance window", value(&d.maintenance_window)),
         ("Pending modifications", value(&d.pending_changes)),
+        ("Pending maintenance", value(&d.pending_maintenance)),
         (
             "Automated backups",
             match d.backup_retention_days {

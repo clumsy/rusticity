@@ -2088,11 +2088,20 @@ impl Highlight {
         fn plain(line: &str) -> Vec<Span<'_>> {
             vec![Span::raw(line)]
         }
+        // JSON is colored from its tokens, see `json`; text that does not
+        // parse as JSON is shown plain.
         match self {
-            Self::Json => highlight_json_line,
-            Self::Template if text.trim_start().starts_with(['{', '[']) => highlight_json_line,
-            Self::Template => yaml,
-            Self::Plain => plain,
+            Self::Template if !self.json(text) => yaml,
+            Self::Json | Self::Template | Self::Plain => plain,
+        }
+    }
+
+    /// The text is read as JSON and colored by `document::colored`.
+    pub(crate) fn json(self, text: &str) -> bool {
+        match self {
+            Self::Json => true,
+            Self::Template => text.trim_start().starts_with(['{', '[']),
+            Self::Plain => false,
         }
     }
 }
@@ -2110,6 +2119,7 @@ pub(crate) struct ViewerOverlay<'a> {
 }
 
 /// Shared line-numbered text browser. Only visible lines are highlighted.
+#[allow(clippy::too_many_arguments)]
 fn render_text_lines(
     frame: &mut Frame,
     area: Rect,
@@ -2117,6 +2127,7 @@ fn render_text_lines(
     scroll_offset: usize,
     title: &str,
     is_active: bool,
+    json: bool,
     highlight: fn(&str) -> Vec<Span<'_>>,
 ) {
     render_text_viewer_with(
@@ -2126,6 +2137,7 @@ fn render_text_lines(
         scroll_offset,
         title,
         is_active,
+        json,
         highlight,
         None,
     );
@@ -2151,6 +2163,7 @@ pub(crate) fn render_text_viewer(
         scroll_offset,
         title,
         is_active,
+        highlight.json(text),
         highlight.line_fn(text),
         overlay,
     );
@@ -2164,9 +2177,15 @@ fn render_text_viewer_with(
     scroll_offset: usize,
     title: &str,
     is_active: bool,
+    json: bool,
     highlight: fn(&str) -> Vec<Span<'_>>,
     overlay: Option<&ViewerOverlay<'_>>,
 ) {
+    let colored = if json {
+        document::colored_cached(text)
+    } else {
+        std::rc::Rc::new(None)
+    };
     let total_lines = text.lines().count();
     let line_num_width = total_lines.to_string().len().max(2);
     let gutter = line_num_width as u16 + 3;
@@ -2188,7 +2207,10 @@ fn render_text_viewer_with(
                 format!("{:>width$} │ ", index + 1, width = line_num_width),
                 Style::default().fg(Color::DarkGray),
             )];
-            let mut body = highlight(line);
+            let mut body = match colored.as_ref() {
+                Some(lines) => lines.get(index).cloned().unwrap_or_default(),
+                None => highlight(line),
+            };
             if let Some(overlay) = overlay {
                 let marks: Vec<_> = overlay
                     .matches
@@ -2248,6 +2270,7 @@ pub fn render_yaml_highlighted(
         scroll_offset,
         title,
         is_active,
+        false,
         highlight_yaml_line,
     );
 }
@@ -2260,9 +2283,16 @@ pub fn render_plain_text(
     title: &str,
     is_active: bool,
 ) {
-    render_text_lines(frame, area, text, scroll_offset, title, is_active, |line| {
-        vec![Span::raw(line)]
-    });
+    render_text_lines(
+        frame,
+        area,
+        text,
+        scroll_offset,
+        title,
+        is_active,
+        false,
+        |line| vec![Span::raw(line)],
+    );
 }
 
 /// Format-aware template browser: JSON objects/arrays, otherwise YAML.
@@ -2296,7 +2326,8 @@ pub fn render_json_highlighted(
         scroll_offset,
         title,
         is_active,
-        highlight_json_line,
+        true,
+        |line| vec![Span::raw(line)],
     );
 }
 
@@ -2362,32 +2393,6 @@ fn skip_chars(spans: Vec<Span<'_>>, mut n: usize) -> Vec<Span<'_>> {
         out.push(Span::styled(rest, span.style));
     }
     out
-}
-
-fn highlight_json_line(line: &str) -> Vec<Span<'_>> {
-    let trimmed = line.trim_start();
-    let indent = line.len() - trimmed.len();
-    let mut spans = Vec::new();
-    if indent > 0 {
-        spans.push(Span::raw(" ".repeat(indent)));
-    }
-    if trimmed.starts_with('"') && trimmed.contains(':') {
-        let colon = trimmed.find(':').unwrap();
-        spans.push(Span::styled(
-            &trimmed[..colon],
-            Style::default().fg(Color::Blue),
-        ));
-        spans.push(Span::raw(&trimmed[colon..]));
-    } else if trimmed.starts_with('"') {
-        spans.push(Span::styled(trimmed, Style::default().fg(Color::Green)));
-    } else if trimmed.starts_with("true") || trimmed.starts_with("false") {
-        spans.push(Span::styled(trimmed, Style::default().fg(Color::Yellow)));
-    } else if trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-        spans.push(Span::styled(trimmed, Style::default().fg(Color::Magenta)));
-    } else {
-        spans.push(Span::raw(trimmed));
-    }
-    spans
 }
 
 // Render a tags tab with description and table

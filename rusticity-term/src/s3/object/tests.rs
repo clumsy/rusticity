@@ -124,7 +124,7 @@ fn preview_uses_common_highlighting_scrolls_and_esc_restores_objects() {
     assert!(text.contains("note.json"));
     assert!(text.contains("1 │ {"));
     assert!(text.contains("\"enabled\""));
-    assert!(buffer.content().iter().any(|cell| cell.fg == Color::Blue));
+    assert!(buffer.content().iter().any(|cell| cell.fg == Color::Cyan));
     press(&mut app, KeyCode::Char('d'), KeyModifiers::CONTROL);
     assert_eq!(app.s3_state.object_view.preview.as_ref().unwrap().scroll, 2);
     assert!(!app.s3_state.object_view.busy());

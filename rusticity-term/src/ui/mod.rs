@@ -522,6 +522,42 @@ mod bar_separator_tests {
     }
 
     #[test]
+    fn the_profile_line_reads_as_fields_with_dim_labels_and_no_values() {
+        let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
+        app.aws.config.account_id = String::new();
+        app.tabs.push(crate::app::Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: crate::app::Service::SqsQueues,
+            title: "SQS".into(),
+            breadcrumb: "SQS".into(),
+        });
+        let mut terminal = Terminal::new(TestBackend::new(200, 30)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..200).map(|x| buffer[(x, y)].symbol()).collect() };
+        let y = (0..30).find(|&y| row(y).contains("Profile:")).unwrap();
+        let text = row(y);
+        let line = "Profile: beta ⋮ Account: - ⋮ Region: us-east-2 ⋮ Identity: - \
+                    ⋮ Last read: ____-__-__ __:__:__ (UTC)";
+        assert!(text.ends_with(line), "{text}");
+        let start = text.chars().count() - line.chars().count();
+        let cell = |part: &str, at: usize| {
+            let x = start + line[..line.find(part).unwrap()].chars().count() + at;
+            &buffer[(x as u16, y)]
+        };
+        let dim = |part: &str, at: usize| cell(part, at).modifier.contains(Modifier::DIM);
+        for label in ["Profile:", "Account:", "Region:", "Identity:", "Last read:"] {
+            assert!(dim(label, 0), "a label is dim: {label}");
+            assert!(!cell(label, 0).modifier.contains(Modifier::BOLD), "{label}");
+        }
+        assert!(!dim("beta", 0) && !dim("us-east-2", 0), "a value is not");
+        assert!(dim("- ⋮ Region", 0), "no account is a dim -");
+        assert!(dim("- ⋮ Last", 0), "no identity is a dim -");
+        assert!(dim("____", 0), "no read time yet is dim");
+        assert!(dim("(UTC)", 0), "the time zone is dim");
+    }
+
+    #[test]
     fn only_the_last_breadcrumb_level_is_bold() {
         let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
         app.current_service = crate::app::Service::S3Buckets;
@@ -861,84 +897,48 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
         .constraints([Constraint::Length(1), Constraint::Length(1)])
         .split(area);
 
-    // Profile info line (highlighted)
-    let (identity_label, identity_value) = if app.aws.config.role_arn.is_empty() {
-        ("Identity:", "N/A".to_string())
-    } else if let Some(role_part) = app.aws.config.role_arn.split("assumed-role/").nth(1) {
-        (
-            "Role:",
-            role_part.split('/').next().unwrap_or("N/A").to_string(),
-        )
-    } else if let Some(user_part) = app.aws.config.role_arn.split(":user/").nth(1) {
-        ("User:", user_part.to_string())
-    } else {
-        ("Identity:", "N/A".to_string())
-    };
+    // Profile info line: each part a field, styled as every Details pane
+    // styles one: a dim label, a dim `-` for no value, a dim ` (UTC)`.
+    let role_arn = app.aws.config.role_arn.as_str();
+    let (identity_label, identity_value) =
+        if let Some(role_part) = role_arn.split("assumed-role/").nth(1) {
+            ("Role", role_part.split('/').next().unwrap_or_default())
+        } else if let Some(user_part) = role_arn.split(":user/").nth(1) {
+            ("User", user_part)
+        } else {
+            ("Identity", "")
+        };
 
     let region_display = if app.aws.config.region_auto_detected {
-        format!(" {} ⚡", app.aws.config.region)
+        format!("{} ⚡", app.aws.config.region)
     } else {
-        format!(" {}", app.aws.config.region)
+        app.aws.config.region.clone()
     };
 
-    let mut info_spans = vec![
-        Span::styled(
-            "Profile:",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
+    // Always in place, so the line holds still while a view reads again;
+    // dim while there is no time to show.
+    let (read, read_style) = match read_at(app) {
+        Some(at) => (at.format("%Y-%m-%d %H:%M:%S").to_string(), Style::default()),
+        None => (UNREAD.to_string(), styles::empty()),
+    };
+    let fields = [
+        ("Profile", app.aws.profile.clone(), Style::default()),
+        (
+            "Account",
+            app.aws.config.account_id.clone(),
+            Style::default(),
         ),
-        Span::styled(
-            format!(" {}", app.aws.profile),
-            Style::default().fg(Color::White),
-        ),
-        bar_separator(),
-        Span::styled(
-            "Account:",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!(" {}", app.aws.config.account_id),
-            Style::default().fg(Color::White),
-        ),
-        bar_separator(),
-        Span::styled(
-            "Region:",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(region_display, Style::default().fg(Color::White)),
-        bar_separator(),
-        Span::styled(
-            identity_label,
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!(" {}", identity_value),
-            Style::default().fg(Color::White),
-        ),
+        ("Region", region_display, Style::default()),
+        (identity_label, identity_value.to_string(), Style::default()),
+        ("Last read", format!("{read} (UTC)"), read_style),
     ];
-    // Always in place, so the line holds still while a view reads again.
-    let read = read_at(app).map_or_else(
-        || UNREAD.to_string(),
-        |at| at.format("%Y-%m-%d %H:%M:%S").to_string(),
-    );
-    info_spans.push(bar_separator());
-    info_spans.push(Span::styled(
-        "Last read:",
-        Style::default()
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD),
-    ));
-    info_spans.push(Span::styled(
-        format!(" {read} (UTC)"),
-        Style::default().fg(Color::White),
-    ));
+    let mut info_spans = Vec::new();
+    for (index, (label, value, style)) in fields.into_iter().enumerate() {
+        if index > 0 {
+            info_spans.push(bar_separator());
+        }
+        info_spans.extend(field::line(label, value, style).spans);
+    }
 
     let info_widget = Paragraph::new(Line::from(info_spans))
         .alignment(Alignment::Right)

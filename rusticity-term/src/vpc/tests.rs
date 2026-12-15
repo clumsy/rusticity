@@ -919,6 +919,52 @@ mod detail_tests {
     }
 
     #[test]
+    fn preferences_and_sort_follow_the_flow_logs_tab() {
+        use rusticity_core::vpc::FlowLog;
+        let mut app = app_with_vpc();
+        app.handle_action(Action::Select);
+        app.vpc_state.detail_loading = false;
+        app.vpc_state.detail_tab = crate::ui::vpc::DetailTab::FlowLogs;
+        app.vpc_state.flow_logs.rows.items = ["fl-b", "fl-a"]
+            .map(|id| FlowLog {
+                flow_log_id: id.into(),
+                name: format!("{id}-name"),
+                ..Default::default()
+            })
+            .to_vec()
+            .into();
+        let model = crate::preferences::bindings::model_for(&app, Service::VpcVpcs);
+        assert!(model.columns().any(|c| c.label == "Flow log ID"));
+        assert!(!model.columns().any(|c| c.label.contains("IPv4")));
+        let id_row = model
+            .rows()
+            .iter()
+            .position(|row| {
+                matches!(
+                    row,
+                    crate::preferences::PreferenceRow::Sort {
+                        label: "Flow log ID",
+                        ..
+                    }
+                )
+            })
+            .expect("Flow log ID sort row");
+        app.mode = Mode::ColumnSelector;
+        app.column_selector_index = id_row;
+        app.handle_action(Action::ToggleColumn);
+        app.mode = Mode::Normal;
+        let ids: Vec<_> = app
+            .vpc_state
+            .flow_logs
+            .filtered()
+            .iter()
+            .map(|l| l.flow_log_id.clone())
+            .collect();
+        assert_eq!(ids, ["fl-a", "fl-b"]);
+        assert!(screen(&app).contains("Flow log ID ↑"), "{}", screen(&app));
+    }
+
+    #[test]
     fn tags_tab_renders_loaded_rows_and_errors_stay_inline() {
         let mut app = app_with_vpc();
         app.handle_action(Action::Select);

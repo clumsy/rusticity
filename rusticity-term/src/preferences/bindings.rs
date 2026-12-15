@@ -15,6 +15,7 @@ enum Source {
     EfsFiles,
     EfsTags,
     VpcTags,
+    VpcFlowLogs,
     EfsAccessPoints,
     EfsMountTargets,
     FsxFiles,
@@ -200,6 +201,12 @@ impl Source {
                     && app.vpc_state.detail_tab == crate::ui::vpc::DetailTab::Tags =>
             {
                 Self::VpcTags
+            }
+            Service::VpcVpcs
+                if app.vpc_state.current_vpc.is_some()
+                    && app.vpc_state.detail_tab == crate::ui::vpc::DetailTab::FlowLogs =>
+            {
+                Self::VpcFlowLogs
             }
             Service::VpcVpcs => Self::VpcVpcs,
             Service::SnsTopics if app.sns_state.subscriptions.topic.is_some() => {
@@ -512,6 +519,7 @@ impl Source {
             | Self::ConfigTimeline
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
+            | Self::VpcFlowLogs
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
             | Self::ApiGatewayApis => {
@@ -668,6 +676,7 @@ impl Source {
             Self::Route53HostedZones => crate::route53::table(app).page_size(),
             Self::ConfigTimeline => crate::config_timeline::table(app).page_size(),
             Self::VpcNatGateways => crate::vpc::nat_gateways::table(app).page_size(),
+            Self::VpcFlowLogs => app.vpc_state.flow_logs.rows.page_size,
             Self::VpcNetworkAcls => crate::vpc::network_acls::table(app).page_size(),
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
             Self::ApiGatewayApis => app.apig_state.list.rows.page_size,
@@ -768,6 +777,7 @@ impl Source {
             | Self::ConfigTimeline
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
+            | Self::VpcFlowLogs
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
             | Self::ApiGatewayApis => {
@@ -866,6 +876,7 @@ impl Source {
             | Self::ConfigTimeline
             | Self::VpcNatGateways
             | Self::VpcNetworkAcls
+            | Self::VpcFlowLogs
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
             | Self::ApiGatewayApis => return spec_table_mut(app, self).map(|t| t.visible_mut()),
@@ -920,6 +931,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::ConfigTimeline => Some(crate::config_timeline::table(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table(app)),
+        Source::VpcFlowLogs => Some(&app.vpc_state.flow_logs),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
         Source::ApiGatewayApis => Some(&app.apig_state.list),
         _ => crate::elb::target_groups::table(app),
@@ -967,6 +979,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::ConfigTimeline => Some(crate::config_timeline::table_mut(app)),
         Source::VpcNatGateways => Some(crate::vpc::nat_gateways::table_mut(app)),
         Source::VpcNetworkAcls => Some(crate::vpc::network_acls::table_mut(app)),
+        Source::VpcFlowLogs => Some(&mut app.vpc_state.flow_logs),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
         Source::ApiGatewayApis => Some(&mut app.apig_state.list),
         _ => crate::elb::target_groups::table_mut(app),

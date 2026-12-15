@@ -111,6 +111,9 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             )
         }
         Service::VpcVpcs if app.vpc_state.current_vpc.is_some() => {
+            if app.vpc_state.detail_tab == crate::ui::vpc::DetailTab::FlowLogs {
+                return Some(spec_dyn(&app.vpc_state.flow_logs));
+            }
             if app.vpc_state.detail_tab != crate::ui::vpc::DetailTab::Tags {
                 return None;
             }
@@ -521,6 +524,12 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             app.rds_state.instances.reset();
         }
         Service::VpcVpcs if app.vpc_state.current_vpc.is_some() => {
+            if app.vpc_state.detail_tab == crate::ui::vpc::DetailTab::FlowLogs {
+                let table = &mut app.vpc_state.flow_logs;
+                table.toggle_sort(value);
+                table.rows.reset();
+                return true;
+            }
             if app.vpc_state.detail_tab != crate::ui::vpc::DetailTab::Tags {
                 return false;
             }

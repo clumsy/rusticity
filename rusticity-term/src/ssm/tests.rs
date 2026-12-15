@@ -91,13 +91,17 @@ fn cell(column: &str, parameter: &SsmParameter) -> String {
 }
 
 #[test]
-fn the_list_follows_sqs_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_managed_nodes_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
     assert_eq!(
-        at("Systems Manager › Parameter Store"),
+        at("Systems Manager › Managed nodes"),
         at("SQS › Queues") + 1
+    );
+    assert_eq!(
+        at("Systems Manager › Parameter Store"),
+        at("Systems Manager › Managed nodes") + 1
     );
     assert_eq!(
         at("VPC › VPCs"),

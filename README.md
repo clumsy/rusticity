@@ -67,7 +67,7 @@ ACM · API Gateway · Athena · Batch · Bedrock · CloudFormation · CloudFront
 CloudWatch (alarms, Logs, Logs Insights) · Cognito · Config · DynamoDB · EC2 (instances, load
 balancers, target groups, Auto Scaling groups, volumes, AMIs, snapshots) · ECR · ECS · EFS · EKS · ElastiCache · EventBridge · Firehose · FSx · Glue · GuardDuty · IAM · Kinesis · KMS ·
 Lambda · MSK · OpenSearch · Organizations · RDS · Redshift · Resource Explorer · Route 53 · S3 · SageMaker (endpoints, HyperPod clusters) · Secrets Manager · SES · SNS · SQS ·
-Step Functions · Systems Manager Parameter Store · VPC · WAF
+Step Functions · Systems Manager (Parameter Store, managed nodes) · VPC · WAF
 
 **Want another AWS service?** [Request it here](../../issues/new?template=feature_request.md) or upvote existing requests!
 

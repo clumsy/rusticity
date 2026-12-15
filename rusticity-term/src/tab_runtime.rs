@@ -96,6 +96,7 @@ enum Snapshot {
     BatchJobQueues(Box<crate::batch::State>, ViewMode),
     IamPolicies(Box<crate::iam::policies::State>, ViewMode),
     GuardDutyFindings(Box<crate::guardduty::State>, ViewMode),
+    SsmManagedNodes(Box<crate::ssm::nodes::State>, ViewMode),
     OrganizationsAccounts(Box<crate::organizations::State>, ViewMode),
     HyperPodClusters(Box<crate::hyperpod::State>, ViewMode),
     SageMakerEndpoints(Box<crate::sagemaker::State>, ViewMode),
@@ -175,6 +176,7 @@ impl Snapshot {
             Snapshot::BatchJobQueues(..) => Service::BatchJobQueues,
             Snapshot::IamPolicies(..) => Service::IamPolicies,
             Snapshot::GuardDutyFindings(..) => Service::GuardDutyFindings,
+            Snapshot::SsmManagedNodes(..) => Service::SsmManagedNodes,
             Snapshot::OrganizationsAccounts(..) => Service::OrganizationsAccounts,
             Snapshot::HyperPodClusters(..) => Service::HyperPodClusters,
             Snapshot::SageMakerEndpoints(..) => Service::SageMakerEndpoints,
@@ -331,6 +333,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         ),
         Service::GuardDutyFindings => Snapshot::GuardDutyFindings(
             Box::new(std::mem::take(&mut app.guardduty_state)),
+            view_mode,
+        ),
+        Service::SsmManagedNodes => Snapshot::SsmManagedNodes(
+            Box::new(std::mem::take(&mut app.ssm_nodes_state)),
             view_mode,
         ),
         Service::OrganizationsAccounts => Snapshot::OrganizationsAccounts(
@@ -598,6 +604,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::GuardDutyFindings(s, vm) => {
             app.guardduty_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::SsmManagedNodes(s, vm) => {
+            app.ssm_nodes_state = *s;
             app.view_mode = vm;
         }
         Snapshot::OrganizationsAccounts(s, vm) => {
@@ -1029,6 +1039,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::BatchJobQueues => crate::batch::request(app),
         Service::IamPolicies => crate::iam::policies::request(app),
         Service::GuardDutyFindings => crate::guardduty::request(app),
+        Service::SsmManagedNodes => crate::ssm::nodes::request(app),
         Service::OrganizationsAccounts => crate::organizations::request(app),
         Service::HyperPodClusters => crate::hyperpod::request(app),
         Service::SageMakerEndpoints => crate::sagemaker::request(app),
@@ -1184,6 +1195,7 @@ fn is_managed(service: Service) -> bool {
             | Service::BatchJobQueues
             | Service::IamPolicies
             | Service::GuardDutyFindings
+            | Service::SsmManagedNodes
             | Service::OrganizationsAccounts
             | Service::HyperPodClusters
             | Service::SageMakerEndpoints
@@ -1287,6 +1299,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::BatchJobQueues => app.batch_state.load_status(),
         Service::IamPolicies => app.iam_policies_state.load_status(),
         Service::GuardDutyFindings => app.guardduty_state.load_status(),
+        Service::SsmManagedNodes => app.ssm_nodes_state.load_status(),
         Service::OrganizationsAccounts => app.organizations_state.load_status(),
         Service::HyperPodClusters => app.hyperpod_state.load_status(),
         Service::SageMakerEndpoints => app.sagemaker_state.load_status(),
@@ -1368,6 +1381,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::BatchJobQueues(s, _) => s.load_status(),
         Snapshot::IamPolicies(s, _) => s.load_status(),
         Snapshot::GuardDutyFindings(s, _) => s.load_status(),
+        Snapshot::SsmManagedNodes(s, _) => s.load_status(),
         Snapshot::OrganizationsAccounts(s, _) => s.load_status(),
         Snapshot::HyperPodClusters(s, _) => s.load_status(),
         Snapshot::SageMakerEndpoints(s, _) => s.load_status(),
@@ -1676,6 +1690,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::BatchJobQueues => crate::batch::poll(app).await,
         Service::IamPolicies => crate::iam::policies::poll(app).await,
         Service::GuardDutyFindings => crate::guardduty::poll(app).await,
+        Service::SsmManagedNodes => crate::ssm::nodes::poll(app).await,
         Service::OrganizationsAccounts => crate::organizations::poll(app).await,
         Service::HyperPodClusters => crate::hyperpod::poll(app).await,
         Service::SageMakerEndpoints => crate::sagemaker::poll(app).await,

@@ -234,5 +234,7 @@ pub(crate) fn fields(
     ]
 }
 
+pub mod nodes;
+
 #[cfg(test)]
 mod tests;

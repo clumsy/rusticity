@@ -179,6 +179,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::VpcInternetGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#igws:"),
         Service::VpcEndpoints => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Endpoints:"),
         Service::SsmParameters => format!("https://{region}.console.aws.amazon.com/systems-manager/parameters?region={region}"),
+        Service::SsmManagedNodes => format!("https://{region}.console.aws.amazon.com/systems-manager/fleet-manager/managed-nodes?region={region}"),
         Service::CloudFrontDistributions => "https://console.aws.amazon.com/cloudfront/v4/home#/distributions".into(),
         Service::WafWebAcls => format!("https://console.aws.amazon.com/wafv2/homev2/web-acls?region={region}"),
         Service::FirehoseStreams => format!("https://{region}.console.aws.amazon.com/firehose/home?region={region}#/streams"),
@@ -287,6 +288,7 @@ impl App {
             Service::BatchJobQueues => self.batch_state.list.rows.selected = selected,
             Service::IamPolicies => self.iam_policies_state.list.rows.selected = selected,
             Service::GuardDutyFindings => self.guardduty_state.list.rows.selected = selected,
+            Service::SsmManagedNodes => self.ssm_nodes_state.list.rows.selected = selected,
             Service::OrganizationsAccounts => {
                 self.organizations_state.list.rows.selected = selected
             }
@@ -680,6 +682,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::GuardDutyFindings,
+        Service::SsmManagedNodes,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,
@@ -811,6 +814,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::GuardDutyFindings,
+        Service::SsmManagedNodes,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

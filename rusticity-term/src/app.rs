@@ -169,6 +169,7 @@ pub struct App {
     pub batch_open_job: Option<String>,
     pub iam_policies_state: crate::iam::policies::State,
     pub guardduty_state: crate::guardduty::State,
+    pub ssm_nodes_state: crate::ssm::nodes::State,
     pub organizations_state: crate::organizations::State,
     pub hyperpod_state: crate::hyperpod::State,
     pub sagemaker_state: crate::sagemaker::State,
@@ -457,6 +458,7 @@ pub enum Service {
     BatchJobQueues,
     IamPolicies,
     GuardDutyFindings,
+    SsmManagedNodes,
     OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
@@ -534,6 +536,7 @@ impl Service {
             Service::BatchJobQueues => "Batch › Job queues",
             Service::IamPolicies => "IAM › Policies",
             Service::GuardDutyFindings => "GuardDuty › Findings",
+            Service::SsmManagedNodes => "Systems Manager › Managed nodes",
             Service::OrganizationsAccounts => "Organizations › AWS accounts",
             Service::HyperPodClusters => "SageMaker › HyperPod clusters",
             Service::SageMakerEndpoints => "SageMaker › Endpoints",
@@ -813,6 +816,7 @@ impl App {
             batch_open_job: None,
             iam_policies_state: Default::default(),
             guardduty_state: Default::default(),
+            ssm_nodes_state: Default::default(),
             organizations_state: Default::default(),
             hyperpod_state: Default::default(),
             sagemaker_state: Default::default(),
@@ -1178,6 +1182,7 @@ impl App {
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
             || crate::guardduty::handle_action(self, &action)
+            || crate::ssm::nodes::handle_action(self, &action)
             || crate::cw::filters::handle_action(self, &action)
             || crate::cw::alarm_tabs::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
@@ -3150,6 +3155,7 @@ impl App {
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
+            Service::SsmManagedNodes => parts.extend(crate::ssm::nodes::breadcrumb(self)),
             Service::OrganizationsAccounts => parts.extend(crate::organizations::breadcrumb(self)),
             Service::HyperPodClusters => parts.extend(crate::hyperpod::breadcrumb(self)),
             Service::SageMakerEndpoints => parts.extend(crate::sagemaker::breadcrumb(self)),
@@ -3295,6 +3301,7 @@ impl App {
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
+            Service::SsmManagedNodes => crate::ssm::nodes::console_url(self),
             Service::OrganizationsAccounts => crate::organizations::console_url(self),
             Service::HyperPodClusters => crate::hyperpod::console_url(self),
             Service::SageMakerEndpoints => crate::sagemaker::console_url(self),
@@ -4427,6 +4434,7 @@ impl App {
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
+                    "Systems Manager › Managed nodes" => Service::SsmManagedNodes,
                     "Organizations › AWS accounts" => Service::OrganizationsAccounts,
                     "SageMaker › HyperPod clusters" => Service::HyperPodClusters,
                     "SageMaker › Endpoints" => Service::SageMakerEndpoints,
@@ -5537,6 +5545,7 @@ impl ServicePickerState {
                 "Step Functions › State machines",
                 "SNS › Topics",
                 "SQS › Queues",
+                "Systems Manager › Managed nodes",
                 "Systems Manager › Parameter Store",
                 "VPC › VPCs",
                 "VPC › Subnets",
@@ -5592,6 +5601,7 @@ fn session_service(name: &str) -> Option<Service> {
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),
+        "SsmManagedNodes" => Some(Service::SsmManagedNodes),
         "OrganizationsAccounts" => Some(Service::OrganizationsAccounts),
         "HyperPodClusters" => Some(Service::HyperPodClusters),
         "SageMakerEndpoints" => Some(Service::SageMakerEndpoints),

@@ -85,6 +85,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::VpcInternetGateways => Ok(Some(internet_gateways(app))),
         Service::VpcEndpoints => Ok(Some(vpc_endpoints(app))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
+        Service::SsmManagedNodes => Ok(Some(ssm_managed_nodes(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
@@ -1530,6 +1531,39 @@ fn ssm_parameters(app: &App) -> Target {
         None => json!({}),
     };
     view("ssm describe-parameters", input, None, None)
+}
+
+// Managed nodes table → describe-instance-information. Entered node: each
+// tab → the read behind it; never a command that sends, starts or changes.
+fn ssm_managed_nodes(app: &App) -> Target {
+    use crate::ssm::nodes::Tab;
+    let Some(node) = app.ssm_nodes_state.view.as_ref() else {
+        return view("ssm describe-instance-information", json!({}), None, None);
+    };
+    let id = &node.source.id;
+    let (operation, input) = match node.tab {
+        Tab::Associations => (
+            "ssm describe-instance-associations-status",
+            json!({ "InstanceId": id }),
+        ),
+        Tab::Patch => (
+            "ssm describe-instance-patch-states",
+            json!({ "InstanceIds": [id] }),
+        ),
+        Tab::RunCommand => (
+            "ssm list-command-invocations",
+            json!({ "InstanceId": id, "MaxResults": rusticity_core::ssm::nodes::COMMANDS }),
+        ),
+        Tab::Tags if node.source.is_managed_instance() => (
+            "ssm list-tags-for-resource",
+            json!({ "ResourceType": "ManagedInstance", "ResourceId": id }),
+        ),
+        Tab::Tags => (
+            "ec2 describe-tags",
+            json!({"Filters":[{"Name":"resource-id","Values":[id]}]}),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 /// The zones, else the read behind the tab on screen of the entered zone.

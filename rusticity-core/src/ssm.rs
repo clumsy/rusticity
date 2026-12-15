@@ -172,5 +172,7 @@ impl SsmClient {
     }
 }
 
+pub mod nodes;
+
 #[cfg(test)]
 mod tests;

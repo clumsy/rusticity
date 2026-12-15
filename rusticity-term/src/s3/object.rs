@@ -103,10 +103,10 @@ pub(crate) fn shown_name<'a>(object: &'a Object, prefix: &str) -> &'a str {
 /// The cells of an object row as the table shows them, under [`HEADERS`],
 /// its name in the folder `prefix`.
 pub(crate) fn cells(object: &Object, prefix: &str) -> [String; 5] {
-    let (kind, size) = if object.is_prefix {
-        ("Folder", String::new())
+    let size = if object.is_prefix {
+        String::new()
     } else {
-        ("File", crate::common::format_bytes(object.size))
+        crate::common::format_bytes(object.size)
     };
     let mut storage = object.storage_class.chars();
     let storage = match storage.next() {
@@ -118,7 +118,7 @@ pub(crate) fn cells(object: &Object, prefix: &str) -> [String; 5] {
     };
     [
         shown_name(object, prefix).to_string(),
-        kind.to_string(),
+        object.kind(),
         crate::common::format_iso_timestamp(&object.last_modified),
         size,
         storage,
@@ -178,17 +178,26 @@ pub fn selected(app: &App) -> Option<&Object> {
         .copied()
 }
 
+/// Fetch the text preview of `key`, the object whose page is open.
+pub(crate) fn request_preview(app: &mut App, key: String) {
+    request_key(app, key, false);
+}
+
 fn request(app: &mut App, download: bool) {
+    let Some(object) = selected(app).filter(|object| !object.is_prefix) else {
+        return;
+    };
+    let key = object.key.clone();
+    request_key(app, key, download);
+}
+
+fn request_key(app: &mut App, key: String, download: bool) {
     if app.s3_state.object_view.busy() {
         app.s3_state
             .object_view
             .notify("Object transfer in progress; Esc cancels", false);
         return;
     }
-    let Some(object) = selected(app).filter(|object| !object.is_prefix) else {
-        return;
-    };
-    let key = object.key.clone();
     let bucket = app
         .s3_state
         .current_bucket
@@ -264,13 +273,25 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         }
         return true;
     }
+    if app.s3_state.object_page.is_some() {
+        if app.s3_state.object_view.busy() && matches!(action, Action::GoBack) {
+            app.s3_state.object_view.cancel();
+            app.s3_state
+                .object_view
+                .notify("Object transfer cancelled", false);
+            return true;
+        }
+        return crate::s3::object_page::handle_action(app, action);
+    }
     match action {
         Action::PageDown => {
             request(app, true);
             true
         }
         Action::Select if selected(app).is_some_and(|object| !object.is_prefix) => {
-            request(app, false);
+            if let Some(key) = selected(app).map(|object| object.key.clone()) {
+                crate::s3::object_page::open(app, key);
+            }
             true
         }
         Action::GoBack if app.s3_state.object_view.busy() => {

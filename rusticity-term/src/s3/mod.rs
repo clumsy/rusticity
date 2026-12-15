@@ -1,7 +1,9 @@
 pub mod actions;
 pub mod inventory;
 pub mod object;
+pub mod object_page;
 pub mod properties;
+pub mod tabs;
 pub mod tree;
 
 use crate::common::translate_column;
@@ -88,6 +90,21 @@ pub struct Object {
     pub last_modified: String,
     pub is_prefix: bool,
     pub storage_class: String,
+}
+
+impl Object {
+    /// `Folder`, or the extension of a file, as the console shows it:
+    /// `png` for `a/b.png`, empty for a key without one.
+    pub fn kind(&self) -> String {
+        if self.is_prefix {
+            return "Folder".into();
+        }
+        let name = self.key.rsplit('/').next().unwrap_or_default();
+        match name.rsplit_once('.') {
+            Some((stem, extension)) if !stem.is_empty() => extension.to_string(),
+            _ => String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -258,13 +275,7 @@ impl TableColumn<Object> for ObjectColumn {
                 let icon = if item.is_prefix { "📁" } else { "📄" };
                 format!("{} {}", icon, item.key)
             }
-            ObjectColumn::Type => {
-                if item.is_prefix {
-                    "Folder".to_string()
-                } else {
-                    "File".to_string()
-                }
-            }
+            ObjectColumn::Type => item.kind(),
             ObjectColumn::LastModified => {
                 if item.last_modified.is_empty() {
                     String::new()

@@ -1,6 +1,8 @@
-//! The Properties tab of an entered bucket, as a tab-owned background read
-//! (see `rusticity_core::s3::BucketProperties`). Showing the tab clears it
-//! and reads it; leaving the tab or the bucket drops the read. Esc cancels a
+//! The Metadata, Properties, Permissions and Management tabs of an entered
+//! bucket, as a tab-owned background read of the bucket (see
+//! `rusticity_core::s3::BucketProperties`). Showing the first of them clears
+//! it and reads it, the others show the same read; leaving them or the
+//! bucket drops the read. Esc cancels a
 //! running read, Ctrl+R reads again, and a result is accepted only for the
 //! bucket and AWS context it was requested for.
 use crate::{
@@ -12,9 +14,10 @@ use crate::{
 };
 use rusticity_core::{s3::BucketProperties, S3Client};
 
-/// The bucket whose Properties tab is on screen.
+/// The bucket whose Properties, Permissions, Management or Metadata tab is on
+/// screen.
 fn shown(state: &State) -> Option<String> {
-    (state.object_tab == ObjectTab::Properties)
+    (state.object_tab != ObjectTab::Objects)
         .then(|| state.current_bucket.clone())
         .flatten()
 }
@@ -33,6 +36,23 @@ pub(crate) fn request(app: &mut App) {
     let state = &mut app.s3_state;
     state.properties_scroll = 0;
     state.properties = Some(DetailRead::requested(scope));
+}
+
+/// The tab changed: read the bucket again unless the tab now on screen
+/// shows the read of the one before.
+pub(crate) fn switched(app: &mut App) {
+    let kept = shown(&app.s3_state).is_some_and(|bucket| {
+        let scope = scope(app, &bucket);
+        app.s3_state
+            .properties
+            .as_ref()
+            .is_some_and(|read| read.matches_scope(&scope))
+    });
+    if kept {
+        app.s3_state.properties_scroll = 0;
+    } else {
+        request(app);
+    }
 }
 
 /// Status of the Properties read, while its tab is on screen.

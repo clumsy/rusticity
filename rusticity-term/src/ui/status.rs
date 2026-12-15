@@ -366,6 +366,10 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         if app.s3_state.object_view.preview.is_some() {
             hints.extend(hint("^u/^d", "page"));
             hints.extend(hint("y", "copy text"));
+        } else if app.s3_state.object_page.is_some() {
+            hints.extend(hint("⇥", "tab"));
+            hints.extend(hint("⏎", "preview"));
+            hints.extend(hint("^r", "refresh"));
         } else {
             hints.extend(hint("⏎", "open / preview"));
             hints.extend(hint("^d", "download"));

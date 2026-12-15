@@ -12368,7 +12368,7 @@ mod region_latency_tests {
         app.s3_state.object_tab = S3ObjectTab::Properties;
 
         app.handle_action(Action::PrevDetailTab);
-        assert_eq!(app.s3_state.object_tab, S3ObjectTab::Objects);
+        assert_eq!(app.s3_state.object_tab, S3ObjectTab::Metadata);
 
         // Test ECR repository tabs (Private/Public)
         app.current_service = Service::EcrRepositories;

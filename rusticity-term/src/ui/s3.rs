@@ -51,6 +51,8 @@ pub struct State {
     pub properties_scroll: u16,
     /// The Properties tab read of the entered bucket.
     pub(crate) properties: Option<crate::elb::DetailRead<rusticity_core::s3::BucketProperties>>,
+    /// The page of the entered object.
+    pub(crate) object_page: Option<crate::s3::object_page::Page>,
     pub input_focus: InputFocus,
 }
 
@@ -61,10 +63,12 @@ impl Default for State {
 }
 
 impl State {
-    /// The Properties read while its tab is on screen, else a running or
+    /// The object page read while a page is open, else the Properties read
+    /// while its tab is on screen, else a running or
     /// failed listing, else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
-        crate::s3::properties::status(self)
+        crate::s3::object_page::status(self)
+            .or_else(|| crate::s3::properties::status(self))
             .or_else(|| crate::s3::tree::status(self))
             .unwrap_or_else(|| self.list_status())
     }
@@ -103,6 +107,7 @@ impl State {
             objects_error: None,
             properties_scroll: 0,
             properties: None,
+            object_page: None,
             input_focus: InputFocus::Filter,
         }
     }
@@ -168,25 +173,39 @@ impl BucketType {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// The bucket tabs Rusticity reads; the other console tabs are not shown.
+/// Every tab but Objects shows one read of the bucket, see
+/// `rusticity_core::s3::BucketProperties`.
 pub enum ObjectTab {
     Objects,
+    Metadata,
     Properties,
+    Permissions,
+    Management,
 }
 
 impl CyclicEnum for ObjectTab {
-    const ALL: &'static [Self] = &[Self::Objects, Self::Properties];
+    const ALL: &'static [Self] = &[
+        Self::Objects,
+        Self::Metadata,
+        Self::Properties,
+        Self::Permissions,
+        Self::Management,
+    ];
 }
 
 impl ObjectTab {
     pub fn name(&self) -> &'static str {
         match self {
             ObjectTab::Objects => "Objects",
+            ObjectTab::Metadata => "Metadata",
             ObjectTab::Properties => "Properties",
+            ObjectTab::Permissions => "Permissions",
+            ObjectTab::Management => "Management",
         }
     }
 
     pub fn all() -> Vec<ObjectTab> {
-        vec![ObjectTab::Objects, ObjectTab::Properties]
+        Self::ALL.to_vec()
     }
 }
 
@@ -933,7 +952,9 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_objects(frame: &mut Frame, app: &App, area: Rect) {
-    if crate::s3::object::render_preview(frame, app, area) {
+    if crate::s3::object::render_preview(frame, app, area)
+        || crate::s3::object_page::render(frame, app, area)
+    {
         return;
     }
 
@@ -964,13 +985,7 @@ fn render_objects(frame: &mut Frame, app: &App, area: Rect) {
     app.s3_state.object_visible_rows.set(visible_rows);
 
     // Tabs
-    let available_tabs = if app.s3_state.prefix_stack.is_empty() {
-        // At bucket root - show all tabs
-        ObjectTab::all()
-    } else {
-        // In a prefix - only Objects and Properties
-        vec![ObjectTab::Objects, ObjectTab::Properties]
-    };
+    let available_tabs = ObjectTab::all();
 
     let tab_tuples: Vec<(&str, ObjectTab)> = available_tabs
         .iter()
@@ -1006,7 +1021,7 @@ fn render_objects(frame: &mut Frame, app: &App, area: Rect) {
     let content_idx = if show_filter { 2 } else { 1 };
     match app.s3_state.object_tab {
         ObjectTab::Objects => render_objects_table(frame, app, chunks[content_idx]),
-        ObjectTab::Properties => render_bucket_properties(frame, app, chunks[content_idx]),
+        tab => render_bucket_properties(frame, app, tab, chunks[content_idx]),
     }
 }
 
@@ -1310,7 +1325,7 @@ fn encryption_type(algorithm: &str) -> String {
 }
 
 /// The lines of one section: its fields, or why it could not be read.
-fn section<T>(
+pub(crate) fn section<T>(
     lines: &mut Vec<Line<'static>>,
     title: &str,
     width: u16,
@@ -1326,6 +1341,18 @@ fn section<T>(
         ))),
     }
     lines.push(Line::from(""));
+}
+
+/// The lines of a tab of the entered bucket other than Objects; `None`
+/// until the read lands.
+fn bucket_tab_lines(app: &App, tab: ObjectTab, width: u16) -> Option<Vec<Line<'static>>> {
+    let p = crate::s3::properties::properties(&app.s3_state)?;
+    match tab {
+        ObjectTab::Permissions => Some(crate::s3::tabs::permissions_lines(p, width)),
+        ObjectTab::Management => Some(crate::s3::tabs::management_lines(p, width)),
+        ObjectTab::Metadata => Some(crate::s3::tabs::metadata_lines(p, width)),
+        _ => bucket_properties_lines(app, width),
+    }
 }
 
 /// The Properties tab of the entered bucket, every value from its read;
@@ -1350,6 +1377,18 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
         lines.push(labeled_field("Creation date", created));
     }
     lines.push(Line::from(""));
+    section(&mut lines, "Bucket Versioning", width, &p.versioning, |v| {
+        vec![
+            labeled_field(
+                "Bucket Versioning",
+                v.status.clone().unwrap_or_else(|| "Disabled".into()),
+            ),
+            labeled_field(
+                "Multi-factor authentication (MFA) delete",
+                v.mfa_delete.clone().unwrap_or_else(|| "Disabled".into()),
+            ),
+        ]
+    });
 
     let tag_count = p
         .tags
@@ -1408,6 +1447,39 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
     );
     section(
         &mut lines,
+        "Intelligent-Tiering Archive configurations",
+        width,
+        &p.tiering,
+        |configs| {
+            if configs.is_empty() {
+                return vec![Line::from("No archive configurations.")];
+            }
+            let days = |d: Option<i32>| d.map(|d| d.to_string()).unwrap_or_default();
+            crate::s3::tabs::grid(
+                &[
+                    "Name",
+                    "Status",
+                    "Scope",
+                    "Days until Archive Access",
+                    "Days until Deep Archive Access",
+                ],
+                configs
+                    .iter()
+                    .map(|c| {
+                        vec![
+                            c.name.clone(),
+                            crate::s3::tabs::enabled(c.enabled),
+                            crate::s3::tabs::scope(&c.prefix),
+                            days(c.archive_days),
+                            days(c.deep_archive_days),
+                        ]
+                    })
+                    .collect(),
+            )
+        },
+    );
+    section(
+        &mut lines,
         "Server access logging",
         width,
         &p.logging,
@@ -1421,13 +1493,45 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
     );
     section(
         &mut lines,
+        "Event notifications",
+        width,
+        &p.notifications,
+        |n| {
+            if n.rules.is_empty() {
+                return vec![Line::from("No notifications.")];
+            }
+            crate::s3::tabs::grid(
+                &[
+                    "Name",
+                    "Event types",
+                    "Filters",
+                    "Destination type",
+                    "Destination",
+                ],
+                n.rules
+                    .iter()
+                    .map(|r| {
+                        vec![
+                            r.name.clone(),
+                            r.events.join(", "),
+                            r.filters.join(", "),
+                            r.kind.clone(),
+                            r.destination.clone(),
+                        ]
+                    })
+                    .collect(),
+            )
+        },
+    );
+    section(
+        &mut lines,
         "Amazon EventBridge",
         width,
-        &p.eventbridge,
-        |on| {
+        &p.notifications,
+        |n| {
             vec![labeled_field(
                 "Send notifications to Amazon EventBridge for all events in this bucket",
-                if *on { "On" } else { "Off" },
+                if n.eventbridge { "On" } else { "Off" },
             )]
         },
     );
@@ -1437,17 +1541,41 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
         width,
         &p.acceleration,
         |a| {
-            vec![labeled_field(
+            let mut rows = vec![labeled_field(
                 "Transfer acceleration",
                 a.clone().unwrap_or_else(|| "Disabled".into()),
-            )]
+            )];
+            if a.as_deref() == Some("Enabled") {
+                rows.push(labeled_field(
+                    "Accelerated endpoint",
+                    format!("{bucket}.s3-accelerate.amazonaws.com"),
+                ));
+            }
+            rows
         },
     );
-    section(&mut lines, "Object Lock", width, &p.object_lock, |on| {
-        vec![labeled_field(
+    section(&mut lines, "Object Lock", width, &p.object_lock, |lock| {
+        let mut rows = vec![labeled_field(
             "Object Lock",
-            crate::ui::flag::enabled(Some(*on)),
-        )]
+            crate::ui::flag::enabled(Some(lock.enabled)),
+        )];
+        if lock.enabled {
+            if lock.mode.is_empty() {
+                rows.push(labeled_field("Default retention", "Disabled"));
+            } else {
+                let period = match (lock.days, lock.years) {
+                    (Some(days), _) => format!("{days} days"),
+                    (_, Some(years)) => format!("{years} years"),
+                    _ => String::new(),
+                };
+                rows.push(labeled_field(
+                    "Default retention mode",
+                    crate::ui::words::sentence(&lock.mode),
+                ));
+                rows.push(labeled_field("Default retention period", period));
+            }
+        }
+        rows
     });
     section(
         &mut lines,
@@ -1468,17 +1596,36 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
         &p.website,
         |w| match w {
             None => vec![labeled_field("Static website hosting", "Disabled")],
-            Some(target) => {
+            Some(site) => {
                 let mut rows = vec![labeled_field("Static website hosting", "Enabled")];
-                match target.strip_prefix("Redirect to ") {
-                    Some(host) => {
-                        rows.push(labeled_field("Redirect requests to", host.to_string()))
+                if site.redirect_host.is_empty() {
+                    rows.push(labeled_field("Hosting type", "Bucket hosting"));
+                    if !site.index.is_empty() {
+                        rows.push(labeled_field("Index document", site.index.clone()));
                     }
-                    None if !target.is_empty() => {
-                        rows.push(labeled_field("Index document", target.clone()))
+                    if !site.error.is_empty() {
+                        rows.push(labeled_field("Error document", site.error.clone()));
                     }
-                    None => {}
+                } else {
+                    rows.push(labeled_field(
+                        "Hosting type",
+                        "Redirect requests for an object",
+                    ));
+                    rows.push(labeled_field(
+                        "Redirect requests to",
+                        site.redirect_host.clone(),
+                    ));
+                    if !site.redirect_protocol.is_empty() {
+                        rows.push(labeled_field("Protocol", site.redirect_protocol.clone()));
+                    }
                 }
+                for rule in &site.rules {
+                    rows.push(labeled_field("Redirection rule", rule.clone()));
+                }
+                rows.push(labeled_field(
+                    "Bucket website endpoint",
+                    crate::s3::tabs::website_endpoint(bucket, &p.region),
+                ));
                 rows
             }
         },
@@ -1487,12 +1634,12 @@ pub(crate) fn bucket_properties_lines(app: &App, width: u16) -> Option<Vec<Line<
     Some(lines)
 }
 
-fn render_bucket_properties(frame: &mut Frame, app: &App, area: Rect) {
+fn render_bucket_properties(frame: &mut Frame, app: &App, tab: ObjectTab, area: Rect) {
     let block = rounded_block()
-        .title(format_title("Properties"))
+        .title(format_title(tab.name()))
         .border_style(active_border());
     let inner = block.inner(area);
-    let Some(lines) = bucket_properties_lines(app, inner.width) else {
+    let Some(lines) = bucket_tab_lines(app, tab, inner.width) else {
         frame.render_widget(block, area);
         let status = app.s3_state.load_status();
         let error = crate::s3::properties::error(&app.s3_state);

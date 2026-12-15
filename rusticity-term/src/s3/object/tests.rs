@@ -37,9 +37,13 @@ fn preview() -> TextPreview {
 }
 
 #[test]
-fn object_enter_previews_the_filtered_row_and_folder_enter_still_navigates() {
+fn object_enter_opens_the_page_of_the_filtered_row_then_previews_and_folder_enter_still_navigates()
+{
     let mut app = app();
     app.s3_state.object_filter = "note".into();
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(crate::s3::object_page::key(&app), Some("note.json"));
+    assert!(app.s3_state.object_view.pending.is_none());
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     let pending = app.s3_state.object_view.pending.as_ref().unwrap();
     assert_eq!(pending.key, "note.json");
@@ -47,6 +51,7 @@ fn object_enter_previews_the_filtered_row_and_folder_enter_still_navigates() {
     assert!(!app.s3_state.buckets.loading);
     assert!(app.s3_state.prefix_stack.is_empty());
     app.s3_state.object_view = State::default();
+    app.s3_state.object_page = None;
     app.s3_state.object_filter = "folder".into();
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     assert!(app.s3_state.object_view.pending.is_none());
@@ -182,4 +187,20 @@ async fn transfer_errors_are_visible_without_replacing_aws_error_state() {
     assert!(notice.message.contains("AccessDenied"));
     assert_eq!(app.error_message.as_deref(), Some("unrelated AWS error"));
     assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn the_type_is_the_extension_of_a_file_or_folder() {
+    let object = |key: &str, is_prefix: bool| crate::s3::Object {
+        key: key.into(),
+        size: 1,
+        last_modified: String::new(),
+        is_prefix,
+        storage_class: String::new(),
+    };
+    assert_eq!(object("logs/", true).kind(), "Folder");
+    assert_eq!(object("logs/app.tar.gz", false).kind(), "gz");
+    assert_eq!(object("logs/readme", false).kind(), "");
+    assert_eq!(object("logs.d/readme", false).kind(), "");
+    assert_eq!(object(".gitignore", false).kind(), "");
 }

@@ -1339,7 +1339,8 @@ fn fsx(app: &App) -> Result<Option<Target>, String> {
 // the list reads, which makes it return each bucket Region. Entered bucket on the
 // Objects tab → list-objects-v2 with the bucket's own region override and the same
 // Bucket/Prefix/Delimiter the UI backend uses, UNLESS a single object's preview is
-// open — that is a detail view, so we defer to the caller's head-object command.
+// open, or its page — that is a detail view, so we defer to the caller's
+// head-object command.
 // Other object tabs are detail/summary panes → None.
 fn s3(app: &App) -> Result<Option<Target>, String> {
     use crate::ui::s3::ObjectTab;
@@ -1356,7 +1357,7 @@ fn s3(app: &App) -> Result<Option<Target>, String> {
         return Ok(None);
     }
     // An open object preview is a single-object detail; preserve head-object.
-    if app.s3_state.object_view.preview.is_some() {
+    if app.s3_state.object_view.preview.is_some() || app.s3_state.object_page.is_some() {
         return Ok(None);
     }
     let region = app

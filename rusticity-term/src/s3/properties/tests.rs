@@ -1,7 +1,14 @@
 use super::*;
 use crate::app::Tab;
 use crate::tab_runtime::{self, TabId};
-use rusticity_core::s3::BucketEncryption;
+use rusticity_core::s3::{
+    properties::{
+        AclGrant, CorsRule, LifecycleRule, Management, Metadata, MetadataTable, NotificationRule,
+        Notifications, ObjectLock, Permissions, PublicAccess, ReplicationRule, TieringConfig,
+        Versioning, Website,
+    },
+    BucketEncryption,
+};
 use std::time::Duration;
 
 fn bucket(name: &str) -> crate::s3::Bucket {
@@ -24,11 +31,91 @@ fn read() -> BucketProperties {
             bucket_key: Some(true),
         })),
         logging: Ok(Some("s3://logs/web/".into())),
-        eventbridge: Ok(true),
-        acceleration: Ok(Some("Suspended".into())),
-        object_lock: Ok(false),
+        versioning: Ok(Versioning {
+            status: Some("Enabled".into()),
+            mfa_delete: None,
+        }),
+        tiering: Ok(vec![TieringConfig {
+            name: "archive".into(),
+            enabled: true,
+            prefix: String::new(),
+            archive_days: Some(90),
+            deep_archive_days: None,
+        }]),
+        notifications: Ok(Notifications {
+            eventbridge: true,
+            rules: vec![NotificationRule {
+                name: "uploads".into(),
+                events: vec!["s3:ObjectCreated:*".into()],
+                filters: vec!["prefix: in/".into()],
+                kind: "SNS topic".into(),
+                destination: "arn:aws:sns:us-east-1:123456789012:t".into(),
+            }],
+        }),
+        acceleration: Ok(Some("Enabled".into())),
+        object_lock: Ok(ObjectLock {
+            enabled: true,
+            mode: "GOVERNANCE".into(),
+            days: Some(30),
+            years: None,
+        }),
         requester_pays: Ok(false),
         website: Err("AccessDenied: denied".into()),
+        permissions: Permissions {
+            public_access: Ok(Some(PublicAccess {
+                block_public_acls: true,
+                ignore_public_acls: true,
+                block_public_policy: true,
+                restrict_public_buckets: true,
+            })),
+            policy: Ok(Some(r#"{"Version":"2012-10-17"}"#.into())),
+            ownership: Ok(Some("BucketOwnerEnforced".into())),
+            acl: Ok(vec![
+                AclGrant {
+                    grantee: "Bucket owner (your AWS account)".into(),
+                    permission: "FULL_CONTROL".into(),
+                },
+                AclGrant {
+                    grantee: "Everyone (public access)".into(),
+                    permission: "READ".into(),
+                },
+            ]),
+            cors: Ok(vec![CorsRule {
+                origins: vec!["*".into()],
+                methods: vec!["GET".into()],
+                max_age: Some(3000),
+                ..Default::default()
+            }]),
+        },
+        management: Management {
+            lifecycle: Ok(vec![LifecycleRule {
+                name: "expire".into(),
+                enabled: true,
+                scope: "Entire bucket".into(),
+                current: vec!["Expire after 365 days".into()],
+                abort_multipart_days: Some(7),
+                ..Default::default()
+            }]),
+            replication: Ok(vec![ReplicationRule {
+                name: "copy".into(),
+                enabled: true,
+                destination: "backup".into(),
+                priority: Some(1),
+                scope: "Entire bucket".into(),
+                ..Default::default()
+            }]),
+            inventory: Err("AccessDenied: no inventory".into()),
+        },
+        metadata: Ok(Some(Metadata {
+            table_bucket: "arn:aws:s3tables:us-east-1:123456789012:bucket/aws-s3".into(),
+            tables: vec![MetadataTable {
+                kind: "Journal".into(),
+                status: "ACTIVE".into(),
+                name: "journal".into(),
+                arn: String::new(),
+                expires_after_days: Some(30),
+            }],
+        })),
     }
 }
 
@@ -55,6 +142,7 @@ fn entered() -> App {
 /// `entered`, moved to the Properties tab: its read is queued.
 fn on_properties() -> App {
     let mut app = entered();
+    app.handle_action(Action::NextDetailTab);
     app.handle_action(Action::NextDetailTab);
     assert_eq!(app.s3_state.object_tab, ObjectTab::Properties);
     app
@@ -120,8 +208,15 @@ async fn the_tab_shows_nothing_until_its_read_lands_then_only_read_values() {
         "Bucket Key: Enabled",
         "Destination: s3://logs/web/",
         "Send notifications to Amazon EventBridge for all events in this bucket: On",
-        "Transfer acceleration: Suspended",
-        "Object Lock: Disabled",
+        "Transfer acceleration: Enabled",
+        "Accelerated endpoint: web.s3-accelerate.amazonaws.com",
+        "Bucket Versioning: Enabled",
+        "Multi-factor authentication (MFA) delete: Disabled",
+        "archive  Enabled  Entire bucket  90",
+        "uploads  s3:ObjectCreated:*  prefix: in/  SNS topic",
+        "Object Lock: Enabled",
+        "Default retention mode: Governance",
+        "Default retention period: 30 days",
         "Requester pays: Disabled",
         "Unavailable: AccessDenied: denied",
     ] {
@@ -138,9 +233,15 @@ async fn a_bucket_without_a_configuration_reads_it_as_off() {
     plain.tags = Ok(vec![]);
     plain.encryption = Ok(None);
     plain.logging = Ok(None);
-    plain.eventbridge = Ok(false);
+    plain.notifications = Ok(Notifications::default());
+    plain.object_lock = Ok(ObjectLock::default());
     plain.acceleration = Ok(None);
-    plain.website = Ok(Some("index.html".into()));
+    plain.website = Ok(Some(Website {
+        index: "index.html".into(),
+        error: "404.html".into(),
+        rules: vec!["prefix docs/ -> documents/".into()],
+        ..Default::default()
+    }));
     finish(&mut app, Ok(plain)).await;
     let text = screen(&app);
     for shown in [
@@ -150,8 +251,13 @@ async fn a_bucket_without_a_configuration_reads_it_as_off() {
         "Server access logging: Disabled",
         "for all events in this bucket: Off",
         "Transfer acceleration: Disabled",
+        "No notifications.",
         "Static website hosting: Enabled",
+        "Hosting type: Bucket hosting",
         "Index document: index.html",
+        "Error document: 404.html",
+        "Redirection rule: prefix docs/ -> documents/",
+        "Bucket website endpoint: http://web.s3-website-us-east-1.amazonaws.com",
     ] {
         assert!(text.contains(shown), "missing {shown:?} in\n{text}");
     }
@@ -196,7 +302,14 @@ async fn esc_cancels_a_busy_read_and_a_second_esc_leaves_the_bucket() {
 async fn leaving_the_tab_drops_the_read_and_a_result_for_another_bucket_is_rejected() {
     let mut app = on_properties();
     finish(&mut app, Ok(read())).await;
+    // Another tab of the bucket shows the same read.
     app.handle_action(Action::NextDetailTab);
+    assert_eq!(app.s3_state.object_tab, ObjectTab::Permissions);
+    assert!(properties(&app.s3_state).is_some());
+    app.handle_action(Action::PrevDetailTab);
+    app.handle_action(Action::PrevDetailTab);
+    assert_eq!(app.s3_state.object_tab, ObjectTab::Metadata);
+    app.handle_action(Action::PrevDetailTab);
     assert_eq!(app.s3_state.object_tab, ObjectTab::Objects);
     assert!(app.s3_state.properties.is_none());
 
@@ -234,4 +347,47 @@ async fn the_scroll_stops_at_the_last_line() {
     app.s3_state.properties_scroll = u16::MAX;
     let text = screen(&app);
     assert!(text.contains("Unavailable: AccessDenied: denied"));
+}
+
+#[tokio::test]
+async fn permissions_management_and_metadata_show_the_same_read() {
+    let mut app = on_properties();
+    finish(&mut app, Ok(read())).await;
+    app.handle_action(Action::NextDetailTab);
+    assert_eq!(app.s3_state.object_tab, ObjectTab::Permissions);
+    let text = screen(&app);
+    for shown in [
+        "Block all public access: On",
+        "Object Ownership: Bucket owner enforced",
+        "\"Version\": \"2012-10-17\"",
+        "Grantee",
+        "Bucket owner (your AWS account)  List, Write  Read, Write",
+        "Everyone (public access)         List",
+        "Allowed origins: *",
+        "Max age (seconds): 3000",
+    ] {
+        assert!(text.contains(shown), "missing {shown:?} in\n{text}");
+    }
+    app.handle_action(Action::NextDetailTab);
+    assert_eq!(app.s3_state.object_tab, ObjectTab::Management);
+    let text = screen(&app);
+    for shown in [
+        "Lifecycle rule name",
+        "expire               Enabled  Entire bucket  Expire after 365 days",
+        "Delete after 7 days",
+        "copy",
+        "backup",
+        "Unavailable: AccessDenied: no inventory",
+    ] {
+        assert!(text.contains(shown), "missing {shown:?} in\n{text}");
+    }
+    app.handle_action(Action::PrevDetailTab);
+    app.handle_action(Action::PrevDetailTab);
+    app.handle_action(Action::PrevDetailTab);
+    assert_eq!(app.s3_state.object_tab, ObjectTab::Metadata);
+    let text = screen(&app);
+    assert!(
+        text.contains("journal") && text.contains("After 30 days"),
+        "{text}"
+    );
 }

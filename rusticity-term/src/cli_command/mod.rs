@@ -128,6 +128,8 @@ fn selected(app: &App) -> Result<Target, String> {
             .ok_or("No bucket selected")?;
         let key = if let Some(preview) = &app.s3_state.object_view.preview {
             preview.key.clone()
+        } else if let Some(key) = crate::s3::object_page::key(app) {
+            key.to_string()
         } else {
             let object = crate::s3::object::selected(app).ok_or("No object selected")?;
             if object.is_prefix {

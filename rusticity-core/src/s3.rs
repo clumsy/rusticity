@@ -2,6 +2,7 @@ use crate::config::AwsConfig;
 use anyhow::Result;
 
 pub mod object;
+pub mod object_properties;
 pub mod properties;
 pub use properties::{BucketEncryption, BucketProperties};
 

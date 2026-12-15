@@ -1574,7 +1574,8 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::S3Buckets => {
             let inventory = crate::s3::inventory::poll(app).await;
             let properties = crate::s3::properties::poll(app).await;
-            crate::s3::tree::poll(app).await || inventory || properties
+            let page = crate::s3::object_page::poll(app).await;
+            crate::s3::tree::poll(app).await || inventory || properties || page
         }
         Service::EcrRepositories => crate::ecr::inventory::poll(app).await,
         Service::EfsFileSystems => {

@@ -70,7 +70,7 @@ pub fn go_back(app: &mut App) {
 pub fn next_detail_tab(app: &mut App) {
     if app.s3_state.current_bucket.is_some() {
         app.s3_state.object_tab = app.s3_state.object_tab.next();
-        crate::s3::properties::request(app);
+        crate::s3::properties::switched(app);
     } else {
         app.s3_state.bucket_type = match app.s3_state.bucket_type {
             S3BucketType::GeneralPurpose => S3BucketType::Directory,
@@ -83,7 +83,7 @@ pub fn next_detail_tab(app: &mut App) {
 pub fn prev_detail_tab(app: &mut App) {
     if app.s3_state.current_bucket.is_some() {
         app.s3_state.object_tab = app.s3_state.object_tab.prev();
-        crate::s3::properties::request(app);
+        crate::s3::properties::switched(app);
     }
 }
 
@@ -148,7 +148,7 @@ pub fn get_active_filter_mut(app: &mut App) -> Option<&mut String> {
 
 pub fn next_item(app: &mut App) {
     if app.s3_state.current_bucket.is_some() {
-        if app.s3_state.object_tab == crate::ui::s3::ObjectTab::Properties {
+        if app.s3_state.object_tab != crate::ui::s3::ObjectTab::Objects {
             app.s3_state.properties_scroll = app.s3_state.properties_scroll.saturating_add(1);
         } else {
             let total_rows = crate::ui::s3::calculate_total_object_rows(app);
@@ -173,7 +173,7 @@ pub fn next_item(app: &mut App) {
 
 pub fn prev_item(app: &mut App) {
     if app.s3_state.current_bucket.is_some() {
-        if app.s3_state.object_tab == crate::ui::s3::ObjectTab::Properties {
+        if app.s3_state.object_tab != crate::ui::s3::ObjectTab::Objects {
             app.s3_state.properties_scroll = app.s3_state.properties_scroll.saturating_sub(1);
         } else {
             app.s3_state.selected_object = app.s3_state.selected_object.saturating_sub(1);

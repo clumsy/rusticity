@@ -522,6 +522,80 @@ mod bar_separator_tests {
     }
 
     #[test]
+    fn only_the_last_breadcrumb_level_is_bold() {
+        let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
+        app.current_service = crate::app::Service::S3Buckets;
+        app.service_selected = true;
+        app.mode = Mode::Normal;
+        app.tabs.push(crate::app::Tab {
+            id: crate::tab_runtime::TabId::new(),
+            service: crate::app::Service::S3Buckets,
+            title: "S3".into(),
+            breadcrumb: "S3".into(),
+        });
+        app.s3_state.current_bucket = Some("logs".into());
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..120).map(|x| buffer[(x, y)].symbol()).collect() };
+        let line = app.breadcrumbs();
+        assert_eq!(line, "S3 > logs");
+        let y = (0..30).find(|&y| row(y).starts_with(&line)).unwrap();
+        let bold = |x: u16| buffer[(x, y)].modifier.contains(Modifier::BOLD);
+        let last = line.rfind(" > ").unwrap() as u16 + 3;
+        for x in last..line.len() as u16 {
+            assert!(bold(x), "the last level: {line}");
+        }
+        for x in 0..last {
+            assert!(!bold(x), "a level above, or a separator: {line}");
+        }
+        assert_ne!(
+            buffer[(last, y)].fg,
+            Color::Cyan,
+            "cyan is for an S3 prefix"
+        );
+    }
+
+    #[test]
+    fn the_tab_picker_bolds_the_last_level_of_each_breadcrumb_below_its_parents() {
+        let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
+        for (service, breadcrumb) in [
+            (crate::app::Service::CloudWatchAlarms, "CloudWatch > Alarms"),
+            (crate::app::Service::S3Buckets, "S3"),
+        ] {
+            app.tabs.push(crate::app::Tab {
+                id: crate::tab_runtime::TabId::new(),
+                service,
+                title: breadcrumb.into(),
+                breadcrumb: breadcrumb.into(),
+            });
+        }
+        app.mode = Mode::TabPicker;
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|f| render(f, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..120).map(|x| buffer[(x, y)].symbol()).collect() };
+        // The list starts below its title; the tab ribbon above names the
+        // tabs too.
+        let list = (0..30).find(|&y| row(y).contains("Tabs (2/2)")).unwrap();
+        let find = |text: &str| {
+            (list..30)
+                .find_map(|y| {
+                    row(y)
+                        .find(text)
+                        .map(|x| (row(y)[..x].chars().count() as u16, y))
+                })
+                .unwrap_or_else(|| panic!("{text}"))
+        };
+        let bold = |(x, y): (u16, u16)| buffer[(x, y)].modifier.contains(Modifier::BOLD);
+        let (x, y) = find("CloudWatch > Alarms");
+        assert!(!bold((x, y)), "a level above");
+        assert!(bold((x + 13, y)), "the last level");
+        let (x, y) = find("S3 (");
+        assert!(!bold((x, y)), "the only level stays plain");
+    }
+
+    #[test]
     fn in_an_s3_prefix_the_breadcrumb_separators_are_dim_and_only_the_prefix_is_cyan() {
         let mut app = crate::app::App::new_without_client("beta".into(), Some("us-east-2".into()));
         app.current_service = crate::app::Service::S3Buckets;
@@ -898,6 +972,28 @@ fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {
 /// What `App::breadcrumbs` puts between two levels.
 const BREADCRUMB_SEPARATOR: &str = " > ";
 
+/// The style of the last level of a breadcrumb, where you are: bold below
+/// the levels above it, plain when it is the only one.
+fn breadcrumb_last(levels: usize) -> Style {
+    if levels > 1 {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    }
+}
+
+/// `breadcrumb` in the tab picker, its filter matches marked, its last
+/// level styled as the top bar styles it.
+fn breadcrumb_spans(matches: &crate::ui::table::Matches, breadcrumb: &str) -> Vec<Span<'static>> {
+    let Some(at) = breadcrumb.rfind(BREADCRUMB_SEPARATOR) else {
+        return matches.spans(breadcrumb, breadcrumb_last(1));
+    };
+    let (above, last) = breadcrumb.split_at(at + BREADCRUMB_SEPARATOR.len());
+    let mut spans = matches.spans(above, Style::default());
+    spans.extend(matches.spans(last, breadcrumb_last(2)));
+    spans
+}
+
 fn render_top_bar(frame: &mut Frame, app: &App, area: Rect) {
     let breadcrumbs_str = app.breadcrumbs();
     // In an S3 prefix, the last level is the prefix: it shows in cyan.
@@ -911,11 +1007,10 @@ fn render_top_bar(frame: &mut Frame, app: &App, area: Rect) {
         if i > 0 {
             spans.push(Span::styled(BREADCRUMB_SEPARATOR, styles::separator()));
         }
-        if prefix && i == parts.len() - 1 {
-            let cyan = Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD);
-            spans.push(Span::styled(*part, cyan));
+        if i == parts.len() - 1 {
+            let last = breadcrumb_last(parts.len());
+            let last = if prefix { last.fg(Color::Cyan) } else { last };
+            spans.push(Span::styled(*part, last));
         } else {
             spans.push(Span::raw(*part));
         }
@@ -1390,7 +1485,7 @@ fn render_tab_picker(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .enumerate()
         .map(|(index, (_, tab))| {
-            let mut line = matches.spans(&tab.breadcrumb, Style::default());
+            let mut line = breadcrumb_spans(&matches, &tab.breadcrumb);
             let region = app.tab_region(tab.id);
             if !region.is_empty() {
                 // The selected row has a DarkGray background.

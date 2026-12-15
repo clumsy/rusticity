@@ -1065,11 +1065,7 @@ pub fn render_table<T>(frame: &mut Frame, config: TableConfig<T>) {
                     let mut spans = vec![prefix];
                     let style = super::field::value_style(text, style);
                     let (body, zone) = super::field::time_zone(text);
-                    let body_spans = column_marks.spans(body, style);
-                    spans.extend(super::field::dim_head(
-                        body_spans,
-                        super::field::arn_prefix(body),
-                    ));
+                    spans.extend(column_marks.spans(body, style));
                     if !zone.is_empty() {
                         spans.push(Span::styled(zone.to_string(), styles::separator()));
                     }
@@ -1817,7 +1813,7 @@ mod separator_tests {
     }
 
     #[test]
-    fn the_head_of_an_arn_is_dim_and_a_match_in_it_stays_marked() {
+    fn an_arn_is_never_dim_and_a_match_in_it_is_marked() {
         struct Arn;
         impl Column<String> for Arn {
             fn name(&self) -> std::borrow::Cow<'_, str> {
@@ -1858,14 +1854,12 @@ mod separator_tests {
         let text: String = (0..80).map(|x| buffer[(x, 2)].symbol()).collect();
         let at = |needle: &str| text[..text.rfind(needle).expect(&text)].chars().count() as u16;
         let dim = |x: u16| buffer[(x, 2)].modifier.contains(Modifier::DIM);
-        assert!(dim(at("arn:")), "{text}");
-        assert!(dim(at("role/")), "{text}");
-        assert!(!dim(at("web-exec")), "{text}");
-        assert!(!dim(at("exec")), "{text}");
+        for part in ["arn:", "role/", "web-exec"] {
+            assert!(!dim(at(part)), "{part}: {text}");
+        }
         let marked = |x: u16| buffer[(x, 2)].modifier.contains(Modifier::REVERSED);
         assert!(marked(at("iam")), "{text}");
         assert!(!marked(at("aws:iam")), "{text}");
-        assert!(dim(at("iam")), "a match in the head is dim too: {text}");
     }
 
     #[test]
@@ -2091,7 +2085,7 @@ mod separator_tests {
     }
 
     #[test]
-    fn an_empty_cell_and_an_empty_expanded_value_are_a_dim_dash() {
+    fn an_empty_cell_and_an_empty_expanded_value_are_a_plain_dash() {
         let columns: Vec<Box<dyn Column<String>>> =
             vec![Box::new(Sparse("a")), Box::new(Sparse("b"))];
         let items = ["full".to_string(), "none".to_string()];
@@ -2128,11 +2122,11 @@ mod separator_tests {
         let full = &buffer[(last(2, 'l'), 2)];
         assert!(!full.modifier.contains(Modifier::DIM), "{}", row(2));
         let dash = &buffer[(last(3, '-'), 3)];
-        assert!(dash.modifier.contains(Modifier::DIM), "{}", row(3));
+        assert!(!dash.modifier.contains(Modifier::DIM), "{}", row(3));
         // Its expanded `b: -` line, under the row.
         assert!(row(5).contains("b: -"), "{}", row(5));
         let dash = &buffer[(last(5, '-'), 5)];
-        assert!(dash.modifier.contains(Modifier::DIM), "{}", row(5));
+        assert!(!dash.modifier.contains(Modifier::DIM), "{}", row(5));
         let value = &buffer[(last(4, 'e'), 4)];
         assert!(row(4).contains("a: none"), "{}", row(4));
         assert!(!value.modifier.contains(Modifier::DIM), "{}", row(4));

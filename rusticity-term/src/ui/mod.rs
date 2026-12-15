@@ -571,8 +571,8 @@ mod bar_separator_tests {
             assert!(!cell(label, 0).modifier.contains(Modifier::BOLD), "{label}");
         }
         assert!(!dim("beta", 0) && !dim("us-east-2", 0), "a value is not");
-        assert!(dim("- ⋮ Region", 0), "no account is a dim -");
-        assert!(dim("- ⋮ Last", 0), "no identity is a dim -");
+        assert!(!dim("- ⋮ Region", 0), "no account is a plain -");
+        assert!(!dim("- ⋮ Last", 0), "no identity is a plain -");
         assert!(dim("____", 0), "no read time yet is dim");
         assert!(dim("(UTC)", 0), "the time zone is dim");
     }

@@ -49,7 +49,7 @@ fn tg_xml(arn: &str) -> String {
             r#"<TargetGroups><member>
               <TargetGroupArn>{arn}</TargetGroupArn><TargetGroupName>web-tg</TargetGroupName>
               <Protocol>HTTP</Protocol><Port>80</Port><TargetType>instance</TargetType>
-              <HealthCheckPath>/health</HealthCheckPath>
+              <HealthCheckPath>/health</HealthCheckPath><TargetControlPort>8443</TargetControlPort>
               <Matcher><HttpCode>200</HttpCode></Matcher>
               <LoadBalancerArns><member>{LB}</member></LoadBalancerArns>
             </member></TargetGroups>"#
@@ -89,7 +89,7 @@ fn health_xml() -> String {
     response(
         "DescribeTargetHealth",
         r#"<TargetHealthDescriptions>
-          <member><Target><Id>i-0123456789abcdef0</Id><Port>80</Port></Target><TargetHealth><State>healthy</State></TargetHealth></member>
+          <member><Target><Id>i-0123456789abcdef0</Id><Port>80</Port></Target><HealthCheckPort>8080</HealthCheckPort><TargetHealth><State>healthy</State></TargetHealth></member>
           <member><Target><Id>i-0fffffffffffffff0</Id><Port>80</Port></Target><TargetHealth><State>unhealthy</State><Reason>Target.FailedHealthChecks</Reason><Description>Health checks failed</Description></TargetHealth></member>
         </TargetHealthDescriptions>"#,
     )
@@ -284,12 +284,14 @@ async fn target_group_detail_reads_targets_with_health_and_instance_names() {
         .unwrap();
     assert_eq!(d.target_group.health_check.path, "/health");
     assert_eq!(d.target_group.health_check.success_codes, "200");
+    assert_eq!(d.target_group.target_control_port, Some(8443));
     let targets = d.targets.unwrap();
     assert_eq!(targets.len(), 2);
     assert_eq!(
         (targets[0].name.as_str(), targets[0].state.as_str()),
         ("web-1", "healthy")
     );
+    assert_eq!(targets[0].health_check_port, "8080");
     assert_eq!(targets[1].name, "", "no name tag, nothing invented");
     assert_eq!(targets[1].reason, "Target.FailedHealthChecks");
     assert!(d.attributes.is_err() && d.tags.is_err() && d.monitoring.is_err());

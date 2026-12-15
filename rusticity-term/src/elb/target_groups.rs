@@ -36,6 +36,21 @@ pub(crate) const LIST_COLUMNS: Spec<TargetGroup> = &[
         load_balancer_names(&t.load_balancer_arns)
     }),
     ("VPC ID", |t| t.vpc_id.clone()),
+    ("Protocol version", |t| t.protocol_version.clone()),
+    ("IP address type", |t| {
+        super::ip_type_name(&t.ip_address_type)
+    }),
+];
+
+/// The columns the console list opens on; the rest are in Preferences.
+const SHOWN: &[&str] = &[
+    "Name",
+    "ARN",
+    "Port",
+    "Protocol",
+    "Target type",
+    "Load balancer",
+    "VPC ID",
 ];
 
 fn port(t: &Target) -> String {
@@ -68,6 +83,7 @@ const INSTANCE_TARGETS: Spec<Target> = &[
     ("Name", |t| t.name.clone()),
     ("Port", port),
     ("Zone", |t| t.zone.clone()),
+    ("Health check port", |t| t.health_check_port.clone()),
     ("Health status", health),
     ("Health status details", details),
     ("Administrative override", overridden),
@@ -77,6 +93,7 @@ const IP_TARGETS: Spec<Target> = &[
     ("IP address", |t| t.id.clone()),
     ("Port", port),
     ("Zone", |t| t.zone.clone()),
+    ("Health check port", |t| t.health_check_port.clone()),
     ("Health status", health),
     ("Health status details", details),
     ("Administrative override", overridden),
@@ -215,7 +232,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            list: Table::new(LIST_COLUMNS),
+            list: Table::new(LIST_COLUMNS).showing(SHOWN),
             inventory: ListRead::default(),
             view: None,
             pending: None,

@@ -162,6 +162,7 @@ fn tg_detail() -> TargetGroupDetail {
         target_group: TargetGroup {
             vpc_id: "vpc-1".into(),
             protocol_version: "HTTP1".into(),
+            target_control_port: Some(8443),
             health_check: HealthCheck {
                 protocol: "HTTP".into(),
                 path: "/health".into(),
@@ -178,6 +179,7 @@ fn tg_detail() -> TargetGroupDetail {
         targets: Ok(vec![
             Target {
                 name: "web-1".into(),
+                health_check_port: "8080".into(),
                 ..target("i-0123456789abcdef0", "healthy")
             },
             Target {
@@ -597,6 +599,10 @@ async fn target_groups_list_then_targets_with_health_and_counts() {
     for expected in [
         "Target type: Instance",
         "Protocol : Port: HTTP: 80",
+        "Target control port: 8443",
+        "Target group ARN: arn:aws:elasticloadbalancing:us-east-2:123456789012:targetgroup/web-tg/",
+        "Health check port",
+        "8080",
         "Total targets: 2",
         "Healthy: 1",
         "Unhealthy: 1",
@@ -901,4 +907,16 @@ fn the_list_opens_on_the_console_columns_and_keeps_the_rest_for_preferences() {
             "ARN"
         ]
     );
+}
+
+#[test]
+fn the_target_group_list_keeps_new_columns_for_preferences() {
+    let app = app(Service::Ec2TargetGroups);
+    let text = screen(&app);
+    assert!(
+        text.contains("VPC ID") && !text.contains("Protocol version"),
+        "{text}"
+    );
+    let all: Vec<_> = target_groups::LIST_COLUMNS.iter().map(|c| c.0).collect();
+    assert_eq!(&all[7..], ["Protocol version", "IP address type"]);
 }

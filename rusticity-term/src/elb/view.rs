@@ -134,6 +134,15 @@ pub(crate) fn target_group_fields(
             f(&|d| value(&ip_type_name(&d.target_group.ip_address_type))),
         ),
         (
+            "Target control port",
+            f(&|d| {
+                d.target_group
+                    .target_control_port
+                    .map_or_else(|| "-".into(), |p| p.to_string())
+            }),
+        ),
+        ("Target group ARN", f(&|d| value(&d.target_group.arn))),
+        (
             "Load balancer",
             f(&|d| {
                 clean(&tgs::load_balancer_names(

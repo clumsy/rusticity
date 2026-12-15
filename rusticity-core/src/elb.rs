@@ -89,6 +89,7 @@ pub struct TargetGroup {
     pub target_type: String,
     pub vpc_id: String,
     pub ip_address_type: String,
+    pub target_control_port: Option<i32>,
     pub load_balancer_arns: Vec<String>,
     pub health_check: HealthCheck,
 }
@@ -147,6 +148,8 @@ pub struct Target {
     pub description: String,
     pub administrative_override: String,
     pub anomaly: String,
+    /// The port its health check uses.
+    pub health_check_port: String,
 }
 
 /// One CloudWatch chart (last 3 hours, 5-minute period).
@@ -376,6 +379,7 @@ pub(crate) fn target_group(tg: &SdkTargetGroup) -> TargetGroup {
             .ip_address_type()
             .map(|t| t.as_str().to_string())
             .unwrap_or_default(),
+        target_control_port: tg.target_control_port(),
         load_balancer_arns: tg.load_balancer_arns().to_vec(),
         health_check: HealthCheck {
             enabled: tg.health_check_enabled(),
@@ -526,6 +530,7 @@ pub(crate) fn target(t: &TargetHealthDescription) -> Target {
             .and_then(|o| o.state())
             .map(|s| s.as_str().to_string())
             .unwrap_or_default(),
+        health_check_port: text(t.health_check_port()),
         anomaly: t
             .anomaly_detection()
             .and_then(|a| a.result())

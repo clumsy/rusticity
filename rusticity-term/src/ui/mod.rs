@@ -883,11 +883,11 @@ pub fn render(frame: &mut Frame, app: &App) {
 /// The read time while the view on screen has none: as wide as a time.
 const UNREAD: &str = "____-__-__ __:__:__";
 
-/// When the view on screen was read, only while that read is fresh: nothing
-/// while it loads, after it failed, or for data no read produced.
+/// When the view on screen was read: while that read is fresh, or when it
+/// failed. Nothing while it loads, or for data no read produced.
 fn read_at(app: &App) -> Option<chrono::DateTime<chrono::Utc>> {
     let tab = app.tabs.get(app.current_tab)?;
-    crate::tab_runtime::status_for(app, tab.id).read_at()
+    crate::tab_runtime::read_at_for(app, tab.id)
 }
 
 fn render_tabs_row(frame: &mut Frame, app: &App, area: Rect) {

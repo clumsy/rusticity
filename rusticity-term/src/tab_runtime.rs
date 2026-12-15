@@ -699,6 +699,9 @@ pub struct TabRuntime {
     bound_service: Option<Service>,
     /// The identity of `app.aws` at the last sync, to notice an in-place change.
     identity: Option<ReadScope>,
+    /// When the read of each tab whose read failed was seen to fail: a failed
+    /// read is a read too, and the header says when it was tried.
+    failed_at: BTreeMap<TabId, chrono::DateTime<chrono::Utc>>,
 }
 
 impl TabRuntime {
@@ -983,6 +986,7 @@ pub fn purge_closed(app: &mut App) {
     app.tab_runtime.snapshots.retain(|id, _| live.contains(id));
     app.tab_runtime.contexts.retain(|id, _| live.contains(id));
     app.tab_runtime.stale.retain(|id| live.contains(id));
+    app.tab_runtime.failed_at.retain(|id, _| live.contains(id));
     if app.tab_runtime.bound.is_some_and(|id| !live.contains(&id)) {
         if let Some(service) = app.tab_runtime.bound_service.take() {
             drop(take_live(app, service));
@@ -1002,6 +1006,7 @@ pub fn reset_for_session_replace(app: &mut App) {
     app.tab_runtime.snapshots.clear();
     app.tab_runtime.contexts.clear();
     app.tab_runtime.stale.clear();
+    app.tab_runtime.failed_at.clear();
     app.tab_runtime.next_tab = None;
     app.tab_runtime.bound = Some(TabId::new());
 }
@@ -1416,6 +1421,7 @@ pub async fn poll(app: &mut App) -> bool {
         };
 
         changed |= poll_managed(app, service).await;
+        note_failure(app, id, service);
 
         if parked {
             if let Some(context) = app.tab_runtime.contexts.get_mut(&id) {
@@ -1453,6 +1459,28 @@ pub async fn poll(app: &mut App) -> bool {
     app.mode = saved_mode;
 
     changed
+}
+
+/// Remember when the read of `id` failed, the first time it is seen
+/// failed; forget it once the tab reads again.
+fn note_failure(app: &mut App, id: TabId, service: Service) {
+    if live_status(app, service) == ReadStatus::Failed {
+        let failed = &mut app.tab_runtime.failed_at;
+        failed.entry(id).or_insert_with(chrono::Utc::now);
+    } else {
+        app.tab_runtime.failed_at.remove(&id);
+    }
+}
+
+/// When the view of `tab` was last read: the time of its data while that is
+/// fresh, or when its read failed. None while it reads, or when there is no
+/// time to show.
+pub(crate) fn read_at_for(app: &App, tab: TabId) -> Option<chrono::DateTime<chrono::Utc>> {
+    let status = status_for(app, tab);
+    match status {
+        ReadStatus::Failed => app.tab_runtime.failed_at.get(&tab).copied(),
+        _ => status.read_at(),
+    }
 }
 
 /// Point the global cursor fields at `id`/`service` so a read's scope resolves

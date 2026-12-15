@@ -154,8 +154,15 @@ macro_rules! inventory_contract {
                 let text = screen(&app);
                 assert!(text.contains("AccessDeniedException") && !text.contains("alpha"));
                 assert!(
-                    text.contains("Last read: ____-__-__ __:__:__ (UTC)"),
-                    "no time for a failed read"
+                    !text.contains("Last read: ____-__-__ __:__:__ (UTC)")
+                        && text.contains(READ_TIME),
+                    "a failed read says when it was tried"
+                );
+                assert!(tab_runtime::read_at_for(&app, id).is_some());
+                app.handle_action(Action::Refresh);
+                assert!(
+                    screen(&app).contains("Last read: ____-__-__ __:__:__ (UTC)"),
+                    "nothing while it reads again"
                 );
                 assert_eq!(app.mode, Mode::Normal, "inline error, no modal focus steal");
             }

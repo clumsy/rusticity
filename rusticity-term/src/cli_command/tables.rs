@@ -948,11 +948,16 @@ fn redshift_clusters(app: &App) -> Target {
         return view("redshift describe-clusters", json!({}), None, None);
     };
     let id = json!({ "ClusterIdentifier": cluster.source.id });
-    let operation = match cluster.tab {
-        Tab::Logging => "redshift describe-logging-status",
-        Tab::Nodes | Tab::Roles | Tab::Tags => "redshift describe-clusters",
+    let (operation, input) = match cluster.tab {
+        Tab::Logging => ("redshift describe-logging-status", id),
+        Tab::Snapshots => ("redshift describe-cluster-snapshots", id),
+        Tab::Datashares => (
+            "redshift describe-data-shares-for-producer",
+            json!({ "ProducerArn": cluster.source.namespace_arn }),
+        ),
+        Tab::Nodes | Tab::Roles | Tab::Tags => ("redshift describe-clusters", id),
     };
-    view(operation, id, None, None)
+    view(operation, input, None, None)
 }
 
 // ETL jobs table → get-jobs. Entered job: Runs → its latest runs; Schedules

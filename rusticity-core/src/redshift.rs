@@ -1,7 +1,8 @@
 //! Read-only Amazon Redshift provisioned clusters, as the console Clusters
 //! list and cluster page show them: DescribeClusters, every page; then
 //! DescribeClusters for one, with its audit logging (DescribeLoggingStatus),
-//! which fails on its own. No password, query or data is ever read, and
+//! snapshots (DescribeClusterSnapshots) and datashares
+//! (DescribeDataSharesForProducer), each failing on its own. No password, query or data is ever read, and
 //! nothing is paused, resized or changed.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
@@ -25,6 +26,39 @@ pub struct RedshiftNode {
     pub role: String,
     pub private_ip: String,
     pub public_ip: String,
+}
+
+/// One snapshot of a cluster.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RedshiftSnapshot {
+    pub id: String,
+    /// `available`, `creating`, `failed`, ...
+    pub status: String,
+    /// `automated` or `manual`.
+    pub kind: String,
+    pub created: String,
+    /// MiB.
+    pub size_mb: Option<i64>,
+    pub node_type: String,
+    pub nodes: Option<i32>,
+    pub encrypted: Option<bool>,
+    /// Days left of a manual snapshot's retention.
+    pub remaining_days: Option<i32>,
+}
+
+/// One datashare the cluster produces.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RedshiftDatashare {
+    /// The last part of its ARN.
+    pub name: String,
+    pub arn: String,
+    pub publicly_accessible: Option<bool>,
+    /// `AUTHORIZED`, `PENDING_AUTHORIZATION`, ...: the first consumer's, or
+    /// empty without one.
+    pub status: String,
+    /// The consumers it is shared with, by namespace or account.
+    pub consumers: Vec<String>,
+    pub created: String,
 }
 
 /// One IAM role a cluster can assume.
@@ -73,6 +107,8 @@ pub struct RedshiftCluster {
     pub created: String,
     /// The namespace ID: the last part of its ARN.
     pub namespace: String,
+    /// The ARN the datashares of the cluster name as their producer.
+    pub namespace_arn: String,
     pub modify_status: String,
     /// `Node type: ra3.xlplus, Nodes: 4`; what a pending change sets.
     pub pending_values: String,
@@ -133,6 +169,9 @@ pub struct RedshiftClusterDetail {
     pub cluster: RedshiftCluster,
     /// The error alone when the read failed.
     pub logging: std::result::Result<AuditLogging, String>,
+    /// Newest first; the error alone when the read failed.
+    pub snapshots: std::result::Result<Vec<RedshiftSnapshot>, String>,
+    pub datashares: std::result::Result<Vec<RedshiftDatashare>, String>,
 }
 
 impl RedshiftCluster {
@@ -203,6 +242,7 @@ impl RedshiftCluster {
             maintenance_window: text(c.preferred_maintenance_window()),
             password_secret: text(c.master_password_secret_arn()),
             created: utc(c.cluster_create_time()),
+            namespace_arn: text(c.cluster_namespace_arn()),
             namespace: c
                 .cluster_namespace_arn()
                 .and_then(|a| a.rsplit(':').next())
@@ -358,13 +398,109 @@ impl RedshiftClient {
         })
     }
 
-    /// The page of the cluster `id`: the cluster, read again, and its audit
-    /// logging at once.
+    /// The snapshots of the cluster `id`, newest first.
+    pub async fn snapshots(&self, id: &str) -> std::result::Result<Vec<RedshiftSnapshot>, String> {
+        let client = self.config.redshift_client();
+        let what = "Redshift DescribeClusterSnapshots";
+        let mut rows: Vec<(Option<i64>, RedshiftSnapshot)> =
+            every_page(what, PAGES, String::from, |marker| {
+                let call = client
+                    .describe_cluster_snapshots()
+                    .cluster_identifier(id)
+                    .max_records(PAGE_SIZE)
+                    .set_marker(marker)
+                    .send();
+                async move {
+                    let page = section(what, call).await?;
+                    let rows = page
+                        .snapshots()
+                        .iter()
+                        .map(|s| {
+                            (
+                                s.snapshot_create_time().map(|t| t.secs()),
+                                RedshiftSnapshot {
+                                    id: text(s.snapshot_identifier()),
+                                    status: text(s.status()),
+                                    kind: text(s.snapshot_type()),
+                                    created: utc(s.snapshot_create_time()),
+                                    size_mb: s
+                                        .total_backup_size_in_mega_bytes()
+                                        .map(|mb| mb.round() as i64),
+                                    node_type: text(s.node_type()),
+                                    nodes: s.number_of_nodes(),
+                                    encrypted: s.encrypted(),
+                                    remaining_days: s.manual_snapshot_remaining_days(),
+                                },
+                            )
+                        })
+                        .collect();
+                    Ok((rows, page.marker().map(str::to_string)))
+                }
+            })
+            .await?;
+        rows.sort_by_key(|a| std::cmp::Reverse(a.0));
+        Ok(rows.into_iter().map(|(_, s)| s).collect())
+    }
+
+    /// The datashares the namespace `producer` shares out, by name.
+    pub async fn datashares(
+        &self,
+        producer: &str,
+    ) -> std::result::Result<Vec<RedshiftDatashare>, String> {
+        if producer.is_empty() {
+            return Ok(Vec::new());
+        }
+        let client = self.config.redshift_client();
+        let what = "Redshift DescribeDataSharesForProducer";
+        let mut rows: Vec<RedshiftDatashare> = every_page(what, PAGES, String::from, |marker| {
+            let call = client
+                .describe_data_shares_for_producer()
+                .producer_arn(producer)
+                .max_records(PAGE_SIZE)
+                .set_marker(marker)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                let rows = page
+                    .data_shares()
+                    .iter()
+                    .map(|d| {
+                        let arn = text(d.data_share_arn());
+                        let first = d.data_share_associations().first();
+                        RedshiftDatashare {
+                            name: arn.rsplit(':').next().unwrap_or_default().to_string(),
+                            publicly_accessible: d.allow_publicly_accessible_consumers(),
+                            status: text(first.and_then(|a| a.status()).map(|s| s.as_str())),
+                            consumers: d
+                                .data_share_associations()
+                                .iter()
+                                .filter_map(|a| a.consumer_identifier().map(str::to_string))
+                                .collect(),
+                            created: utc(first.and_then(|a| a.created_date())),
+                            arn,
+                        }
+                    })
+                    .collect();
+                Ok((rows, page.marker().map(str::to_string)))
+            }
+        })
+        .await?;
+        rows.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(rows)
+    }
+
+    /// The page of the cluster `id`: the cluster, read again, with its audit
+    /// logging, snapshots and datashares at once.
     pub async fn cluster_details(&self, id: &str) -> Result<RedshiftClusterDetail> {
-        let (cluster, logging) = tokio::join!(self.cluster(id), self.logging(id));
+        let (cluster, logging, snapshots) =
+            tokio::join!(self.cluster(id), self.logging(id), self.snapshots(id));
+        let cluster = cluster?;
+        let datashares = self.datashares(&cluster.namespace_arn).await;
         Ok(RedshiftClusterDetail {
-            cluster: cluster?,
+            cluster,
             logging,
+            snapshots,
+            datashares,
         })
     }
 }

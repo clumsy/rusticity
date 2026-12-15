@@ -271,6 +271,20 @@ fn detail() -> RedshiftClusterDetail {
             last_delivery: "2024-01-02 03:04:05 (UTC)".into(),
             ..Default::default()
         }),
+        snapshots: Ok(vec![RedshiftSnapshot {
+            id: "nightly-1".into(),
+            status: "available".into(),
+            kind: "automated".into(),
+            size_mb: Some(2048),
+            nodes: Some(2),
+            ..Default::default()
+        }]),
+        datashares: Ok(vec![RedshiftDatashare {
+            name: "ns-1/sales".into(),
+            consumers: vec!["999999999999".into()],
+            status: "ACTIVE".into(),
+            ..Default::default()
+        }]),
     }
 }
 
@@ -317,7 +331,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Nodes ⋮ Audit logging ⋮ IAM roles ⋮ Tags") && text.contains("Nodes (2)"),
+        text.contains("Nodes ⋮ Audit logging ⋮ IAM roles ⋮ Snapshots ⋮ Datashares ⋮ Tags")
+            && text.contains("Nodes (2)"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -339,7 +354,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         text.contains("IAM roles (1)") && text.contains("role/redshift-copy"),
         "{text}"
     );
-    press(&mut app, KeyCode::Tab);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Tab);
+    }
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
 }
@@ -355,6 +372,36 @@ async fn a_page_shows_only_the_identifier_until_its_read_is_in() {
         text.contains("Node type: …"),
         "nothing from the row: {text}"
     );
+}
+
+#[tokio::test]
+async fn snapshots_and_datashares_are_tabs_that_fail_alone() {
+    let mut app = entered(Ok(detail())).await;
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Tab);
+    }
+    let text = screen(&app);
+    assert!(
+        text.contains("Snapshots (1)") && text.contains("nightly-1") && text.contains("2 GiB"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Datashares (1)") && text.contains("ns-1/sales") && text.contains("Active"),
+        "{text}"
+    );
+    let mut app = entered(Ok(RedshiftClusterDetail {
+        datashares: Err("Redshift DescribeDataSharesForProducer: AccessDenied".into()),
+        ..detail()
+    }))
+    .await;
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Tab);
+    }
+    let text = screen(&app);
+    assert!(text.contains("DescribeDataSharesForProducer"), "{text}");
+    assert!(text.contains("Node type: ra3.xlplus"), "the details stay");
 }
 
 #[tokio::test]
@@ -387,11 +434,17 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_cluster() {
         "describe-clusters",
         "describe-logging-status",
         "describe-clusters",
+        "describe-cluster-snapshots",
+        "describe-data-shares-for-producer",
         "describe-clusters",
     ] {
         let text = line(&app);
         let start = format!("aws redshift {operation} ");
-        let id = r#""ClusterIdentifier":"warehouse""#;
+        let id = if operation == "describe-data-shares-for-producer" {
+            r#""ProducerArn":"#
+        } else {
+            r#""ClusterIdentifier":"warehouse""#
+        };
         assert!(text.starts_with(&start) && text.contains(id), "{text}");
         press(&mut app, KeyCode::Tab);
     }

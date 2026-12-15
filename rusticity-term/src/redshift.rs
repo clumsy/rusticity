@@ -1,6 +1,6 @@
 //! Redshift › Clusters: the Amazon Redshift provisioned clusters of the
 //! Region on the shared spec table, then one cluster with its Details and
-//! its Nodes, Audit logging, IAM roles and Tags tabs. Enter opens a cluster;
+//! its Nodes, Audit logging, IAM roles, Snapshots, Datashares and Tags tabs. Enter opens a cluster;
 //! one read fills the page, its audit logging failing on its own, see
 //! `rusticity_core::redshift::RedshiftClusterDetail`. No password, query or
 //! data is ever read, and nothing changes. The list and page behavior is
@@ -22,7 +22,8 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     redshift::{
-        AuditLogging, RedshiftCluster, RedshiftClusterDetail, RedshiftNode, RedshiftRole, LOG_TYPES,
+        AuditLogging, RedshiftCluster, RedshiftClusterDetail, RedshiftDatashare, RedshiftNode,
+        RedshiftRole, RedshiftSnapshot, LOG_TYPES,
     },
     AwsConfig, RedshiftClient,
 };
@@ -79,6 +80,35 @@ pub(crate) const ROLE_COLUMNS: Spec<RedshiftRole> = &[
     ("Role ARN", |r| r.arn.clone()),
     ("Status", |r| words::sentence(&r.status)),
     ("Default", |r| flag::yes_no(Some(r.default))),
+];
+
+/// The Snapshots columns.
+pub(crate) const SNAPSHOT_COLUMNS: Spec<RedshiftSnapshot> = &[
+    ("Snapshot identifier", |s| s.id.clone()),
+    ("Status", |s| words::sentence(&s.status)),
+    ("Snapshot type", |s| words::sentence(&s.kind)),
+    ("Snapshot created time", |s| s.created.clone()),
+    ("Total backup size", |s| {
+        number::unit(s.size_mb.map(|mb| mb / 1024), "GiB")
+    }),
+    ("Node type", |s| s.node_type.clone()),
+    ("Nodes", |s| number::count(s.nodes)),
+    ("Encrypted", |s| flag::yes_no(s.encrypted)),
+    ("Remaining retention", |s| {
+        number::unit(s.remaining_days, "days")
+    }),
+];
+
+/// The Datashares columns.
+pub(crate) const DATASHARE_COLUMNS: Spec<RedshiftDatashare> = &[
+    ("Datashare name", |d| d.name.clone()),
+    ("Status", |d| words::sentence(&d.status)),
+    ("Consumers", |d| d.consumers.join(", ")),
+    ("Publicly accessible", |d| {
+        flag::yes_no(d.publicly_accessible)
+    }),
+    ("Created", |d| d.created.clone()),
+    ("Datashare ARN", |d| d.arn.clone()),
 ];
 
 /// Available green; changing yellow; broken red.
@@ -150,15 +180,31 @@ pub enum Tab {
     Nodes,
     Logging,
     Roles,
+    Snapshots,
+    Datashares,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Nodes, Self::Logging, Self::Roles, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Nodes,
+        Self::Logging,
+        Self::Roles,
+        Self::Snapshots,
+        Self::Datashares,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Nodes", "Audit logging", "IAM roles", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Nodes",
+        "Audit logging",
+        "IAM roles",
+        "Snapshots",
+        "Datashares",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered cluster.
@@ -167,6 +213,8 @@ pub struct Tables {
     pub(crate) nodes: Table<RedshiftNode>,
     pub(crate) logs: Table<LogRow>,
     pub(crate) roles: Table<RedshiftRole>,
+    pub(crate) snapshots: Table<RedshiftSnapshot>,
+    pub(crate) datashares: Table<RedshiftDatashare>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -253,6 +301,8 @@ impl page::Page for Tables {
                 number::sort_key(at.map(|at| at as i64))
             }),
             roles: Table::new(ROLE_COLUMNS),
+            snapshots: Table::new(SNAPSHOT_COLUMNS),
+            datashares: Table::new(DATASHARE_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -261,6 +311,8 @@ impl page::Page for Tables {
         self.nodes.clear();
         self.logs.clear();
         self.roles.clear();
+        self.snapshots.clear();
+        self.datashares.clear();
         self.tags.clear();
     }
 
@@ -270,6 +322,8 @@ impl page::Page for Tables {
         let logs = d.logging.as_ref().map(log_rows).unwrap_or_default();
         self.logs.rows.items = logs.into();
         self.roles.rows.items = d.cluster.roles.clone().into();
+        self.snapshots.rows.items = d.snapshots.clone().unwrap_or_default().into();
+        self.datashares.rows.items = d.datashares.clone().unwrap_or_default().into();
         self.tags.rows.items = crate::elb::tag_rows(&d.cluster.tags).into();
     }
 
@@ -277,6 +331,8 @@ impl page::Page for Tables {
         Tab::Nodes => nodes,
         Tab::Logging => logs,
         Tab::Roles => roles,
+        Tab::Snapshots => snapshots,
+        Tab::Datashares => datashares,
         Tab::Tags => tags,
     });
 
@@ -287,6 +343,8 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a RedshiftClusterDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Logging => d.logging.as_ref().err().map(String::as_str),
+            Tab::Snapshots => d.snapshots.as_ref().err().map(String::as_str),
+            Tab::Datashares => d.datashares.as_ref().err().map(String::as_str),
             Tab::Nodes | Tab::Roles | Tab::Tags => None,
         }
     }
@@ -338,6 +396,24 @@ impl page::Page for Tables {
                     no_items: "This cluster can assume no IAM role.",
                 };
                 let table = &self.roles;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Snapshots => {
+                let texts = Texts {
+                    title: "Snapshots",
+                    placeholder: "Filter snapshots",
+                    no_items: "This cluster has no snapshots.",
+                };
+                let table = &self.snapshots;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Datashares => {
+                let texts = Texts {
+                    title: "Datashares",
+                    placeholder: "Filter datashares",
+                    no_items: "This cluster shares no datashares.",
+                };
+                let table = &self.datashares;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

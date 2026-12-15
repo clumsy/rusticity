@@ -248,6 +248,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "sesv2 get-configuration-set-event-destinations",
     "redshift describe-clusters",
     "redshift describe-logging-status",
+    "redshift describe-cluster-snapshots",
+    "redshift describe-data-shares-for-producer",
     "glue get-jobs",
     "glue get-job",
     "glue get-job-runs",

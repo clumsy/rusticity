@@ -214,6 +214,8 @@ pub struct UserGroup {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GroupUser {
     pub user_name: String,
+    pub groups: String,
+    pub last_activity: String,
     pub creation_time: String,
 }
 
@@ -495,11 +497,18 @@ impl RoleColumn {
 #[derive(Debug, Clone, Copy)]
 pub enum GroupUserColumn {
     UserName,
+    Groups,
+    LastActivity,
     CreationTime,
 }
 
 impl GroupUserColumn {
-    pub const ALL: [GroupUserColumn; 2] = [Self::UserName, Self::CreationTime];
+    pub const ALL: [GroupUserColumn; 4] = [
+        Self::UserName,
+        Self::Groups,
+        Self::LastActivity,
+        Self::CreationTime,
+    ];
 
     /// The column named `name`.
     pub fn from_name(name: &str) -> Option<Self> {
@@ -782,6 +791,8 @@ impl Column<GroupUser> for GroupUserColumn {
     fn name(&self) -> std::borrow::Cow<'_, str> {
         std::borrow::Cow::Borrowed(match self {
             Self::UserName => "User name",
+            Self::Groups => "Groups",
+            Self::LastActivity => "Last activity",
             Self::CreationTime => "Creation time",
         })
     }
@@ -789,6 +800,8 @@ impl Column<GroupUser> for GroupUserColumn {
     fn width(&self) -> u16 {
         let custom = match self {
             Self::UserName => 20,
+            Self::Groups => 20,
+            Self::LastActivity => UTC_TIMESTAMP_WIDTH as usize,
             Self::CreationTime => 30,
         };
         self.name().len().max(custom) as u16
@@ -797,6 +810,8 @@ impl Column<GroupUser> for GroupUserColumn {
     fn render(&self, item: &GroupUser) -> (String, ratatui::style::Style) {
         let text = match self {
             Self::UserName => item.user_name.clone(),
+            Self::Groups => item.groups.clone(),
+            Self::LastActivity => item.last_activity.clone(),
             Self::CreationTime => item.creation_time.clone(),
         };
         (text, ratatui::style::Style::default())

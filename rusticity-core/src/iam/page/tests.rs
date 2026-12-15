@@ -135,6 +135,29 @@ async fn group_members_come_from_every_page() {
     let names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(names, ["alice", "bob", "carol"]);
     assert_eq!(members[0].created, at(2024, 1, 1));
+    assert_eq!(members[0].signed_in, None, "never signed in");
+}
+
+#[tokio::test]
+async fn member_credentials_are_one_read_set_per_member_in_order() {
+    let (client, _) = client(
+        |action, body| match (action, param(body, "UserName").as_deref()) {
+            ("ListGroupsForUser", Some("alice")) => ok(action, &groups(&["admins"])),
+            ("ListGroupsForUser", _) => error(403, "AccessDenied"),
+            ("ListMFADevices", _) => ok(action, "<MFADevices/><IsTruncated>false</IsTruncated>"),
+            ("ListAccessKeys", _) => ok(
+                action,
+                "<AccessKeyMetadata/><IsTruncated>false</IsTruncated>",
+            ),
+            ("GetLoginProfile", _) => error(404, "NoSuchEntity"),
+            _ => panic!("unexpected {action} {body}"),
+        },
+    );
+    let read = client
+        .member_credentials(&["alice".into(), "bob".into()])
+        .await;
+    assert_eq!(read[0].groups, Ok(vec!["admins".to_string()]));
+    assert!(read[1].groups.is_err(), "bob's groups were not read");
 }
 
 #[tokio::test]

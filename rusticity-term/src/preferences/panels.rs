@@ -427,7 +427,7 @@ impl Panel {
                 false,
             ),
             Self::StackTags => fixed(&["Key", "Value"]),
-            Self::GroupUsers => fixed(&["User name", "Creation time"]),
+            Self::GroupUsers => fixed(crate::ui::iam::GROUP_USER_COLUMNS),
             Self::Memberships => fixed(crate::ui::iam::MEMBERSHIP_COLUMNS),
             Self::Credentials => fixed(crate::ui::iam::CREDENTIAL_COLUMNS),
             Self::LastAccessed => fixed(crate::ui::iam::LAST_ACCESSED_COLUMNS),

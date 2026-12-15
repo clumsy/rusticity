@@ -40,7 +40,7 @@ pub struct UserCredentials {
 }
 
 impl UserCredentials {
-    fn failed(error: &str) -> Self {
+    pub(crate) fn failed(error: &str) -> Self {
         Self {
             groups: Err(error.into()),
             mfa_devices: Err(error.into()),
@@ -344,7 +344,7 @@ impl IamClient {
 }
 
 /// One read after another, so eight users at a time keep eight in flight.
-async fn user_credentials(client: &aws_sdk_iam::Client, user: &str) -> UserCredentials {
+pub(crate) async fn user_credentials(client: &aws_sdk_iam::Client, user: &str) -> UserCredentials {
     let groups = client
         .list_groups_for_user()
         .user_name(user)

@@ -1,12 +1,14 @@
 //! The tabs of an IAM user, role or group page, each read on its own: a
 //! failed read is that tab's error, never an empty tab.
-use super::{sdk_error, utc, IamClient, PolicyFacts};
+use super::{sdk_error, utc, IamClient, PolicyFacts, UserCredentials};
 use chrono::{DateTime, Utc};
 use std::time::Duration;
 
 /// Bound on the Access Advisor job: IAM builds the report in seconds.
 const JOB_TIMEOUT: Duration = Duration::from_secs(30);
 const JOB_POLL: Duration = Duration::from_secs(1);
+/// Bound on the per-member reads of a group page.
+const MEMBERS_TIMEOUT: Duration = Duration::from_secs(45);
 /// ListPoliciesGrantingServiceAccess takes at most 200 namespaces a call.
 const NAMESPACES_PER_CALL: usize = 200;
 
@@ -35,6 +37,8 @@ pub struct Membership {
 pub struct Member {
     pub name: String,
     pub created: Option<DateTime<Utc>>,
+    /// The last console sign-in, when IAM has one.
+    pub signed_in: Option<DateTime<Utc>>,
 }
 
 /// What the Details pane of a user adds to its list row.
@@ -332,8 +336,26 @@ impl IamClient {
             .map(|u| Member {
                 name: u.user_name().to_string(),
                 created: utc(u.create_date()),
+                signed_in: u.password_last_used().and_then(utc),
             })
             .collect())
+    }
+
+    /// What each member of a group signs in with, in order: the groups and
+    /// last activity of its Users tab. Bound well under the page read, so a
+    /// large group leaves the rest of the page standing.
+    pub async fn member_credentials(&self, users: &[String]) -> Vec<UserCredentials> {
+        let client = self.config.iam_client();
+        super::per_row(
+            users,
+            MEMBERS_TIMEOUT,
+            |user| {
+                let client = client.clone();
+                async move { super::user_credentials(&client, user).await }
+            },
+            || UserCredentials::failed("read timed out"),
+        )
+        .await
     }
 
     /// The permissions boundary and last console sign-in of a user: GetUser.

@@ -564,8 +564,8 @@ pub fn render_group_users_table(frame: &mut Frame, app: &App, area: Rect) {
         is_active: app.mode != Mode::ColumnSelector,
         get_expanded_content: Some(Box::new(|user: &GroupUser| {
             plain_expanded_content(format!(
-                "User name: {}\nCreation time: {}",
-                user.user_name, user.creation_time
+                "User name: {}\nGroups: {}\nLast activity: {}\nCreation time: {}",
+                user.user_name, user.groups, user.last_activity, user.creation_time
             ))
         })),
     };
@@ -1589,7 +1589,8 @@ pub fn filtered_user_tags(app: &App) -> Vec<&UserTag> {
 }
 
 /// The columns of the Users tab of a group, all shown.
-pub const GROUP_USER_COLUMNS: &[crate::common::ColumnId] = &["User name", "Creation time"];
+pub const GROUP_USER_COLUMNS: &[crate::common::ColumnId] =
+    &["User name", "Groups", "Last activity", "Creation time"];
 
 /// The order until a column is chosen in Sort by.
 pub fn groups_default_sort() -> crate::sort::SortOrder {

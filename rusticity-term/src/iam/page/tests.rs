@@ -14,7 +14,7 @@ use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::iam::page::{
     Credential, CredentialRead, Member, Membership, RoleSummary, ServiceAccess, UserSummary,
 };
-use rusticity_core::iam::PolicyFacts;
+use rusticity_core::iam::{PolicyFacts, UserCredentials};
 
 const ACCOUNT: &str = "123456789012";
 const ADMIN_ARN: &str = "arn:aws:iam::aws:policy/AdministratorAccess";
@@ -220,14 +220,34 @@ fn group_tabs() -> Tabs {
     let admins = Entity::Group("admins".into());
     Tabs {
         users: Some(Ok(vec![
-            rows::member(&Member {
-                name: "bob".into(),
-                created: Some(at("2025-05-05")),
-            }),
-            rows::member(&Member {
-                name: "alice".into(),
-                created: None,
-            }),
+            rows::member(
+                &Member {
+                    name: "bob".into(),
+                    created: Some(at("2025-05-05")),
+                    signed_in: Some(at("2025-06-01")),
+                },
+                &UserCredentials {
+                    groups: Ok(vec!["admins".into(), "dev".into()]),
+                    mfa_devices: Ok(vec![]),
+                    access_keys: Ok(vec![]),
+                    console_access: Ok(true),
+                },
+                at("2025-07-01"),
+            ),
+            rows::member(
+                &Member {
+                    name: "alice".into(),
+                    created: None,
+                    signed_in: None,
+                },
+                &UserCredentials {
+                    groups: Err("AccessDenied".into()),
+                    mfa_devices: Ok(vec![]),
+                    access_keys: Ok(vec![]),
+                    console_access: Ok(false),
+                },
+                at("2025-07-01"),
+            ),
         ])),
         permissions: Some(Ok(vec![
             policy_row(&admins, &managed("ReadOnlyAccess", READ_ONLY_ARN)),
@@ -534,6 +554,15 @@ async fn a_group_page_shows_its_members_policies_and_access_advisor() {
     let text = screen(&app);
     assert!(text.contains("Users (2)"), "{text}");
     assert!(text.contains("2025-05-05"));
+    assert!(text.contains("admins, dev"), "{text}");
+    assert!(
+        text.contains("2025-06-01 00:00:00 (UTC)"),
+        "the last activity: {text}"
+    );
+    assert!(
+        text.contains(rows::UNAVAILABLE),
+        "a member's groups not read: {text}"
+    );
     // The ARN ListGroups read, with its path.
     assert!(text.contains(&format!("arn:aws:iam::{ACCOUNT}:group/ops/admins")));
     let names: Vec<_> = crate::ui::iam::filtered_group_users(&app)

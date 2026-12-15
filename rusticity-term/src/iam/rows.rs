@@ -230,10 +230,25 @@ pub(crate) fn membership(read: &Membership) -> UserGroup {
     }
 }
 
-/// A Users tab row of a group.
-pub(crate) fn member(read: &Member) -> GroupUser {
+/// A Users tab row of a group: its groups and last activity as the Users
+/// list shows them.
+pub(crate) fn member(
+    read: &Member,
+    credentials: &UserCredentials,
+    now: DateTime<Utc>,
+) -> GroupUser {
+    let listed = ListedUser {
+        name: read.name.clone(),
+        path: String::new(),
+        arn: String::new(),
+        created: read.created,
+        signed_in: read.signed_in,
+    };
+    let row = user(listed, credentials, now);
     GroupUser {
-        user_name: read.name.clone(),
+        user_name: row.user_name,
+        groups: row.groups,
+        last_activity: row.last_activity,
         creation_time: format_optional_timestamp(read.created),
     }
 }

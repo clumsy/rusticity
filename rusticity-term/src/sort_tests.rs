@@ -564,6 +564,8 @@ mod iam_and_alarms {
             .into_iter()
             .map(|(name, created)| GroupUser {
                 user_name: name.into(),
+                groups: "-".into(),
+                last_activity: "-".into(),
                 creation_time: format!("{created}-01-01 00:00:00 (UTC)"),
             })
             .collect();
@@ -578,7 +580,7 @@ mod iam_and_alarms {
             .collect();
         assert_eq!(
             columns,
-            ["User name", "Creation time"],
+            ["User name", "Groups", "Last activity", "Creation time"],
             "the tab on screen, not the groups list"
         );
         let names = |app: &App| -> Vec<String> {

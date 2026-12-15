@@ -524,10 +524,22 @@ async fn read_tabs(client: IamClient, entity: Entity) -> Tabs {
             }
         }
         Entity::Group(name) => {
-            let (users, permissions) =
-                tokio::join!(client.group_members(name), client.group_policies(name));
+            let members = async {
+                let members = client.group_members(name).await?;
+                let names: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
+                let credentials = client.member_credentials(&names).await;
+                let now = chrono::Utc::now();
+                Ok::<_, String>(
+                    members
+                        .iter()
+                        .zip(&credentials)
+                        .map(|(member, read)| rows::member(member, read, now))
+                        .collect(),
+                )
+            };
+            let (users, permissions) = tokio::join!(members, client.group_policies(name));
             Tabs {
-                users: Some(users.map(|read| read.iter().map(rows::member).collect())),
+                users: Some(users),
                 permissions: Some(policies(permissions)),
                 ..Default::default()
             }

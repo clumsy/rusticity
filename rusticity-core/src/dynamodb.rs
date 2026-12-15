@@ -160,6 +160,68 @@ pub struct DdbBackup {
     pub expiry_time: String,
 }
 
+/// One export to S3 of a table, as ListExports summarises it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DdbExport {
+    pub arn: String,
+    pub status: String,
+    /// `FULL_EXPORT` or `INCREMENTAL_EXPORT`.
+    pub export_type: String,
+}
+
+/// One import from S3 of a table, as ListImports summarises it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DdbImport {
+    pub arn: String,
+    pub status: String,
+    pub table_arn: String,
+    pub input_format: String,
+    pub start_time: String,
+    pub end_time: String,
+}
+
+/// One Kinesis data stream the table streams its changes to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DdbKinesisDestination {
+    pub stream_arn: String,
+    pub status: String,
+    pub status_description: String,
+    pub precision: String,
+}
+
+/// Contributor Insights of the table (not of its indexes).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DdbContributorInsights {
+    /// `ENABLED`, `DISABLED`, ...
+    pub status: String,
+    /// `ACCESSED_AND_THROTTLED_KEYS` or `THROTTLED_KEYS`.
+    pub mode: String,
+}
+
+/// What the Exports and streams and Additional settings tabs read besides
+/// the table itself; each part fails on its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DdbStreams {
+    pub exports: Result<Vec<DdbExport>, String>,
+    pub imports: Result<Vec<DdbImport>, String>,
+    pub kinesis: Result<Vec<DdbKinesisDestination>, String>,
+    pub insights: Result<DdbContributorInsights, String>,
+}
+
+impl Default for DdbStreams {
+    fn default() -> Self {
+        Self {
+            exports: Ok(Vec::new()),
+            imports: Ok(Vec::new()),
+            kinesis: Ok(Vec::new()),
+            insights: Ok(DdbContributorInsights::default()),
+        }
+    }
+}
+
+/// The export and import pages read for one table.
+const STREAM_PAGES: usize = 10;
+
 /// The tag pages a table read stops after.
 const TAG_PAGES: usize = 100;
 
@@ -258,6 +320,127 @@ impl DynamoDbClient {
         }
 
         Ok(settings)
+    }
+
+    /// Exports, imports, Kinesis destinations and Contributor Insights of a
+    /// table, read at once.
+    pub async fn describe_streams(&self, table_name: &str, table_arn: &str) -> DdbStreams {
+        use crate::call::section;
+        let client = self.config.dynamodb_client();
+        let exports = async {
+            let what = "DynamoDB ListExports";
+            crate::pagination::every_page(what, STREAM_PAGES, String::from, |token| {
+                let call = client
+                    .list_exports()
+                    .table_arn(table_arn)
+                    .set_next_token(token)
+                    .send();
+                async move {
+                    let page = section(what, call).await?;
+                    let rows = page
+                        .export_summaries()
+                        .iter()
+                        .map(|e| DdbExport {
+                            arn: e.export_arn().unwrap_or_default().to_string(),
+                            status: e
+                                .export_status()
+                                .map(|s| s.as_str().to_string())
+                                .unwrap_or_default(),
+                            export_type: e
+                                .export_type()
+                                .map(|s| s.as_str().to_string())
+                                .unwrap_or_default(),
+                        })
+                        .collect();
+                    Ok((rows, page.next_token().map(str::to_string)))
+                }
+            })
+            .await
+        };
+        let imports = async {
+            let what = "DynamoDB ListImports";
+            crate::pagination::every_page(what, STREAM_PAGES, String::from, |token| {
+                let call = client
+                    .list_imports()
+                    .table_arn(table_arn)
+                    .set_next_token(token)
+                    .send();
+                async move {
+                    let page = section(what, call).await?;
+                    let rows = page
+                        .import_summary_list()
+                        .iter()
+                        .map(|i| DdbImport {
+                            arn: i.import_arn().unwrap_or_default().to_string(),
+                            status: i
+                                .import_status()
+                                .map(|s| s.as_str().to_string())
+                                .unwrap_or_default(),
+                            table_arn: i.table_arn().unwrap_or_default().to_string(),
+                            input_format: i
+                                .input_format()
+                                .map(|s| s.as_str().to_string())
+                                .unwrap_or_default(),
+                            start_time: fmt_time(i.start_time()),
+                            end_time: fmt_time(i.end_time()),
+                        })
+                        .collect();
+                    Ok((rows, page.next_token().map(str::to_string)))
+                }
+            })
+            .await
+        };
+        let kinesis = async {
+            let call = client
+                .describe_kinesis_streaming_destination()
+                .table_name(table_name)
+                .send();
+            let out = section("DynamoDB DescribeKinesisStreamingDestination", call).await?;
+            Ok(out
+                .kinesis_data_stream_destinations()
+                .iter()
+                .map(|d| DdbKinesisDestination {
+                    stream_arn: d.stream_arn().unwrap_or_default().to_string(),
+                    status: d
+                        .destination_status()
+                        .map(|s| s.as_str().to_string())
+                        .unwrap_or_default(),
+                    status_description: d
+                        .destination_status_description()
+                        .unwrap_or_default()
+                        .to_string(),
+                    precision: d
+                        .approximate_creation_date_time_precision()
+                        .map(|p| p.as_str().to_string())
+                        .unwrap_or_default(),
+                })
+                .collect())
+        };
+        let insights = async {
+            let call = client
+                .describe_contributor_insights()
+                .table_name(table_name)
+                .send();
+            let out = section("DynamoDB DescribeContributorInsights", call).await?;
+            Ok(DdbContributorInsights {
+                status: out
+                    .contributor_insights_status()
+                    .map(|s| s.as_str().to_string())
+                    .unwrap_or_default(),
+                mode: out
+                    .contributor_insights_mode()
+                    .map(|s| s.as_str().to_string())
+                    .unwrap_or_default(),
+            })
+        };
+        let (exports, imports, kinesis, insights) =
+            tokio::join!(exports, imports, kinesis, insights);
+        DdbStreams {
+            exports,
+            imports,
+            kinesis,
+            insights,
+        }
     }
 
     /// Resource-based policy attached to a table or stream ARN, pretty-printed.
@@ -1042,6 +1225,7 @@ pub fn format_table_class(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::AwsConfig;
 
     #[test]
     fn test_format_table_class() {
@@ -1155,6 +1339,87 @@ mod tests {
         assert!(replica.replica_arn.ends_with("table/orders"));
         assert!(!replica.inaccessible_time.is_empty());
         assert_eq!(DdbTable::default().average_item_size(), None);
+    }
+
+    fn streams_client(respond: fn(&str) -> (u16, String)) -> DynamoDbClient {
+        use aws_smithy_http_client::test_util::infallible_client_fn;
+        let http = infallible_client_fn(move |request| {
+            let operation = request
+                .headers()
+                .get("x-amz-target")
+                .and_then(|t| t.to_str().ok())
+                .and_then(|t| t.rsplit('.').next())
+                .unwrap_or_default()
+                .to_string();
+            let (status, body) = respond(&operation);
+            http::Response::builder()
+                .status(status)
+                .header("content-type", "application/x-amz-json-1.0")
+                .body(body)
+                .unwrap()
+        });
+        let sdk_config = aws_config::SdkConfig::builder()
+            .behavior_version(aws_config::BehaviorVersion::latest())
+            .region(aws_config::Region::new("us-east-1"))
+            .credentials_provider(aws_sdk_iam::config::SharedCredentialsProvider::new(
+                aws_sdk_iam::config::Credentials::new("k", "s", None, None, "test"),
+            ))
+            .retry_config(aws_config::retry::RetryConfig::disabled())
+            .http_client(http)
+            .build();
+        DynamoDbClient::new(AwsConfig::from_sdk_config(
+            sdk_config,
+            "us-east-1",
+            "123456789012",
+        ))
+    }
+
+    #[tokio::test]
+    async fn streams_read_exports_imports_kinesis_and_insights_each_on_its_own() {
+        let streams = streams_client(|operation| match operation {
+            "ListExports" => (
+                200,
+                r#"{"ExportSummaries":[{"ExportArn":"arn:e1","ExportStatus":"COMPLETED","ExportType":"FULL_EXPORT"}]}"#.into(),
+            ),
+            "ListImports" => (
+                200,
+                r#"{"ImportSummaryList":[{"ImportArn":"arn:i1","ImportStatus":"IN_PROGRESS","InputFormat":"CSV","StartTime":1700000000}]}"#.into(),
+            ),
+            "DescribeKinesisStreamingDestination" => (
+                200,
+                r#"{"TableName":"orders","KinesisDataStreamDestinations":[{"StreamArn":"arn:k","DestinationStatus":"ACTIVE","ApproximateCreationDateTimePrecision":"MILLISECOND"}]}"#.into(),
+            ),
+            _ => (
+                400,
+                r#"{"__type":"com.amazon.coral.service#AccessDeniedException","message":"denied"}"#.into(),
+            ),
+        })
+        .describe_streams("orders", "arn:aws:dynamodb:us-east-1:123456789012:table/orders")
+        .await;
+        let exports = streams.exports.unwrap();
+        assert_eq!(
+            (exports[0].arn.as_str(), exports[0].export_type.as_str()),
+            ("arn:e1", "FULL_EXPORT")
+        );
+        let imports = streams.imports.unwrap();
+        assert_eq!(
+            (imports[0].input_format.as_str(), imports[0].status.as_str()),
+            ("CSV", "IN_PROGRESS")
+        );
+        assert!(!imports[0].start_time.is_empty());
+        let kinesis = streams.kinesis.unwrap();
+        assert_eq!(
+            (
+                kinesis[0].stream_arn.as_str(),
+                kinesis[0].precision.as_str()
+            ),
+            ("arn:k", "MILLISECOND")
+        );
+        let error = streams.insights.unwrap_err();
+        assert!(
+            error.starts_with("DynamoDB DescribeContributorInsights"),
+            "{error}"
+        );
     }
 
     #[test]

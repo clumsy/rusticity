@@ -380,8 +380,23 @@ fn dynamodb_view(app: &App) -> Result<Option<Target>, String> {
                 scope,
             )))
         }
-        // Settings / Monitor / Exports&streams / Additional settings aren't a
-        // single fixed collection read.
+        // Exports and streams: the exports are its collection read.
+        DdbDetailTab::ExportsStreams => {
+            if table.table_arn.is_empty() {
+                return Err(
+                    "The table ARN is not loaded; refresh the table before copying its \
+                            exports command"
+                        .into(),
+                );
+            }
+            Ok(Some(scoped(
+                "dynamodb list-exports",
+                json!({ "TableArn": table.table_arn }),
+                scope,
+            )))
+        }
+        // Settings / Monitor / Additional settings aren't a single fixed
+        // collection read.
         _ => Ok(None),
     }
 }

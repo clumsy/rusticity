@@ -98,6 +98,7 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
             || app.dynamodb_state.tags_loading
             || app.dynamodb_state.metrics_loading
             || app.dynamodb_state.permissions_loading
+            || app.dynamodb_state.streams_loading
             || app.dynamodb_state.settings_loading;
 
         tokio::select! {
@@ -444,6 +445,24 @@ async fn run(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                                 }
                             }
                             app.dynamodb_state.permissions_loading = false;
+                        }
+
+                        // Load DynamoDB exports, imports, Kinesis and Contributor Insights
+                        if app.current_service == Service::DynamoDbTables
+                            && app.dynamodb_state.streams_loading
+                        {
+                            terminal.draw(|f| rusticity_term::ui::render(f, &app))?;
+                            let (name, arn) = rusticity_term::ui::dynamodb::current_table(&app)
+                                .map(|t| (t.name.clone(), t.table_arn.clone()))
+                                .unwrap_or_default();
+                            if !arn.is_empty() {
+                                if let Err(e) = app.load_dynamodb_streams(&name, &arn).await {
+                                    app.error_message = Some(format!("Failed to load streams: {:#}", e));
+                                    app.error_scroll = 0;
+                                    app.mode = rusticity_term::keymap::Mode::ErrorModal;
+                                }
+                            }
+                            app.dynamodb_state.streams_loading = false;
                         }
 
                         // Load DynamoDB TTL/PITR settings (Settings and Backups tabs)

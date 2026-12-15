@@ -394,6 +394,7 @@ fn view_targets() -> Vec<Target> {
             "dynamodb describe-table" | "dynamodb list-backups" => json!({"TableName":"orders"}),
             "dynamodb scan" => json!({"TableName":"orders","Limit":100}),
             "dynamodb query" => json!({"TableName":"orders","KeyConditionExpression":"#pk = :pk","ExpressionAttributeNames":{"#pk":"id"},"ExpressionAttributeValues":{":pk":{"S":"literal key"}},"Limit":100}),
+            "dynamodb list-exports" => json!({"TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/orders"}),
             "dynamodb list-tags-of-resource" => json!({"ResourceArn":"arn:aws:dynamodb:us-east-1:123456789012:table/orders"}),
             "lambda list-versions-by-function" | "lambda list-aliases" => json!({"FunctionName":"test-function"}),
             "cloudformation describe-stack-resources" | "cloudformation list-stack-resources" | "cloudformation describe-stack-events" | "cloudformation list-change-sets" => json!({"StackName":"test-stack"}),

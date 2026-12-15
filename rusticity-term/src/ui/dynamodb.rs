@@ -15,8 +15,8 @@ use crate::ui::Summary;
 use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 use rusticity_core::dynamodb::{
-    DdbBackup, DdbIndex, DdbItem, DdbItemCursor, DdbMonitoringData, DdbReplica, DdbTable,
-    DdbTableSettings, DdbWarmThroughput,
+    DdbBackup, DdbExport, DdbImport, DdbIndex, DdbItem, DdbItemCursor, DdbMonitoringData,
+    DdbReplica, DdbTable, DdbTableSettings, DdbWarmThroughput,
 };
 
 pub const FILTER_CONTROLS: [InputFocus; 2] = [InputFocus::Filter, InputFocus::Pagination];
@@ -236,6 +236,9 @@ pub struct State {
     pub table_policy: Option<String>,
     pub stream_policy: Option<String>,
     pub permissions_loading: bool,
+    /// Exports, imports, Kinesis destinations and Contributor Insights.
+    pub streams: rusticity_core::dynamodb::DdbStreams,
+    pub streams_loading: bool,
     /// Monitor tab.
     pub metrics: DdbMonitoringData,
     pub metrics_loading: bool,
@@ -311,6 +314,8 @@ impl State {
             table_policy: None,
             stream_policy: None,
             permissions_loading: false,
+            streams: Default::default(),
+            streams_loading: false,
             metrics: DdbMonitoringData::default(),
             metrics_loading: false,
             monitoring_scroll: 0,
@@ -501,7 +506,7 @@ pub fn render_table_detail(frame: &mut Frame, app: &App, area: Rect) {
         DetailTab::Monitor => render_monitor_tab(frame, app, t, chunks[2]),
         DetailTab::GlobalTables => render_global_tables_tab(frame, app, t, chunks[2]),
         DetailTab::Backups => render_backups_tab(frame, app, chunks[2]),
-        DetailTab::ExportsStreams => render_exports_streams(frame, t, chunks[2]),
+        DetailTab::ExportsStreams => render_exports_streams(frame, app, t, chunks[2]),
         DetailTab::AdditionalSettings => render_additional_settings(frame, app, chunks[2]),
         DetailTab::Tags => render_tags_tab(frame, app, chunks[2]),
     }
@@ -630,10 +635,12 @@ fn render_settings(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
     render_fields_with_dynamic_columns(frame, inner2, capacity);
 }
 
-fn render_exports_streams(frame: &mut Frame, t: &DdbTable, area: Rect) {
-    use crate::ui::{labeled_field, labeled_field_colored, render_fields_with_dynamic_columns};
+fn render_exports_streams(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
+    use crate::ui::{labeled_field, labeled_field_colored};
 
-    let lines: Vec<Line> = vec![
+    let streams = &app.dynamodb_state.streams;
+    let loading = app.dynamodb_state.streams_loading;
+    let mut lines: Vec<Line> = vec![
         labeled_field_colored(
             "DynamoDB stream",
             t.stream_enabled.clone(),
@@ -643,18 +650,182 @@ fn render_exports_streams(frame: &mut Frame, t: &DdbTable, area: Rect) {
         labeled_field("Latest stream ARN", or_dash(&t.latest_stream_arn)),
         labeled_field("Latest stream label", or_dash(&t.latest_stream_label)),
     ];
+    let kinesis = match &streams.kinesis {
+        _ if loading => "Loading...".to_string(),
+        Err(_) => "unavailable".to_string(),
+        Ok(list) if list.is_empty() => "-".to_string(),
+        Ok(list) => list
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} ({}, {})",
+                    d.stream_arn,
+                    crate::ui::words::sentence(&d.status),
+                    or_dash(&crate::ui::words::sentence(&d.precision))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+    };
+    lines.push(labeled_field("Kinesis data stream", kinesis));
+    let summary = Summary::new("DynamoDB stream details", lines);
+    let height = summary.height(area.width).min(area.height);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(height),
+            Constraint::Percentage(50),
+            Constraint::Min(0),
+        ])
+        .split(area);
+    summary.render(frame, chunks[0]);
 
-    let block = crate::ui::titled_block(" DynamoDB stream details ");
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    render_fields_with_dynamic_columns(frame, inner, lines);
+    let exports: Vec<&DdbExport> = streams.exports.iter().flatten().collect();
+    let columns: Vec<Box<dyn Column<DdbExport>>> = vec![
+        Box::new(FieldCol {
+            label: "Export ARN",
+            width: 70,
+            get: |e: &DdbExport| e.arn.clone(),
+        }),
+        Box::new(FieldCol {
+            label: "Status",
+            width: 14,
+            get: |e: &DdbExport| crate::ui::words::sentence(&e.status),
+        }),
+        Box::new(FieldCol {
+            label: "Export type",
+            width: 22,
+            get: |e: &DdbExport| crate::ui::words::sentence(&e.export_type),
+        }),
+    ];
+    render_stream_table(
+        frame,
+        app,
+        chunks[1],
+        "Exports to S3",
+        &exports,
+        &columns,
+        streams.exports.as_ref().err(),
+        loading,
+    );
+
+    let imports: Vec<&DdbImport> = streams.imports.iter().flatten().collect();
+    let columns: Vec<Box<dyn Column<DdbImport>>> = vec![
+        Box::new(FieldCol {
+            label: "Import ARN",
+            width: 70,
+            get: |i: &DdbImport| i.arn.clone(),
+        }),
+        Box::new(FieldCol {
+            label: "Status",
+            width: 14,
+            get: |i: &DdbImport| crate::ui::words::sentence(&i.status),
+        }),
+        Box::new(FieldCol {
+            label: "Input format",
+            width: 14,
+            get: |i: &DdbImport| i.input_format.clone(),
+        }),
+        Box::new(FieldCol {
+            label: "Start time",
+            width: UTC_TIMESTAMP_WIDTH,
+            get: |i: &DdbImport| format_iso_timestamp(&i.start_time),
+        }),
+        Box::new(FieldCol {
+            label: "End time",
+            width: UTC_TIMESTAMP_WIDTH,
+            get: |i: &DdbImport| format_iso_timestamp(&i.end_time),
+        }),
+        Box::new(FieldCol {
+            label: "Table ARN",
+            width: 60,
+            get: |i: &DdbImport| i.table_arn.clone(),
+        }),
+    ];
+    render_stream_table(
+        frame,
+        app,
+        chunks[2],
+        "Imports from S3",
+        &imports,
+        &columns,
+        streams.imports.as_ref().err(),
+        loading,
+    );
+}
+
+/// A read-only table of an Exports and streams part, or why it is not there.
+#[allow(clippy::too_many_arguments)]
+fn render_stream_table<T: 'static>(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    title: &str,
+    rows: &[&T],
+    columns: &[Box<dyn Column<T>>],
+    error: Option<&String>,
+    loading: bool,
+) {
+    if loading || error.is_some() {
+        let block = crate::ui::titled_block(format!(" {title} "));
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let (text, color) = match error {
+            Some(error) if !loading => (error.clone(), Color::Red),
+            _ => ("Loading...".to_string(), Color::DarkGray),
+        };
+        frame.render_widget(
+            Paragraph::new(text)
+                .style(Style::default().fg(color))
+                .alignment(Alignment::Center),
+            inner,
+        );
+        return;
+    }
+    let config = TableConfig {
+        items: rows.to_vec(),
+        selected_index: 0,
+        expanded_index: None,
+        columns,
+        sort_column: "",
+        sort_direction: SortDirection::Asc,
+        title: format_title(&format!("{title} ({})", rows.len())),
+        area,
+        get_expanded_content: None,
+        column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
+        row_scroll: &app.row_scroll,
+        is_active: false,
+    };
+    render_table(frame, config);
 }
 
 fn render_additional_settings(frame: &mut Frame, app: &App, area: Rect) {
+    let insights = match &app.dynamodb_state.streams.insights {
+        _ if app.dynamodb_state.streams_loading => "Loading...".to_string(),
+        Err(_) => "unavailable".to_string(),
+        Ok(i) => or_dash(&crate::ui::words::sentence(&i.status)),
+    };
+    let mut insight_lines = vec![crate::ui::labeled_field("Status", insights)];
+    if let Ok(i) = &app.dynamodb_state.streams.insights {
+        if !i.mode.is_empty() {
+            insight_lines.push(crate::ui::labeled_field(
+                "Mode",
+                crate::ui::words::sentence(&i.mode),
+            ));
+        }
+    }
+    let summary = Summary::new("Contributor Insights", insight_lines);
+    let top = summary.height(area.width).min(area.height);
+    let all = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(top), Constraint::Min(0)])
+        .split(area);
+    summary.render(frame, all[0]);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(area);
+        .split(all[1]);
 
     render_policy_pane(
         frame,
@@ -1783,6 +1954,51 @@ mod tests {
         ] {
             assert!(text.contains(cell), "{cell}");
         }
+    }
+
+    #[test]
+    fn test_exports_streams_and_additional_settings_show_their_reads() {
+        use rusticity_core::dynamodb::{
+            DdbContributorInsights, DdbExport, DdbImport, DdbKinesisDestination, DdbStreams,
+        };
+        let mut app = app_with_table();
+        app.dynamodb_state.current_table = Some("orders".into());
+        app.dynamodb_state.detail_tab = DetailTab::ExportsStreams;
+        app.dynamodb_state.streams = DdbStreams {
+            exports: Ok(vec![DdbExport {
+                arn: "arn:aws:dynamodb:::export/e1".into(),
+                status: "COMPLETED".into(),
+                export_type: "FULL_EXPORT".into(),
+            }]),
+            imports: Err("DynamoDB ListImports: AccessDenied".into()),
+            kinesis: Ok(vec![DdbKinesisDestination {
+                stream_arn: "arn:aws:kinesis:::stream/s".into(),
+                status: "ACTIVE".into(),
+                precision: "MILLISECOND".into(),
+                ..Default::default()
+            }]),
+            insights: Ok(DdbContributorInsights {
+                status: "ENABLED".into(),
+                mode: "THROTTLED_KEYS".into(),
+            }),
+        };
+        let text = render_to_string(&app, 220, 50);
+        for needle in [
+            "Kinesis data stream: arn:aws:kinesis:::stream/s (Active, Millisecond)",
+            "Exports to S3 (1)",
+            "Full export",
+            "ListImports: AccessDenied",
+        ] {
+            assert!(text.contains(needle), "{needle}");
+        }
+        app.dynamodb_state.detail_tab = DetailTab::AdditionalSettings;
+        let text = render_to_string(&app, 220, 50);
+        assert!(
+            text.contains("Contributor Insights") && text.contains("Enabled"),
+            "{text}"
+        );
+        assert!(text.contains("Throttled keys"));
+        let _ = DdbImport::default();
     }
 
     #[test]

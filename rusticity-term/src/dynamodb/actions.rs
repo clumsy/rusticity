@@ -394,7 +394,13 @@ fn maybe_load_tab_data(app: &mut App) {
             app.dynamodb_state.backups_loading = true;
             app.dynamodb_state.settings_loading = true;
         }
+        DetailTab::ExportsStreams => {
+            app.dynamodb_state.streams = Default::default();
+            app.dynamodb_state.streams_loading = true;
+        }
         DetailTab::AdditionalSettings => {
+            app.dynamodb_state.streams = Default::default();
+            app.dynamodb_state.streams_loading = true;
             app.dynamodb_state.table_policy = None;
             app.dynamodb_state.stream_policy = None;
             app.dynamodb_state.permissions_loading = true;

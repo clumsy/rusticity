@@ -4783,6 +4783,20 @@ impl App {
         Ok(())
     }
 
+    /// Exports, imports, Kinesis destinations and Contributor Insights.
+    pub async fn load_dynamodb_streams(
+        &mut self,
+        table_name: &str,
+        table_arn: &str,
+    ) -> anyhow::Result<()> {
+        self.dynamodb_state.streams = self
+            .aws
+            .dynamodb_client
+            .describe_streams(table_name, table_arn)
+            .await;
+        Ok(())
+    }
+
     pub async fn load_dynamodb_tables(&mut self) -> anyhow::Result<()> {
         let tables = self.aws.dynamodb_client.list_tables().await?;
         self.dynamodb_state.tables.items = tables.into();

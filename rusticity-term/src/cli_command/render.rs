@@ -383,6 +383,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "dynamodb scan",
     "dynamodb query",
     "dynamodb list-backups",
+    "dynamodb list-exports",
     "dynamodb list-tags-of-resource",
     "lambda list-functions",
     "lambda list-versions-by-function",

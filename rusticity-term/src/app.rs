@@ -2759,6 +2759,7 @@ impl App {
                     self.log_groups_state.exact_match = !self.log_groups_state.exact_match;
                 }
             }
+            Action::ToggleVersions => {}
             Action::ToggleShowExpired => {
                 if self.view_mode == ViewMode::Detail
                     && self.log_groups_state.detail_tab == DetailTab::LogStreams

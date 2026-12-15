@@ -53,6 +53,8 @@ pub struct State {
     pub(crate) properties: Option<crate::elb::DetailRead<rusticity_core::s3::BucketProperties>>,
     /// The page of the entered object.
     pub(crate) object_page: Option<crate::s3::object_page::Page>,
+    /// "Show versions" on the Objects tab.
+    pub(crate) versions: crate::s3::versions::State,
     pub input_focus: InputFocus,
 }
 
@@ -68,6 +70,7 @@ impl State {
     /// failed listing, else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
         crate::s3::object_page::status(self)
+            .or_else(|| crate::s3::versions::status(self))
             .or_else(|| crate::s3::properties::status(self))
             .or_else(|| crate::s3::tree::status(self))
             .unwrap_or_else(|| self.list_status())
@@ -108,6 +111,7 @@ impl State {
             properties_scroll: 0,
             properties: None,
             object_page: None,
+            versions: Default::default(),
             input_focus: InputFocus::Filter,
         }
     }
@@ -1066,6 +1070,10 @@ fn message_row<'a>(columns: usize, text: String, style: Style) -> Row<'a> {
 }
 
 fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
+    if app.s3_state.versions.on {
+        crate::s3::versions::render(frame, app, area);
+        return;
+    }
     // The objects of the folder the filter keeps, as Enter and `y` see them.
     let filtered_objects = crate::s3::object::root_objects(&app.s3_state);
     let folder = app

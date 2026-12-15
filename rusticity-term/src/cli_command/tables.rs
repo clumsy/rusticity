@@ -1602,8 +1602,13 @@ fn s3(app: &App) -> Result<Option<Target>, String> {
             input["Prefix"] = json!(prefix);
         }
     }
+    let operation = if app.s3_state.versions.on {
+        "s3api list-object-versions"
+    } else {
+        "s3api list-objects-v2"
+    };
     Ok(Some(view(
-        "s3api list-objects-v2",
+        operation,
         input,
         region,
         Some(scope_resource(ResourceKind::Bucket, bucket, "", "")),

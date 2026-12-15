@@ -388,6 +388,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             hints.extend(hint("^r", "refresh"));
         } else {
             hints.extend(hint("⏎", "open / preview"));
+            hints.extend(hint("v", "versions"));
             hints.extend(hint("^d", "download"));
             hints.extend(hint("i", "filter"));
         }

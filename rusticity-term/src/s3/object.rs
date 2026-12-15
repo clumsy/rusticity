@@ -283,6 +283,11 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         }
         return crate::s3::object_page::handle_action(app, action);
     }
+    if (app.s3_state.versions.on || *action == Action::ToggleVersions)
+        && crate::s3::versions::handle_action(app, action)
+    {
+        return true;
+    }
     match action {
         Action::PageDown => {
             request(app, true);

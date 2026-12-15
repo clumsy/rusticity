@@ -361,6 +361,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "fsx list-tags-for-resource",
     "s3api list-buckets",
     "s3api list-objects-v2",
+    "s3api list-object-versions",
     "ecr describe-repositories",
     "ecr-public describe-repositories",
     "ecr describe-images",

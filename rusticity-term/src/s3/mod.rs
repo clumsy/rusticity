@@ -5,6 +5,7 @@ pub mod object_page;
 pub mod properties;
 pub mod tabs;
 pub mod tree;
+pub mod versions;
 
 use crate::common::translate_column;
 use crate::common::{format_bytes, ColumnId, UTC_TIMESTAMP_WIDTH};

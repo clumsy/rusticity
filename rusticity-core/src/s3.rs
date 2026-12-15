@@ -4,6 +4,7 @@ use anyhow::Result;
 pub mod object;
 pub mod object_properties;
 pub mod properties;
+pub mod versions;
 pub use properties::{BucketEncryption, BucketProperties};
 
 /// ListBuckets page size, the largest the API takes. A request with a page

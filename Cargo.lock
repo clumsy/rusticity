@@ -533,6 +533,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-codeconnections"
+version = "1.113.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "99de9af3dcd40ae44e658f55ceddc95bb750a9c749dce5aff64a3e0485e4f2f4"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-cbor",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-codedeploy"
 version = "1.132.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4165,6 +4190,7 @@ dependencies = [
  "aws-sdk-codeartifact",
  "aws-sdk-codebuild",
  "aws-sdk-codecommit",
+ "aws-sdk-codeconnections",
  "aws-sdk-codedeploy",
  "aws-sdk-codepipeline",
  "aws-sdk-cognitoidentityprovider",

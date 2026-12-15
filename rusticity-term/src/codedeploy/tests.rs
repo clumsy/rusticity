@@ -72,13 +72,13 @@ fn names(app: &App) -> Vec<String> {
 }
 
 #[test]
-fn the_list_follows_codecommit_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_codeconnections_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
     assert_eq!(
         at("CodeDeploy › Applications"),
-        at("CodeCommit › Repositories") + 1
+        at("CodeConnections › Connections") + 1
     );
     assert_eq!(
         Service::CodeDeployApplications.name(),

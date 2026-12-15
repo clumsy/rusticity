@@ -183,6 +183,10 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::CodeConnectionsConnections if app.codeconnections_state.view.is_some() => {
+            "connection details"
+        }
+        Service::CodeConnectionsConnections => "connections",
         Service::CodeArtifactRepositories if app.codeartifact_state.view.is_some() => {
             "repository details"
         }
@@ -535,6 +539,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::codeconnections::detail_active(app)
             || crate::codeartifact::detail_active(app)
             || crate::codedeploy::detail_active(app)
             || crate::codecommit::detail_active(app)
@@ -655,6 +660,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::CodeConnectionsConnections
                 | Service::CodeArtifactRepositories
                 | Service::CodeDeployApplications
                 | Service::CodeCommitRepositories

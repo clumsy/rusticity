@@ -17,6 +17,7 @@ pub mod cloudtrail;
 pub mod codeartifact;
 pub mod codebuild;
 pub mod codecommit;
+pub mod codeconnections;
 pub mod codedeploy;
 pub mod codepipeline;
 pub mod cognito;

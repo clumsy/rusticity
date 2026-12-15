@@ -425,6 +425,8 @@ fn view_targets() -> Vec<Target> {
             "codeartifact describe-repository" => json!({"domain":"acme","repository":"web"}),
             "codeartifact list-packages" => json!({"domain":"acme","domainOwner":"123456789012","repository":"web"}),
             "codeartifact list-tags-for-resource" => json!({"resourceArn":"arn:aws:codeartifact:us-east-1:123456789012:repository/acme/web"}),
+            "codeconnections get-connection" => json!({"ConnectionArn":"arn:aws:codeconnections:us-east-1:123456789012:connection/aaaa-1111"}),
+            "codeconnections list-tags-for-resource" => json!({"ResourceArn":"arn:aws:codeconnections:us-east-1:123456789012:connection/aaaa-1111"}),
             "codecommit get-repository" => json!({"repositoryName":"web"}),
             "codecommit list-branches" => json!({"repositoryName":"web"}),
             "codecommit list-pull-requests" => json!({"repositoryName":"web","pullRequestStatus":"OPEN"}),

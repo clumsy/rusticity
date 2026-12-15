@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub codeconnections_state: crate::codeconnections::State,
     pub codeartifact_state: crate::codeartifact::State,
     pub codedeploy_state: crate::codedeploy::State,
     pub codecommit_state: crate::codecommit::State,
@@ -438,6 +439,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    CodeConnectionsConnections,
     CodeArtifactRepositories,
     CodeDeployApplications,
     CodeCommitRepositories,
@@ -508,6 +510,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::CodeConnectionsConnections => "CodeConnections › Connections",
             Service::CodeArtifactRepositories => "CodeArtifact › Repositories",
             Service::CodeDeployApplications => "CodeDeploy › Applications",
             Service::CodeCommitRepositories => "CodeCommit › Repositories",
@@ -779,6 +782,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            codeconnections_state: Default::default(),
             codeartifact_state: Default::default(),
             codedeploy_state: Default::default(),
             codecommit_state: Default::default(),
@@ -1134,6 +1138,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::codeconnections::handle_action(self, &action)
             || crate::codeartifact::handle_action(self, &action)
             || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
@@ -3087,6 +3092,9 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb(self)),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::CodeConnectionsConnections => {
+                parts.extend(crate::codeconnections::breadcrumb(self))
+            }
             Service::CodeArtifactRepositories => {
                 parts.extend(crate::codeartifact::breadcrumb(self))
             }
@@ -3227,6 +3235,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::CodeConnectionsConnections => crate::codeconnections::console_url(self),
             Service::CodeArtifactRepositories => crate::codeartifact::console_url(self),
             Service::CodeDeployApplications => crate::codedeploy::console_url(self),
             Service::CodeCommitRepositories => crate::codecommit::console_url(self),
@@ -4352,6 +4361,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "CodeConnections › Connections" => Service::CodeConnectionsConnections,
                     "CodeArtifact › Repositories" => Service::CodeArtifactRepositories,
                     "CodeDeploy › Applications" => Service::CodeDeployApplications,
                     "CodeCommit › Repositories" => Service::CodeCommitRepositories,
@@ -5386,6 +5396,7 @@ impl ServicePickerState {
                 "CodeArtifact › Repositories",
                 "CodeBuild › Build projects",
                 "CodeCommit › Repositories",
+                "CodeConnections › Connections",
                 "CodeDeploy › Applications",
                 "CodePipeline › Pipelines",
                 "Cognito › User pools",
@@ -5471,6 +5482,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "CodeConnectionsConnections" => Some(Service::CodeConnectionsConnections),
         "CodeArtifactRepositories" => Some(Service::CodeArtifactRepositories),
         "CodeDeployApplications" => Some(Service::CodeDeployApplications),
         "CodeCommitRepositories" => Some(Service::CodeCommitRepositories),

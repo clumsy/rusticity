@@ -97,6 +97,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
         Service::CodeArtifactRepositories => Ok(Some(codeartifact_repositories(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
+        Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
@@ -980,6 +981,20 @@ fn codebuild_projects(app: &App) -> Target {
         }
     };
     view(operation, input, None, None)
+}
+
+// Connections table → list-connections. Entered connection: Tags → its
+// tags. Never a create, authorize or delete.
+fn codeconnections_connections(app: &App) -> Target {
+    let Some(connection) = app.codeconnections_state.view.as_ref() else {
+        return view("codeconnections list-connections", json!({}), None, None);
+    };
+    view(
+        "codeconnections list-tags-for-resource",
+        json!({ "ResourceArn": connection.source.arn }),
+        None,
+        None,
+    )
 }
 
 // Repositories table → list-repositories. Entered repository: Packages → its

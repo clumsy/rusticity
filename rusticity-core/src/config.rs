@@ -428,6 +428,10 @@ impl AwsConfig {
         aws_sdk_codeartifact::Client::new(&self.sdk_config)
     }
 
+    pub fn codeconnections_client(&self) -> aws_sdk_codeconnections::Client {
+        aws_sdk_codeconnections::Client::new(&self.sdk_config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

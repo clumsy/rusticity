@@ -185,6 +185,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::CodeCommitRepositories => format!("https://{region}.console.aws.amazon.com/codesuite/codecommit/repositories?region={region}"),
         Service::CodeDeployApplications => format!("https://{region}.console.aws.amazon.com/codesuite/codedeploy/applications?region={region}"),
         Service::CodeArtifactRepositories => format!("https://{region}.console.aws.amazon.com/codesuite/codeartifact/repositories?region={region}"),
+        Service::CodeConnectionsConnections => format!("https://{region}.console.aws.amazon.com/codesuite/settings/connections?region={region}"),
         Service::OrganizationsAccounts => "https://console.aws.amazon.com/organizations/v2/home/accounts".into(),
         Service::SageMakerEndpoints => format!("https://{region}.console.aws.amazon.com/sagemaker/home?region={region}#/endpoints"),
         Service::SesIdentities => format!("https://{region}.console.aws.amazon.com/ses/home?region={region}#/identities"),
@@ -268,6 +269,9 @@ impl App {
             Service::VpcEndpoints => self.vpc_endpoints_state.list.rows.selected = selected,
             Service::SsmParameters => self.ssm_state.list.rows.selected = selected,
             Service::CloudFrontDistributions => self.cloudfront_state.list.rows.selected = selected,
+            Service::CodeConnectionsConnections => {
+                self.codeconnections_state.list.rows.selected = selected
+            }
             Service::CodeArtifactRepositories => {
                 self.codeartifact_state.list.rows.selected = selected
             }
@@ -656,6 +660,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::VpcEndpoints,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
+        Service::CodeConnectionsConnections,
         Service::CodeArtifactRepositories,
         Service::CodeDeployApplications,
         Service::CodeCommitRepositories,
@@ -780,6 +785,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::VpcEndpoints,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
+        Service::CodeConnectionsConnections,
         Service::CodeArtifactRepositories,
         Service::CodeDeployApplications,
         Service::CodeCommitRepositories,

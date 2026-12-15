@@ -366,5 +366,8 @@ impl StepFunctionsClient {
     }
 }
 
+mod machine;
+pub use machine::StateMachineDetail;
+
 #[cfg(test)]
 mod tests;

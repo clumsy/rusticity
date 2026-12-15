@@ -111,7 +111,9 @@ pub use ses::SesClient;
 pub use sns::{SnsClient, SnsTopic};
 pub use sqs::SqsClient;
 pub use ssm::SsmClient;
-pub use stepfunctions::{ExecutionMetadata, StateMachineMetadata, StepFunctionsClient};
+pub use stepfunctions::{
+    ExecutionMetadata, StateMachineDetail, StateMachineMetadata, StepFunctionsClient,
+};
 pub use types::*;
 pub use vpc::VpcClient;
 pub use waf::{WafClient, WebAcl};

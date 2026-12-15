@@ -15,6 +15,7 @@ use crate::{
         filter_by_fields, render_pagination_text, translate_column, ColumnId, InputFocus,
         SortDirection,
     },
+    elb::DetailRead,
     inventory::{self, InventoryInput},
     keymap::{Action, Mode},
     table::{TableState, TableWindow},
@@ -29,7 +30,9 @@ use ratatui::{
     prelude::*,
     widgets::{Paragraph, Wrap},
 };
-use rusticity_core::{ExecutionMetadata, StateMachineMetadata, StepFunctionsClient};
+use rusticity_core::{
+    ExecutionMetadata, StateMachineDetail, StateMachineMetadata, StepFunctionsClient,
+};
 
 /// Machine `machine_type` literal whose executions are not listable via the
 /// metadata ListExecutions API. Matched case-insensitively.
@@ -204,6 +207,8 @@ pub struct State {
     pub visible_column_ids: Vec<ColumnId>,
     pub error: Option<String>,
     read: AsyncRead<Vec<ExecutionMetadata>>,
+    /// `DescribeStateMachine` of the entered machine, which fills Details.
+    pub(crate) detail: Option<DetailRead<StateMachineDetail>>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -215,6 +220,7 @@ impl Default for State {
             visible_column_ids: Column::default_visible_ids(),
             error: None,
             read: AsyncRead::default(),
+            detail: None,
         }
     }
 }
@@ -282,6 +288,11 @@ impl State {
 
 fn scope(app: &App, machine: &StateMachineMetadata) -> ReadScope {
     ReadScope::from_app(app, machine.arn.clone())
+}
+
+/// The read of the Details pane and the tabs of the entered machine.
+fn detail_scope(app: &App, machine: &StateMachineMetadata) -> ReadScope {
+    ReadScope::from_app(app, format!("stepfunctions:machine:{}", machine.arn))
 }
 
 pub fn active(app: &App) -> bool {
@@ -355,6 +366,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
             };
             let scope = scope(app, &machine);
             let express = is_express(&machine);
+            let detail = DetailRead::requested(detail_scope(app, &machine));
             let state = &mut app.stepfunctions_state.executions;
             state.close();
             // Track the scope either way so a context change still closes the
@@ -364,6 +376,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
             if express {
                 state.read.cancel();
             }
+            state.detail = Some(detail);
             state.machine = Some(machine);
             // Express machines are not listable: open the summary but do not
             // enter a loading state, so poll never issues a request for them.
@@ -405,6 +418,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
                     }
                     state.table.loading = true;
                 }
+                refresh_detail(app);
                 return true;
             }
             Action::Yank => {
@@ -438,6 +452,38 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     )
 }
 
+/// Drop the shown Details and queue the read again.
+fn refresh_detail(app: &mut App) {
+    let Some(machine) = app.stepfunctions_state.executions.machine.clone() else {
+        return;
+    };
+    let scope = detail_scope(app, &machine);
+    if let Some(detail) = &mut app.stepfunctions_state.executions.detail {
+        detail.request(scope);
+    }
+}
+
+/// Start and take the Details read. True when something changed.
+async fn poll_detail(app: &mut App, machine: &StateMachineMetadata) -> bool {
+    let scope = detail_scope(app, machine);
+    let config = app.aws.config.clone();
+    let Some(detail) = &mut app.stepfunctions_state.executions.detail else {
+        return false;
+    };
+    let arn = machine.arn.clone();
+    let read = Box::pin(async move {
+        StepFunctionsClient::new(config)
+            .state_machine_detail(&arn)
+            .await
+            .map(Box::new)
+            .map_err(|e| format!("{e:#}"))
+    });
+    let (moved, _) = detail
+        .drive(&scope, "State machine read failed", || read)
+        .await;
+    moved
+}
+
 pub async fn poll(app: &mut App) -> bool {
     if app.stepfunctions_state.executions.machine.is_none() {
         return false;
@@ -464,16 +510,17 @@ pub async fn poll(app: &mut App) -> bool {
         app.stepfunctions_state.executions.close();
         return true;
     }
+    let detail_changed = poll_detail(app, &machine).await;
     // Express machines are never listed: no request is ever issued for them.
     if app.stepfunctions_state.executions.unsupported() {
         if app.stepfunctions_state.executions.table.loading {
             app.stepfunctions_state.executions.table.loading = false;
             return true;
         }
-        return false;
+        return detail_changed;
     }
     let state = &mut app.stepfunctions_state.executions;
-    let mut changed = false;
+    let mut changed = detail_changed;
     if state.table.loading && !state.read.is_busy() {
         // Shared InventoryInput can schedule a retry through table.loading.
         state.read.request(current_scope.clone());
@@ -521,20 +568,31 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let Some(machine) = &state.machine else {
         return;
     };
-    let fields = vec![
-        ui::labeled_field("Name", &machine.name),
-        ui::labeled_field("ARN", &machine.arn),
-        ui::labeled_field("Type", &machine.machine_type),
-        ui::labeled_field("Created", &machine.creation_date),
-    ];
-    let summary = ui::Summary::new("Details", fields);
+    let (detail, status) = match &state.detail {
+        Some(read) => (read.detail(), read.status()),
+        None => (None, ReadStatus::Idle),
+    };
+    let summary = ui::field::summary(
+        "Details",
+        super::machine::fields(machine, detail, status),
+        super::machine::color,
+    );
     let sections = Layout::vertical([
         Constraint::Length(summary.height(area.width)),
         Constraint::Min(0),
     ])
     .split(area);
     summary.render_fill(frame, sections[0]);
-    let body = sections[1];
+    let mut body = sections[1];
+    // A failed Details read says why, above the tab; the tab stays usable.
+    if let Some(error) = state.detail.as_ref().and_then(|read| read.error()) {
+        let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(body);
+        frame.render_widget(
+            Paragraph::new(error.to_string()).style(Style::default().fg(Color::Red)),
+            parts[0],
+        );
+        body = parts[1];
+    }
 
     // Express: explicit unsupported notice; the executions table is not shown
     // and no request was ever issued.

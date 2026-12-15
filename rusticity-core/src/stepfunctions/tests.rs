@@ -40,6 +40,40 @@ fn client(http_client: &StaticReplayClient) -> StepFunctionsClient {
     StepFunctionsClient::new(AwsConfig::from_sdk_config(sdk_config, "us-east-1", ACCOUNT))
 }
 
+/// Each call a mock service saw: its target and request.
+pub(super) type Calls = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
+
+/// A client whose service answers each call with `answer(target, request)`,
+/// the target without its `AWSStepFunctions.` prefix. Every call is recorded.
+pub(super) fn mock(
+    answer: impl Fn(&str, &serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
+) -> (StepFunctionsClient, Calls) {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let sdk = aws_config::SdkConfig::builder()
+        .behavior_version(aws_config::BehaviorVersion::latest())
+        .region(aws_config::Region::new("us-east-1"))
+        .credentials_provider(aws_sdk_sfn::config::SharedCredentialsProvider::new(
+            aws_sdk_sfn::config::Credentials::new("t", "t", None, None, "t"),
+        ))
+        .retry_config(aws_config::retry::RetryConfig::disabled())
+        .http_client(infallible_client_fn(move |request| {
+            let target = request.headers()["x-amz-target"].to_str().unwrap();
+            let target = target.trim_start_matches("AWSStepFunctions.").to_string();
+            let body: serde_json::Value =
+                serde_json::from_slice(request.body().bytes().unwrap()).unwrap();
+            let reply = answer(&target, &body);
+            seen.lock().unwrap().push((target, body));
+            http::Response::builder()
+                .status(200)
+                .body(reply.to_string().into_bytes())
+                .unwrap()
+        }))
+        .build();
+    let config = AwsConfig::from_sdk_config(sdk, "us-east-1", ACCOUNT);
+    (StepFunctionsClient::new(config), calls)
+}
+
 fn standard(name: &str) -> StateMachineMetadata {
     StateMachineMetadata {
         name: name.into(),

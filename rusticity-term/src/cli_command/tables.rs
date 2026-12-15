@@ -1546,6 +1546,24 @@ fn fsx(app: &App) -> Result<Option<Target>, String> {
         let arn = fs.map(|f| f.file_system_arn.as_str()).unwrap_or_default();
         let scope = Some(scope_resource(ResourceKind::Fsx, fs_id, arn, ""));
         return match app.fsx_state.detail_tab {
+            DetailTab::DataRepository => Ok(Some(view(
+                "fsx describe-data-repository-associations",
+                json!({ "Filters": [{ "Name": "file-system-id", "Values": [fs_id] }] }),
+                None,
+                scope,
+            ))),
+            DetailTab::StorageVirtualMachines => Ok(Some(view(
+                "fsx describe-storage-virtual-machines",
+                json!({ "Filters": [{ "Name": "file-system-id", "Values": [fs_id] }] }),
+                None,
+                scope,
+            ))),
+            DetailTab::Volumes => Ok(Some(view(
+                "fsx describe-volumes",
+                json!({ "Filters": [{ "Name": "file-system-id", "Values": [fs_id] }] }),
+                None,
+                scope,
+            ))),
             DetailTab::Backups => Ok(Some(view(
                 "fsx describe-backups",
                 json!({ "Filters": [{ "Name": "file-system-id", "Values": [fs_id] }] }),

@@ -15,6 +15,7 @@ const SOURCES: &[Source] = &[
     Source::FsxTags,
     Source::FsxUpdates,
     Source::FsxBackups,
+    Source::FsxRelated,
     Source::DdbTables,
     Source::DdbItems,
     Source::DdbIndexes,
@@ -38,9 +39,11 @@ fn app_for(source: Source) -> App {
         Source::EfsFiles | Source::EfsTags | Source::EfsAccessPoints | Source::EfsMountTargets => {
             Service::EfsFileSystems
         }
-        Source::FsxFiles | Source::FsxTags | Source::FsxUpdates | Source::FsxBackups => {
-            Service::FsxFileSystems
-        }
+        Source::FsxFiles
+        | Source::FsxTags
+        | Source::FsxUpdates
+        | Source::FsxBackups
+        | Source::FsxRelated => Service::FsxFileSystems,
         Source::KmsKeys => Service::KmsKeys,
         Source::RdsInstances => Service::RdsInstances,
         Source::VpcVpcs => Service::VpcVpcs,
@@ -59,11 +62,12 @@ fn app_for(source: Source) -> App {
                 _ => efs::DetailTab::Network,
             };
         }
-        Source::FsxTags | Source::FsxUpdates | Source::FsxBackups => {
+        Source::FsxTags | Source::FsxUpdates | Source::FsxBackups | Source::FsxRelated => {
             app.fsx_state.current_file_system = Some("fs".into());
             app.fsx_state.detail_tab = match source {
                 Source::FsxTags => fsx::DetailTab::Tags,
                 Source::FsxUpdates => fsx::DetailTab::Updates,
+                Source::FsxRelated => fsx::DetailTab::Volumes,
                 _ => fsx::DetailTab::Backups,
             };
         }

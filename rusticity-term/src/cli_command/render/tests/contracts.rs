@@ -365,7 +365,7 @@ fn view_targets() -> Vec<Target> {
             "secretsmanager describe-secret" | "secretsmanager list-secret-version-ids" => json!({"SecretId":"arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf"}),
             "efs describe-access-points" | "efs describe-mount-targets" | "efs describe-lifecycle-configuration" => json!({"FileSystemId":"fs-0123456789abcdef0"}),
             "efs list-tags-for-resource" => json!({"ResourceId":"fs-0123456789abcdef0"}),
-            "fsx describe-backups" => json!({"Filters":[{"Name":"file-system-id","Values":["fs-0123456789abcdef0"]}]}),
+            "fsx describe-backups" | "fsx describe-data-repository-associations" | "fsx describe-storage-virtual-machines" | "fsx describe-volumes" => json!({"Filters":[{"Name":"file-system-id","Values":["fs-0123456789abcdef0"]}]}),
             "fsx list-tags-for-resource" => json!({"ResourceARN":"arn:aws:fsx:us-east-1:123456789012:file-system/fs-0123456789abcdef0"}),
             "ec2 describe-tags" => json!({"Filters":[{"Name":"resource-id","Values":["i-0123456789abcdef0"]}]}),
             "ec2 describe-security-groups" => json!({"GroupIds":["sg-0123456789abcdef0"]}),

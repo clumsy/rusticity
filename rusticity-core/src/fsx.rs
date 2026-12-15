@@ -583,6 +583,213 @@ impl FsxClient {
     }
 }
 
+/// The columns of the Data repository tab, in the order of its rows.
+pub const DATA_REPOSITORY_COLUMNS: [&str; 6] = [
+    "Association ID",
+    "Data repository path",
+    "File system path",
+    "Status",
+    "Import policy",
+    "Export policy",
+];
+/// The columns of the Storage virtual machines tab, in the order of its rows.
+pub const SVM_COLUMNS: [&str; 5] = [
+    "SVM name",
+    "SVM ID",
+    "Status",
+    "Subtype",
+    "Root volume security style",
+];
+/// The columns of the Volumes tab, in the order of its rows.
+pub const VOLUME_COLUMNS: [&str; 6] = [
+    "Volume name",
+    "Volume ID",
+    "Status",
+    "Type",
+    "Size",
+    "Junction path",
+];
+
+impl FsxClient {
+    /// The data repository associations of a Lustre file system, one row per
+    /// association in `DATA_REPOSITORY_COLUMNS` order, by ID. Any other file
+    /// system type has none and is not read.
+    pub async fn describe_data_repository_associations(
+        &self,
+        file_system_id: &str,
+        file_system_type: &str,
+    ) -> Result<Vec<Vec<String>>> {
+        use aws_sdk_fsx::types::{Filter, FilterName};
+        if !file_system_type.eq_ignore_ascii_case("lustre") {
+            return Ok(Vec::new());
+        }
+        let pages = self
+            .config
+            .fsx_client()
+            .describe_data_repository_associations()
+            .filters(
+                Filter::builder()
+                    .name(FilterName::FileSystemId)
+                    .values(file_system_id)
+                    .build(),
+            )
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .await?;
+        let events = |events: Option<&[aws_sdk_fsx::types::EventType]>| {
+            events
+                .unwrap_or_default()
+                .iter()
+                .map(|e| e.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut rows: Vec<Vec<String>> = pages
+            .iter()
+            .flat_map(|p| p.associations())
+            .map(|a| {
+                let s3 = a.s3();
+                vec![
+                    a.association_id().unwrap_or_default().to_string(),
+                    a.data_repository_path().unwrap_or_default().to_string(),
+                    a.file_system_path().unwrap_or_default().to_string(),
+                    a.lifecycle()
+                        .map(|l| l.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    events(s3.and_then(|s| s.auto_import_policy()).map(|p| p.events())),
+                    events(s3.and_then(|s| s.auto_export_policy()).map(|p| p.events())),
+                ]
+            })
+            .collect();
+        rows.sort();
+        Ok(rows)
+    }
+
+    /// The storage virtual machines of an ONTAP file system, one row per SVM
+    /// in `SVM_COLUMNS` order, by name. Any other type has none and is not
+    /// read.
+    pub async fn describe_storage_virtual_machines(
+        &self,
+        file_system_id: &str,
+        file_system_type: &str,
+    ) -> Result<Vec<Vec<String>>> {
+        use aws_sdk_fsx::types::{StorageVirtualMachineFilter, StorageVirtualMachineFilterName};
+        if !file_system_type.eq_ignore_ascii_case("ontap") {
+            return Ok(Vec::new());
+        }
+        let pages = self
+            .config
+            .fsx_client()
+            .describe_storage_virtual_machines()
+            .filters(
+                StorageVirtualMachineFilter::builder()
+                    .name(StorageVirtualMachineFilterName::FileSystemId)
+                    .values(file_system_id)
+                    .build(),
+            )
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .await?;
+        let mut rows: Vec<Vec<String>> = pages
+            .iter()
+            .flat_map(|p| p.storage_virtual_machines())
+            .map(|s| {
+                vec![
+                    s.name().unwrap_or_default().to_string(),
+                    s.storage_virtual_machine_id()
+                        .unwrap_or_default()
+                        .to_string(),
+                    s.lifecycle()
+                        .map(|l| l.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    s.subtype()
+                        .map(|t| t.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    s.root_volume_security_style()
+                        .map(|t| t.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                ]
+            })
+            .collect();
+        rows.sort();
+        Ok(rows)
+    }
+
+    /// The volumes of an ONTAP or OpenZFS file system, one row per volume in
+    /// `VOLUME_COLUMNS` order, by name. Any other type has none and is not
+    /// read.
+    pub async fn describe_volumes(
+        &self,
+        file_system_id: &str,
+        file_system_type: &str,
+    ) -> Result<Vec<Vec<String>>> {
+        use aws_sdk_fsx::types::{VolumeFilter, VolumeFilterName};
+        if !["ontap", "openzfs"]
+            .iter()
+            .any(|t| file_system_type.eq_ignore_ascii_case(t))
+        {
+            return Ok(Vec::new());
+        }
+        let pages = self
+            .config
+            .fsx_client()
+            .describe_volumes()
+            .filters(
+                VolumeFilter::builder()
+                    .name(VolumeFilterName::FileSystemId)
+                    .values(file_system_id)
+                    .build(),
+            )
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .await?;
+        let mut rows: Vec<Vec<String>> = pages
+            .iter()
+            .flat_map(|p| p.volumes())
+            .map(|v| {
+                let ontap = v.ontap_configuration();
+                let zfs = v.open_zfs_configuration();
+                // ONTAP sizes in MiB, OpenZFS quotas in GiB.
+                let size = match (
+                    ontap.and_then(|o| o.size_in_megabytes()),
+                    zfs.and_then(|z| z.storage_capacity_quota_gib()),
+                ) {
+                    (Some(mib), _) => format!("{mib} MiB"),
+                    (None, Some(gib)) => format!("{gib} GiB"),
+                    _ => String::new(),
+                };
+                let path = ontap
+                    .and_then(|o| o.junction_path())
+                    .or(zfs.and_then(|z| z.volume_path()))
+                    .unwrap_or_default();
+                vec![
+                    v.name().unwrap_or_default().to_string(),
+                    v.volume_id().unwrap_or_default().to_string(),
+                    v.lifecycle()
+                        .map(|l| l.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    v.volume_type()
+                        .map(|t| t.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    size,
+                    path.to_string(),
+                ]
+            })
+            .collect();
+        rows.sort();
+        Ok(rows)
+    }
+}
+
 /// Extract the deployment type from whichever type-specific config is present.
 fn deployment_type_of(fs: &aws_sdk_fsx::types::FileSystem) -> String {
     if let Some(w) = fs.windows_configuration() {
@@ -605,3 +812,6 @@ fn deployment_type_of(fs: &aws_sdk_fsx::types::FileSystem) -> String {
         String::new()
     }
 }
+
+#[cfg(test)]
+mod tests;

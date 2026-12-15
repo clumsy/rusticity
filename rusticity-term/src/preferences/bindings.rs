@@ -21,6 +21,7 @@ enum Source {
     FsxTags,
     FsxUpdates,
     FsxBackups,
+    FsxRelated,
     DdbTables,
     DdbItems,
     DdbIndexes,
@@ -148,6 +149,9 @@ impl Source {
                         fsx::DetailTab::Tags => Self::FsxTags,
                         fsx::DetailTab::Updates => Self::FsxUpdates,
                         fsx::DetailTab::Backups => Self::FsxBackups,
+                        fsx::DetailTab::DataRepository
+                        | fsx::DetailTab::StorageVirtualMachines
+                        | fsx::DetailTab::Volumes => Self::FsxRelated,
                         _ => Self::FsxFiles,
                     }
                 } else {
@@ -338,6 +342,9 @@ impl Source {
             Self::FsxTags => tags::fixed_columns(),
             Self::FsxUpdates => fixed(&fsx::UPDATES_COLUMNS),
             Self::FsxBackups => fixed(&fsx::BACKUPS_COLUMNS),
+            Self::FsxRelated => {
+                fixed(fsx::detail_fixed_columns(app.fsx_state.detail_tab).unwrap_or(&[]))
+            }
             Self::DdbTables => columns(
                 &app.dynamodb_column_ids,
                 &app.dynamodb_visible_column_ids,
@@ -590,6 +597,7 @@ impl Source {
             Self::FsxTags => app.fsx_state.tags_table.page_size,
             Self::FsxUpdates => app.fsx_state.updates_table.page_size,
             Self::FsxBackups => app.fsx_state.backups.page_size,
+            Self::FsxRelated => app.fsx_state.related.page_size,
             Self::DdbTables => app.dynamodb_state.tables.page_size,
             Self::DdbItems => app.dynamodb_state.items.page_size,
             Self::DdbIndexes => app.dynamodb_state.indexes_table.page_size,
@@ -694,6 +702,7 @@ impl Source {
             Self::FsxTags => app.fsx_state.tags_table.set_page_size(size),
             Self::FsxUpdates => app.fsx_state.updates_table.set_page_size(size),
             Self::FsxBackups => app.fsx_state.backups.set_page_size(size),
+            Self::FsxRelated => app.fsx_state.related.set_page_size(size),
             Self::DdbTables => app.dynamodb_state.tables.set_page_size(size),
             Self::DdbItems => app.dynamodb_state.items.set_page_size(size),
             Self::DdbIndexes => app.dynamodb_state.indexes_table.set_page_size(size),

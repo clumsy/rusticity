@@ -1645,7 +1645,9 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         }
         Service::FsxFileSystems => {
             let inventory = crate::fsx::inventory::poll(app).await;
-            crate::fsx::backups::poll(app).await || inventory
+            crate::fsx::backups::poll(app).await
+                || crate::fsx::related::poll(app).await
+                || inventory
         }
         Service::CloudFormationStacks => crate::cfn::inventory::poll(app).await,
         Service::CloudWatchLogGroups => crate::cw::log_group_inventory::poll(app).await,

@@ -45,6 +45,12 @@ pub fn next_item(app: &mut App) {
                     app.fsx_state.backups.next_item(n);
                 }
             }
+            DetailTab::DataRepository | DetailTab::StorageVirtualMachines | DetailTab::Volumes => {
+                let n = app.fsx_state.related.items.len();
+                if n > 0 {
+                    app.fsx_state.related.next_item(n);
+                }
+            }
             _ => {}
         }
         return;
@@ -61,6 +67,9 @@ pub fn prev_item(app: &mut App) {
             DetailTab::Tags => app.fsx_state.tags_table.prev_item(),
             DetailTab::Updates => app.fsx_state.updates_table.prev_item(),
             DetailTab::Backups => app.fsx_state.backups.prev_item(),
+            DetailTab::DataRepository | DetailTab::StorageVirtualMachines | DetailTab::Volumes => {
+                app.fsx_state.related.prev_item()
+            }
             _ => {}
         }
         return;
@@ -112,6 +121,9 @@ pub fn expand_row(app: &mut App) {
             DetailTab::Tags => app.fsx_state.tags_table.toggle_expand(),
             DetailTab::Updates => app.fsx_state.updates_table.toggle_expand(),
             DetailTab::Backups => app.fsx_state.backups.toggle_expand(),
+            DetailTab::DataRepository | DetailTab::StorageVirtualMachines | DetailTab::Volumes => {
+                app.fsx_state.related.toggle_expand()
+            }
             _ => {}
         }
     } else {
@@ -129,6 +141,9 @@ pub fn collapse_row(app: &mut App) {
             DetailTab::Tags => app.fsx_state.tags_table.collapse(),
             DetailTab::Updates => app.fsx_state.updates_table.collapse(),
             DetailTab::Backups => app.fsx_state.backups.collapse(),
+            DetailTab::DataRepository | DetailTab::StorageVirtualMachines | DetailTab::Volumes => {
+                app.fsx_state.related.collapse()
+            }
             _ => {}
         }
     } else {
@@ -221,6 +236,8 @@ pub fn select_item(app: &mut App) {
             app.fsx_state.detail_tab = DetailTab::NetworkSecurity;
             reset_detail_tables(app);
             crate::fsx::backups::show(app);
+            crate::fsx::related::show(app);
+            crate::fsx::related::show(app);
         }
     }
 }
@@ -234,18 +251,21 @@ pub fn next_detail_tab(app: &mut App) {
     app.fsx_state.detail_tab = app.fsx_state.detail_tab.next();
     reset_detail_tables(app);
     crate::fsx::backups::show(app);
+    crate::fsx::related::show(app);
 }
 
 pub fn prev_detail_tab(app: &mut App) {
     app.fsx_state.detail_tab = app.fsx_state.detail_tab.prev();
     reset_detail_tables(app);
     crate::fsx::backups::show(app);
+    crate::fsx::related::show(app);
 }
 
 fn reset_detail_tables(app: &mut App) {
     app.fsx_state.tags_table.reset();
     app.fsx_state.updates_table.reset();
     app.fsx_state.backups.reset();
+    app.fsx_state.related.reset();
 }
 
 // ── Column preferences ────────────────────────────────────────────────────────

@@ -1,7 +1,8 @@
 //! The Backups tab of an entered FSx file system, as a background read owned
 //! by its tab. Showing the tab clears it and reads it; leaving the tab or
 //! the file system drops the read with its rows. Esc cancels a running read,
-//! Ctrl+R reads the list and the tab on screen again, and a result is
+//! Ctrl+R reads the list and the tab on screen again (it also routes the
+//! related-resource tabs of `crate::fsx::related`), and a result is
 //! accepted only for the file system and AWS context it was requested for.
 use crate::{
     app::{App, Service},
@@ -78,8 +79,13 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         Action::GoBack => {
             let state = &mut app.fsx_state;
             let on_tab = shown(state).is_some();
-            match state.backups_read.as_mut() {
-                Some(read) if on_tab && read.is_busy() => {
+            let on_related = crate::fsx::related::status(state).is_some();
+            match (state.backups_read.as_mut(), state.related_read.as_mut()) {
+                (Some(read), _) if on_tab && read.is_busy() => {
+                    read.cancel();
+                    true
+                }
+                (_, Some(read)) if on_related && read.is_busy() => {
                     read.cancel();
                     true
                 }
@@ -89,6 +95,7 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         Action::Refresh => {
             crate::fsx::inventory::request(app);
             request(app);
+            crate::fsx::related::request(app);
             true
         }
         _ => false,

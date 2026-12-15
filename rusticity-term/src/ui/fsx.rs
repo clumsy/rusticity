@@ -51,6 +51,9 @@ pub fn detail_fixed_columns(detail_tab: DetailTab) -> Option<&'static [&'static 
         DetailTab::Tags => Some(&TAGS_COLUMNS),
         DetailTab::Updates => Some(&UPDATES_COLUMNS),
         DetailTab::Backups => Some(&BACKUPS_COLUMNS),
+        DetailTab::DataRepository => Some(&rusticity_core::fsx::DATA_REPOSITORY_COLUMNS),
+        DetailTab::StorageVirtualMachines => Some(&rusticity_core::fsx::SVM_COLUMNS),
+        DetailTab::Volumes => Some(&rusticity_core::fsx::VOLUME_COLUMNS),
         _ => None,
     }
 }
@@ -60,6 +63,9 @@ pub fn detail_fixed_columns(detail_tab: DetailTab) -> Option<&'static [&'static 
 pub enum DetailTab {
     NetworkSecurity,
     Administration,
+    DataRepository,
+    StorageVirtualMachines,
+    Volumes,
     Backups,
     Updates,
     Tags,
@@ -69,6 +75,9 @@ impl CyclicEnum for DetailTab {
     const ALL: &'static [Self] = &[
         Self::NetworkSecurity,
         Self::Administration,
+        Self::DataRepository,
+        Self::StorageVirtualMachines,
+        Self::Volumes,
         Self::Backups,
         Self::Updates,
         Self::Tags,
@@ -80,6 +89,9 @@ impl DetailTab {
         match self {
             DetailTab::NetworkSecurity => "Network & security",
             DetailTab::Administration => "Administration",
+            DetailTab::DataRepository => "Data repository",
+            DetailTab::StorageVirtualMachines => "Storage virtual machines",
+            DetailTab::Volumes => "Volumes",
             DetailTab::Backups => "Backups",
             DetailTab::Updates => "Updates",
             DetailTab::Tags => "Tags",
@@ -100,6 +112,11 @@ pub struct State {
     pub backups: TableState<rusticity_core::fsx::FsxBackup>,
     /// The Backups tab read (see `crate::fsx::backups`).
     pub(crate) backups_read: Option<crate::elb::DetailRead<Vec<rusticity_core::fsx::FsxBackup>>>,
+    /// The rows of the Data repository, Storage virtual machines or Volumes
+    /// tab, as text in the order of its columns.
+    pub related: TableState<Vec<String>>,
+    /// Their read (see `crate::fsx::related`).
+    pub(crate) related_read: Option<crate::elb::DetailRead<Vec<Vec<String>>>>,
 }
 
 impl Default for State {
@@ -113,7 +130,7 @@ impl State {
     /// fills the page is done; else the list read.
     pub(crate) fn load_status(&self) -> crate::async_read::ReadStatus {
         let list = self.inventory.status(&self.file_systems);
-        match crate::fsx::backups::status(self) {
+        match crate::fsx::backups::status(self).or_else(|| crate::fsx::related::status(self)) {
             Some(tab) if list.is_ready() => tab,
             _ => list,
         }
@@ -131,6 +148,8 @@ impl State {
             updates_table: TableState::new(),
             backups: TableState::new(),
             backups_read: None,
+            related: TableState::new(),
+            related_read: None,
         }
     }
 }
@@ -396,6 +415,9 @@ pub fn render_file_system_detail(frame: &mut Frame, app: &App, area: Rect) {
         DetailTab::Administration => render_administration(frame, fs, chunks[2]),
         DetailTab::Updates => render_updates_tab(frame, app, fs, chunks[2]),
         DetailTab::Backups => render_backups_tab(frame, app, chunks[2]),
+        DetailTab::DataRepository | DetailTab::StorageVirtualMachines | DetailTab::Volumes => {
+            render_related_tab(frame, app, chunks[2])
+        }
         DetailTab::Tags => render_tags_tab(frame, app, fs, chunks[2]),
     }
 }
@@ -695,6 +717,59 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+/// The Data repository, Storage virtual machines and Volumes tabs: rows of
+/// text under the fixed columns of the tab.
+fn render_related_tab(frame: &mut Frame, app: &App, area: Rect) {
+    let tab = app.fsx_state.detail_tab;
+    let names = detail_fixed_columns(tab).unwrap_or(&[]);
+    let columns: Vec<Box<dyn Column<Vec<String>>>> = names
+        .iter()
+        .enumerate()
+        .map(|(at, &name)| {
+            Box::new(crate::ui::table::OwnedColumn::new(
+                name,
+                name,
+                if at == 0 { 28 } else { 24 },
+                false,
+                move |row: &Vec<String>| {
+                    (row.get(at).cloned().unwrap_or_default(), Style::default())
+                },
+            )) as Box<dyn Column<Vec<String>>>
+        })
+        .collect();
+    let state = &app.fsx_state;
+    let rows: Vec<&Vec<String>> = state.related.items.iter().collect();
+    let selected = state.related.selected.min(rows.len().saturating_sub(1));
+    let config = TableConfig {
+        items: rows,
+        selected_index: selected,
+        expanded_index: state.related.expanded_item,
+        columns: &columns,
+        sort_column: names.first().copied().unwrap_or_default(),
+        sort_direction: SortDirection::Asc,
+        title: format_title(&format!("{} ({})", tab.name(), state.related.items.len())),
+        area,
+        get_expanded_content: Some(Box::new(|row: &Vec<String>| {
+            expanded_from_columns(&columns, row)
+        })),
+        column_scroll: Some(&app.column_scroll),
+        matches: crate::ui::table::Matches::none(),
+        row_scroll: &app.row_scroll,
+        is_active: app.mode != crate::keymap::Mode::FilterInput,
+    };
+    crate::ui::loading::render_table(
+        frame,
+        config,
+        crate::fsx::related::status(state).unwrap_or_default(),
+        tab.name(),
+        crate::fsx::related::error(state),
+        crate::ui::loading::EmptyState {
+            no_items: crate::fsx::related::empty_text(tab),
+            has_unfiltered_items: !state.related.items.is_empty(),
+        },
+    );
+}
+
 fn render_tags_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Rect) {
     tags::render(
         frame,
@@ -889,7 +964,7 @@ mod tests {
     fn test_detail_tab_cycles_through_every_read_tab() {
         let mut tab = DetailTab::NetworkSecurity;
         let mut seen = vec![tab];
-        for _ in 0..4 {
+        for _ in 0..7 {
             tab = tab.next();
             seen.push(tab);
         }
@@ -898,6 +973,9 @@ mod tests {
             [
                 DetailTab::NetworkSecurity,
                 DetailTab::Administration,
+                DetailTab::DataRepository,
+                DetailTab::StorageVirtualMachines,
+                DetailTab::Volumes,
                 DetailTab::Backups,
                 DetailTab::Updates,
                 DetailTab::Tags,

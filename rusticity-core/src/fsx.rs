@@ -57,6 +57,118 @@ pub struct FsxFileSystem {
     pub tags: Vec<(String, String)>,
     /// Administrative actions / updates on the file system.
     pub updates: Vec<FsxUpdate>,
+    /// The rest of what the console shows, from the same DescribeFileSystems.
+    pub extra: FsxExtra,
+}
+
+/// What the console shows of a file system beyond the flat fields; empty
+/// when the API did not return it or the type has no such setting. Enum
+/// values keep the API names (`AUTOMATIC`, `SSD_READ`).
+#[derive(Clone, Debug, Default)]
+pub struct FsxExtra {
+    pub failure: String,
+    /// `IPV4` or `DUAL`.
+    pub network_type: String,
+    /// The preferred subnet of a Multi-AZ file system.
+    pub preferred_subnet: String,
+    /// Lustre metadata mode and IOPS, as `AUTOMATIC` or `USER_PROVISIONED`.
+    pub metadata_mode: String,
+    pub metadata_iops: Option<i32>,
+    pub drive_cache_type: String,
+    /// Lustre data read cache, as `PROPORTIONAL_TO_THROUGHPUT_CAPACITY` or
+    /// `USER_PROVISIONED`.
+    pub read_cache_mode: String,
+    pub read_cache_gib: Option<i32>,
+    pub endpoint_ip_address_range: String,
+    pub route_table_ids: String,
+    /// ONTAP endpoints, as `DNS name (IP, IP)`.
+    pub management_endpoint: String,
+    pub intercluster_endpoint: String,
+    pub copy_tags_to_backups: Option<bool>,
+    /// Lustre log or Windows audit log destination.
+    pub log_destination: String,
+    /// Lustre log level, or Windows `file access / file share access`.
+    pub log_level: String,
+    pub active_directory_id: String,
+    /// Windows DNS aliases.
+    pub dns_aliases: String,
+}
+
+fn endpoint(e: Option<&aws_sdk_fsx::types::FileSystemEndpoint>) -> String {
+    let Some(e) = e else { return String::new() };
+    let ips: Vec<&str> = e
+        .ip_addresses()
+        .iter()
+        .chain(e.ipv6_addresses())
+        .map(String::as_str)
+        .collect();
+    let dns = e.dns_name().unwrap_or_default();
+    if ips.is_empty() {
+        dns.to_string()
+    } else {
+        format!("{dns} ({})", ips.join(", "))
+    }
+}
+
+fn extra(fs: &aws_sdk_fsx::types::FileSystem) -> FsxExtra {
+    let text = |v: Option<&str>| v.unwrap_or_default().to_string();
+    let mut out = FsxExtra {
+        failure: text(fs.failure_details().and_then(|f| f.message())),
+        network_type: text(fs.network_type().map(|n| n.as_str())),
+        ..FsxExtra::default()
+    };
+    if let Some(w) = fs.windows_configuration() {
+        out.preferred_subnet = text(w.preferred_subnet_id());
+        out.copy_tags_to_backups = w.copy_tags_to_backups();
+        out.active_directory_id = text(w.active_directory_id());
+        out.dns_aliases = w
+            .aliases()
+            .iter()
+            .filter_map(|a| a.name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if let Some(a) = w.audit_log_configuration() {
+            out.log_destination = text(a.audit_log_destination());
+            out.log_level = format!(
+                "{} / {}",
+                a.file_access_audit_log_level()
+                    .map(|l| l.as_str())
+                    .unwrap_or_default(),
+                a.file_share_access_audit_log_level()
+                    .map(|l| l.as_str())
+                    .unwrap_or_default()
+            );
+        }
+    } else if let Some(l) = fs.lustre_configuration() {
+        out.copy_tags_to_backups = l.copy_tags_to_backups();
+        out.drive_cache_type = text(l.drive_cache_type().map(|d| d.as_str()));
+        if let Some(m) = l.metadata_configuration() {
+            out.metadata_mode = text(m.mode().map(|m| m.as_str()));
+            out.metadata_iops = m.iops();
+        }
+        if let Some(c) = l.data_read_cache_configuration() {
+            out.read_cache_mode = text(c.sizing_mode().map(|m| m.as_str()));
+            out.read_cache_gib = c.size_gib();
+        }
+        if let Some(c) = l.log_configuration() {
+            out.log_destination = text(c.destination());
+            out.log_level = text(c.level().map(|l| l.as_str()));
+        }
+    } else if let Some(o) = fs.ontap_configuration() {
+        out.preferred_subnet = text(o.preferred_subnet_id());
+        out.endpoint_ip_address_range = text(o.endpoint_ip_address_range());
+        out.route_table_ids = o.route_table_ids().join(", ");
+        if let Some(e) = o.endpoints() {
+            out.management_endpoint = endpoint(e.management());
+            out.intercluster_endpoint = endpoint(e.intercluster());
+        }
+    } else if let Some(z) = fs.open_zfs_configuration() {
+        out.preferred_subnet = text(z.preferred_subnet_id());
+        out.copy_tags_to_backups = z.copy_tags_to_backups();
+        out.endpoint_ip_address_range = text(z.endpoint_ip_address_range());
+        out.route_table_ids = z.route_table_ids().join(", ");
+    }
+    out
 }
 
 /// An FSx administrative action (Updates tab).
@@ -345,6 +457,7 @@ impl FsxClient {
                     automatic_backup_retention_days,
                     tags,
                     updates,
+                    extra: extra(fs),
                 });
             }
 

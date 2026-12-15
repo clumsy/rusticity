@@ -224,11 +224,47 @@ fn lifecycle_color(status: &str) -> Color {
     }
 }
 
+/// `-` for a field the API did not return.
+fn dash(value: &str) -> String {
+    crate::spec_table::value(value)
+}
+
+/// The fields the console shows when a setting is returned: the label and
+/// its value, nothing for an empty one.
+fn optional(lines: &mut Vec<Line<'static>>, fields: Vec<(&'static str, String)>) {
+    for (label, value) in fields {
+        if !value.is_empty() {
+            lines.push(crate::ui::labeled_field(label, value));
+        }
+    }
+}
+
+/// `Automatic`, `User provisioned: 12000`.
+fn metadata_iops(fs: &FsxFileSystem) -> String {
+    let x = &fs.extra;
+    match (x.metadata_mode.as_str(), x.metadata_iops) {
+        ("", _) => String::new(),
+        (mode, Some(iops)) => format!("{}: {iops}", crate::ui::words::sentence(mode)),
+        (mode, None) => crate::ui::words::sentence(mode),
+    }
+}
+
+/// `Proportional to throughput capacity`, `User provisioned: 1024 GiB`.
+fn read_cache(fs: &FsxFileSystem) -> String {
+    let x = &fs.extra;
+    match (x.read_cache_mode.as_str(), x.read_cache_gib) {
+        ("", _) => String::new(),
+        (mode, Some(gib)) => format!("{}: {gib} GiB", crate::ui::words::sentence(mode)),
+        (mode, None) => crate::ui::words::sentence(mode),
+    }
+}
+
 fn build_summary_lines(fs: &FsxFileSystem) -> Vec<Line<'static>> {
     use crate::ui::{labeled_field, labeled_field_colored};
 
     let mut lines: Vec<Line> = vec![
         labeled_field("File system ID", fs.file_system_id.clone()),
+        labeled_field("File system name", dash(&fs.name)),
         labeled_field_colored(
             "Lifecycle state",
             fs.status.clone(),
@@ -290,6 +326,19 @@ fn build_summary_lines(fs: &FsxFileSystem) -> Vec<Line<'static>> {
     if !fs.subnet_ids.is_empty() {
         lines.push(labeled_field("Subnet IDs", fs.subnet_ids.clone()));
     }
+    optional(
+        &mut lines,
+        vec![
+            ("Provisioned SSD IOPS", fs.provisioned_iops.clone()),
+            ("Metadata IOPS", metadata_iops(fs)),
+            (
+                "Drive cache type",
+                crate::ui::words::sentence(&fs.extra.drive_cache_type),
+            ),
+            ("Data read cache", read_cache(fs)),
+            ("Failure details", fs.extra.failure.clone()),
+        ],
+    );
     lines.push(labeled_field("Creation time", fs.creation_time.clone()));
     if !fs.mount_name.is_empty() {
         lines.push(labeled_field("Mount name", fs.mount_name.clone()));
@@ -379,6 +428,27 @@ fn render_network_security(frame: &mut Frame, fs: &FsxFileSystem, area: Rect) {
         labeled_field("Network interface IDs", fs.network_interface_ids.clone()),
         labeled_field("KMS key ID", fs.kms_key_id.clone()),
     ];
+    let mut net_lines = net_lines;
+    optional(
+        &mut net_lines,
+        vec![
+            ("Preferred subnet", fs.extra.preferred_subnet.clone()),
+            (
+                "Network type",
+                crate::ui::words::sentence(&fs.extra.network_type),
+            ),
+            ("Management endpoint", fs.extra.management_endpoint.clone()),
+            (
+                "Intercluster endpoint",
+                fs.extra.intercluster_endpoint.clone(),
+            ),
+            (
+                "Endpoint IP address range",
+                fs.extra.endpoint_ip_address_range.clone(),
+            ),
+            ("Route table IDs", fs.extra.route_table_ids.clone()),
+        ],
+    );
     // FSx returns subnet IDs, not Availability Zones, and the network
     // interfaces are listed above, so the subnet pane shows the subnets only.
     let subnet_lines: Vec<Line> = vec![labeled_field("Subnet", fs.subnet_ids.clone())];
@@ -428,6 +498,23 @@ fn render_administration(frame: &mut Frame, fs: &FsxFileSystem, area: Rect) {
             format!("{} UTC", fs.daily_automatic_backup_start),
         ));
     }
+
+    optional(
+        &mut lines,
+        vec![
+            (
+                "Copy tags to backups",
+                crate::ui::flag::enabled(fs.extra.copy_tags_to_backups),
+            ),
+            ("Logging destination", fs.extra.log_destination.clone()),
+            (
+                "Logging level",
+                crate::ui::words::sentence(&fs.extra.log_level),
+            ),
+            ("Active Directory ID", fs.extra.active_directory_id.clone()),
+            ("DNS aliases", fs.extra.dns_aliases.clone()),
+        ],
+    );
 
     let block = crate::ui::titled_block(" Settings ");
     let inner = block.inner(area);
@@ -847,6 +934,35 @@ mod tests {
         assert!(text.contains("309600 MB/s"));
         assert!(text.contains("2.12"));
         assert!(text.contains("v4kavb4v"));
+    }
+
+    #[test]
+    fn test_pages_show_the_settings_the_read_returns() {
+        let text = |lines: Vec<Line<'static>>| -> String {
+            lines
+                .iter()
+                .flat_map(|l| l.spans.iter().map(|s| s.content.to_string()))
+                .collect::<Vec<_>>()
+                .join("")
+        };
+        let mut fs = make_fs("fs-abc", "kirin", "Lustre");
+        fs.provisioned_iops = "12000".into();
+        fs.extra.metadata_mode = "USER_PROVISIONED".into();
+        fs.extra.metadata_iops = Some(6000);
+        fs.extra.drive_cache_type = "READ".into();
+        fs.extra.failure = "Subnet is gone".into();
+        let summary = text(build_summary_lines(&fs));
+        for want in [
+            "kirin",
+            "12000",
+            "User provisioned: 6000",
+            "Read",
+            "Subnet is gone",
+        ] {
+            assert!(summary.contains(want), "{want}: {summary}");
+        }
+        let plain = text(build_summary_lines(&make_fs("fs-1", "", "Lustre")));
+        assert!(!plain.contains("Metadata IOPS") && !plain.contains("Failure details"));
     }
 
     #[test]

@@ -68,7 +68,7 @@ impl Column {
             Column::FileSystemType => "File system type",
             Column::Status => "Status",
             Column::DeploymentType => "Deployment type",
-            Column::StorageClass => "Storage class",
+            Column::StorageClass => "Storage type",
             Column::StorageCapacity => "Storage capacity",
             Column::ThroughputCapacity => "Throughput capacity",
             Column::ProvisionedIops => "Provisioned IOPS",

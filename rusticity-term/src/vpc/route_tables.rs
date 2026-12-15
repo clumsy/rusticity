@@ -1,6 +1,7 @@
 //! VPC › Route tables: the read-only list with each table's explicit subnet
 //! and edge associations, then one route table with its console tabs:
-//! Routes, Subnet associations, Edge associations and Tags. Enter opens a
+//! Routes, Subnet associations, Edge associations, Route propagation and
+//! Tags. Enter opens a
 //! table; one detail read fills every tab, see
 //! `rusticity_core::vpc::RouteTableDetail`. Subnet associations holds two
 //! tables, one shown at a time: `f`/`F` move along its second ribbon. The
@@ -19,7 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    vpc::{AssociatedSubnet, EdgeAssociation, Route, RouteTable, RouteTableDetail},
+    vpc::{AssociatedSubnet, EdgeAssociation, Propagation, Route, RouteTable, RouteTableDetail},
     AwsConfig, VpcClient,
 };
 
@@ -79,14 +80,22 @@ pub(crate) const EDGE_COLUMNS: Spec<EdgeAssociation> = &[
     ("State", |e| crate::ui::words::spaced(&e.state)),
 ];
 
-/// Console tabs, in console order, below the fixed Details pane. Route
-/// propagation is not read, so it is not shown.
+/// The Route propagation tab.
+pub(crate) const PROPAGATION_COLUMNS: Spec<Propagation> = &[
+    ("Virtual private gateway", |p| p.gateway_id.clone()),
+    ("Propagation", |p| {
+        crate::ui::flag::yes_no(Some(p.propagating))
+    }),
+];
+
+/// Console tabs, in console order, below the fixed Details pane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Routes,
     SubnetAssociations,
     EdgeAssociations,
+    RoutePropagation,
     Tags,
 }
 
@@ -95,13 +104,19 @@ impl CyclicEnum for Tab {
         Self::Routes,
         Self::SubnetAssociations,
         Self::EdgeAssociations,
+        Self::RoutePropagation,
         Self::Tags,
     ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] =
-        &["Routes", "Subnet associations", "Edge associations", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Routes",
+        "Subnet associations",
+        "Edge associations",
+        "Route propagation",
+        "Tags",
+    ];
 
     pub fn name(self) -> &'static str {
         Self::NAMES[self as usize]
@@ -148,6 +163,7 @@ pub struct Tables {
     pub(crate) explicit: Table<AssociatedSubnet>,
     pub(crate) implicit: Table<AssociatedSubnet>,
     pub(crate) edges: Table<EdgeAssociation>,
+    pub(crate) propagation: Table<Propagation>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -219,6 +235,7 @@ impl page::Page for Tables {
             explicit: subnet_table(),
             implicit: subnet_table(),
             edges: Table::new(EDGE_COLUMNS),
+            propagation: Table::new(PROPAGATION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -228,6 +245,7 @@ impl page::Page for Tables {
         self.explicit.clear();
         self.implicit.clear();
         self.edges.clear();
+        self.propagation.clear();
         self.tags.clear();
     }
 
@@ -236,6 +254,7 @@ impl page::Page for Tables {
         self.explicit.rows.items = d.explicit_subnets.clone().unwrap_or_default().into();
         self.implicit.rows.items = d.implicit_subnets.clone().unwrap_or_default().into();
         self.edges.rows.items = d.edges.clone().into();
+        self.propagation.rows.items = d.propagation.clone().unwrap_or_default().into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -244,6 +263,7 @@ impl page::Page for Tables {
         (Tab::SubnetAssociations, Subnets::Explicit) => explicit,
         (Tab::SubnetAssociations, Subnets::WithoutExplicit) => implicit,
         (Tab::EdgeAssociations, _) => edges,
+        (Tab::RoutePropagation, _) => propagation,
         (Tab::Tags, _) => tags,
     });
 
@@ -269,6 +289,7 @@ impl page::Page for Tables {
             (Tab::SubnetAssociations, Subnets::WithoutExplicit) => {
                 d.implicit_subnets.as_ref().err()
             }
+            (Tab::RoutePropagation, _) => d.propagation.as_ref().err(),
             _ => None,
         }
         .map(String::as_str)
@@ -296,68 +317,83 @@ impl page::Page for Tables {
             placeholder,
             no_items,
         };
-        let (table, texts) = match (self.tab, self.subnets) {
-            (Tab::Routes, _) => {
-                return tab_table(
-                    frame,
-                    app,
-                    &self.routes,
-                    texts("Routes", "Filter routes", "No routes in this route table."),
-                    status,
-                    error,
-                    section,
-                    area,
-                )
-            }
-            (Tab::SubnetAssociations, Subnets::Explicit) => (
-                &self.explicit,
-                texts(
-                    "Explicit subnet associations",
-                    "Filter subnets",
-                    "No subnets are explicitly associated with this route table.",
-                ),
-            ),
-            (Tab::SubnetAssociations, Subnets::WithoutExplicit) => (
-                &self.implicit,
-                texts(
-                    "Subnets without explicit associations",
-                    "Filter subnets",
-                    "Every subnet of this VPC is explicitly associated with a route table.",
-                ),
-            ),
-            (Tab::EdgeAssociations, _) => {
-                return tab_table(
-                    frame,
-                    app,
-                    &self.edges,
+        let (table, texts) =
+            match (self.tab, self.subnets) {
+                (Tab::Routes, _) => {
+                    return tab_table(
+                        frame,
+                        app,
+                        &self.routes,
+                        texts("Routes", "Filter routes", "No routes in this route table."),
+                        status,
+                        error,
+                        section,
+                        area,
+                    )
+                }
+                (Tab::SubnetAssociations, Subnets::Explicit) => (
+                    &self.explicit,
                     texts(
-                        "Edge associations",
-                        "Filter edge associations",
-                        "No gateways are associated with this route table.",
+                        "Explicit subnet associations",
+                        "Filter subnets",
+                        "No subnets are explicitly associated with this route table.",
+                    ),
+                ),
+                (Tab::SubnetAssociations, Subnets::WithoutExplicit) => (
+                    &self.implicit,
+                    texts(
+                        "Subnets without explicit associations",
+                        "Filter subnets",
+                        "Every subnet of this VPC is explicitly associated with a route table.",
+                    ),
+                ),
+                (Tab::EdgeAssociations, _) => {
+                    return tab_table(
+                        frame,
+                        app,
+                        &self.edges,
+                        texts(
+                            "Edge associations",
+                            "Filter edge associations",
+                            "No gateways are associated with this route table.",
+                        ),
+                        status,
+                        error,
+                        section,
+                        area,
+                    )
+                }
+                (Tab::RoutePropagation, _) => return tab_table(
+                    frame,
+                    app,
+                    &self.propagation,
+                    texts(
+                        "Route propagation",
+                        "Filter virtual private gateways",
+                        "No virtual private gateway is attached to the VPC of this route table.",
                     ),
                     status,
                     error,
                     section,
                     area,
-                )
-            }
-            (Tab::Tags, _) => {
-                return tab_table(
-                    frame,
-                    app,
-                    &self.tags,
-                    texts(
-                        "Tags",
-                        "Filter tags",
-                        "No tags are associated with this route table.",
-                    ),
-                    status,
-                    error,
-                    section,
-                    area,
-                )
-            }
-        };
+                ),
+                (Tab::Tags, _) => {
+                    return tab_table(
+                        frame,
+                        app,
+                        &self.tags,
+                        texts(
+                            "Tags",
+                            "Filter tags",
+                            "No tags are associated with this route table.",
+                        ),
+                        status,
+                        error,
+                        section,
+                        area,
+                    )
+                }
+            };
         tab_table(frame, app, table, texts, status, error, section, area)
     }
 }

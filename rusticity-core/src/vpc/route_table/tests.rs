@@ -18,6 +18,7 @@ const TABLES: &str = "<DescribeRouteTablesResponse><routeTableSet>\
 <item><routeTableAssociationId>rtbassoc-2</routeTableAssociationId><routeTableId>rtb-a</routeTableId><gatewayId>igw-1</gatewayId><main>false</main><associationState><state>associated</state></associationState></item>\
 <item><routeTableAssociationId>rtbassoc-old</routeTableAssociationId><routeTableId>rtb-a</routeTableId><subnetId>subnet-3</subnetId><main>false</main><associationState><state>disassociated</state></associationState></item>\
 </associationSet>\
+<propagatingVgwSet><item><gatewayId>vgw-1</gatewayId></item><item><gatewayId>vgw-old</gatewayId></item></propagatingVgwSet>\
 <tagSet><item><key>team</key><value>net</value></item><item><key>Name</key><value>public</value></item></tagSet></item>\
 <item><routeTableId>rtb-main</routeTableId><vpcId>vpc-a</vpcId><ownerId>123456789012</ownerId>\
 <associationSet>\
@@ -33,6 +34,12 @@ const SUBNETS: &str = "<DescribeSubnetsResponse><subnetSet>\
 <item><subnetId>subnet-2</subnetId><vpcId>vpc-a</vpcId><cidrBlock>10.0.2.0/24</cidrBlock></item>\
 <item><subnetId>subnet-3</subnetId><vpcId>vpc-a</vpcId><cidrBlock>10.0.3.0/24</cidrBlock></item>\
 </subnetSet></DescribeSubnetsResponse>";
+
+/// vgw-2 is attached but not propagated; vgw-old is propagated but no
+/// longer attached.
+const GATEWAYS: &str = "<DescribeVpnGatewaysResponse><vpnGatewaySet>\
+<item><vpnGatewayId>vgw-2</vpnGatewayId></item><item><vpnGatewayId>vgw-1</vpnGatewayId></item>\
+</vpnGatewaySet></DescribeVpnGatewaysResponse>";
 
 fn client(respond: fn(&str) -> (u16, &'static str)) -> VpcClient {
     let http = infallible_client_fn(move |request| {
@@ -62,6 +69,11 @@ fn client(respond: fn(&str) -> (u16, &'static str)) -> VpcClient {
 }
 
 fn ok(body: &str) -> (u16, &'static str) {
+    if body.contains("Action=DescribeVpnGateways") {
+        assert!(body.contains("Filter.1.Name=attachment.vpc-id"), "{body}");
+        assert!(body.contains("Filter.1.Value.1=vpc-a"), "{body}");
+        return (200, GATEWAYS);
+    }
     assert!(body.contains("Filter.1.Name=vpc-id"), "{body}");
     assert!(body.contains("Filter.1.Value.1=vpc-a"), "{body}");
     if body.contains("Action=DescribeRouteTables") {
@@ -138,6 +150,20 @@ async fn the_page_reads_routes_associations_and_tags_of_its_vpc() {
             ("team".to_string(), "net".to_string()),
         ]
     );
+    let propagation: Vec<_> = detail
+        .propagation
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.gateway_id, p.propagating))
+        .collect();
+    assert_eq!(
+        propagation,
+        [
+            ("vgw-1".to_string(), true),
+            ("vgw-2".to_string(), false),
+            ("vgw-old".to_string(), true),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -155,6 +181,21 @@ async fn a_denied_subnets_read_marks_only_the_subnet_sections() {
     assert!(detail.explicit_subnets.unwrap_err().contains("denied"));
     assert!(detail.implicit_subnets.is_err());
     assert_eq!(detail.routes.len(), 3, "the table itself still shows");
+    let detail = client(|body| {
+        if body.contains("Action=DescribeVpnGateways") {
+            (403, DENIED)
+        } else {
+            ok(body)
+        }
+    })
+    .route_table_details("rtb-a", "vpc-a")
+    .await
+    .unwrap();
+    assert!(detail
+        .propagation
+        .unwrap_err()
+        .contains("DescribeVpnGateways"));
+    assert!(detail.explicit_subnets.is_ok());
 }
 
 #[tokio::test]

@@ -1067,8 +1067,9 @@ fn network_acls(app: &App) -> Target {
 }
 
 // Route tables table → describe-route-tables. Entered table: the subnet
-// associations tables → describe-subnets of its VPC; every other tab → the
-// table itself.
+// associations tables → describe-subnets of its VPC, Route propagation →
+// the virtual private gateways of its VPC; every other tab → the table
+// itself.
 fn route_tables(app: &App) -> Target {
     use crate::vpc::route_tables::Tab;
     let Some(table) = app.route_tables_state.view.as_ref() else {
@@ -1078,6 +1079,12 @@ fn route_tables(app: &App) -> Target {
         Tab::SubnetAssociations => view(
             "ec2 describe-subnets",
             json!({ "Filters": [{ "Name": "vpc-id", "Values": [table.source.vpc_id] }] }),
+            None,
+            None,
+        ),
+        Tab::RoutePropagation => view(
+            "ec2 describe-vpn-gateways",
+            json!({ "Filters": [{ "Name": "attachment.vpc-id", "Values": [table.source.vpc_id] }] }),
             None,
             None,
         ),

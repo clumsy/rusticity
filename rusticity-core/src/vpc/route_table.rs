@@ -1,8 +1,8 @@
-//! One route table with its routes, subnet associations, edge associations
-//! and tags, as its VPC console page shows them. Two read-only calls in
-//! parallel, both scoped to the VPC of the table: DescribeRouteTables (the
-//! table, and every explicit association in the VPC) and DescribeSubnets.
-//! Never a mutating call.
+//! One route table with its routes, subnet associations, edge associations,
+//! route propagation and tags, as its VPC console page shows them. Three
+//! read-only calls in parallel, all scoped to the VPC of the table:
+//! DescribeRouteTables (the table, and every explicit association in the
+//! VPC), DescribeSubnets and DescribeVpnGateways. Never a mutating call.
 use super::{RouteTable, Subnet, VpcClient};
 use crate::ec2::detail::Section;
 use anyhow::{anyhow, Result};
@@ -49,6 +49,14 @@ pub struct EdgeAssociation {
     pub state: String,
 }
 
+/// One virtual private gateway as the Route propagation tab lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Propagation {
+    pub gateway_id: String,
+    /// The table propagates the routes of this gateway.
+    pub propagating: bool,
+}
+
 /// The page of one route table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteTableDetail {
@@ -62,6 +70,9 @@ pub struct RouteTableDetail {
     /// (they use the main route table), by subnet ID.
     pub implicit_subnets: Section<AssociatedSubnet>,
     pub edges: Vec<EdgeAssociation>,
+    /// The virtual private gateways attached to the VPC, then any other
+    /// gateway the table propagates, by gateway ID.
+    pub propagation: Section<Propagation>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
 }
@@ -154,7 +165,8 @@ fn subnet_sections(
 impl VpcClient {
     /// Read one route table of the VPC `vpc_id` with what its page shows. A
     /// table that is not in that VPC in this Region is an error; the subnets
-    /// failing only marks the two subnet sections.
+    /// failing only marks the two subnet sections, the gateways failing only
+    /// Route propagation.
     pub async fn route_table_details(
         &self,
         route_table_id: &str,
@@ -176,9 +188,19 @@ impl VpcClient {
             .items()
             .send()
             .collect::<Result<Vec<_>, _>>();
-        let (tables, subnets) = tokio::join!(
+        let gateways = client
+            .describe_vpn_gateways()
+            .filters(
+                Filter::builder()
+                    .name("attachment.vpc-id")
+                    .values(vpc_id)
+                    .build(),
+            )
+            .send();
+        let (tables, subnets, gateways) = tokio::join!(
             tokio::time::timeout(TIMEOUT, tables),
             tokio::time::timeout(TIMEOUT, subnets),
+            crate::call::section("EC2 DescribeVpnGateways", gateways),
         );
         let tables = tables
             .map_err(|_| anyhow!("Route table read timed out after {}s", TIMEOUT.as_secs()))??;
@@ -225,12 +247,38 @@ impl VpcClient {
                     .unwrap_or_default(),
             })
             .collect();
+        let propagating: Vec<&str> = sdk
+            .propagating_vgws()
+            .iter()
+            .filter_map(|v| v.gateway_id())
+            .collect();
+        let propagation = gateways.map(|out| {
+            let mut ids: Vec<String> = out
+                .vpn_gateways()
+                .iter()
+                .filter_map(|g| g.vpn_gateway_id())
+                .map(String::from)
+                .collect();
+            ids.sort();
+            for id in &propagating {
+                if !ids.iter().any(|known| known == id) {
+                    ids.push(id.to_string());
+                }
+            }
+            ids.into_iter()
+                .map(|gateway_id| Propagation {
+                    propagating: propagating.contains(&gateway_id.as_str()),
+                    gateway_id,
+                })
+                .collect()
+        });
         Ok(RouteTableDetail {
             table: RouteTable::from_sdk(sdk, region, partition),
             routes: sdk.routes().iter().map(route).collect(),
             explicit_subnets,
             implicit_subnets,
             edges,
+            propagation,
             tags,
         })
     }

@@ -7,7 +7,9 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::vpc::{AssociatedSubnet, EdgeAssociation, Route, RouteTable, RouteTableDetail};
+use rusticity_core::vpc::{
+    AssociatedSubnet, EdgeAssociation, Propagation, Route, RouteTable, RouteTableDetail,
+};
 use std::time::Duration;
 
 fn table(id: &str, subnets: &[&str]) -> RouteTable {
@@ -60,6 +62,10 @@ fn detail() -> RouteTableDetail {
             association_id: "rtbassoc-2".into(),
             state: "associated".into(),
         }],
+        propagation: Ok(vec![Propagation {
+            gateway_id: "vgw-1".into(),
+            propagating: true,
+        }]),
         tags: vec![("team".into(), "net".into())],
     }
 }
@@ -140,10 +146,15 @@ fn enter_opens_the_table_and_shows_only_what_is_read() {
         !text.contains("111122223333"),
         "the list row is not the fresh read"
     );
-    for tab in ["Routes", "Subnet associations", "Edge associations", "Tags"] {
+    for tab in [
+        "Routes",
+        "Subnet associations",
+        "Edge associations",
+        "Route propagation",
+        "Tags",
+    ] {
         assert!(text.contains(tab), "{tab}");
     }
-    assert!(!text.contains("Route propagation"), "not read, not shown");
     assert!(text.contains("Loading…"));
 }
 
@@ -175,7 +186,33 @@ async fn every_tab_shows_its_fresh_rows() {
     let text = screen(&app);
     assert!(text.contains("rtbassoc-2") && text.contains("Associated"));
     press(&mut app, KeyCode::Tab);
+    assert_eq!(view(&app).tab, Tab::RoutePropagation);
+    let text = screen(&app);
+    assert!(text.contains("Virtual private gateway") && text.contains("vgw-1"));
+    assert!(text.contains("Propagation") && text.contains("Yes"));
+    press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("team") && screen(&app).contains("net"));
+}
+
+#[tokio::test]
+async fn a_denied_gateways_read_fails_only_route_propagation() {
+    let mut app = entered(Ok(RouteTableDetail {
+        propagation: Err("UnauthorizedOperation: ec2:DescribeVpnGateways".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("10.0.0.0/16"), "Routes still show");
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Tab);
+    }
+    let text = screen(&app);
+    assert!(text.contains("ec2:DescribeVpnGateways"), "{text}");
+    assert!(!text.contains("No virtual private gateway"));
+    let text = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        text.contains("describe-vpn-gateways") && text.contains("vpc-a"),
+        "{text}"
+    );
 }
 
 #[tokio::test]

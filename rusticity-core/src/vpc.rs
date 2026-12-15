@@ -21,7 +21,7 @@ pub use flow_log::FlowLog;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};
 pub use network_acl::{NetworkAcl, NetworkAclDetail};
-pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
+pub use route_table::{AssociatedSubnet, EdgeAssociation, Propagation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
 pub use subnet::{CidrReservation, NetworkAclRule, SubnetDetail};
 

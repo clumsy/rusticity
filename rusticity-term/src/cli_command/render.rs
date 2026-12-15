@@ -284,6 +284,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ec2 describe-addresses",
     "ec2 describe-flow-logs",
     "ec2 get-subnet-cidr-reservations",
+    "ec2 describe-vpn-gateways",
     "bedrock list-foundation-models",
     "bedrock get-foundation-model",
     "ecs list-clusters",

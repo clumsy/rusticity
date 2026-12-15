@@ -23,7 +23,7 @@ fn groups() -> String {
     let group = format!(
         "<ReplicationGroup><ReplicationGroupId>web</ReplicationGroupId><Description>Web cache</Description>\
 <Status>available</Status><MemberClusters>{members}</MemberClusters>\
-<NodeGroups><NodeGroup><NodeGroupId>0001</NodeGroupId><Status>available</Status>\
+<NodeGroups><NodeGroup><NodeGroupId>0001</NodeGroupId><Status>available</Status><Slots>0-5461</Slots>\
 <PrimaryEndpoint><Address>web.abc.ng.0001.use2.cache.amazonaws.com</Address><Port>6379</Port></PrimaryEndpoint>\
 <NodeGroupMembers>\
 <NodeGroupMember><CacheClusterId>web-001</CacheClusterId><CacheNodeId>0001</CacheNodeId>\
@@ -159,6 +159,13 @@ fn answer(body: &str) -> (u16, String) {
         "DescribeCacheClusters" => (200, clusters(1)),
         "ListTagsForResource" => (200, tags()),
         "DescribeSnapshots" => (200, snapshots()),
+        "DescribeCacheSubnetGroups" => (
+            200,
+            response(
+                "DescribeCacheSubnetGroups",
+                "<CacheSubnetGroups><CacheSubnetGroup><CacheSubnetGroupName>private</CacheSubnetGroupName><VpcId>vpc-1</VpcId><Subnets><Subnet><SubnetIdentifier>subnet-a</SubnetIdentifier></Subnet><Subnet><SubnetIdentifier>subnet-b</SubnetIdentifier></Subnet></Subnets></CacheSubnetGroup></CacheSubnetGroups>",
+            ),
+        ),
         "DescribeUpdateActions" => (200, update_actions()),
         other => (400, denied(other)),
     }
@@ -235,6 +242,12 @@ fn expected_web() -> Cache {
         endpoint: "web.abc.ng.0001.use2.cache.amazonaws.com:6379".into(),
         created: "2023-11-14 22:13:20 (UTC)".into(),
         kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
+        shard_list: vec![crate::elasticache::Shard {
+            name: "0001".into(),
+            status: "available".into(),
+            slots: "0-5461".into(),
+            nodes: 2,
+        }],
         data_tiering: "disabled".into(),
         global_datastore: "gds".into(),
         global_datastore_role: "primary".into(),
@@ -330,6 +343,13 @@ async fn a_cache_page_reads_the_cache_again_and_its_tags() {
             shards: Some(1),
         }]),
         "the earliest node snapshot"
+    );
+    assert_eq!(
+        detail.subnet_group,
+        Ok(crate::elasticache::SubnetGroup {
+            vpc_id: "vpc-1".into(),
+            subnet_ids: vec!["subnet-a".into(), "subnet-b".into()],
+        })
     );
     assert_eq!(
         detail.service_updates,

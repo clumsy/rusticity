@@ -33,6 +33,23 @@ pub struct CacheNode {
     pub created: String,
 }
 
+/// One shard (node group) of a replication group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shard {
+    pub name: String,
+    pub status: String,
+    /// The key slots, such as `0-5461`; empty without cluster mode.
+    pub slots: String,
+    pub nodes: usize,
+}
+
+/// The subnet group of a cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubnetGroup {
+    pub vpc_id: String,
+    pub subnet_ids: Vec<String>,
+}
+
 /// One log delivery of a cache.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LogDelivery {
@@ -93,6 +110,7 @@ pub struct Cache {
     /// Shards of a replication group.
     pub shards: Option<usize>,
     pub nodes: Vec<CacheNode>,
+    pub shard_list: Vec<Shard>,
     /// `enabled`, `disabled` or `compatible`; empty for Memcached.
     pub cluster_mode: String,
     pub multi_az: String,
@@ -137,6 +155,7 @@ pub struct CacheDetail {
     pub tags: std::result::Result<Vec<(String, String)>, String>,
     pub backups: std::result::Result<Vec<Backup>, String>,
     pub service_updates: std::result::Result<Vec<ServiceUpdate>, String>,
+    pub subnet_group: std::result::Result<SubnetGroup, String>,
 }
 
 fn log_deliveries(
@@ -224,6 +243,16 @@ fn group(g: &ReplicationGroup, clusters: &HashMap<String, &CacheCluster>) -> Cac
         node_type: text(g.cache_node_type()),
         status: text(g.status()),
         shards: Some(g.node_groups().len()),
+        shard_list: g
+            .node_groups()
+            .iter()
+            .map(|s| Shard {
+                name: text(s.node_group_id()),
+                status: text(s.status()),
+                slots: text(s.slots()),
+                nodes: s.node_group_members().len(),
+            })
+            .collect(),
         nodes,
         cluster_mode: text(g.cluster_mode().map(|m| m.as_str())),
         multi_az: text(g.multi_az().map(|m| m.as_str())),
@@ -415,6 +444,34 @@ impl ElastiCacheClient {
             .collect())
     }
 
+    /// The VPC and subnets of the subnet group `name`; empty without one.
+    async fn subnet_group(&self, name: &str) -> std::result::Result<SubnetGroup, String> {
+        if name.is_empty() {
+            return Ok(SubnetGroup::default());
+        }
+        let out = section(
+            "ElastiCache DescribeCacheSubnetGroups",
+            self.config
+                .elasticache_client()
+                .describe_cache_subnet_groups()
+                .cache_subnet_group_name(name)
+                .send(),
+        )
+        .await?;
+        Ok(out
+            .cache_subnet_groups()
+            .first()
+            .map(|g| SubnetGroup {
+                vpc_id: text(g.vpc_id()),
+                subnet_ids: g
+                    .subnets()
+                    .iter()
+                    .filter_map(|s| s.subnet_identifier().map(str::to_string))
+                    .collect(),
+            })
+            .unwrap_or_default())
+    }
+
     /// The service updates that apply to the cache, every page.
     async fn service_updates(
         &self,
@@ -486,13 +543,17 @@ impl ElastiCacheClient {
         let tags = tags
             .await
             .map(|out| crate::tags::sorted(out.tag_list().iter().map(|t| (t.key(), t.value()))));
-        let (backups, service_updates) =
-            tokio::join!(self.backups(&cache), self.service_updates(&cache));
+        let (backups, service_updates, subnet_group) = tokio::join!(
+            self.backups(&cache),
+            self.service_updates(&cache),
+            self.subnet_group(&cache.subnet_group)
+        );
         Ok(CacheDetail {
             cache,
             tags,
             backups,
             service_updates,
+            subnet_group,
         })
     }
 }

@@ -456,6 +456,7 @@ fn view_targets() -> Vec<Target> {
             "kinesis list-tags-for-resource" | "kinesis get-resource-policy" => json!({"ResourceARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
             "cognito-idp describe-user-pool" | "cognito-idp list-user-pool-clients" | "cognito-idp list-groups" => json!({"UserPoolId":"us-east-1_Web123"}),
             "elasticache describe-cache-clusters" => json!({"CacheClusterId":"sessions","ShowCacheNodeInfo":true}),
+            "elasticache describe-cache-subnet-groups" => json!({"CacheSubnetGroupName":"private"}),
             "elasticache describe-snapshots" => json!({"ReplicationGroupId":"web"}),
             "elasticache describe-update-actions" => json!({"ReplicationGroupIds":["web"]}),
             "elasticache list-tags-for-resource" => json!({"ResourceName":"arn:aws:elasticache:us-east-1:123456789012:replicationgroup:web"}),

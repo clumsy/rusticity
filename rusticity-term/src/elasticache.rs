@@ -20,7 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    elasticache::{Backup, CacheDetail, CacheNode, LogDelivery, ServiceUpdate},
+    elasticache::{Backup, CacheDetail, CacheNode, LogDelivery, ServiceUpdate, Shard},
     AwsConfig, Cache, ElastiCacheClient,
 };
 
@@ -112,6 +112,74 @@ pub(crate) const UPDATE_COLUMNS: Spec<ServiceUpdate> = &[
     ("Nodes updated", |u| u.nodes_updated.clone()),
 ];
 
+/// A setting of the Network and security or Maintenance and backups tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Setting {
+    pub name: &'static str,
+    pub value: String,
+}
+
+pub(crate) const SETTING_COLUMNS: Spec<Setting> = &[
+    ("Setting", |s| s.name.to_string()),
+    ("Value", |s| s.value.clone()),
+];
+
+pub(crate) const SHARD_COLUMNS: Spec<Shard> = &[
+    ("Shard name", |s| s.name.clone()),
+    ("Status", |s| crate::ui::words::spaced(&s.status)),
+    ("Slots/keyspaces", |s| s.slots.clone()),
+    ("Nodes", |s| s.nodes.to_string()),
+];
+
+fn setting(name: &'static str, value: String) -> Setting {
+    Setting { name, value }
+}
+
+/// The Network and security tab: from the cache, its subnet group read
+/// failing on its own.
+fn network_settings(d: &CacheDetail) -> Vec<Setting> {
+    let c = &d.cache;
+    let group =
+        |read: fn(&rusticity_core::elasticache::SubnetGroup) -> String| match &d.subnet_group {
+            Ok(g) => read(g),
+            Err(_) => "Unavailable".into(),
+        };
+    vec![
+        setting("Network type", ip_version(&c.network_type)),
+        setting("IP discovery", ip_version(&c.ip_discovery)),
+        setting("VPC ID", group(|g| g.vpc_id.clone())),
+        setting("Subnet group", c.subnet_group.clone()),
+        setting("Subnets", group(|g| g.subnet_ids.join(", "))),
+        setting("Security groups", c.security_groups.join(", ")),
+        setting(
+            "Transit encryption mode",
+            crate::ui::words::capitalize(&c.transit_encryption_mode),
+        ),
+        setting("User group IDs", c.user_groups.join(", ")),
+    ]
+}
+
+/// The Maintenance and backups tab.
+fn maintenance_settings(c: &Cache) -> Vec<Setting> {
+    vec![
+        setting("Maintenance window", c.maintenance_window.clone()),
+        setting(
+            "Auto upgrade minor versions",
+            crate::ui::flag::enabled(c.auto_minor_version_upgrade),
+        ),
+        setting("Topic for SNS notification", c.sns_topic.clone()),
+        setting(
+            "Backup retention period",
+            match c.backup_retention {
+                Some(0) => "Disabled".into(),
+                Some(days) => format!("{days} day(s)"),
+                None => String::new(),
+            },
+        ),
+        setting("Backup window", c.backup_window.clone()),
+    ]
+}
+
 /// `slow-log` -> `Slow log`.
 fn log_type(raw: &str) -> String {
     crate::ui::words::spaced(raw)
@@ -175,7 +243,10 @@ pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palet
 pub enum Tab {
     #[default]
     Nodes,
+    Shards,
+    NetworkAndSecurity,
     Logs,
+    MaintenanceAndBackups,
     Backups,
     ServiceUpdates,
     Tags,
@@ -184,7 +255,10 @@ pub enum Tab {
 impl CyclicEnum for Tab {
     const ALL: &'static [Self] = &[
         Self::Nodes,
+        Self::Shards,
+        Self::NetworkAndSecurity,
         Self::Logs,
+        Self::MaintenanceAndBackups,
         Self::Backups,
         Self::ServiceUpdates,
         Self::Tags,
@@ -192,14 +266,26 @@ impl CyclicEnum for Tab {
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Nodes", "Logs", "Backups", "Service updates", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Nodes",
+        "Shards",
+        "Network and security",
+        "Logs",
+        "Maintenance and backups",
+        "Backups",
+        "Service updates",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered cache.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) nodes: Table<CacheNode>,
+    pub(crate) shards: Table<Shard>,
+    pub(crate) network: Table<Setting>,
     pub(crate) logs: Table<LogDelivery>,
+    pub(crate) maintenance: Table<Setting>,
     pub(crate) backups: Table<Backup>,
     pub(crate) updates: Table<ServiceUpdate>,
     pub(crate) tags: Table<TagRow>,
@@ -295,7 +381,10 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             nodes: Table::new(NODE_COLUMNS),
+            shards: Table::new(SHARD_COLUMNS),
+            network: Table::new(SETTING_COLUMNS),
             logs: Table::new(LOG_COLUMNS),
+            maintenance: Table::new(SETTING_COLUMNS),
             backups: Table::new(BACKUP_COLUMNS),
             updates: Table::new(UPDATE_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
@@ -304,7 +393,10 @@ impl page::Page for Tables {
 
     fn clear(&mut self) {
         self.nodes.clear();
+        self.shards.clear();
+        self.network.clear();
         self.logs.clear();
+        self.maintenance.clear();
         self.backups.clear();
         self.updates.clear();
         self.tags.clear();
@@ -313,7 +405,10 @@ impl page::Page for Tables {
     /// A failed read fills no rows: its error shows instead.
     fn fill(&mut self, d: &CacheDetail) {
         self.nodes.rows.items = d.cache.nodes.clone().into();
+        self.shards.rows.items = d.cache.shard_list.clone().into();
+        self.network.rows.items = network_settings(d).into();
         self.logs.rows.items = d.cache.logs.clone().into();
+        self.maintenance.rows.items = maintenance_settings(&d.cache).into();
         self.backups.rows.items = d.backups.clone().unwrap_or_default().into();
         self.updates.rows.items = d.service_updates.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
@@ -322,7 +417,10 @@ impl page::Page for Tables {
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Nodes => nodes,
+        Tab::Shards => shards,
+        Tab::NetworkAndSecurity => network,
         Tab::Logs => logs,
+        Tab::MaintenanceAndBackups => maintenance,
         Tab::Backups => backups,
         Tab::ServiceUpdates => updates,
         Tab::Tags => tags,
@@ -337,7 +435,11 @@ impl page::Page for Tables {
             Tab::Tags => d.tags.as_ref().err().map(String::as_str),
             Tab::Backups => d.backups.as_ref().err().map(String::as_str),
             Tab::ServiceUpdates => d.service_updates.as_ref().err().map(String::as_str),
-            Tab::Nodes | Tab::Logs => None,
+            Tab::Nodes
+            | Tab::Shards
+            | Tab::NetworkAndSecurity
+            | Tab::Logs
+            | Tab::MaintenanceAndBackups => None,
         }
     }
 
@@ -370,6 +472,49 @@ impl page::Page for Tables {
                     no_items: "This cache has no nodes.",
                 };
                 let table = &self.nodes;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Shards => {
+                let texts = Texts {
+                    title: "Shards",
+                    placeholder: "Filter shards",
+                    no_items: "This cache has no shards.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.shards,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            Tab::NetworkAndSecurity => {
+                let texts = Texts {
+                    title: "Network and security",
+                    placeholder: "Filter settings",
+                    no_items: "No settings.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.network,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            Tab::MaintenanceAndBackups => {
+                let texts = Texts {
+                    title: "Maintenance and backups",
+                    placeholder: "Filter settings",
+                    no_items: "No settings.",
+                };
+                let table = &self.maintenance;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Logs => {
@@ -473,10 +618,6 @@ pub(crate) fn fields(
             ),
         ),
         ("Outpost ARN", f(|c| c.outpost_arns.join(", "))),
-        ("Network type", f(|c| ip_version(&c.network_type))),
-        ("IP discovery", f(|c| ip_version(&c.ip_discovery))),
-        ("Subnet group", f(|c| c.subnet_group.clone())),
-        ("Security groups", f(|c| c.security_groups.join(", "))),
         (
             "Encryption in transit",
             f(|c| crate::ui::flag::yes_no(c.transit_encryption)),
@@ -485,27 +626,7 @@ pub(crate) fn fields(
             "Encryption at rest",
             f(|c| crate::ui::flag::yes_no(c.at_rest_encryption)),
         ),
-        (
-            "Transit encryption mode",
-            f(|c| crate::ui::words::capitalize(&c.transit_encryption_mode)),
-        ),
         ("KMS key", f(|c| c.kms_key.clone())),
-        ("User group IDs", f(|c| c.user_groups.join(", "))),
-        ("Maintenance window", f(|c| c.maintenance_window.clone())),
-        (
-            "Auto upgrade minor versions",
-            f(|c| crate::ui::flag::enabled(c.auto_minor_version_upgrade)),
-        ),
-        ("Topic for SNS notification", f(|c| c.sns_topic.clone())),
-        (
-            "Backup retention period",
-            f(|c| match c.backup_retention {
-                Some(0) => "Disabled".into(),
-                Some(days) => format!("{days} day(s)"),
-                None => String::new(),
-            }),
-        ),
-        ("Backup window", f(|c| c.backup_window.clone())),
         ("Date created", f(|c| c.created.clone())),
     ]
 }

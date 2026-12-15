@@ -698,11 +698,29 @@ fn elasticache_caches(app: &App) -> Target {
                 json!({ "CacheClusterIds": [source.name] })
             },
         ),
-        (Tab::Nodes | Tab::Logs, true) => (
+        (Tab::NetworkAndSecurity, _) if !source.subnet_group.is_empty() => (
+            "elasticache describe-cache-subnet-groups",
+            json!({ "CacheSubnetGroupName": source.subnet_group }),
+        ),
+        (
+            Tab::Nodes
+            | Tab::Shards
+            | Tab::NetworkAndSecurity
+            | Tab::Logs
+            | Tab::MaintenanceAndBackups,
+            true,
+        ) => (
             "elasticache describe-replication-groups",
             json!({ "ReplicationGroupId": source.name }),
         ),
-        (Tab::Nodes | Tab::Logs, false) => (
+        (
+            Tab::Nodes
+            | Tab::Shards
+            | Tab::NetworkAndSecurity
+            | Tab::Logs
+            | Tab::MaintenanceAndBackups,
+            false,
+        ) => (
             "elasticache describe-cache-clusters",
             json!({ "CacheClusterId": source.name, "ShowCacheNodeInfo": true }),
         ),

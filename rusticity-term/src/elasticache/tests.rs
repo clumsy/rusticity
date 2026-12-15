@@ -9,7 +9,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::elasticache::{Backup, LogDelivery};
+use rusticity_core::elasticache::{Backup, LogDelivery, Shard, SubnetGroup};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB: &str = "arn:aws:elasticache:us-east-2:123456789012:replicationgroup:web";
@@ -49,6 +49,7 @@ fn web() -> Cache {
         description: "Web cache".into(),
         endpoint: "web.abc.ng.0001.use2.cache.amazonaws.com:6379".into(),
         created: "2026-12-01 10:00:00 (UTC)".into(),
+        subnet_group: "private".into(),
         ..Default::default()
     }
 }
@@ -246,6 +247,12 @@ fn detail() -> CacheDetail {
             sns_topic: "arn:aws:sns:us-east-2:123456789012:cache".into(),
             backup_retention: Some(7),
             backup_window: "03:00-04:00".into(),
+            shard_list: vec![Shard {
+                name: "0001".into(),
+                status: "available".into(),
+                slots: "0-5461".into(),
+                nodes: 3,
+            }],
             logs: vec![LogDelivery {
                 log_type: "slow-log".into(),
                 format: "json".into(),
@@ -256,6 +263,10 @@ fn detail() -> CacheDetail {
             ..web()
         },
         tags: Ok(vec![("team".into(), "web".into())]),
+        subnet_group: Ok(SubnetGroup {
+            vpc_id: "vpc-1".into(),
+            subnet_ids: vec!["subnet-a".into(), "subnet-b".into()],
+        }),
         backups: Ok(vec![Backup {
             name: "web-daily".into(),
             status: "available".into(),
@@ -300,21 +311,11 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Data tiering: Disabled",
         "Reader endpoint: web-ro.abc.use2.cache.amazonaws.com:6379",
         "Global datastore: gds (Primary)",
-        "Network type: Dual stack",
-        "IP discovery: IPv4",
-        "Subnet group: private",
-        "Security groups: sg-1, sg-2",
-        "Transit encryption mode: Preferred",
-        "User group IDs: ug-1",
-        "Maintenance window: sun:05:00-sun:06:00",
-        "Auto upgrade minor versions: Enabled",
-        "Backup retention period: 7 day(s)",
-        "Backup window: 03:00-04:00",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Nodes ⋮ Logs ⋮ Backups ⋮ Service updates ⋮ Tags")
+        text.contains("Nodes ⋮ Shards ⋮ Network and security ⋮ Logs ⋮ Maintenance and backups ⋮ Backups ⋮ Service updates ⋮ Tags")
             && text.contains("Nodes (3)"),
         "{text}"
     );
@@ -326,9 +327,36 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(
+        text.contains("0001") && text.contains("0-5461") && text.contains("Available"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    for setting in [
+        "Network type",
+        "Dual stack",
+        "vpc-1",
+        "subnet-a, subnet-b",
+        "sg-1, sg-2",
+        "Preferred",
+        "ug-1",
+    ] {
+        assert!(text.contains(setting), "{setting}: {text}");
+    }
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
         text.contains("Slow log")
             && text.contains("CloudWatch Logs")
             && text.contains("/cache/slow"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("sun:05:00-sun:06:00")
+            && text.contains("7 day(s)")
+            && text.contains("03:00-04:00"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -367,7 +395,7 @@ async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
         ..detail()
     }))
     .await;
-    for _ in 0..4 {
+    for _ in 0..7 {
         press(&mut app, KeyCode::Tab);
     }
     let text = screen(&app);
@@ -395,6 +423,17 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_cache() {
         nodes.starts_with("aws elasticache describe-replication-groups ") && nodes.contains(group),
         "{nodes}"
     );
+    press(&mut app, KeyCode::Tab);
+    assert!(line(&app).starts_with("aws elasticache describe-replication-groups "));
+    press(&mut app, KeyCode::Tab);
+    let network = line(&app);
+    assert!(
+        network.starts_with("aws elasticache describe-cache-subnet-groups ")
+            && network.contains("private"),
+        "{network}"
+    );
+    press(&mut app, KeyCode::Tab);
+    assert!(line(&app).starts_with("aws elasticache describe-replication-groups "));
     press(&mut app, KeyCode::Tab);
     assert!(line(&app).starts_with("aws elasticache describe-replication-groups "));
     press(&mut app, KeyCode::Tab);

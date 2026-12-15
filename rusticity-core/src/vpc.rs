@@ -63,6 +63,7 @@ pub struct Subnet {
     pub ipv6_association_ids: String,
     pub available_ipv4: Option<i32>,
     pub availability_zone: String,
+    pub availability_zone_id: String,
     /// From the Availability Zone of the subnet.
     pub network_border_group: String,
     /// The explicit association, else the VPC main route table.
@@ -79,6 +80,13 @@ pub struct Subnet {
     pub owner_id: String,
     pub arn: String,
     pub dns64: Option<bool>,
+    /// An IPv6-only subnet.
+    pub ipv6_native: Option<bool>,
+    /// The hostname type of instances launched in the subnet: `ip-name` or
+    /// `resource-name`, as the API names it.
+    pub hostname_type: String,
+    pub resource_name_a_record: Option<bool>,
+    pub resource_name_aaaa_record: Option<bool>,
 }
 
 /// One security group as the console lists it.
@@ -432,12 +440,26 @@ impl Subnet {
                 .join(", "),
             available_ipv4: subnet.available_ip_address_count(),
             availability_zone: subnet.availability_zone().unwrap_or_default().into(),
+            availability_zone_id: subnet.availability_zone_id().unwrap_or_default().into(),
             default_for_az: subnet.default_for_az(),
             map_public_ip: subnet.map_public_ip_on_launch(),
             map_customer_owned_ip: subnet.map_customer_owned_ip_on_launch(),
             customer_owned_ipv4_pool: subnet.customer_owned_ipv4_pool().unwrap_or_default().into(),
             assign_ipv6: subnet.assign_ipv6_address_on_creation(),
             dns64: subnet.enable_dns64(),
+            ipv6_native: subnet.ipv6_native(),
+            hostname_type: subnet
+                .private_dns_name_options_on_launch()
+                .and_then(|o| o.hostname_type())
+                .map(|t| t.as_str())
+                .unwrap_or_default()
+                .into(),
+            resource_name_a_record: subnet
+                .private_dns_name_options_on_launch()
+                .and_then(|o| o.enable_resource_name_dns_a_record()),
+            resource_name_aaaa_record: subnet
+                .private_dns_name_options_on_launch()
+                .and_then(|o| o.enable_resource_name_dns_aaaa_record()),
             subnet_id,
             owner_id,
             arn,
@@ -670,8 +692,9 @@ mod tests {
 mod subnet_tests {
     use super::*;
     use aws_sdk_ec2::types::{
-        BlockPublicAccessMode, BlockPublicAccessStates, IpRange, Ipv6Range, NetworkAclAssociation,
-        NetworkFirewallConnectivityType, PrefixListId, RouteTableAssociation, SubnetCidrBlockState,
+        BlockPublicAccessMode, BlockPublicAccessStates, HostnameType, IpRange, Ipv6Range,
+        NetworkAclAssociation, NetworkFirewallConnectivityType, PrefixListId,
+        PrivateDnsNameOptionsOnLaunch, RouteTableAssociation, SubnetCidrBlockState,
         SubnetCidrBlockStateCode, SubnetIpv6CidrBlockAssociation, SubnetState, UserIdGroupPair,
     };
 
@@ -715,8 +738,21 @@ mod subnet_tests {
             .map_customer_owned_ip_on_launch(false)
             .outpost_arn("arn:aws:outposts:us-east-2:123456789012:outpost/op-0abc")
             .enable_dns64(false)
+            .ipv6_native(false)
+            .private_dns_name_options_on_launch(
+                PrivateDnsNameOptionsOnLaunch::builder()
+                    .hostname_type(HostnameType::ResourceName)
+                    .enable_resource_name_dns_a_record(true)
+                    .enable_resource_name_dns_aaaa_record(false)
+                    .build(),
+            )
             .build();
         let subnet = Subnet::from_sdk(&sdk, "us-east-2", "aws");
+        assert_eq!(subnet.availability_zone_id, "use2-az1");
+        assert_eq!(subnet.ipv6_native, Some(false));
+        assert_eq!(subnet.hostname_type, "resource-name");
+        assert_eq!(subnet.resource_name_a_record, Some(true));
+        assert_eq!(subnet.resource_name_aaaa_record, Some(false));
         assert_eq!(subnet.name, "public-a");
         assert_eq!(subnet.state, "available");
         assert_eq!(subnet.block_public_access, "off");

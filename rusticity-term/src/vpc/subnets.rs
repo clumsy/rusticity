@@ -55,6 +55,7 @@ pub(crate) const COLUMNS: Spec<Subnet> = &[
         crate::ui::number::count(s.available_ipv4)
     }),
     ("Availability Zone", |s| s.availability_zone.clone()),
+    ("Availability Zone ID", |s| s.availability_zone_id.clone()),
     ("Network border group", |s| s.network_border_group.clone()),
     ("Route table", |s| s.route_table.clone()),
     ("Internet access", internet_access),
@@ -93,6 +94,26 @@ const VISIBLE: &[&str] = &[
     "Internet access",
     "Network ACL",
     "Default subnet",
+];
+
+/// `ip-name` as `IP name`, `resource-name` as `Resource name`.
+fn hostname_type(raw: &str) -> String {
+    match raw {
+        "ip-name" => "IP name".into(),
+        other => crate::ui::words::spaced(other),
+    }
+}
+
+/// The Details fields the list does not show, after the list columns.
+const DETAILS: Spec<Subnet> = &[
+    ("IPv6-only", |s| crate::ui::flag::yes_no(s.ipv6_native)),
+    ("Hostname type", |s| hostname_type(&s.hostname_type)),
+    ("Resource name DNS A record", |s| {
+        crate::ui::flag::enabled(s.resource_name_a_record)
+    }),
+    ("Resource name DNS AAAA record", |s| {
+        crate::ui::flag::enabled(s.resource_name_aaaa_record)
+    }),
 ];
 
 /// The Inbound rules table of the Network ACL tab, in console order.
@@ -381,9 +402,9 @@ impl page::Page for Tables {
 
 crate::vpc::page::surface!(Tables, scope, handle_action, table_focus_hint);
 
-/// The Details pane: the list columns in console order but Name, the
-/// subnet ID from the entered row and every other field only from the
-/// fresh read.
+/// The Details pane: the list columns in console order but Name, then the
+/// fields only the page shows; the subnet ID from the entered row and every
+/// other field only from the fresh read.
 pub(crate) fn fields(
     source: &Subnet,
     detail: Option<&SubnetDetail>,
@@ -392,6 +413,7 @@ pub(crate) fn fields(
     use crate::spec_table::value;
     COLUMNS
         .iter()
+        .chain(DETAILS)
         .filter(|(name, _)| *name != "Name")
         .map(|(name, cell)| {
             let text = if *name == "Subnet ID" {

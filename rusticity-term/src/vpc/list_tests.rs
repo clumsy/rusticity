@@ -208,6 +208,7 @@ fn every_subnet_column_is_in_preferences_and_expanding_shows_all_fields() {
             "IPv6 CIDR association ID",
             "Available IPv4 addresses",
             "Availability Zone",
+            "Availability Zone ID",
             "Network border group",
             "Route table",
             "Internet access",

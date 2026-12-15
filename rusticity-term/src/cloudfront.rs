@@ -303,6 +303,8 @@ pub struct Tables {
     pub(crate) error_pages: Table<ErrorPage>,
     pub(crate) invalidations: Table<Invalidation>,
     pub(crate) tags: Table<TagRow>,
+    /// Why the policy names are missing from the Origins and Behaviors.
+    names_error: Option<String>,
 }
 
 /// The entered distribution.
@@ -393,6 +395,7 @@ impl page::Page for Tables {
             error_pages: Table::new(ERROR_COLUMNS),
             invalidations: Table::new(INVALIDATION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
+            names_error: None,
         }
     }
 
@@ -403,6 +406,7 @@ impl page::Page for Tables {
         self.error_pages.clear();
         self.invalidations.clear();
         self.tags.clear();
+        self.names_error = None;
     }
 
     /// A failed tags read fills no rows: its error shows instead.
@@ -418,6 +422,7 @@ impl page::Page for Tables {
             .to_vec()
             .into();
         self.tags.rows.items = crate::elb::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
+        self.names_error = d.policy_names_error.clone();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -462,6 +467,22 @@ impl page::Page for Tables {
         section: Option<&str>,
         area: Rect,
     ) {
+        // A failed names read leaves the table and adds a dim line below it.
+        let area = match (&self.names_error, self.tab) {
+            (Some(error), Tab::Origins | Tab::Behaviors)
+                if status.is_ready() && area.height > 1 =>
+            {
+                let rows =
+                    Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(area);
+                frame.render_widget(
+                    ratatui::widgets::Paragraph::new(format!("Policy names unavailable: {error}"))
+                        .style(Style::default().add_modifier(Modifier::DIM)),
+                    rows[1],
+                );
+                rows[0]
+            }
+            _ => area,
+        };
         let texts = |title, placeholder, no_items| Texts {
             title,
             placeholder,

@@ -572,6 +572,21 @@ async fn failed_tags_leave_the_rest_of_the_page() {
 }
 
 #[tokio::test]
+async fn failed_policy_names_show_a_line_under_the_table() {
+    let app = entered(Ok(DistributionDetail {
+        policy_names_error: Some("CloudFront ListCachePolicies: AccessDenied".into()),
+        ..detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("Origins (2)"), "the table stays: {text}");
+    assert!(
+        text.contains("Policy names unavailable: CloudFront ListCachePolicies"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_page_read_shows_its_error_and_no_rows() {
     let app = entered(Err("AccessDenied: cloudfront:GetDistribution".into())).await;
     let text = screen(&app);

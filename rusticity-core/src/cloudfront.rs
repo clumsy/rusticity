@@ -218,6 +218,9 @@ pub struct DistributionDetail {
     pub tags: std::result::Result<Vec<(String, String)>, String>,
     /// The first page of ListInvalidations; the error alone when it failed.
     pub invalidations: std::result::Result<Vec<Invalidation>, String>,
+    /// Why the policy and access control names could not be read; the
+    /// origins and behaviors then show IDs only.
+    pub policy_names_error: Option<String>,
 }
 
 /// Every tab read empty: a starting point for fixtures.
@@ -242,6 +245,7 @@ impl Default for DistributionDetail {
             error_pages: Vec::new(),
             tags: Ok(Vec::new()),
             invalidations: Ok(Vec::new()),
+            policy_names_error: None,
         }
     }
 }
@@ -494,6 +498,7 @@ impl DistributionDetail {
                 .unwrap_or_default(),
             tags,
             invalidations,
+            policy_names_error: None,
         }
     }
 }
@@ -511,7 +516,7 @@ impl CloudFrontClient {
     /// ListTagsForResource on `arn` at once, which fails on its own.
     pub async fn distribution_details(&self, id: &str, arn: &str) -> Result<DistributionDetail> {
         let client = self.config.cloudfront_client();
-        let (got, tags, invalidations, names) = tokio::join!(
+        let (got, tags, invalidations, (names, names_error)) = tokio::join!(
             crate::call::bounded(
                 "CloudFront GetDistribution",
                 client.get_distribution().id(id).send()
@@ -555,6 +560,7 @@ impl CloudFrontClient {
             })
             .map_err(|e| format!("{e:#}"));
         let mut detail = DistributionDetail::from_sdk(distribution, tags, invalidations);
+        detail.policy_names_error = names_error;
         let name = |id: &str| names.get(id).cloned().unwrap_or_default();
         for origin in &mut detail.origins {
             origin.access_control_name = name(&origin.access_control);
@@ -570,14 +576,15 @@ impl CloudFrontClient {
     /// ID to name of the cache, origin request and response headers policies
     /// and origin access controls of the account: four list reads feeding
     /// every row of a page. One that fails leaves its names out, so those
-    /// rows show only the ID.
-    async fn policy_names(&self) -> std::collections::BTreeMap<String, String> {
+    /// rows show only the ID; the first error comes back with the names.
+    async fn policy_names(&self) -> (std::collections::BTreeMap<String, String>, Option<String>) {
+        let mut error: Option<String> = None;
         let client = self.config.cloudfront_client();
         let mut names = std::collections::BTreeMap::new();
         // shortcut: 20 pages of 100 a list is far past any account's policies.
         let mut marker: Option<String> = None;
         for _ in 0..20 {
-            let Ok(page) = crate::call::bounded(
+            let page = match crate::call::bounded(
                 "CloudFront ListCachePolicies",
                 client
                     .list_cache_policies()
@@ -585,8 +592,12 @@ impl CloudFrontClient {
                     .send(),
             )
             .await
-            else {
-                break;
+            {
+                Ok(page) => page,
+                Err(e) => {
+                    error.get_or_insert(format!("{e:#}"));
+                    break;
+                }
             };
             let Some(list) = page.cache_policy_list() else {
                 break;
@@ -604,7 +615,7 @@ impl CloudFrontClient {
         }
         let mut marker: Option<String> = None;
         for _ in 0..20 {
-            let Ok(page) = crate::call::bounded(
+            let page = match crate::call::bounded(
                 "CloudFront ListOriginRequestPolicies",
                 client
                     .list_origin_request_policies()
@@ -612,8 +623,12 @@ impl CloudFrontClient {
                     .send(),
             )
             .await
-            else {
-                break;
+            {
+                Ok(page) => page,
+                Err(e) => {
+                    error.get_or_insert(format!("{e:#}"));
+                    break;
+                }
             };
             let Some(list) = page.origin_request_policy_list() else {
                 break;
@@ -631,7 +646,7 @@ impl CloudFrontClient {
         }
         let mut marker: Option<String> = None;
         for _ in 0..20 {
-            let Ok(page) = crate::call::bounded(
+            let page = match crate::call::bounded(
                 "CloudFront ListResponseHeadersPolicies",
                 client
                     .list_response_headers_policies()
@@ -639,8 +654,12 @@ impl CloudFrontClient {
                     .send(),
             )
             .await
-            else {
-                break;
+            {
+                Ok(page) => page,
+                Err(e) => {
+                    error.get_or_insert(format!("{e:#}"));
+                    break;
+                }
             };
             let Some(list) = page.response_headers_policy_list() else {
                 break;
@@ -658,7 +677,7 @@ impl CloudFrontClient {
         }
         let mut marker: Option<String> = None;
         for _ in 0..20 {
-            let Ok(page) = crate::call::bounded(
+            let page = match crate::call::bounded(
                 "CloudFront ListOriginAccessControls",
                 client
                     .list_origin_access_controls()
@@ -666,8 +685,12 @@ impl CloudFrontClient {
                     .send(),
             )
             .await
-            else {
-                break;
+            {
+                Ok(page) => page,
+                Err(e) => {
+                    error.get_or_insert(format!("{e:#}"));
+                    break;
+                }
             };
             let Some(list) = page.origin_access_control_list() else {
                 break;
@@ -680,7 +703,7 @@ impl CloudFrontClient {
                 break;
             }
         }
-        names
+        (names, error)
     }
 
     /// Every distribution of the account, by ID.

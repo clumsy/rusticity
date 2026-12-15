@@ -173,6 +173,14 @@ fn build(number: i64, status: &str, duration: Option<i64>) -> ProjectBuild {
     }
 }
 
+fn filter(kind: &str, pattern: &str, exclude: bool) -> rusticity_core::codebuild::WebhookFilter {
+    rusticity_core::codebuild::WebhookFilter {
+        filter_type: kind.into(),
+        pattern: pattern.into(),
+        exclude,
+    }
+}
+
 /// The page read of `web-build`: fresh values the row does not have.
 fn detail() -> ProjectDetail {
     ProjectDetail {
@@ -184,6 +192,17 @@ fn detail() -> ProjectDetail {
             timeout_minutes: Some(60),
             artifacts_type: "NO_ARTIFACTS".into(),
             tags: vec![("team".into(), "web".into())],
+            webhook: Some(rusticity_core::codebuild::Webhook {
+                build_type: "BUILD".into(),
+                filter_groups: vec![
+                    vec![
+                        filter("EVENT", "PUSH", false),
+                        filter("HEAD_REF", "^refs/heads/main$", false),
+                    ],
+                    vec![filter("FILE_PATH", "docs/", true)],
+                ],
+                ..Default::default()
+            }),
             config: rusticity_core::codebuild::ProjectConfig {
                 privileged: Some(true),
                 concurrent_build_limit: Some(2),
@@ -236,7 +255,7 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Build history ⋮ Project details ⋮ Tags")
+        text.contains("Build history ⋮ Project details ⋮ Build triggers ⋮ Tags")
             && text.contains("Build history (2)"),
         "{text}"
     );
@@ -268,6 +287,19 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
     assert_eq!(value("Subnets"), "subnet-1, subnet-2");
     assert_eq!(value("Buildspec"), "Use inline buildspec", "never its text");
     assert_eq!(value("Group name"), "/codebuild/web");
+    assert_eq!(value("Webhook"), "Enabled");
+    assert_eq!(value("Build type"), "Single build");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Build triggers (3)")
+            && text.contains("^refs/heads/main$")
+            && text.contains("Don't start a build under these conditions"),
+        "{text}"
+    );
+    let view = app.codebuild_state.view.as_ref().unwrap();
+    let groups: Vec<_> = view.triggers.filtered().iter().map(|t| t.group).collect();
+    assert_eq!(groups, [1, 1, 2], "by group, in API order");
     let sections: Vec<_> = view.settings.filtered().iter().map(|s| s.section).collect();
     let mut seen = sections.clone();
     seen.dedup();
@@ -276,6 +308,7 @@ async fn the_details_and_tabs_show_the_fresh_read_newest_build_first() {
         [
             "Project configuration",
             "Source",
+            "Primary source webhook events",
             "Environment",
             "Buildspec",
             "Artifacts",
@@ -325,6 +358,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_project() {
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for (operation, input) in [
         ("list-builds-for-project", r#""projectName":"web-build""#),
+        ("batch-get-projects", r#""names":["web-build"]"#),
         ("batch-get-projects", r#""names":["web-build"]"#),
         ("batch-get-projects", r#""names":["web-build"]"#),
     ] {

@@ -1,6 +1,6 @@
 //! CodeBuild › Build projects: the build projects of the Region on the
 //! shared spec table, then one project with its Details and its Build
-//! history, Project details and Tags tabs. Enter opens a project; one read fills the page,
+//! history, Project details, Build triggers and Tags tabs. Enter opens a project; one read fills the page,
 //! its builds failing on their own, see
 //! `rusticity_core::codebuild::ProjectDetail`. No build is ever started, and
 //! no environment variable, buildspec or log is shown. The list and page
@@ -21,7 +21,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    codebuild::{ProjectBuild, ProjectDetail},
+    codebuild::{ProjectBuild, ProjectDetail, Webhook, WebhookFilter},
     AwsConfig, CodeBuildClient, Project,
 };
 
@@ -73,6 +73,45 @@ const BUILDS_SHOWN: &[&str] = &[
     "Completed",
 ];
 
+/// One filter of a webhook filter group: the Build triggers tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TriggerRow {
+    /// From 1, as the console numbers the groups.
+    pub group: usize,
+    pub filter: WebhookFilter,
+}
+
+/// The Build triggers columns: one row per filter, by group.
+pub(crate) const TRIGGER_COLUMNS: Spec<TriggerRow> = &[
+    ("Filter group", |t| t.group.to_string()),
+    ("Type", |t| t.filter.filter_type.clone()),
+    ("Pattern", |t| t.filter.pattern.clone()),
+    ("Build", |t| {
+        if t.filter.exclude {
+            "Don't start a build under these conditions".into()
+        } else {
+            "Start a build under these conditions".into()
+        }
+    }),
+];
+
+/// Each filter of the webhook, by group then in API order.
+fn triggers(webhook: Option<&Webhook>) -> Vec<TriggerRow> {
+    let groups = webhook
+        .map(|w| w.filter_groups.as_slice())
+        .unwrap_or_default();
+    groups
+        .iter()
+        .enumerate()
+        .flat_map(|(i, group)| {
+            group.iter().map(move |filter| TriggerRow {
+                group: i + 1,
+                filter: filter.clone(),
+            })
+        })
+        .collect()
+}
+
 /// One line of a settings tab: the console section, its field and value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Setting {
@@ -108,6 +147,15 @@ fn list(items: &[String]) -> String {
 /// A field the API words as `ENABLED` or `DISABLED`.
 fn status(raw: &str) -> String {
     words::sentence(raw)
+}
+
+/// `BUILD` as the console names it: a single or a batch build.
+fn build_type(raw: &str) -> String {
+    match raw {
+        "BUILD" => "Single build".into(),
+        "BUILD_BATCH" => "Batch build".into(),
+        other => words::sentence(other),
+    }
 }
 
 /// The Project details tab: each console section, in console order. No
@@ -154,6 +202,32 @@ pub(crate) fn settings(p: &Project) -> Vec<Setting> {
             (
                 "Secondary source versions",
                 list(&c.secondary_source_versions),
+            ),
+        ],
+    ));
+    let webhook = p.webhook.as_ref();
+    let hook = |read: fn(&Webhook) -> String| webhook.map(read).unwrap_or_default();
+    rows.extend(section(
+        "Primary source webhook events",
+        vec![
+            (
+                "Webhook",
+                if webhook.is_some() {
+                    "Enabled"
+                } else {
+                    "Disabled"
+                }
+                .into(),
+            ),
+            ("Build type", hook(|w| build_type(&w.build_type))),
+            ("Webhook status", hook(|w| words::sentence(&w.status))),
+            ("Status message", hook(|w| w.status_message.clone())),
+            ("Payload URL", hook(|w| w.payload_url.clone())),
+            ("Scope", hook(|w| w.scope.clone())),
+            ("Manual creation", hook(|w| yes_no(w.manual_creation))),
+            (
+                "Pull request comment approval",
+                hook(|w| words::sentence(&w.comment_approval)),
             ),
         ],
     ));
@@ -291,15 +365,17 @@ pub enum Tab {
     #[default]
     Builds,
     Settings,
+    Triggers,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Builds, Self::Settings, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Builds, Self::Settings, Self::Triggers, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Build history", "Project details", "Tags"];
+    const NAMES: &'static [&'static str] =
+        &["Build history", "Project details", "Build triggers", "Tags"];
 }
 
 /// The tables of an entered project.
@@ -307,6 +383,7 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) builds: Table<ProjectBuild>,
     pub(crate) settings: Table<Setting>,
+    pub(crate) triggers: Table<TriggerRow>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -397,6 +474,9 @@ impl page::Page for Tables {
                 .showing(BUILDS_SHOWN),
             // In console order.
             settings: Table::new(SETTING_COLUMNS).sorting("Section", |_| String::new()),
+            // By group, in API order.
+            triggers: Table::new(TRIGGER_COLUMNS)
+                .sorting("Filter group", |t| format!("{:05}", t.group)),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -404,6 +484,7 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.builds.clear();
         self.settings.clear();
+        self.triggers.clear();
         self.tags.clear();
     }
 
@@ -411,12 +492,14 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &ProjectDetail) {
         self.builds.rows.items = d.builds.clone().unwrap_or_default().into();
         self.settings.rows.items = settings(&d.project).into();
+        self.triggers.rows.items = triggers(d.project.webhook.as_ref()).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.project.tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Builds => builds,
         Tab::Settings => settings,
+        Tab::Triggers => triggers,
         Tab::Tags => tags,
     });
 
@@ -427,7 +510,7 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a ProjectDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Builds => d.builds.as_ref().err().map(String::as_str),
-            Tab::Settings | Tab::Tags => None,
+            Tab::Settings | Tab::Triggers | Tab::Tags => None,
         }
     }
 
@@ -469,6 +552,15 @@ impl page::Page for Tables {
                     no_items: "No project details.",
                 };
                 let table = &self.settings;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Triggers => {
+                let texts = Texts {
+                    title: "Build triggers",
+                    placeholder: "Filter webhook filters",
+                    no_items: "No webhook filter starts builds of this project.",
+                };
+                let table = &self.triggers;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

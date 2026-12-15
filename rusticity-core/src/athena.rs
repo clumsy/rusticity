@@ -31,6 +31,7 @@ pub struct Workgroup {
     pub engine_version: String,
     /// `2024-01-02 03:04:05 (UTC)`.
     pub created: String,
+    pub identity_center_application_arn: String,
 }
 
 /// One recent query of a workgroup, without its text.
@@ -45,6 +46,18 @@ pub struct QueryRun {
     pub submitted: String,
     pub run_time_ms: Option<i64>,
     pub data_scanned: Option<i64>,
+    pub catalog: String,
+    pub completed: String,
+    pub queue_time_ms: Option<i64>,
+    pub planning_time_ms: Option<i64>,
+    pub processing_time_ms: Option<i64>,
+    /// As AWS counts it, such as `4` or `0.5`; empty when not returned.
+    pub dpu_count: String,
+    pub dpu_consumed_ms: Option<i64>,
+    pub output_location: String,
+    pub engine_version: String,
+    /// The result of an earlier run was used.
+    pub result_reused: Option<bool>,
 }
 
 /// The settings of one workgroup.
@@ -63,6 +76,16 @@ pub struct WorkgroupSettings {
     pub scan_limit: Option<i64>,
     /// The IAM role Spark calculations run with.
     pub execution_role: String,
+    pub expected_bucket_owner: String,
+    /// The bucket owner gets full control of the results; none when the
+    /// workgroup sets no ACL.
+    pub bucket_owner_full_control: Option<bool>,
+    pub managed_results: Option<bool>,
+    pub managed_results_kms_key: String,
+    pub content_kms_key: String,
+    pub minimum_encryption: Option<bool>,
+    pub cloudwatch_logs: Option<bool>,
+    pub managed_logs: Option<bool>,
 }
 
 /// The page of one workgroup.
@@ -96,6 +119,21 @@ impl QueryRun {
             submitted: crate::time::utc(status.and_then(|s| s.submission_date_time())),
             run_time_ms: statistics.and_then(|s| s.total_execution_time_in_millis()),
             data_scanned: statistics.and_then(|s| s.data_scanned_in_bytes()),
+            catalog: text(q.query_execution_context().and_then(|c| c.catalog())),
+            completed: crate::time::utc(status.and_then(|s| s.completion_date_time())),
+            queue_time_ms: statistics.and_then(|s| s.query_queue_time_in_millis()),
+            planning_time_ms: statistics.and_then(|s| s.query_planning_time_in_millis()),
+            processing_time_ms: statistics.and_then(|s| s.service_processing_time_in_millis()),
+            dpu_count: statistics
+                .and_then(|s| s.dpu_count())
+                .map(|n| n.to_string())
+                .unwrap_or_default(),
+            dpu_consumed_ms: statistics.and_then(|s| s.dpu_consumed_in_millis()),
+            output_location: text(q.result_configuration().and_then(|r| r.output_location())),
+            engine_version: engine(q.engine_version()),
+            result_reused: statistics
+                .and_then(|s| s.result_reuse_information())
+                .map(|r| r.reused_previous_result()),
         }
     }
 }
@@ -137,6 +175,9 @@ impl AthenaClient {
                             description: text(w.description()),
                             engine_version: engine(w.engine_version()),
                             created: crate::time::utc(w.creation_time()),
+                            identity_center_application_arn: text(
+                                w.identity_center_application_arn(),
+                            ),
                         }
                     })
                     .collect();
@@ -218,6 +259,8 @@ impl AthenaClient {
         let configuration = w.configuration();
         let results = configuration.and_then(|c| c.result_configuration());
         let encryption = results.and_then(|r| r.encryption_configuration());
+        let managed = configuration.and_then(|c| c.managed_query_results_configuration());
+        let monitoring = configuration.and_then(|c| c.monitoring_configuration());
         let workgroup = Workgroup {
             name: w.name().to_string(),
             arn: self.arn(name),
@@ -225,6 +268,7 @@ impl AthenaClient {
             description: text(w.description()),
             engine_version: engine(configuration.and_then(|c| c.engine_version())),
             created: crate::time::utc(w.creation_time()),
+            identity_center_application_arn: text(w.identity_center_application_arn()),
         };
         let settings = WorkgroupSettings {
             output_location: text(results.and_then(|r| r.output_location())),
@@ -235,6 +279,32 @@ impl AthenaClient {
             requester_pays: configuration.and_then(|c| c.requester_pays_enabled()),
             scan_limit: configuration.and_then(|c| c.bytes_scanned_cutoff_per_query()),
             execution_role: text(configuration.and_then(|c| c.execution_role())),
+            expected_bucket_owner: text(results.and_then(|r| r.expected_bucket_owner())),
+            bucket_owner_full_control: results.and_then(|r| r.acl_configuration()).map(|a| {
+                matches!(
+                    a.s3_acl_option(),
+                    aws_sdk_athena::types::S3AclOption::BucketOwnerFullControl
+                )
+            }),
+            managed_results: managed.map(|m| m.enabled()),
+            managed_results_kms_key: text(
+                managed
+                    .and_then(|m| m.encryption_configuration())
+                    .map(|e| e.kms_key()),
+            ),
+            content_kms_key: text(
+                configuration
+                    .and_then(|c| c.customer_content_encryption_configuration())
+                    .map(|e| e.kms_key()),
+            ),
+            minimum_encryption: configuration
+                .and_then(|c| c.enable_minimum_encryption_configuration()),
+            cloudwatch_logs: monitoring
+                .and_then(|m| m.cloud_watch_logging_configuration())
+                .map(|c| c.enabled()),
+            managed_logs: monitoring
+                .and_then(|m| m.managed_logging_configuration())
+                .map(|c| c.enabled()),
         };
         Ok((workgroup, settings))
     }

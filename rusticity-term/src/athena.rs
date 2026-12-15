@@ -33,6 +33,9 @@ pub(crate) const COLUMNS: Spec<Workgroup> = &[
     ("Engine version", |w| w.engine_version.clone()),
     ("Creation time", |w| w.created.clone()),
     ("ARN", |w| w.arn.clone()),
+    ("Identity Center application ARN", |w| {
+        w.identity_center_application_arn.clone()
+    }),
 ];
 
 /// The columns shown until Preferences changes them, as the console shows.
@@ -55,6 +58,35 @@ pub(crate) const QUERY_COLUMNS: Spec<QueryRun> = &[
     ("Data scanned", |q| {
         q.data_scanned.map(format_bytes).unwrap_or_default()
     }),
+    ("Catalog", |q| q.catalog.clone()),
+    ("Completion time", |q| q.completed.clone()),
+    ("Queue time", |q| {
+        crate::ui::duration::millis(q.queue_time_ms)
+    }),
+    ("Planning time", |q| {
+        crate::ui::duration::millis(q.planning_time_ms)
+    }),
+    ("Processing time", |q| {
+        crate::ui::duration::millis(q.processing_time_ms)
+    }),
+    ("DPU count", |q| q.dpu_count.clone()),
+    ("DPU consumed", |q| {
+        crate::ui::duration::millis(q.dpu_consumed_ms)
+    }),
+    ("Output location", |q| q.output_location.clone()),
+    ("Engine version", |q| q.engine_version.clone()),
+    ("Result reuse", |q| flag::yes_no(q.result_reused)),
+];
+
+/// The Recent queries columns shown until Preferences changes them.
+const QUERIES_SHOWN: &[&str] = &[
+    "Submitted",
+    "Execution ID",
+    "Status",
+    "Statement type",
+    "Database",
+    "Run time",
+    "Data scanned",
 ];
 
 /// Enabled and Succeeded green; Queued and Running yellow; the rest red.
@@ -174,8 +206,21 @@ impl page::Page for Tables {
             tab: Tab::default(),
             // Latest first, as the console lists them.
             queries: Table::new(QUERY_COLUMNS)
+                .showing(QUERIES_SHOWN)
                 .sorting("Run time", |q| crate::ui::duration::sort_key(q.run_time_ms))
                 .sorting("Data scanned", |q| number::sort_key(q.data_scanned))
+                .sorting("Queue time", |q| {
+                    crate::ui::duration::sort_key(q.queue_time_ms)
+                })
+                .sorting("Planning time", |q| {
+                    crate::ui::duration::sort_key(q.planning_time_ms)
+                })
+                .sorting("Processing time", |q| {
+                    crate::ui::duration::sort_key(q.processing_time_ms)
+                })
+                .sorting("DPU consumed", |q| {
+                    crate::ui::duration::sort_key(q.dpu_consumed_ms)
+                })
                 .sorted_by(crate::sort::SortOrder::new(
                     "Submitted",
                     crate::common::SortDirection::Desc,
@@ -298,6 +343,42 @@ pub(crate) fn fields(
             f(|d| d.settings.scan_limit.map(format_bytes).unwrap_or_default()),
         ),
         ("Execution role", f(|d| d.settings.execution_role.clone())),
+        (
+            "Expected bucket owner",
+            f(|d| d.settings.expected_bucket_owner.clone()),
+        ),
+        (
+            "Bucket owner full control",
+            f(|d| flag::yes_no(d.settings.bucket_owner_full_control)),
+        ),
+        (
+            "Managed query results",
+            f(|d| flag::enabled(d.settings.managed_results)),
+        ),
+        (
+            "Managed query results KMS key",
+            f(|d| d.settings.managed_results_kms_key.clone()),
+        ),
+        (
+            "Customer content KMS key",
+            f(|d| d.settings.content_kms_key.clone()),
+        ),
+        (
+            "Minimum encryption",
+            f(|d| flag::enabled(d.settings.minimum_encryption)),
+        ),
+        (
+            "CloudWatch logs",
+            f(|d| flag::enabled(d.settings.cloudwatch_logs)),
+        ),
+        (
+            "Managed logging",
+            f(|d| flag::enabled(d.settings.managed_logs)),
+        ),
+        (
+            "Identity Center application ARN",
+            f(|d| d.workgroup.identity_center_application_arn.clone()),
+        ),
         (
             "Recent queries",
             f(|d| number::count(d.queries.as_ref().ok().map(Vec::len))),

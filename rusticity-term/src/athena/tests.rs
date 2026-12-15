@@ -22,6 +22,7 @@ fn primary() -> Workgroup {
         description: "Default".into(),
         engine_version: "Athena engine version 3".into(),
         created: "2026-12-01 10:00:00 (UTC)".into(),
+        ..Default::default()
     }
 }
 
@@ -33,6 +34,7 @@ fn analytics() -> Workgroup {
         description: "BI dashboards".into(),
         engine_version: "Athena engine version 2".into(),
         created: "2026-12-02 10:00:00 (UTC)".into(),
+        ..Default::default()
     }
 }
 
@@ -177,6 +179,11 @@ fn run(id: &str, state: &str, submitted: &str) -> QueryRun {
         submitted: submitted.into(),
         run_time_ms: Some(1250),
         data_scanned: Some(2048),
+        catalog: "AwsDataCatalog".into(),
+        queue_time_ms: Some(10),
+        dpu_count: "4".into(),
+        result_reused: Some(false),
+        ..Default::default()
     }
 }
 
@@ -193,6 +200,12 @@ fn detail() -> WorkgroupDetail {
             requester_pays: Some(false),
             scan_limit: Some(10_000_000_000),
             execution_role: String::new(),
+            expected_bucket_owner: "123456789012".into(),
+            bucket_owner_full_control: Some(true),
+            managed_results: Some(false),
+            minimum_encryption: Some(true),
+            cloudwatch_logs: Some(true),
+            ..Default::default()
         },
         queries: Ok(vec![
             run("q-old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
@@ -233,6 +246,12 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Publish query metrics to CloudWatch: No",
         "Data limit per query: 10.00 GB",
         "Execution role: -",
+        "Expected bucket owner: 123456789012",
+        "Bucket owner full control: Yes",
+        "Managed query results: Disabled",
+        "Minimum encryption: Enabled",
+        "CloudWatch logs: Enabled",
+        "Identity Center application ARN: -",
         "Recent queries: 2",
     ] {
         assert!(text.contains(field), "{field}: {text}");
@@ -434,4 +453,20 @@ async fn ctrl_l_reads_what_the_workgroup_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[test]
+fn the_other_query_columns_are_in_preferences_only() {
+    let table = <Tables as crate::vpc::page::Page>::new();
+    assert_eq!(table.queries.visible, QUERIES_SHOWN);
+    let shown = run("q-1", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)");
+    let read = |column: &str| {
+        let (_, read) = QUERY_COLUMNS.iter().find(|(id, _)| *id == column).unwrap();
+        read(&shown)
+    };
+    assert_eq!(read("Catalog"), "AwsDataCatalog");
+    assert_eq!(read("Queue time"), "10ms");
+    assert_eq!(read("DPU count"), "4");
+    assert_eq!(read("Result reuse"), "No");
+    assert_eq!(read("Output location"), "");
 }

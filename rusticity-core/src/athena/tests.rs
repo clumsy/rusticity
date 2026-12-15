@@ -13,16 +13,22 @@ fn workgroups(body: &str) -> String {
             .into()
     } else {
         r#"{"WorkGroups":[{"Name":"primary","State":"ENABLED","CreationTime":1700000000,
-"EngineVersion":{"SelectedEngineVersion":"Athena engine version 2"}}],"NextToken":"t2"}"#
+"EngineVersion":{"SelectedEngineVersion":"Athena engine version 2"},
+"IdentityCenterApplicationArn":"arn:aws:sso::123456789012:application/ssoins-1/apl-1"}],"NextToken":"t2"}"#
             .into()
     }
 }
 
 fn work_group() -> String {
     r#"{"WorkGroup":{"Name":"primary","State":"ENABLED","Description":"Default","CreationTime":1700000000,
-"Configuration":{"ResultConfiguration":{"OutputLocation":"s3://athena-results/primary/",
+"Configuration":{"ResultConfiguration":{"OutputLocation":"s3://athena-results/primary/","ExpectedBucketOwner":"123456789012",
+ "AclConfiguration":{"S3AclOption":"BUCKET_OWNER_FULL_CONTROL"},
  "EncryptionConfiguration":{"EncryptionOption":"SSE_KMS","KmsKey":"arn:aws:kms:us-east-2:123456789012:key/k1"}},
- "EnforceWorkGroupConfiguration":true,"PublishCloudWatchMetricsEnabled":false,"BytesScannedCutoffPerQuery":10737418240,
+ "EnforceWorkGroupConfiguration":true,
+ "ManagedQueryResultsConfiguration":{"Enabled":true,"EncryptionConfiguration":{"KmsKey":"arn:aws:kms:us-east-2:123456789012:key/m1"}},
+ "CustomerContentEncryptionConfiguration":{"KmsKey":"arn:aws:kms:us-east-2:123456789012:key/c1"},
+ "EnableMinimumEncryptionConfiguration":true,
+ "MonitoringConfiguration":{"CloudWatchLoggingConfiguration":{"Enabled":true},"ManagedLoggingConfiguration":{"Enabled":false}},"PublishCloudWatchMetricsEnabled":false,"BytesScannedCutoffPerQuery":10737418240,
  "RequesterPaysEnabled":false,"EngineVersion":{"SelectedEngineVersion":"AUTO","EffectiveEngineVersion":"Athena engine version 3"}}}}"#
         .into()
 }
@@ -31,8 +37,12 @@ fn executions() -> String {
     r#"{"QueryExecutions":[
  {"QueryExecutionId":"q-old","Query":"SELECT secret FROM t","StatementType":"DML",
   "QueryExecutionContext":{"Database":"sales","Catalog":"AwsDataCatalog"},
-  "Status":{"State":"SUCCEEDED","SubmissionDateTime":1700000000},
-  "Statistics":{"TotalExecutionTimeInMillis":1250,"DataScannedInBytes":2048}},
+  "Status":{"State":"SUCCEEDED","SubmissionDateTime":1700000000,"CompletionDateTime":1700000002},
+  "ResultConfiguration":{"OutputLocation":"s3://athena-results/primary/q-old.csv"},
+  "EngineVersion":{"EffectiveEngineVersion":"Athena engine version 3"},
+  "Statistics":{"TotalExecutionTimeInMillis":1250,"DataScannedInBytes":2048,
+   "QueryQueueTimeInMillis":10,"QueryPlanningTimeInMillis":20,"ServiceProcessingTimeInMillis":30,
+   "DpuCount":4.0,"DpuConsumedInMillis":500,"ResultReuseInformation":{"ReusedPreviousResult":false}}},
  {"QueryExecutionId":"q-new","Query":"DROP TABLE t","StatementType":"DDL",
   "Status":{"State":"FAILED","SubmissionDateTime":1700000600,"StateChangeReason":"line 1: secret"}}
 ],"UnprocessedQueryExecutionIds":[]}"#
@@ -135,6 +145,8 @@ async fn workgroups_are_every_page_by_name() {
     );
     assert_eq!(primary.created, "2023-11-14 22:13:20 (UTC)");
     assert_eq!(primary.arn, PRIMARY);
+    assert!(primary.identity_center_application_arn.contains("apl-1"));
+    assert_eq!(analytics.identity_center_application_arn, "");
     let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 2, "{seen:?}");
 }
@@ -157,6 +169,17 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
     assert_eq!(detail.settings.enforce, Some(true));
     assert_eq!(detail.settings.metrics, Some(false));
     assert_eq!(detail.settings.scan_limit, Some(10737418240));
+    let s = &detail.settings;
+    assert_eq!(s.expected_bucket_owner, "123456789012");
+    assert_eq!(s.bucket_owner_full_control, Some(true));
+    assert_eq!(s.managed_results, Some(true));
+    assert!(s.managed_results_kms_key.ends_with("key/m1"));
+    assert!(s.content_kms_key.ends_with("key/c1"));
+    assert_eq!(s.minimum_encryption, Some(true));
+    assert_eq!(
+        (s.cloudwatch_logs, s.managed_logs),
+        (Some(true), Some(false))
+    );
     let queries = detail.queries.clone().unwrap();
     assert_eq!(
         queries,
@@ -176,6 +199,16 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
                 submitted: "2023-11-14 22:13:20 (UTC)".into(),
                 run_time_ms: Some(1250),
                 data_scanned: Some(2048),
+                catalog: "AwsDataCatalog".into(),
+                completed: "2023-11-14 22:13:22 (UTC)".into(),
+                queue_time_ms: Some(10),
+                planning_time_ms: Some(20),
+                processing_time_ms: Some(30),
+                dpu_count: "4".into(),
+                dpu_consumed_ms: Some(500),
+                output_location: "s3://athena-results/primary/q-old.csv".into(),
+                engine_version: "Athena engine version 3".into(),
+                result_reused: Some(false),
             },
         ],
         "latest first"

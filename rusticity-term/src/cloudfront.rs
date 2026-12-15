@@ -72,6 +72,9 @@ pub(crate) const ORIGIN_COLUMNS: Spec<Origin> = &[
     ("Origin path", |o| o.path.clone()),
     ("Origin type", |o| o.kind.clone()),
     ("Origin access", |o| o.access_control.clone()),
+    ("Origin access control name", |o| {
+        o.access_control_name.clone()
+    }),
     ("Origin Shield region", |o| o.shield_region.clone()),
     ("Protocol", |o| protocol(&o.protocol)),
     ("HTTP port", |o| crate::ui::number::count(o.http_port)),
@@ -105,8 +108,8 @@ fn origin_target(origin: &Origin, partition: &str) -> Option<Resource> {
     openable(&format!("arn:{partition}:s3:::{bucket}"))
 }
 
-/// The Behaviors columns, in console order. The policies by ID: their names
-/// need reads of their own.
+/// The Behaviors columns, in console order. A policy shows its name from the
+/// account's policy lists, and its ID too.
 pub(crate) const BEHAVIOR_COLUMNS: Spec<Behavior> = &[
     ("Precedence", |b| b.precedence.to_string()),
     ("Path pattern", |b| {
@@ -120,9 +123,16 @@ pub(crate) const BEHAVIOR_COLUMNS: Spec<Behavior> = &[
     ("Viewer protocol policy", |b| {
         viewer_protocol(&b.viewer_protocol)
     }),
+    ("Cache policy name", |b| b.cache_policy_name.clone()),
     ("Cache policy ID", |b| b.cache_policy.clone()),
+    ("Origin request policy name", |b| {
+        b.origin_request_policy_name.clone()
+    }),
     ("Origin request policy ID", |b| {
         b.origin_request_policy.clone()
+    }),
+    ("Response headers policy name", |b| {
+        b.response_headers_policy_name.clone()
     }),
     ("Response headers policy ID", |b| {
         b.response_headers_policy.clone()

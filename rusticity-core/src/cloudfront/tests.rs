@@ -219,7 +219,35 @@ fn invalidations() -> String {
     )
 }
 
+fn policy_lists(path: &str) -> Option<String> {
+    let (list, item) = match path {
+        "/2020-05-31/cache-policy" => (
+            "CachePolicyList",
+            "<CachePolicySummary><Type>managed</Type><CachePolicy><Id>658327ea</Id><LastModifiedTime>2023-11-14T22:13:20Z</LastModifiedTime><CachePolicyConfig><Name>Managed-CachingOptimized</Name><MinTTL>1</MinTTL></CachePolicyConfig></CachePolicy></CachePolicySummary>",
+        ),
+        "/2020-05-31/origin-request-policy" => (
+            "OriginRequestPolicyList",
+            "<OriginRequestPolicySummary><Type>custom</Type><OriginRequestPolicy><Id>b689b0a8</Id><LastModifiedTime>2023-11-14T22:13:20Z</LastModifiedTime><OriginRequestPolicyConfig><Name>all-viewer</Name><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><QueryStringsConfig><QueryStringBehavior>none</QueryStringBehavior></QueryStringsConfig></OriginRequestPolicyConfig></OriginRequestPolicy></OriginRequestPolicySummary>",
+        ),
+        "/2020-05-31/response-headers-policy" => (
+            "ResponseHeadersPolicyList",
+            "<ResponseHeadersPolicySummary><Type>custom</Type><ResponseHeadersPolicy><Id>67f7725c</Id><LastModifiedTime>2023-11-14T22:13:20Z</LastModifiedTime><ResponseHeadersPolicyConfig><Name>security-headers</Name></ResponseHeadersPolicyConfig></ResponseHeadersPolicy></ResponseHeadersPolicySummary>",
+        ),
+        "/2020-05-31/origin-access-control" => (
+            "OriginAccessControlList",
+            "<OriginAccessControlSummary><Id>E2OAC</Id><Description></Description><Name>site-oac</Name><SigningProtocol>sigv4</SigningProtocol><SigningBehavior>always</SigningBehavior><OriginAccessControlOriginType>s3</OriginAccessControlOriginType></OriginAccessControlSummary>",
+        ),
+        _ => return None,
+    };
+    Some(format!(
+        r#"<?xml version="1.0"?><{list} {NS}><MaxItems>100</MaxItems><Quantity>1</Quantity><Items>{item}</Items></{list}>"#
+    ))
+}
+
 fn page_answer(path: &str, _: &str) -> (u16, String) {
+    if let Some(list) = policy_lists(path) {
+        return (200, list);
+    }
     match path {
         "/2020-05-31/distribution/E3WEB/invalidation" => (200, invalidations()),
         "/2020-05-31/distribution/E3WEB" => (200, distribution()),
@@ -266,6 +294,7 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
                 domain_name: "site.s3.us-east-1.amazonaws.com".into(),
                 kind: "S3".into(),
                 access_control: "E2OAC".into(),
+                access_control_name: "site-oac".into(),
                 ..Default::default()
             },
             Origin {
@@ -292,6 +321,8 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
                 cache_policy: "4135ea2d".into(),
                 origin_request_policy: "b689b0a8".into(),
                 response_headers_policy: "67f7725c".into(),
+                origin_request_policy_name: "all-viewer".into(),
+                response_headers_policy_name: "security-headers".into(),
                 compress: Some(true),
                 allowed_methods: vec!["GET".into(), "HEAD".into()],
                 ..Default::default()
@@ -301,6 +332,7 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
                 origin: "site".into(),
                 viewer_protocol: "redirect-to-https".into(),
                 cache_policy: "658327ea".into(),
+                cache_policy_name: "Managed-CachingOptimized".into(),
                 ..Default::default()
             },
         ],
@@ -355,6 +387,10 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
     // global endpoint.
     let mut seen = seen.lock().unwrap().clone();
     seen.sort();
+    // The four policy and access control lists feed the names.
+    seen.retain(|request| {
+        !request.contains("-policy") && !request.contains("origin-access-control")
+    });
     assert_eq!(seen.len(), 3, "{seen:?}");
     assert!(
         seen[0].starts_with(

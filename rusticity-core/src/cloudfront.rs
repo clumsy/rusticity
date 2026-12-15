@@ -102,6 +102,8 @@ pub struct Origin {
     pub kind: String,
     /// The origin access control ID; empty with none.
     pub access_control: String,
+    /// The name of that origin access control; empty when it is not known.
+    pub access_control_name: String,
     /// The Origin Shield Region; empty when Origin Shield is off.
     pub shield_region: String,
     /// `http-only`, `match-viewer` or `https-only`; empty for an S3 or VPC
@@ -135,6 +137,10 @@ pub struct Behavior {
     pub cache_policy: String,
     pub origin_request_policy: String,
     pub response_headers_policy: String,
+    /// The names of those policies; empty when not known.
+    pub cache_policy_name: String,
+    pub origin_request_policy_name: String,
+    pub response_headers_policy_name: String,
     pub allowed_methods: Vec<String>,
     pub compress: Option<bool>,
     pub smooth_streaming: Option<bool>,
@@ -262,6 +268,7 @@ impl Origin {
             path: text(o.origin_path()),
             kind: kind.into(),
             access_control: text(o.origin_access_control_id()),
+            access_control_name: String::new(),
             shield_region: o
                 .origin_shield()
                 .filter(|s| s.enabled())
@@ -504,7 +511,7 @@ impl CloudFrontClient {
     /// ListTagsForResource on `arn` at once, which fails on its own.
     pub async fn distribution_details(&self, id: &str, arn: &str) -> Result<DistributionDetail> {
         let client = self.config.cloudfront_client();
-        let (got, tags, invalidations) = tokio::join!(
+        let (got, tags, invalidations, names) = tokio::join!(
             crate::call::bounded(
                 "CloudFront GetDistribution",
                 client.get_distribution().id(id).send()
@@ -519,6 +526,7 @@ impl CloudFrontClient {
                 "CloudFront ListInvalidations",
                 client.list_invalidations().distribution_id(id).send()
             ),
+            self.policy_names(),
         );
         let got = got?;
         let distribution = got
@@ -546,11 +554,133 @@ impl CloudFrontClient {
                     .unwrap_or_default()
             })
             .map_err(|e| format!("{e:#}"));
-        Ok(DistributionDetail::from_sdk(
-            distribution,
-            tags,
-            invalidations,
-        ))
+        let mut detail = DistributionDetail::from_sdk(distribution, tags, invalidations);
+        let name = |id: &str| names.get(id).cloned().unwrap_or_default();
+        for origin in &mut detail.origins {
+            origin.access_control_name = name(&origin.access_control);
+        }
+        for behavior in &mut detail.behaviors {
+            behavior.cache_policy_name = name(&behavior.cache_policy);
+            behavior.origin_request_policy_name = name(&behavior.origin_request_policy);
+            behavior.response_headers_policy_name = name(&behavior.response_headers_policy);
+        }
+        Ok(detail)
+    }
+
+    /// ID to name of the cache, origin request and response headers policies
+    /// and origin access controls of the account: four list reads feeding
+    /// every row of a page. One that fails leaves its names out, so those
+    /// rows show only the ID.
+    async fn policy_names(&self) -> std::collections::BTreeMap<String, String> {
+        let client = self.config.cloudfront_client();
+        let mut names = std::collections::BTreeMap::new();
+        // shortcut: 20 pages of 100 a list is far past any account's policies.
+        let mut marker: Option<String> = None;
+        for _ in 0..20 {
+            let Ok(page) = crate::call::bounded(
+                "CloudFront ListCachePolicies",
+                client
+                    .list_cache_policies()
+                    .set_marker(marker.take())
+                    .send(),
+            )
+            .await
+            else {
+                break;
+            };
+            let Some(list) = page.cache_policy_list() else {
+                break;
+            };
+            for item in list.items() {
+                if let Some(policy) = item.cache_policy() {
+                    let name = policy.cache_policy_config().map(|c| c.name());
+                    names.insert(policy.id().to_string(), text(name));
+                }
+            }
+            marker = list.next_marker().map(str::to_string);
+            if marker.is_none() {
+                break;
+            }
+        }
+        let mut marker: Option<String> = None;
+        for _ in 0..20 {
+            let Ok(page) = crate::call::bounded(
+                "CloudFront ListOriginRequestPolicies",
+                client
+                    .list_origin_request_policies()
+                    .set_marker(marker.take())
+                    .send(),
+            )
+            .await
+            else {
+                break;
+            };
+            let Some(list) = page.origin_request_policy_list() else {
+                break;
+            };
+            for item in list.items() {
+                if let Some(policy) = item.origin_request_policy() {
+                    let name = policy.origin_request_policy_config().map(|c| c.name());
+                    names.insert(policy.id().to_string(), text(name));
+                }
+            }
+            marker = list.next_marker().map(str::to_string);
+            if marker.is_none() {
+                break;
+            }
+        }
+        let mut marker: Option<String> = None;
+        for _ in 0..20 {
+            let Ok(page) = crate::call::bounded(
+                "CloudFront ListResponseHeadersPolicies",
+                client
+                    .list_response_headers_policies()
+                    .set_marker(marker.take())
+                    .send(),
+            )
+            .await
+            else {
+                break;
+            };
+            let Some(list) = page.response_headers_policy_list() else {
+                break;
+            };
+            for item in list.items() {
+                if let Some(policy) = item.response_headers_policy() {
+                    let name = policy.response_headers_policy_config().map(|c| c.name());
+                    names.insert(policy.id().to_string(), text(name));
+                }
+            }
+            marker = list.next_marker().map(str::to_string);
+            if marker.is_none() {
+                break;
+            }
+        }
+        let mut marker: Option<String> = None;
+        for _ in 0..20 {
+            let Ok(page) = crate::call::bounded(
+                "CloudFront ListOriginAccessControls",
+                client
+                    .list_origin_access_controls()
+                    .set_marker(marker.take())
+                    .send(),
+            )
+            .await
+            else {
+                break;
+            };
+            let Some(list) = page.origin_access_control_list() else {
+                break;
+            };
+            for item in list.items() {
+                names.insert(item.id().to_string(), item.name().to_string());
+            }
+            marker = list.next_marker().map(str::to_string);
+            if marker.is_none() {
+                break;
+            }
+        }
+        names
     }
 
     /// Every distribution of the account, by ID.

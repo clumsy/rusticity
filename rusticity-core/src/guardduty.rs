@@ -223,6 +223,14 @@ fn rows_of(value: Option<&serde_json::Value>) -> Vec<(String, String)> {
     rows
 }
 
+/// The detector and the finding ID of a finding ARN,
+/// `arn:aws:guardduty:<r>:<a>:detector/<d>/finding/<f>`.
+pub fn parse_arn(arn: &str) -> Option<(&str, &str)> {
+    let tail = arn.splitn(6, ':').nth(5)?;
+    let (detector, finding) = tail.strip_prefix("detector/")?.split_once("/finding/")?;
+    (!detector.is_empty() && !finding.is_empty()).then_some((detector, finding))
+}
+
 pub struct GuardDutyClient {
     config: AwsConfig,
 }

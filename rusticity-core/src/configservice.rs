@@ -89,6 +89,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         // Not among the resource types AWS Config records.
         LogGroup
         | CodeCommitRepository
+        | GuardDutyFinding
         | CodeConnection
         | BatchJobQueue
         | BatchJob

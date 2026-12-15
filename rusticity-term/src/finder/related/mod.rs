@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::GuardDutyFindings
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -250,6 +249,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::CodeDeployApplication,
             page::selected::<crate::codedeploy::Tables>(app),
             |a| (&a.name, &a.name, &a.arn),
+            region,
+        ),
+        // The entered finding, else the selected row.
+        Service::GuardDutyFindings => vpc_row(
+            ResourceKind::GuardDutyFinding,
+            page::selected::<crate::guardduty::Tables>(app),
+            |f| (&f.arn, &f.id, &f.arn),
             region,
         ),
         // The entered repository, else the selected row.

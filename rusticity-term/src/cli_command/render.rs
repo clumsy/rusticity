@@ -640,6 +640,16 @@ fn resource_command(
         CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
         BatchJobQueue => ("batch describe-job-queues", json!({"jobQueues":[id]})),
         BatchJob => ("batch describe-jobs", json!({"jobs":[id]})),
+        // The ID is the ARN, which holds the detector and the finding.
+        GuardDutyFinding => {
+            let Some((detector, finding)) = rusticity_core::guardduty::parse_arn(id) else {
+                return Err("A full GuardDuty finding ARN is required".into());
+            };
+            (
+                "guardduty get-findings",
+                json!({"DetectorId":detector,"FindingIds":[finding]}),
+            )
+        }
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.
         Cache if resource.arn.contains(":cluster:") => (

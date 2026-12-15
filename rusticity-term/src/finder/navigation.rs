@@ -65,6 +65,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::BatchJobQueue
         | ResourceKind::BatchJob
         | ResourceKind::IamPolicy
+        | ResourceKind::GuardDutyFinding
         | ResourceKind::CodeConnection
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
@@ -186,6 +187,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::Pipeline => Service::CodePipelinePipelines,
         ResourceKind::CodeCommitRepository => Service::CodeCommitRepositories,
         ResourceKind::IamPolicy => Service::IamPolicies,
+        ResourceKind::GuardDutyFinding => Service::GuardDutyFindings,
         ResourceKind::CodeConnection => Service::CodeConnectionsConnections,
         ResourceKind::BatchJobQueue | ResourceKind::BatchJob => Service::BatchJobQueues,
         ResourceKind::CodeArtifactRepository => Service::CodeArtifactRepositories,
@@ -690,6 +692,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::IamPolicy => {
             vpc::page::request_focus::<crate::iam::policies::Tables>(app, &resource.id)
         }
+        ResourceKind::GuardDutyFinding => {
+            vpc::page::request_focus::<crate::guardduty::Tables>(app, &resource.id)
+        }
         ResourceKind::CodeConnection => {
             vpc::page::request_focus::<crate::codeconnections::Tables>(app, &resource.id)
         }
@@ -783,6 +788,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::BatchJobQueue
                 | ResourceKind::BatchJob
                 | ResourceKind::IamPolicy
+                | ResourceKind::GuardDutyFinding
                 | ResourceKind::CodeConnection
                 | ResourceKind::CodeArtifactRepository
                 | ResourceKind::CodeDeployApplication

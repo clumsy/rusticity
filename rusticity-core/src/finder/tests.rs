@@ -532,6 +532,34 @@ fn finder_iam_policy_arns_open_by_arn() {
 }
 
 #[test]
+fn finder_guardduty_finding_arns_open_by_their_arn() {
+    let arn = "arn:aws:guardduty:us-east-2:123456789012:detector/d1/finding/f1";
+    let finding = Resource::from_arn(arn).unwrap();
+    assert_eq!(finding.kind, ResourceKind::GuardDutyFinding);
+    let found = (
+        finding.id.as_str(),
+        finding.name.as_str(),
+        finding.region.as_str(),
+    );
+    assert_eq!(found, (arn, "f1", "us-east-2"), "the ID is the ARN");
+    let indexed = Resource::from_index("guardduty:finding", arn, "us-east-2");
+    assert_eq!(indexed.unwrap(), finding);
+    for other in [
+        "arn:aws:guardduty:us-east-2:123456789012:detector/d1",
+        "arn:aws:guardduty:us-east-2:123456789012:detector/d1/filter/f",
+        "arn:aws:guardduty:us-east-2:123456789012:detector/d1/finding/f1/x",
+    ] {
+        assert_eq!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::Reference,
+            "{other}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::GuardDutyFinding));
+    assert_eq!(crate::guardduty::parse_arn(arn), Some(("d1", "f1")));
+}
+
+#[test]
 fn finder_codedeploy_application_arns_open_by_name() {
     let arn = "arn:aws:codedeploy:us-east-2:123456789012:application:web";
     let application = Resource::from_arn(arn).unwrap();

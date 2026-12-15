@@ -361,3 +361,111 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_finding() {
         "{text}"
     );
 }
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn findings_are_bookmarkable_targets_of_event_history() {
+    use rusticity_core::finder::ResourceKind;
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    // The list opens on the newest, `fa`; the page is `fb`.
+    for (app, id) in [(&list, "fa"), (&page, "fb")] {
+        let arn = format!("arn:aws:guardduty:us-east-2:999999999999:detector/d1/finding/{id}");
+        let selected = crate::finder::related::selected(app).unwrap();
+        let found = (
+            selected.kind,
+            selected.id.as_str(),
+            selected.name.as_str(),
+            selected.region.as_str(),
+        );
+        assert_eq!(
+            found,
+            (
+                ResourceKind::GuardDutyFinding,
+                arn.as_str(),
+                id,
+                "us-east-2"
+            ),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [id.to_string(), arn]);
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn a_finding_arn_opens_its_page_once_the_list_is_in() {
+    use rusticity_core::finder::{Resource, ResourceKind};
+    let target = Resource::from_arn(ARN_B).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::GuardDutyFinding, ARN_B)
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::GuardDutyFindings);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.guardduty_state.pending.as_deref(), Some(ARN_B));
+    let scope = scope(&app);
+    let state = &mut app.guardduty_state;
+    let what = "GuardDuty findings read";
+    state
+        .drive(&scope, what, async { Ok(vec![probe(), leak()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.guardduty_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, "fb");
+    assert_eq!(app.guardduty_state.list.rows.items.len(), 1, "only its row");
+    assert_eq!(app.breadcrumbs(), "GuardDuty > Findings > fb");
+}
+
+#[test]
+fn a_finding_found_by_its_arn_copies_get_findings() {
+    use rusticity_core::finder::Resource;
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(ARN_B).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws guardduty get-findings ")
+            && line.contains(r#""DetectorId":"d1""#)
+            && line.contains(r#""FindingIds":["fb"]"#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_finding_is_about() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, "fa"), (page, "fb")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.name, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}

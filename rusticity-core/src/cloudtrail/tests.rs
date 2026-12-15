@@ -448,6 +448,20 @@ fn each_kind_looks_up_the_names_its_calls_take() {
             ),
             vec!["web", "arn:aws:codecommit:us-east-2:123456789012:web"],
         ),
+        // GuardDuty calls take the finding ID.
+        (
+            resource(
+                GuardDutyFinding,
+                "arn:aws:guardduty:us-east-2:123456789012:detector/d1/finding/f1",
+                "f1",
+                "arn:aws:guardduty:us-east-2:123456789012:detector/d1/finding/f1",
+                "us-east-2",
+            ),
+            vec![
+                "f1",
+                "arn:aws:guardduty:us-east-2:123456789012:detector/d1/finding/f1",
+            ],
+        ),
         // SageMaker HyperPod calls take the cluster name or ARN.
         (
             resource(

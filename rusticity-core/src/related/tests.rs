@@ -1511,6 +1511,7 @@ mod elasticache;
 mod elb;
 mod firehose;
 mod glue;
+mod guardduty;
 mod hyperpod;
 mod iam;
 mod kinesis;

@@ -123,6 +123,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             data_stream_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Pipeline => pipeline_inner(config, source, tx.clone()).await,
+                        ResourceKind::GuardDutyFinding => {
+                            guardduty_finding_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::CodeCommitRepository => {
                             codecommit_repository_inner(config, source, tx.clone()).await
                         }
@@ -293,6 +296,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Pipeline
             | ResourceKind::CodeCommitRepository
             | ResourceKind::IamPolicy
+            | ResourceKind::GuardDutyFinding
             | ResourceKind::CodeConnection
             | ResourceKind::BatchJobQueue
             | ResourceKind::BatchJob
@@ -1444,6 +1448,22 @@ async fn iam_policy_inner(
             .await;
         }
     }
+    Ok(false)
+}
+
+/// The resource a GuardDuty finding names, by its ARN. Nothing about the
+/// finding changes.
+async fn guardduty_finding_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let (detector, finding) = crate::guardduty::parse_arn(&source.id)
+        .ok_or_else(|| anyhow::anyhow!("Not a GuardDuty finding ARN: {}", source.id))?;
+    let arns = crate::GuardDutyClient::new(config)
+        .references(detector, finding)
+        .await?;
+    push_arns(&tx, arns).await;
     Ok(false)
 }
 

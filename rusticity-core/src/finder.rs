@@ -116,6 +116,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// A GuardDuty finding, by ARN: its detector and ID are in it.
+    GuardDutyFinding,
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
     /// cluster ID, not the name.
     HyperPodCluster,
@@ -156,7 +158,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 43] = [
+    pub const LINKED: [Self; 44] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -200,6 +202,7 @@ impl ResourceKind {
         Self::BatchJobQueue,
         Self::BatchJob,
         Self::IamPolicy,
+        Self::GuardDutyFinding,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -254,6 +257,7 @@ impl ResourceKind {
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
             Self::Volume | Self::Image | Self::Snapshot => "ec2",
+            Self::GuardDutyFinding => "guardduty",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
             Self::WebAcl => "wafv2",
@@ -311,6 +315,7 @@ impl ResourceKind {
             Self::Pipeline => "Pipeline",
             Self::CodeCommitRepository => "CodeCommit repository",
             Self::IamPolicy => "Policy",
+            Self::GuardDutyFinding => "GuardDuty finding",
             Self::CodeConnection => "CodeConnections connection",
             Self::BatchJobQueue => "Batch job queue",
             Self::BatchJob => "Batch job",
@@ -390,6 +395,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::GuardDutyFinding => "guardduty:finding",
             Self::Volume => "ec2:volume",
             Self::Image => "ec2:image",
             Self::Snapshot => "ec2:snapshot",
@@ -503,6 +509,8 @@ impl Resource {
                     .is_some_and(|(m, n)| !m.is_empty() && !n.is_empty() && !n.contains(':'))
             })?,
             ResourceKind::LogGroup => tail.strip_prefix("log-group:")?.trim_end_matches(":*"),
+            // `detector/<detector>/finding/<finding>`: the name is the finding.
+            ResourceKind::GuardDutyFinding => tail.split_once("/finding/")?.1,
             ResourceKind::Api => tail.trim_start_matches('/').split('/').nth(1)?,
             ResourceKind::Stack => tail.strip_prefix("stack/")?.split('/').next()?,
             ResourceKind::User
@@ -550,7 +558,8 @@ impl Resource {
             | ResourceKind::MskCluster
             | ResourceKind::Execution
             | ResourceKind::CodeConnection
-            | ResourceKind::IamPolicy => arn,
+            | ResourceKind::IamPolicy
+            | ResourceKind::GuardDutyFinding => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
             _ => id,
         };
@@ -608,6 +617,16 @@ impl Resource {
                 Some(ResourceKind::CodeDeployApplication)
             }
             "codedeploy" => None,
+            // `detector/<detector>/finding/<finding>`; a detector or filter is no
+            // target.
+            "guardduty"
+                if tail.starts_with("detector/")
+                    && tail.matches('/').count() == 3
+                    && tail.split('/').nth(2) == Some("finding") =>
+            {
+                Some(ResourceKind::GuardDutyFinding)
+            }
+            "guardduty" => None,
             // `connection/<id>`, under the old service name too.
             "codeconnections" | "codestar-connections"
                 if tail.starts_with("connection/") && tail.matches('/').count() == 1 =>

@@ -134,6 +134,43 @@ pub(crate) fn summary_fields(
     ]
 }
 
+/// The bus Details pane. Everything the list read is in the row; the KMS
+/// key, dead-letter queue and logs come from DescribeEventBus.
+pub(crate) fn bus_fields(bus: &BusView) -> Vec<(&'static str, String)> {
+    let b = &bus.bus;
+    let settings = |read: fn(&BusSettings) -> String| match &bus.settings {
+        Some(Ok(s)) => value(&read(s)),
+        Some(Err(_)) => "unavailable".into(),
+        None if bus.status().is_ready() => "unavailable".into(),
+        None => crate::ui::field::PENDING.into(),
+    };
+    vec![
+        ("Name", value(&b.name)),
+        ("ARN", value(&b.arn)),
+        ("Description", value(&b.description)),
+        ("Type", b.bus_type().into()),
+        ("Owner account", value(b.owner_account())),
+        ("Created on", value(&timestamp(&b.created))),
+        ("Last modified", value(&timestamp(&b.last_modified))),
+        ("Schema discovery", value(&discovery(&b.schema_discovery))),
+        ("Managed by", value(&b.managed_by)),
+        ("KMS key", settings(|s| s.kms_key.clone())),
+        ("Dead-letter queue", settings(|s| s.dead_letter_arn.clone())),
+        (
+            "Log level",
+            settings(|s| crate::ui::words::sentence(&s.log_level)),
+        ),
+        (
+            "Include execution data",
+            settings(|s| match s.log_include_detail.as_str() {
+                "FULL" => "Yes".into(),
+                "NONE" => "No".into(),
+                other => other.into(),
+            }),
+        ),
+    ]
+}
+
 fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'a> {
     ui::field::summary(title, fields, |_, text| state_style(text).fg)
 }
@@ -162,17 +199,26 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             area,
         ),
         Some(bus) => match &bus.rule {
-            None => render_list(
-                frame,
-                app,
-                &bus.rules,
-                "Rules",
-                "Filter rules",
-                "No rules on this event bus.",
-                bus.status(),
-                bus.error(),
-                area,
-            ),
+            None => {
+                let header = summary("Details", bus_fields(bus));
+                let chunks = Layout::vertical([
+                    Constraint::Length(header.height(area.width)),
+                    Constraint::Min(0),
+                ])
+                .split(area);
+                header.render_fill(frame, chunks[0]);
+                render_list(
+                    frame,
+                    app,
+                    &bus.rules,
+                    "Rules",
+                    "Filter rules",
+                    "No rules on this event bus.",
+                    bus.status(),
+                    bus.error(),
+                    chunks[1],
+                )
+            }
             Some(rule) => render_rule(frame, app, rule, area),
         },
     }

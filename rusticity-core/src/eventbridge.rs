@@ -36,6 +36,19 @@ pub struct EventBus {
     /// Raw schema discoverer state for this bus (`STARTED`, `STOPPED`), empty
     /// when it has none, "Unavailable" when the Schemas read failed.
     pub schema_discovery: String,
+    pub managed_by: String,
+}
+
+/// What DescribeEventBus adds to a bus of the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BusSettings {
+    /// The customer managed KMS key the bus encrypts events with.
+    pub kms_key: String,
+    pub dead_letter_arn: String,
+    /// `OFF`, `ERROR`, `INFO` or `TRACE`.
+    pub log_level: String,
+    /// `NONE` or `FULL`.
+    pub log_include_detail: String,
 }
 
 impl EventBus {
@@ -88,6 +101,11 @@ pub struct EventTarget {
     pub role_arn: String,
     /// Input, input path or input transformer template, as configured.
     pub input: String,
+    pub input_path: String,
+    pub input_transformer: String,
+    pub dead_letter_arn: String,
+    pub max_retry_attempts: Option<i32>,
+    pub max_event_age_secs: Option<i32>,
 }
 
 /// One Monitoring chart (last 3 hours, 5-minute sums).
@@ -188,6 +206,13 @@ fn target(t: &aws_sdk_eventbridge::types::Target) -> EventTarget {
         arn: t.arn().into(),
         role_arn: text(t.role_arn()),
         input,
+        input_path: text(t.input_path()),
+        input_transformer: text(t.input_transformer().map(|i| i.input_template())),
+        dead_letter_arn: text(t.dead_letter_config().and_then(|d| d.arn())),
+        max_retry_attempts: t.retry_policy().and_then(|r| r.maximum_retry_attempts()),
+        max_event_age_secs: t
+            .retry_policy()
+            .and_then(|r| r.maximum_event_age_in_seconds()),
     }
 }
 
@@ -280,6 +305,7 @@ impl EventBridgeClient {
                 created: rfc3339(b.creation_time()),
                 last_modified: rfc3339(b.last_modified_time()),
                 schema_discovery: String::new(),
+                managed_by: text(b.managed_by()),
             }));
             match pagination.advance(page.next_token) {
                 Ok(Some(next)) => token = Some(next),
@@ -290,6 +316,31 @@ impl EventBridgeClient {
         }
         buses.sort_by(|a, b| (a.name != "default", &a.name).cmp(&(b.name != "default", &b.name)));
         Ok(buses)
+    }
+
+    /// What DescribeEventBus returns for the bus `name` beyond the list.
+    pub async fn bus_settings(&self, name: &str) -> Result<BusSettings> {
+        let out = tokio::time::timeout(
+            SECTION_TIMEOUT,
+            self.config
+                .eventbridge_client()
+                .describe_event_bus()
+                .name(name)
+                .send(),
+        )
+        .await
+        .map_err(|_| anyhow!("EventBridge DescribeEventBus timed out after {SECTION_TIMEOUT:?}"))?
+        .context("EventBridge DescribeEventBus request failed")?;
+        Ok(BusSettings {
+            kms_key: text(out.kms_key_identifier()),
+            dead_letter_arn: text(out.dead_letter_config().and_then(|d| d.arn())),
+            log_level: text(out.log_config().and_then(|l| l.level()).map(|v| v.as_str())),
+            log_include_detail: text(
+                out.log_config()
+                    .and_then(|l| l.include_detail())
+                    .map(|v| v.as_str()),
+            ),
+        })
     }
 
     /// Every rule on one bus, by name. Rules from another bus are refused.

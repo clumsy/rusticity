@@ -73,7 +73,7 @@ async fn buses_list_default_first() {
     let (config, _) = routed(|_| {
         (
             200,
-            r#"{"EventBuses":[{"Name":"zeta","Arn":"arn:z"},{"Name":"default","Arn":"arn:d"},{"Name":"alpha","Arn":"arn:a","CreationTime":1767225600}]}"#.into(),
+            r#"{"EventBuses":[{"Name":"zeta","Arn":"arn:z"},{"Name":"default","Arn":"arn:d"},{"Name":"alpha","Arn":"arn:a","CreationTime":1767225600,"ManagedBy":"scheduler.amazonaws.com"}]}"#.into(),
         )
     });
     let buses = EventBridgeClient::new(config)
@@ -83,6 +83,33 @@ async fn buses_list_default_first() {
     let names: Vec<_> = buses.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(names, ["default", "alpha", "zeta"]);
     assert_eq!(buses[1].created, "2026-01-01T00:00:00Z");
+    assert_eq!(buses[1].managed_by, "scheduler.amazonaws.com");
+}
+
+#[tokio::test]
+async fn a_bus_adds_its_key_dead_letter_queue_and_logs() {
+    let (config, seen) = routed(|target| match target {
+        "DescribeEventBus" => (
+            200,
+            r#"{"Name":"orders","KmsKeyIdentifier":"arn:aws:kms:us-east-2:123456789012:key/k1",
+ "DeadLetterConfig":{"Arn":"arn:aws:sqs:us-east-2:123456789012:dlq"},
+ "LogConfig":{"Level":"INFO","IncludeDetail":"FULL"}}"#
+                .into(),
+        ),
+        _ => (403, DENIED.into()),
+    });
+    let client = EventBridgeClient::new(config);
+    let settings = client.bus_settings("orders").await.unwrap();
+    assert!(settings.kms_key.ends_with("key/k1"));
+    assert!(settings.dead_letter_arn.ends_with(":dlq"));
+    assert_eq!(
+        (
+            settings.log_level.as_str(),
+            settings.log_include_detail.as_str()
+        ),
+        ("INFO", "FULL")
+    );
+    assert!(seen.lock().unwrap()[0].contains(r#""Name":"orders""#));
 }
 
 #[tokio::test]
@@ -115,7 +142,7 @@ async fn rule_details_verify_identity_and_sections_fail_alone() {
         ),
         "ListTargetsByRule" => (
             200,
-            r#"{"Targets":[{"Id":"2","Arn":"arn:aws:sqs:us-east-2:123456789012:q","InputPath":"$.detail"},{"Id":"1","Arn":"arn:aws:lambda:us-east-2:123456789012:function:f"}]}"#.into(),
+            r#"{"Targets":[{"Id":"2","Arn":"arn:aws:sqs:us-east-2:123456789012:q","InputPath":"$.detail","DeadLetterConfig":{"Arn":"arn:aws:sqs:us-east-2:123456789012:dlq"},"RetryPolicy":{"MaximumRetryAttempts":5,"MaximumEventAgeInSeconds":3600}},{"Id":"1","Arn":"arn:aws:lambda:us-east-2:123456789012:function:f"}]}"#.into(),
         ),
         "ListTagsForResource" => (200, r#"{"Tags":[{"Key":"team","Value":"data"}]}"#.into()),
         _ => (403, DENIED.into()),
@@ -130,6 +157,11 @@ async fn rule_details_verify_identity_and_sections_fail_alone() {
     let targets = detail.targets.as_ref().unwrap();
     assert_eq!(targets[0].id, "1");
     assert_eq!(targets[1].input, "$.detail");
+    assert_eq!(targets[1].input_path, "$.detail");
+    assert!(targets[1].dead_letter_arn.ends_with(":dlq"));
+    assert_eq!(targets[1].max_retry_attempts, Some(5));
+    assert_eq!(targets[1].max_event_age_secs, Some(3600));
+    assert_eq!(targets[0].max_retry_attempts, None);
     assert_eq!(detail.tags, Ok(vec![("team".into(), "data".into())]));
     assert!(detail.metrics.unwrap_err().contains("CloudWatch metrics"));
     let seen = seen.lock().unwrap();

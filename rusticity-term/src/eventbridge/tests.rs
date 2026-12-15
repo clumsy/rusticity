@@ -115,7 +115,9 @@ async fn finish_buses(app: &mut App, result: Result<Vec<EventBus>, String>) {
 
 async fn finish_rules(app: &mut App, result: Result<Vec<EventRule>, String>) {
     let bus = app.eventbridge_state.bus.as_mut().unwrap();
-    assert!(bus.read.start(async move { result }));
+    assert!(bus
+        .read
+        .start(async move { result.map(|rules| (rules, Ok(BusSettings::default()))) }));
     tokio::task::yield_now().await;
     assert!(poll(app).await);
 }
@@ -471,6 +473,7 @@ fn bus_columns_follow_the_console() {
             "Created on",
             "Last modified",
             "Owner account",
+            "Managed by",
         ]
     );
     let bus = EventBus {
@@ -483,4 +486,86 @@ fn bus_columns_follow_the_console() {
     assert_eq!(cell("Type"), "Custom Event Bus - Classic");
     assert_eq!(cell("Schema discovery"), "Started");
     assert_eq!(cell("Owner account"), "123456789012");
+}
+
+#[tokio::test]
+async fn a_bus_shows_its_details_above_its_rules() {
+    let mut app = app();
+    finish_buses(&mut app, Ok(buses())).await;
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let text = screen(&app);
+    assert!(
+        text.contains("Name: orders") && text.contains("KMS key: …"),
+        "{text}"
+    );
+    let bus = app.eventbridge_state.bus.as_mut().unwrap();
+    let settings = BusSettings {
+        kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
+        log_level: "INFO".into(),
+        log_include_detail: "FULL".into(),
+        ..Default::default()
+    };
+    assert!(bus.read.start(async move { Ok((rules(), Ok(settings))) }));
+    tokio::task::yield_now().await;
+    assert!(poll(&mut app).await);
+    let text = screen(&app);
+    for field in [
+        "Description: Order events",
+        "Owner account: 123456789012",
+        "Dead-letter queue: -",
+        "Log level: Info",
+        "Include execution data: Yes",
+        "Rules (2)",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    // A failed DescribeEventBus leaves the rules and says so in its fields.
+    refresh(&mut app);
+    let bus = app.eventbridge_state.bus.as_mut().unwrap();
+    assert!(bus.read.start(async move {
+        Ok((
+            rules(),
+            Err("AccessDenied: events:DescribeEventBus".to_string()),
+        ))
+    }));
+    tokio::task::yield_now().await;
+    assert!(poll(&mut app).await);
+    let text = screen(&app);
+    assert!(
+        text.contains("KMS key: unavailable") && text.contains("Rules (2)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_other_columns_are_in_preferences_only() {
+    assert_eq!(
+        <State as Default>::default().buses.visible,
+        BUS_SHOWN,
+        "Managed by is hidden"
+    );
+    let bus = EventBus {
+        managed_by: "scheduler.amazonaws.com".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        (BUS_COLUMNS.iter().find(|c| c.0 == "Managed by").unwrap().1)(&bus),
+        "scheduler.amazonaws.com"
+    );
+    let rules = Table::new(RULE_COLUMNS).showing(RULES_SHOWN);
+    assert_eq!(rules.visible, RULES_SHOWN);
+    assert_eq!(RULE_COLUMNS.len(), RULES_SHOWN.len() + 4);
+    let targets = Table::new(TARGET_COLUMNS).showing(TARGETS_SHOWN);
+    assert_eq!(targets.visible, TARGETS_SHOWN);
+    let target = EventTarget {
+        max_retry_attempts: Some(185),
+        max_event_age_secs: Some(86_400),
+        dead_letter_arn: "arn:aws:sqs:us-east-2:123456789012:dlq".into(),
+        ..Default::default()
+    };
+    let cell = |name: &str| (TARGET_COLUMNS.iter().find(|c| c.0 == name).unwrap().1)(&target);
+    assert_eq!(cell("Maximum retry attempts"), "185");
+    assert_eq!(cell("Maximum age of event"), "1d");
+    assert!(cell("Dead-letter queue").ends_with(":dlq"));
 }

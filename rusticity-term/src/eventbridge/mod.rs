@@ -11,7 +11,7 @@ use crate::{
     console::{component, ConsoleUrl},
     keymap::{Action, Mode},
 };
-use rusticity_core::eventbridge::{EventTarget, RuleDetail, RULE_METRICS};
+use rusticity_core::eventbridge::{BusSettings, EventTarget, RuleDetail, RULE_METRICS};
 use rusticity_core::{EventBridgeClient, EventBus, EventRule};
 
 pub mod view;
@@ -30,6 +30,19 @@ pub(crate) const BUS_COLUMNS: Spec<EventBus> = &[
     ("Created on", |b| view::timestamp(&b.created)),
     ("Last modified", |b| view::timestamp(&b.last_modified)),
     ("Owner account", |b| b.owner_account().into()),
+    ("Managed by", |b| b.managed_by.clone()),
+];
+
+/// The bus columns shown until Preferences changes them.
+const BUS_SHOWN: &[&str] = &[
+    "Name",
+    "Type",
+    "Amazon Resource Name (ARN)",
+    "Schema discovery",
+    "Description",
+    "Created on",
+    "Last modified",
+    "Owner account",
 ];
 
 pub(crate) const RULE_COLUMNS: Spec<EventRule> = &[
@@ -39,7 +52,14 @@ pub(crate) const RULE_COLUMNS: Spec<EventRule> = &[
     ("Description", |r| r.description.clone()),
     ("Managed by", |r| r.managed_by.clone()),
     ("ARN", |r| r.arn.clone()),
+    ("Event bus name", |r| r.event_bus_name.clone()),
+    ("Event pattern", |r| r.event_pattern.clone()),
+    ("Schedule expression", |r| r.schedule_expression.clone()),
+    ("Execution role", |r| r.role_arn.clone()),
 ];
+
+/// The rule columns shown until Preferences changes them.
+const RULES_SHOWN: &[&str] = &["Name", "Status", "Type", "Description", "Managed by", "ARN"];
 
 pub(crate) const TARGET_COLUMNS: Spec<EventTarget> = &[
     ("Target ID", |t| t.id.clone()),
@@ -47,7 +67,19 @@ pub(crate) const TARGET_COLUMNS: Spec<EventTarget> = &[
     ("ARN", |t| t.arn.clone()),
     ("Input", |t| t.input.clone()),
     ("Role", |t| t.role_arn.clone()),
+    ("Input path", |t| t.input_path.clone()),
+    ("Input transformer", |t| t.input_transformer.clone()),
+    ("Dead-letter queue", |t| t.dead_letter_arn.clone()),
+    ("Maximum retry attempts", |t| {
+        crate::ui::number::count(t.max_retry_attempts)
+    }),
+    ("Maximum age of event", |t| {
+        crate::ui::duration::seconds(t.max_event_age_secs.map(i64::from))
+    }),
 ];
+
+/// The target columns shown until Preferences changes them.
+const TARGETS_SHOWN: &[&str] = &["Target ID", "Type", "ARN", "Input", "Role"];
 
 pub(crate) const TAG_COLUMNS: Spec<TagRow> =
     &[("Key", |t| t.key.clone()), ("Value", |t| t.value.clone())];
@@ -138,8 +170,11 @@ impl RuleView {
 pub struct BusView {
     pub bus: EventBus,
     pub(crate) rules: Table<EventRule>,
+    /// What DescribeEventBus adds to the row, or why it is unavailable. It
+    /// fails alone: the rules stay.
+    pub(crate) settings: Option<Result<BusSettings, String>>,
     error: Option<String>,
-    read: AsyncRead<Vec<EventRule>>,
+    read: AsyncRead<BusRead>,
     pub rule: Option<RuleView>,
 }
 
@@ -152,6 +187,9 @@ impl BusView {
         list_status(&self.read, &self.error)
     }
 }
+
+/// The rules of a bus and its settings, read together.
+type BusRead = (Vec<EventRule>, Result<BusSettings, String>);
 
 fn list_status<T>(read: &AsyncRead<T>, error: &Option<String>) -> ReadStatus {
     if read.is_busy() {
@@ -180,7 +218,7 @@ pub(crate) fn mark_loaded(app: &mut crate::app::App) {
 impl Default for State {
     fn default() -> Self {
         Self {
-            buses: Table::new(BUS_COLUMNS),
+            buses: Table::new(BUS_COLUMNS).showing(BUS_SHOWN),
             error: None,
             read: AsyncRead::default(),
             bus: None,
@@ -276,7 +314,8 @@ fn open_bus(app: &mut App) {
     let scope = ReadScope::from_app(app, format!("eventbridge:rules:{}", bus.arn));
     app.eventbridge_state.bus = Some(BusView {
         bus,
-        rules: Table::new(RULE_COLUMNS),
+        rules: Table::new(RULE_COLUMNS).showing(RULES_SHOWN),
+        settings: None,
         error: None,
         read: AsyncRead::requested(scope),
         rule: None,
@@ -302,7 +341,7 @@ fn open_rule(app: &mut App) {
         detail: None,
         error: None,
         read: AsyncRead::requested(scope),
-        targets: Table::new(TARGET_COLUMNS),
+        targets: Table::new(TARGET_COLUMNS).showing(TARGETS_SHOWN),
         tags: Table::new(TAG_COLUMNS),
         pattern_scroll: 0,
         monitoring_scroll: 0,
@@ -410,6 +449,7 @@ fn refresh(app: &mut App) {
             let scope = rules_scope(app).unwrap();
             let bus = app.eventbridge_state.bus.as_mut().unwrap();
             bus.rules.clear();
+            bus.settings = None;
             bus.error = None;
             bus.read.request(scope);
         }
@@ -437,6 +477,7 @@ fn back(app: &mut App) -> bool {
         Some(bus) if bus.read.is_busy() => {
             bus.read.cancel();
             bus.rules.clear();
+            bus.settings = None;
             bus.error = Some("Cancelled — Ctrl+R to retry".into());
             return true;
         }
@@ -594,17 +635,21 @@ pub async fn poll(app: &mut App) -> bool {
             let config = app.aws.config.clone();
             let name = bus.bus.name.clone();
             changed |= bus.read.start(async move {
-                EventBridgeClient::new(config)
-                    .list_rules(&name)
-                    .await
+                let client = EventBridgeClient::new(config);
+                let (rules, settings) =
+                    tokio::join!(client.list_rules(&name), client.bus_settings(&name));
+                let settings = settings.map_err(|e| view::clean(&format!("{e:#}")));
+                rules
+                    .map(|rules| (rules, settings))
                     .map_err(|e| view::clean(&format!("{e:#}")))
             });
         }
         if let Some(result) = bus.read.take_ready(&scope).await {
             bus.rules.clear();
             match result {
-                Ok(rows) => {
+                Ok((rows, settings)) => {
                     bus.rules.rows.items = rows.into();
+                    bus.settings = Some(settings);
                     bus.error = None;
                 }
                 Err(error) => {

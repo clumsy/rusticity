@@ -115,11 +115,12 @@ pub fn tab_style(selected: bool) -> Style {
     }
 }
 
+/// An open tab in the ribbon: the active one green, the others dim.
 pub fn service_tab_style(selected: bool) -> Style {
     if selected {
         Style::default().bg(Color::Green).fg(Color::Black)
     } else {
-        Style::default()
+        Style::default().add_modifier(Modifier::DIM)
     }
 }
 
@@ -514,6 +515,10 @@ mod bar_separator_tests {
         assert_eq!(separators(buffer, profile), [true; 4], "{text}");
         let tabs = profile + 1;
         assert!(row(tabs).contains("ACM ⋮ SQS"), "{}", row(tabs));
+        let dim = |x: u16| buffer[(x, tabs)].modifier.contains(Modifier::DIM);
+        let acm = row(tabs).find("ACM").unwrap() as u16;
+        assert!(!dim(acm), "the active tab is not dim");
+        assert!(dim(acm + 6), "another open tab is");
         assert!(
             separators(buffer, tabs).iter().all(|dim| *dim),
             "{}",
@@ -5886,10 +5891,11 @@ mod tests {
         assert_eq!(spans[0].style, service_tab_style(true));
         assert_eq!(spans[1].content, " ⋮ ");
         assert_eq!(spans[2].content, "Tab2");
-        assert_eq!(spans[2].style, Style::default());
+        let dim = Style::default().add_modifier(Modifier::DIM);
+        assert_eq!(spans[2].style, dim, "a tab not active is dim");
         assert_eq!(spans[3].content, " ⋮ ");
         assert_eq!(spans[4].content, "Tab3");
-        assert_eq!(spans[4].style, Style::default());
+        assert_eq!(spans[4].style, dim);
     }
 
     #[test]

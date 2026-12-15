@@ -416,6 +416,7 @@ fn view_targets() -> Vec<Target> {
             "sagemaker describe-endpoint-config" => json!({"EndpointConfigName":"churn-config"}),
             "sagemaker list-tags" => json!({"ResourceArn":"arn:aws:sagemaker:us-east-1:123456789012:endpoint/churn"}),
             "sesv2 list-tags-for-resource" => json!({"ResourceArn":"arn:aws:ses:us-east-1:123456789012:identity/example.com"}),
+            "glue get-triggers" => json!({"DependentJobName":"nightly-etl"}),
             "glue get-tags" => json!({"ResourceArn":"arn:aws:glue:us-east-1:123456789012:job/nightly-etl"}),
             "athena batch-get-query-execution" => json!({"QueryExecutionIds":["a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"]}),
             "athena list-tags-for-resource" => json!({"ResourceARN":"arn:aws:athena:us-east-1:123456789012:workgroup/primary"}),

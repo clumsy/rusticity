@@ -1,8 +1,8 @@
 //! Glue › ETL jobs: the AWS Glue jobs of the Region on the shared spec
-//! table, then one job with its Details and its Runs and Tags tabs. Enter
+//! table, then one job with its Details and its Runs, Schedules and Tags tabs. Enter
 //! opens a job; one read fills the page, its runs and tags failing on their
-//! own, see `rusticity_core::glue::GlueJobDetail`. No job argument is ever
-//! shown, and nothing runs. The list and page behavior is shared, see
+//! own, see `rusticity_core::glue::GlueJobDetail`. Of the job's arguments only
+//! the console settings are shown, and nothing runs. The list and page behavior is shared, see
 //! `crate::vpc::page`.
 use crate::{
     app::{App, Service},
@@ -15,12 +15,12 @@ use crate::{
         TagRow, TAG_COLUMNS,
     },
     spec_table::{Keys, Spec, Table, Texts},
-    ui::{number, palette::Palette, words},
+    ui::{flag, number, palette::Palette, words},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    glue::{GlueJob, GlueJobDetail, GlueJobRun},
+    glue::{GlueJob, GlueJobDetail, GlueJobRun, GlueTrigger},
     AwsConfig, GlueClient,
 };
 
@@ -46,7 +46,7 @@ const SHOWN: &[&str] = &[
     "Worker type",
 ];
 
-/// The Runs columns, without a run's arguments or error text.
+/// The Runs columns, without a run's arguments.
 pub(crate) const RUN_COLUMNS: Spec<GlueJobRun> = &[
     ("Start time", |r| r.started.clone()),
     ("Run ID", |r| r.id.clone()),
@@ -59,7 +59,35 @@ pub(crate) const RUN_COLUMNS: Spec<GlueJobRun> = &[
     }),
     ("Worker type", |r| r.worker_type.clone()),
     ("Workers", |r| number::count(r.workers)),
+    ("Glue version", |r| r.glue_version.clone()),
+    ("Execution class", |r| words::sentence(&r.execution_class)),
+    ("Timeout", |r| number::unit(r.timeout, "minutes")),
+    ("Max capacity", |r| number::unit(r.max_capacity, "DPUs")),
+    ("DPU hours", |r| dpu_hours(r.dpu_seconds)),
+    ("Security configuration", |r| {
+        r.security_configuration.clone()
+    }),
+    ("Error message", |r| r.error.clone()),
+    ("State detail", |r| r.state_detail.clone()),
+    ("Previous run ID", |r| r.previous_run_id.clone()),
+    ("Last modified", |r| r.modified.clone()),
+    ("Log group name", |r| r.log_group.clone()),
 ];
+
+/// The Schedules columns: the triggers that start the job.
+pub(crate) const TRIGGER_COLUMNS: Spec<GlueTrigger> = &[
+    ("Name", |t| t.name.clone()),
+    ("Trigger type", |t| words::sentence(&t.kind)),
+    ("Status", |t| words::sentence(&t.state)),
+    ("Schedule", |t| t.schedule.clone()),
+    ("Description", |t| t.description.clone()),
+    ("Workflow", |t| t.workflow.clone()),
+];
+
+/// DPU-seconds as DPU hours, as the console shows them.
+fn dpu_hours(seconds: Option<f64>) -> String {
+    number::count(seconds.map(|s| format!("{:.2}", s / 3600.0)))
+}
 
 /// Succeeded green; under way yellow; failed red.
 pub(crate) const STATES: Palette = Palette {
@@ -84,21 +112,23 @@ fn kind(command: &str) -> String {
 pub enum Tab {
     #[default]
     Runs,
+    Schedules,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Runs, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Runs, Self::Schedules, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Runs", "Tags"];
+    const NAMES: &'static [&'static str] = &["Runs", "Schedules", "Tags"];
 }
 
 /// The tables of an entered job.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) runs: Table<GlueJobRun>,
+    pub(crate) triggers: Table<GlueTrigger>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -185,24 +215,28 @@ impl page::Page for Tables {
                     "Start time",
                     crate::common::SortDirection::Desc,
                 )),
+            triggers: Table::new(TRIGGER_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
         self.runs.clear();
+        self.triggers.clear();
         self.tags.clear();
     }
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &GlueJobDetail) {
         self.runs.rows.items = d.runs.clone().unwrap_or_default().into();
+        self.triggers.rows.items = d.triggers.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Runs => runs,
+        Tab::Schedules => triggers,
         Tab::Tags => tags,
     });
 
@@ -213,6 +247,7 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a GlueJobDetail) -> Option<&'a str> {
         let error = match self.tab {
             Tab::Runs => d.runs.as_ref().err(),
+            Tab::Schedules => d.triggers.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -249,6 +284,15 @@ impl page::Page for Tables {
                 let table = &self.runs;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
+            Tab::Schedules => {
+                let texts = Texts {
+                    title: "Schedules",
+                    placeholder: "Filter schedules",
+                    no_items: "No triggers start this job.",
+                };
+                let table = &self.triggers;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
             Tab::Tags => {
                 let texts = Texts {
                     title: "Tags",
@@ -263,6 +307,20 @@ impl page::Page for Tables {
 }
 
 crate::vpc::page::surface!(Tables, scope, handle_action);
+
+/// `job-bookmark-enable` as `Enable`.
+fn bookmark(argument: &str) -> String {
+    words::sentence(argument.strip_prefix("job-bookmark-").unwrap_or(argument))
+}
+
+/// An argument that is `true` or `false` as `Enabled` or `Disabled`.
+fn on(argument: &str) -> String {
+    match argument {
+        "true" => "Enabled".into(),
+        "false" => "Disabled".into(),
+        other => other.into(),
+    }
+}
 
 /// The Details pane. The name comes from the entered row; every other
 /// field only from the fresh read.
@@ -280,6 +338,7 @@ pub(crate) fn fields(
         ("Type", f(|d| kind(&d.job.command))),
         ("Job mode", f(|d| words::sentence(&d.job.job_mode))),
         ("Script location", f(|d| d.job.script_location.clone())),
+        ("Language", f(|d| words::sentence(&d.job.settings.language))),
         ("Python version", f(|d| d.job.python_version.clone())),
         ("Glue version", f(|d| d.job.glue_version.clone())),
         ("Worker type", f(|d| d.job.worker_type.clone())),
@@ -300,6 +359,46 @@ pub(crate) fn fields(
             "Execution class",
             f(|d| words::sentence(&d.job.execution_class)),
         ),
+        ("Job bookmark", f(|d| bookmark(&d.job.settings.bookmark))),
+        ("Job run queuing", f(|d| flag::enabled(d.job.queuing))),
+        (
+            "Maximum concurrency",
+            f(|d| number::count(d.job.max_concurrency)),
+        ),
+        (
+            "Delay notification threshold",
+            f(|d| number::unit(d.job.notify_delay_after, "minutes")),
+        ),
+        ("Spark UI", f(|d| on(&d.job.settings.spark_ui))),
+        (
+            "Spark UI logs path",
+            f(|d| d.job.settings.spark_ui_path.clone()),
+        ),
+        ("Temporary path", f(|d| d.job.settings.temp_dir.clone())),
+        (
+            "Continuous logging",
+            f(|d| on(&d.job.settings.continuous_logging)),
+        ),
+        ("Log URI", f(|d| d.job.log_uri.clone())),
+        (
+            "Use Glue Data Catalog as the Hive metastore",
+            f(|d| on(&d.job.settings.hive_metastore)),
+        ),
+        (
+            "Python library path",
+            f(|d| d.job.settings.py_files.clone()),
+        ),
+        ("Referenced files path", f(|d| d.job.settings.files.clone())),
+        ("Dependent JARs path", f(|d| d.job.settings.jars.clone())),
+        (
+            "Automatically scale the number of workers",
+            f(|d| on(&d.job.settings.auto_scaling)),
+        ),
+        (
+            "Maintenance window",
+            f(|d| d.job.maintenance_window.clone()),
+        ),
+        ("Profile name", f(|d| d.job.profile_name.clone())),
         ("Created", f(|d| d.job.created.clone())),
         ("Last modified", f(|d| d.job.modified.clone())),
     ]

@@ -784,8 +784,8 @@ fn redshift_clusters(app: &App) -> Target {
     view(operation, id, None, None)
 }
 
-// ETL jobs table → get-jobs. Entered job: Runs → its latest runs; Tags →
-// its tags. Never an argument, a script or a run.
+// ETL jobs table → get-jobs. Entered job: Runs → its latest runs; Schedules
+// → the triggers that start it; Tags → its tags. Never an argument, a script or a run.
 fn glue_jobs(app: &App) -> Target {
     use crate::glue::Tab;
     let Some(job) = app.glue_state.view.as_ref() else {
@@ -794,6 +794,10 @@ fn glue_jobs(app: &App) -> Target {
     let source = &job.source;
     let (operation, input) = match job.tab {
         Tab::Runs => ("glue get-job-runs", json!({ "JobName": source.name })),
+        Tab::Schedules => (
+            "glue get-triggers",
+            json!({ "DependentJobName": source.name }),
+        ),
         Tab::Tags => ("glue get-tags", json!({ "ResourceArn": source.arn })),
     };
     view(operation, input, None, None)

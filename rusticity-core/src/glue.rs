@@ -1,15 +1,16 @@
 //! Read-only AWS Glue ETL jobs, as the console ETL jobs list and job page
 //! show them: GetJobs, every page; then GetJob for one, with its latest
-//! runs (GetJobRuns) and its tags (GetTags), each failing on its own. No
-//! job argument is ever read, since arguments can hold secrets, and
-//! nothing runs.
+//! runs (GetJobRuns), the triggers that start it (GetTriggers) and its tags
+//! (GetTags), each failing on its own. Of a job's arguments only a fixed
+//! list of console settings is read (never a free-form one: arguments can
+//! hold secrets), and nothing runs.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
-use aws_sdk_glue::types::{Job, JobRun};
+use aws_sdk_glue::types::{Job, JobRun, Trigger};
 
 /// The most jobs one GetJobs call returns.
 const PAGE_SIZE: i32 = 200;
@@ -17,6 +18,8 @@ const PAGE_SIZE: i32 = 200;
 const PAGES: usize = 100;
 /// The runs a job page shows: one GetJobRuns page.
 const RUNS: i32 = 25;
+/// The pages of triggers read for one job.
+const TRIGGER_PAGES: usize = 20;
 
 /// One job. Empty strings and `None` are fields the API did not return;
 /// never its arguments.
@@ -49,10 +52,53 @@ pub struct GlueJob {
     pub job_mode: String,
     pub created: String,
     pub modified: String,
+    pub queuing: Option<bool>,
+    pub log_uri: String,
+    /// Runs of the job at once.
+    pub max_concurrency: Option<i32>,
+    /// Minutes a run may be delayed before a notification.
+    pub notify_delay_after: Option<i32>,
+    pub maintenance_window: String,
+    pub profile_name: String,
+    /// The console settings the job keeps in its default arguments; only
+    /// these keys are read, see [`SETTINGS`].
+    pub settings: Settings,
+}
+
+/// The values of the default arguments the console shows as settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// `python` or `scala`.
+    pub language: String,
+    /// `job-bookmark-enable`, `job-bookmark-disable` or `job-bookmark-pause`.
+    pub bookmark: String,
+    pub spark_ui: String,
+    pub spark_ui_path: String,
+    pub temp_dir: String,
+    pub continuous_logging: String,
+    pub hive_metastore: String,
+    pub py_files: String,
+    pub files: String,
+    pub jars: String,
+    pub auto_scaling: String,
+}
+
+/// One trigger that starts a job.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GlueTrigger {
+    pub name: String,
+    /// `SCHEDULED`, `CONDITIONAL`, `ON_DEMAND` or `EVENT`.
+    pub kind: String,
+    /// `CREATED`, `ACTIVATED`, ...
+    pub state: String,
+    /// A cron expression.
+    pub schedule: String,
+    pub description: String,
+    pub workflow: String,
 }
 
 /// One run of a job, without its arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct GlueJobRun {
     pub id: String,
     pub attempt: i32,
@@ -65,6 +111,18 @@ pub struct GlueJobRun {
     pub execution_time: i32,
     pub workers: Option<i32>,
     pub worker_type: String,
+    pub previous_run_id: String,
+    pub modified: String,
+    pub glue_version: String,
+    pub execution_class: String,
+    pub security_configuration: String,
+    pub timeout: Option<i32>,
+    pub max_capacity: Option<f64>,
+    /// DPU-seconds.
+    pub dpu_seconds: Option<f64>,
+    pub error: String,
+    pub state_detail: String,
+    pub log_group: String,
 }
 
 /// The page of one job.
@@ -73,8 +131,44 @@ pub struct GlueJobDetail {
     pub job: GlueJob,
     /// Latest first; the error alone when the read failed.
     pub runs: std::result::Result<Vec<GlueJobRun>, String>,
+    /// The triggers that start it, by name; the error alone when the read
+    /// failed.
+    pub triggers: std::result::Result<Vec<GlueTrigger>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
+}
+
+impl Settings {
+    /// Only the keys of the console settings are looked up.
+    fn from_arguments(args: Option<&std::collections::HashMap<String, String>>) -> Self {
+        let get = |key: &str| text(args.and_then(|a| a.get(key)).map(String::as_str));
+        Self {
+            language: get("--job-language"),
+            bookmark: get("--job-bookmark-option"),
+            spark_ui: get("--enable-spark-ui"),
+            spark_ui_path: get("--spark-event-logs-path"),
+            temp_dir: get("--TempDir"),
+            continuous_logging: get("--enable-continuous-cloudwatch-log"),
+            hive_metastore: get("--enable-glue-datacatalog"),
+            py_files: get("--extra-py-files"),
+            files: get("--extra-files"),
+            jars: get("--extra-jars"),
+            auto_scaling: get("--enable-auto-scaling"),
+        }
+    }
+}
+
+impl GlueTrigger {
+    fn from_sdk(t: &Trigger) -> Self {
+        Self {
+            name: text(t.name()),
+            kind: text(t.r#type().map(|k| k.as_str())),
+            state: text(t.state().map(|s| s.as_str())),
+            schedule: text(t.schedule()),
+            description: text(t.description()),
+            workflow: text(t.workflow_name()),
+        }
+    }
 }
 
 impl GlueJob {
@@ -103,6 +197,15 @@ impl GlueJob {
             job_mode: text(j.job_mode().map(|m| m.as_str())),
             created: utc(j.created_on()),
             modified: utc(j.last_modified_on()),
+            queuing: j.job_run_queuing_enabled(),
+            log_uri: text(j.log_uri()),
+            max_concurrency: j.execution_property().map(|e| e.max_concurrent_runs()),
+            notify_delay_after: j
+                .notification_property()
+                .and_then(|n| n.notify_delay_after()),
+            maintenance_window: text(j.maintenance_window()),
+            profile_name: text(j.profile_name()),
+            settings: Settings::from_arguments(j.default_arguments()),
         }
     }
 }
@@ -119,6 +222,17 @@ impl GlueJobRun {
             execution_time: r.execution_time(),
             workers: r.number_of_workers(),
             worker_type: text(r.worker_type().map(|w| w.as_str())),
+            previous_run_id: text(r.previous_run_id()),
+            modified: utc(r.last_modified_on()),
+            glue_version: text(r.glue_version()),
+            execution_class: text(r.execution_class().map(|e| e.as_str())),
+            security_configuration: text(r.security_configuration()),
+            timeout: r.timeout(),
+            max_capacity: r.max_capacity(),
+            dpu_seconds: r.dpu_seconds(),
+            error: text(r.error_message()),
+            state_detail: text(r.state_detail()),
+            log_group: text(r.log_group_name()),
         }
     }
 }
@@ -187,6 +301,28 @@ impl GlueClient {
         Ok(runs)
     }
 
+    /// The triggers that start the job, every page, by name.
+    async fn triggers(&self, name: &str) -> std::result::Result<Vec<GlueTrigger>, String> {
+        let client = self.config.glue_client();
+        let what = "Glue GetTriggers";
+        let mut triggers: Vec<GlueTrigger> =
+            every_page(what, TRIGGER_PAGES, String::from, |token| {
+                let call = client
+                    .get_triggers()
+                    .dependent_job_name(name)
+                    .set_next_token(token)
+                    .send();
+                async move {
+                    let page = section(what, call).await?;
+                    let rows = page.triggers().iter().map(GlueTrigger::from_sdk).collect();
+                    Ok((rows, page.next_token().map(str::to_string)))
+                }
+            })
+            .await?;
+        triggers.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(triggers)
+    }
+
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         if arn.is_empty() {
             return Err("Glue GetTags: the account is unknown".into());
@@ -201,14 +337,20 @@ impl GlueClient {
         Ok(crate::tags::sorted(out.tags().into_iter().flatten()))
     }
 
-    /// The page of the job `name`: the job, read again, its latest runs and
-    /// its tags at once.
+    /// The page of the job `name`: the job, read again, its latest runs, its
+    /// triggers and its tags at once.
     pub async fn job_details(&self, name: &str) -> Result<GlueJobDetail> {
         let arn = self.arn(name);
-        let (job, runs, tags) = tokio::join!(self.job(name), self.runs(name), self.tags(&arn));
+        let (job, runs, triggers, tags) = tokio::join!(
+            self.job(name),
+            self.runs(name),
+            self.triggers(name),
+            self.tags(&arn)
+        );
         Ok(GlueJobDetail {
             job: job?,
             runs,
+            triggers,
             tags,
         })
     }

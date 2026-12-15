@@ -11,7 +11,7 @@ fn job(name: &str) -> String {
     format!(
         r#"{{"Name":"{name}","Description":"Nightly load","Role":"{ROLE}","CreatedOn":1700000000,"LastModifiedOn":1700000600,
 "Command":{{"Name":"glueetl","ScriptLocation":"s3://scripts/{name}.py","PythonVersion":"3"}},
-"DefaultArguments":{{"--db-password":"hunter2"}},"NonOverridableArguments":{{"--token":"hunter3"}},
+"DefaultArguments":{{"--db-password":"hunter2","--job-bookmark-option":"job-bookmark-enable","--TempDir":"s3://tmp/"}},"ExecutionProperty":{{"MaxConcurrentRuns":3}},"JobRunQueuingEnabled":true,"LogUri":"s3://logs/","NonOverridableArguments":{{"--token":"hunter3"}},
 "Connections":{{"Connections":["warehouse"]}},"MaxRetries":1,"Timeout":120,"WorkerType":"G.1X","NumberOfWorkers":10,
 "SecurityConfiguration":"encrypted","GlueVersion":"4.0","ExecutionClass":"STANDARD","JobMode":"SCRIPT"}}"#
     )
@@ -31,7 +31,7 @@ fn runs() -> String {
  {"Id":"jr_old","Attempt":0,"JobName":"nightly-etl","StartedOn":1700000000,"CompletedOn":1700000300,
   "JobRunState":"SUCCEEDED","ExecutionTime":290,"Arguments":{"--db-password":"hunter2"},"WorkerType":"G.1X","NumberOfWorkers":10},
  {"Id":"jr_new","Attempt":1,"TriggerName":"nightly","JobName":"nightly-etl","StartedOn":1700086400,
-  "JobRunState":"FAILED","ErrorMessage":"secret in a stack trace","ExecutionTime":12}
+  "JobRunState":"FAILED","ErrorMessage":"secret in a stack trace","ExecutionTime":12,"DPUSeconds":7200.0,"PreviousRunId":"jr_old","LogGroupName":"/aws-glue/jobs"}
 ]}"#
     .into()
 }
@@ -50,6 +50,10 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
         "GetJobs" => (200, jobs(body)),
         "GetJob" => (200, format!(r#"{{"Job":{}}}"#, job("nightly-etl"))),
         "GetJobRuns" => (200, runs()),
+        "GetTriggers" => (
+            200,
+            r#"{"Triggers":[{"Name":"nightly","Type":"SCHEDULED","State":"ACTIVATED","Schedule":"cron(0 9 * * ? *)"}]}"#.into(),
+        ),
         "GetTags" => (200, r#"{"Tags":{"team":"data","app":"shop"}}"#.into()),
         other => denied(other),
     }
@@ -144,6 +148,10 @@ async fn a_page_reads_its_job_runs_and_tags() {
                 trigger: "nightly".into(),
                 started: "2023-11-15 22:13:20 (UTC)".into(),
                 execution_time: 12,
+                previous_run_id: "jr_old".into(),
+                dpu_seconds: Some(7200.0),
+                error: "secret in a stack trace".into(),
+                log_group: "/aws-glue/jobs".into(),
                 ..Default::default()
             },
             GlueJobRun {
@@ -161,15 +169,30 @@ async fn a_page_reads_its_job_runs_and_tags() {
         "latest first"
     );
     assert!(
-        !format!("{detail:?}").contains("hunter") && !format!("{detail:?}").contains("secret"),
-        "never an argument or error text"
+        !format!("{detail:?}").contains("hunter"),
+        "never an argument"
     );
+    let triggers = detail.triggers.clone().unwrap();
+    assert_eq!(
+        (triggers[0].name.as_str(), triggers[0].schedule.as_str()),
+        ("nightly", "cron(0 9 * * ? *)")
+    );
+    assert_eq!(detail.job.settings.bookmark, "job-bookmark-enable");
+    assert_eq!(detail.job.settings.temp_dir, "s3://tmp/");
+    assert_eq!(detail.job.max_concurrency, Some(3));
+    assert_eq!(detail.job.queuing, Some(true));
+    assert_eq!(detail.job.log_uri, "s3://logs/");
     let tags = vec![
         ("app".into(), "shop".into()),
         ("team".into(), "data".into()),
     ];
     assert_eq!(detail.tags, Ok(tags));
     let seen = seen.lock().unwrap().clone();
+    let triggers = seen.iter().find(|c| c.starts_with("GetTriggers")).unwrap();
+    assert!(
+        triggers.contains(r#""DependentJobName":"nightly-etl""#),
+        "{triggers}"
+    );
     let tags = seen.iter().find(|c| c.starts_with("GetTags")).unwrap();
     assert!(tags.contains(NIGHTLY), "{tags}");
     assert!(
@@ -182,7 +205,7 @@ async fn a_page_reads_its_job_runs_and_tags() {
 #[tokio::test]
 async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
     let (glue, _) = client(|operation, body| match operation {
-        "GetJobRuns" | "GetTags" => denied(operation),
+        "GetJobRuns" | "GetTags" | "GetTriggers" => denied(operation),
         _ => answer(operation, body),
     });
     let detail = glue.job_details("nightly-etl").await.unwrap();
@@ -191,6 +214,8 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
     assert!(error.starts_with("Glue GetJobRuns"), "{error}");
     let error = detail.tags.unwrap_err();
     assert!(error.starts_with("Glue GetTags"), "{error}");
+    let error = detail.triggers.unwrap_err();
+    assert!(error.starts_with("Glue GetTriggers"), "{error}");
 
     let (glue, _) = client(|operation, _| denied(operation));
     let error = glue.list_jobs().await.unwrap_err().to_string();

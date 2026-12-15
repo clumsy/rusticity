@@ -216,6 +216,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "glue get-jobs",
     "glue get-job",
     "glue get-job-runs",
+    "glue get-triggers",
     "glue get-tags",
     "athena list-work-groups",
     "athena get-work-group",

@@ -191,12 +191,29 @@ fn detail() -> GlueJobDetail {
             role: "arn:aws:iam::123456789012:role/glue-etl".into(),
             connections: vec!["warehouse".into(), "lake".into()],
             execution_class: "FLEX".into(),
+            queuing: Some(true),
+            max_concurrency: Some(3),
+            notify_delay_after: Some(15),
+            settings: rusticity_core::glue::Settings {
+                language: "python".into(),
+                bookmark: "job-bookmark-enable".into(),
+                spark_ui: "true".into(),
+                temp_dir: "s3://tmp/glue/".into(),
+                ..Default::default()
+            },
             ..nightly()
         },
         runs: Ok(vec![
             run("jr_old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
             run("jr_new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
         ]),
+        triggers: Ok(vec![GlueTrigger {
+            name: "nightly".into(),
+            kind: "SCHEDULED".into(),
+            state: "ACTIVATED".into(),
+            schedule: "cron(0 9 * * ? *)".into(),
+            ..Default::default()
+        }]),
         tags: Ok(vec![("team".into(), "data".into())]),
     }
 }
@@ -233,11 +250,18 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Job timeout: 120 minutes",
         "Connections: warehouse, lake",
         "Execution class: Flex",
+        "Language: Python",
+        "Job bookmark: Enable",
+        "Job run queuing: Enabled",
+        "Maximum concurrency: 3",
+        "Delay notification threshold: 15 minutes",
+        "Spark UI: Enabled",
+        "Temporary path: s3://tmp/glue/",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Runs ⋮ Tags") && text.contains("Runs (2)"),
+        text.contains("Runs ⋮ Schedules ⋮ Tags") && text.contains("Runs (2)"),
         "{text}"
     );
     let view = app.glue_state.view.as_ref().unwrap();
@@ -259,6 +283,12 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     view.runs.sort = Default::default();
     assert!(
         text.contains("4m 50s") && text.contains("Running"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Schedules (1)") && text.contains("cron(0 9 * * ? *)"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -290,6 +320,7 @@ async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     assert!(text.contains("GetJobRuns"), "{text}");
     assert!(text.contains("Type: Spark"), "the details stay");
     press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("Tags (1)"));
 
     let denied = "AccessDenied: glue:GetJob";
@@ -308,6 +339,10 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_job() {
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for (operation, input) in [
         ("get-job-runs", r#""JobName":"nightly-etl""#.to_string()),
+        (
+            "get-triggers",
+            r#""DependentJobName":"nightly-etl""#.to_string(),
+        ),
         ("get-tags", format!(r#""ResourceArn":"{NIGHTLY}""#)),
     ] {
         let text = line(&app);

@@ -415,7 +415,10 @@ fn view_targets() -> Vec<Target> {
             "cloudfront get-distribution" => json!({"Id":"EDFDVBD632BHDS5"}),
             "cloudfront list-invalidations" => json!({"DistributionId":"EDFDVBD632BHDS5"}),
             "cognito-idp list-user-pools" => json!({"MaxResults":60}),
-            "autoscaling describe-lifecycle-hooks" => json!({"AutoScalingGroupName":"web"}),
+            "autoscaling describe-lifecycle-hooks"
+            | "autoscaling describe-warm-pool"
+            | "autoscaling describe-scaling-activities"
+            | "autoscaling describe-instance-refreshes" => json!({"AutoScalingGroupName":"web"}),
             "ec2 describe-volume-status" => json!({"VolumeIds":["vol-0123456789abcdef0"]}),
             "codepipeline get-pipeline" | "codepipeline get-pipeline-state" => json!({"name":"web"}),
             "codebuild batch-get-projects" => json!({"names":["web-build"]}),

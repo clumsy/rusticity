@@ -1,4 +1,6 @@
-use crate::autoscaling::{AutoScalingGroup, GroupInstance, GroupTag, LifecycleHook};
+use crate::autoscaling::{
+    Activity, AutoScalingGroup, GroupInstance, GroupTag, InstanceRefresh, LifecycleHook,
+};
 use crate::config::AwsConfig;
 use crate::AutoScalingClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -46,7 +48,7 @@ fn web() -> String {
 <SuspendedProcesses><member><ProcessName>AZRebalance</ProcessName><SuspensionReason>by user</SuspensionReason></member></SuspendedProcesses>\
 <EnabledMetrics><member><Metric>GroupDesiredCapacity</Metric><Granularity>1Minute</Granularity></member></EnabledMetrics>\
 <PlacementGroup>pg-1</PlacementGroup><DeletionProtection>prevent-force-deletion</DeletionProtection>\
-<WarmPoolSize>2</WarmPoolSize><Operator><Principal>ops.amazonaws.com</Principal></Operator>\
+<WarmPoolConfiguration><MinSize>1</MinSize></WarmPoolConfiguration><WarmPoolSize>2</WarmPoolSize><Operator><Principal>ops.amazonaws.com</Principal></Operator>\
 <ServiceLinkedRoleARN>arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling</ServiceLinkedRoleARN>\
 </member>"
     )
@@ -209,6 +211,7 @@ fn expected_web() -> AutoScalingGroup {
         placement_group: "pg-1".into(),
         deletion_protection: "prevent-force-deletion".into(),
         warm_pool_size: Some(2),
+        has_warm_pool: true,
         operator: "ops.amazonaws.com".into(),
         ..Default::default()
     }
@@ -252,15 +255,33 @@ async fn every_page_of_groups_reads_by_name() {
     assert!(seen[1].contains("NextToken=t2"), "{seen:?}");
 }
 
+fn page_answer(body: &str) -> (u16, String) {
+    let ns = NS;
+    let rid = "<ResponseMetadata><RequestId>1</RequestId></ResponseMetadata>";
+    if body.contains("Action=DescribeLifecycleHooks") {
+        (200, hooks())
+    } else if body.contains("Action=DescribeScalingActivities") {
+        (200, format!("<DescribeScalingActivitiesResponse {ns}><DescribeScalingActivitiesResult><Activities>\
+<member><ActivityId>a1</ActivityId><Description>Launching a new EC2 instance: i-0c</Description><Cause>At 2026-01-01 an instance was started</Cause>\
+<StartTime>2026-01-01T00:00:00Z</StartTime><EndTime>2026-01-01T00:01:00Z</EndTime><StatusCode>Successful</StatusCode></member>\
+</Activities></DescribeScalingActivitiesResult>{rid}</DescribeScalingActivitiesResponse>"))
+    } else if body.contains("Action=DescribeInstanceRefreshes") {
+        (200, format!("<DescribeInstanceRefreshesResponse {ns}><DescribeInstanceRefreshesResult><InstanceRefreshes>\
+<member><InstanceRefreshId>ir-1</InstanceRefreshId><Status>InProgress</Status><StartTime>2026-01-01T00:00:00Z</StartTime>\
+<PercentageComplete>50</PercentageComplete><InstancesToUpdate>2</InstancesToUpdate></member>\
+</InstanceRefreshes></DescribeInstanceRefreshesResult>{rid}</DescribeInstanceRefreshesResponse>"))
+    } else if body.contains("Action=DescribeWarmPool") {
+        (200, format!("<DescribeWarmPoolResponse {ns}><DescribeWarmPoolResult><Instances>\
+<member><InstanceId>i-0w</InstanceId><InstanceType>t3.micro</InstanceType><LifecycleState>Warmed:Stopped</LifecycleState><HealthStatus>Healthy</HealthStatus></member>\
+</Instances></DescribeWarmPoolResult>{rid}</DescribeWarmPoolResponse>"))
+    } else {
+        (200, groups(&web(), None))
+    }
+}
+
 #[tokio::test]
 async fn a_group_page_reads_that_group_by_name() {
-    let (autoscaling, seen) = client(|body| {
-        if body.contains("Action=DescribeLifecycleHooks") {
-            (200, hooks())
-        } else {
-            (200, groups(&web(), None))
-        }
-    });
+    let (autoscaling, seen) = client(page_answer);
     let group = autoscaling.group("web").await.unwrap();
     let hook = LifecycleHook {
         name: "drain".into(),
@@ -268,28 +289,61 @@ async fn a_group_page_reads_that_group_by_name() {
         heartbeat_timeout: Some(600),
         default_result: "CONTINUE".into(),
     };
+    let activity = Activity {
+        status: "Successful".into(),
+        description: "Launching a new EC2 instance: i-0c".into(),
+        cause: "At 2026-01-01 an instance was started".into(),
+        start: "2026-01-01 00:00:00 (UTC)".into(),
+        end: "2026-01-01 00:01:00 (UTC)".into(),
+    };
+    let refresh = InstanceRefresh {
+        id: "ir-1".into(),
+        status: "InProgress".into(),
+        start: "2026-01-01 00:00:00 (UTC)".into(),
+        percentage_complete: Some(50),
+        instances_to_update: Some(2),
+        ..Default::default()
+    };
+    let warmed = GroupInstance {
+        id: "i-0w".into(),
+        instance_type: "t3.micro".into(),
+        lifecycle: "Warmed:Stopped".into(),
+        health: "Healthy".into(),
+        ..Default::default()
+    };
     let expected = AutoScalingGroup {
         hooks: Some(Ok(vec![hook])),
+        activities: Some(Ok(vec![activity])),
+        refreshes: Some(Ok(vec![refresh])),
+        warm_pool: Some(Ok(vec![warmed])),
         ..expected_web()
     };
     assert_eq!(group, expected);
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 2);
+    assert_eq!(seen.len(), 5, "{seen:?}");
     assert!(
         seen[0].contains("AutoScalingGroupNames.member.1=web"),
         "{seen:?}"
     );
-    assert!(
-        seen[1].contains("Action=DescribeLifecycleHooks")
-            && seen[1].contains("AutoScalingGroupName=web"),
-        "{seen:?}"
-    );
-    // A denied hooks read leaves the page and fills only its section.
+    for action in [
+        "DescribeLifecycleHooks",
+        "DescribeScalingActivities",
+        "DescribeInstanceRefreshes",
+        "DescribeWarmPool",
+    ] {
+        let one = seen.iter().any(|b| {
+            b.contains(&format!("Action={action}")) && b.contains("AutoScalingGroupName=web")
+        });
+        assert!(one, "{action}: {seen:?}");
+    }
+    // A denied section leaves the page and fills only its own section.
     let (autoscaling, _) = client(|body| {
-        if body.contains("Action=DescribeLifecycleHooks") {
+        if body.contains("Action=DescribeLifecycleHooks")
+            || body.contains("Action=DescribeInstanceRefreshes")
+        {
             (403, denied())
         } else {
-            (200, groups(&web(), None))
+            page_answer(body)
         }
     });
     let group = autoscaling.group("web").await.unwrap();
@@ -297,6 +351,23 @@ async fn a_group_page_reads_that_group_by_name() {
     assert!(
         error.starts_with("Auto Scaling DescribeLifecycleHooks:"),
         "{error}"
+    );
+    assert!(group.refreshes.unwrap().is_err());
+    assert_eq!(group.activities.unwrap().unwrap().len(), 1);
+    // No warm pool configured: nothing is read for it.
+    let (autoscaling, seen) =
+        client(
+            |body| match body.contains("Action=DescribeAutoScalingGroups") {
+                true => (200, groups(BATCH, None)),
+                false => page_answer(body),
+            },
+        );
+    let group = autoscaling.group("batch").await.unwrap();
+    assert_eq!(group.warm_pool, Some(Ok(vec![])));
+    let seen = seen.lock().unwrap().clone();
+    assert!(
+        !seen.iter().any(|b| b.contains("DescribeWarmPool")),
+        "{seen:?}"
     );
     let (autoscaling, _) = client(|_| (200, groups("", None)));
     let error = autoscaling.group("gone").await.unwrap_err().to_string();

@@ -729,7 +729,8 @@ fn elasticache_caches(app: &App) -> Target {
     view(operation, input, None, None)
 }
 
-// Groups table → every group. Entered group: Lifecycle hooks → its hooks;
+// Groups table → every group. Entered group: Lifecycle hooks, Warm pool, Activity and Instance
+// refresh → their own read;
 // else that group, by name.
 fn autoscaling_groups(app: &App) -> Target {
     use crate::autoscaling::Tab;
@@ -745,6 +746,18 @@ fn autoscaling_groups(app: &App) -> Target {
     let (operation, input) = match group.tab {
         Tab::Hooks => (
             "autoscaling describe-lifecycle-hooks",
+            json!({ "AutoScalingGroupName": name }),
+        ),
+        Tab::WarmPool => (
+            "autoscaling describe-warm-pool",
+            json!({ "AutoScalingGroupName": name }),
+        ),
+        Tab::Activity => (
+            "autoscaling describe-scaling-activities",
+            json!({ "AutoScalingGroupName": name }),
+        ),
+        Tab::Refreshes => (
+            "autoscaling describe-instance-refreshes",
             json!({ "AutoScalingGroupName": name }),
         ),
         Tab::Instances | Tab::Tags => (

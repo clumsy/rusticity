@@ -40,6 +40,28 @@ pub struct LifecycleHook {
     pub default_result: String,
 }
 
+/// One scaling activity, as the Activity tab lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Activity {
+    pub status: String,
+    pub description: String,
+    pub cause: String,
+    pub start: String,
+    pub end: String,
+}
+
+/// One instance refresh, as the Instance refresh tab lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstanceRefresh {
+    pub id: String,
+    pub status: String,
+    pub status_reason: String,
+    pub start: String,
+    pub end: String,
+    pub percentage_complete: Option<i32>,
+    pub instances_to_update: Option<i32>,
+}
+
 /// One tag of a group.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupTag {
@@ -113,6 +135,14 @@ pub struct AutoScalingGroup {
     /// `None` until the page read it (a list row never has it); a failed
     /// read is its message and the page stays.
     pub hooks: Option<std::result::Result<Vec<LifecycleHook>, String>>,
+    /// Whether the group has a warm pool configured.
+    pub has_warm_pool: bool,
+    /// Like `hooks`: the newest activities (one page of 100).
+    pub activities: Option<std::result::Result<Vec<Activity>, String>>,
+    /// Like `hooks`: the newest instance refreshes (one page of 100).
+    pub refreshes: Option<std::result::Result<Vec<InstanceRefresh>, String>>,
+    /// Like `hooks`: the instances of the warm pool, all pages.
+    pub warm_pool: Option<std::result::Result<Vec<GroupInstance>, String>>,
 }
 
 /// `name | Version v`, as the console names a launch template.
@@ -124,6 +154,23 @@ fn template(spec: &LaunchTemplateSpecification) -> String {
     match spec.version() {
         Some(version) => format!("{name} | Version {version}"),
         None => name.to_string(),
+    }
+}
+
+fn group_instance(i: &aws_sdk_autoscaling::types::Instance) -> GroupInstance {
+    GroupInstance {
+        id: text(i.instance_id()),
+        instance_type: text(i.instance_type()),
+        zone: text(i.availability_zone()),
+        lifecycle: text(i.lifecycle_state().map(|l| l.as_str())),
+        health: text(i.health_status()),
+        launch: i
+            .launch_template()
+            .map(template)
+            .unwrap_or_else(|| text(i.launch_configuration_name())),
+        protected: i.protected_from_scale_in(),
+        zone_id: text(i.availability_zone_id()),
+        weighted_capacity: text(i.weighted_capacity()),
     }
 }
 
@@ -161,24 +208,7 @@ impl AutoScalingGroup {
             name: text(g.auto_scaling_group_name()),
             arn: text(g.auto_scaling_group_arn()),
             launch,
-            instances: g
-                .instances()
-                .iter()
-                .map(|i| GroupInstance {
-                    id: text(i.instance_id()),
-                    instance_type: text(i.instance_type()),
-                    zone: text(i.availability_zone()),
-                    lifecycle: text(i.lifecycle_state().map(|l| l.as_str())),
-                    health: text(i.health_status()),
-                    launch: i
-                        .launch_template()
-                        .map(template)
-                        .unwrap_or_else(|| text(i.launch_configuration_name())),
-                    protected: i.protected_from_scale_in(),
-                    zone_id: text(i.availability_zone_id()),
-                    weighted_capacity: text(i.weighted_capacity()),
-                })
-                .collect(),
+            instances: g.instances().iter().map(group_instance).collect(),
             desired: g.desired_capacity(),
             min: g.min_size(),
             max: g.max_size(),
@@ -264,6 +294,10 @@ impl AutoScalingGroup {
             on_demand_strategy: text(distribution.and_then(|d| d.on_demand_allocation_strategy())),
             spot_strategy: text(distribution.and_then(|d| d.spot_allocation_strategy())),
             hooks: None,
+            has_warm_pool: g.warm_pool_configuration().is_some(),
+            activities: None,
+            refreshes: None,
+            warm_pool: None,
         }
     }
 }
@@ -301,8 +335,88 @@ impl AutoScalingClient {
     /// a failed hooks read fills only [`AutoScalingGroup::hooks`].
     pub async fn group(&self, name: &str) -> Result<AutoScalingGroup> {
         let mut group = self.describe(name).await?;
-        group.hooks = Some(self.hooks(name).await);
+        let (hooks, activities, refreshes, warm_pool) = tokio::join!(
+            self.hooks(name),
+            self.activities(name),
+            self.refreshes(name),
+            self.warm_pool(name, group.has_warm_pool),
+        );
+        group.hooks = Some(hooks);
+        group.activities = Some(activities);
+        group.refreshes = Some(refreshes);
+        group.warm_pool = Some(warm_pool);
         Ok(group)
+    }
+
+    async fn activities(&self, name: &str) -> std::result::Result<Vec<Activity>, String> {
+        let call = self
+            .config
+            .autoscaling_client()
+            .describe_scaling_activities()
+            .auto_scaling_group_name(name)
+            .max_records(100)
+            .send();
+        let out = section("Auto Scaling DescribeScalingActivities", call).await?;
+        Ok(out
+            .activities()
+            .iter()
+            .map(|a| Activity {
+                status: text(a.status_code().map(|s| s.as_str())),
+                description: text(a.description()),
+                cause: text(a.cause()),
+                start: crate::time::utc(a.start_time()),
+                end: crate::time::utc(a.end_time()),
+            })
+            .collect())
+    }
+
+    async fn refreshes(&self, name: &str) -> std::result::Result<Vec<InstanceRefresh>, String> {
+        let call = self
+            .config
+            .autoscaling_client()
+            .describe_instance_refreshes()
+            .auto_scaling_group_name(name)
+            .max_records(100)
+            .send();
+        let out = section("Auto Scaling DescribeInstanceRefreshes", call).await?;
+        Ok(out
+            .instance_refreshes()
+            .iter()
+            .map(|r| InstanceRefresh {
+                id: text(r.instance_refresh_id()),
+                status: text(r.status().map(|s| s.as_str())),
+                status_reason: text(r.status_reason()),
+                start: crate::time::utc(r.start_time()),
+                end: crate::time::utc(r.end_time()),
+                percentage_complete: r.percentage_complete(),
+                instances_to_update: r.instances_to_update(),
+            })
+            .collect())
+    }
+
+    /// The warm pool's instances; nothing is read for a group without one.
+    async fn warm_pool(
+        &self,
+        name: &str,
+        configured: bool,
+    ) -> std::result::Result<Vec<GroupInstance>, String> {
+        if !configured {
+            return Ok(Vec::new());
+        }
+        let pages = self
+            .config
+            .autoscaling_client()
+            .describe_warm_pool()
+            .auto_scaling_group_name(name)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("Auto Scaling DescribeWarmPool", pages).await?;
+        Ok(pages
+            .iter()
+            .flat_map(|p| p.instances())
+            .map(group_instance)
+            .collect())
     }
 
     async fn hooks(&self, name: &str) -> std::result::Result<Vec<LifecycleHook>, String> {

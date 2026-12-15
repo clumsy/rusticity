@@ -298,6 +298,18 @@ fn detail() -> AutoScalingGroup {
             heartbeat_timeout: Some(600),
             default_result: "CONTINUE".into(),
         }])),
+        warm_pool: Some(Ok(vec![GroupInstance {
+            id: "i-0warm".into(),
+            lifecycle: "Warmed:Stopped".into(),
+            ..Default::default()
+        }])),
+        activities: Some(Ok(vec![Activity {
+            status: "Successful".into(),
+            description: "Launching a new EC2 instance: i-0c".into(),
+            start: "2026-12-01 10:00:00 (UTC)".into(),
+            ..Default::default()
+        }])),
+        refreshes: Some(Err("Auto Scaling DescribeInstanceRefreshes: AccessDenied".into())),
         ..group("web")
     }
 }
@@ -432,7 +444,7 @@ async fn each_tab_shows_its_table_from_the_fresh_read() {
     let mut app = entered(Ok(detail())).await;
     let text = screen(&app);
     assert!(
-        text.contains("Instance management ⋮ Lifecycle hooks ⋮ Tags"),
+        text.contains("Instance management ⋮ Lifecycle hooks ⋮ Warm pool ⋮ Activity ⋮ Instance refresh ⋮ Tags"),
         "{text}"
     );
     assert!(
@@ -447,6 +459,24 @@ async fn each_tab_shows_its_table_from_the_fresh_read() {
         hooks && text.contains("600 seconds") && text.contains("Continue"),
         "{text}"
     );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Warm pool instances (1)") && text.contains("i-0warm"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    let activity = text.contains("Activity history (1)") && text.contains("Launching a new EC2");
+    assert!(activity && text.contains("Successful"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    // One failed section leaves the page and the other tabs.
+    assert!(
+        text.contains("DescribeInstanceRefreshes: AccessDenied"),
+        "{text}"
+    );
+    assert!(text.contains("Desired capacity: 3"), "{text}");
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     let tags = text.contains("Tags (1)") && text.contains("team");
@@ -603,4 +633,21 @@ async fn the_hooks_tab_follows_describe_lifecycle_hooks() {
         hooks && line.contains(r#""AutoScalingGroupName":"web""#),
         "{line}"
     );
+}
+
+#[tokio::test]
+async fn the_new_tabs_follow_their_own_reads() {
+    let mut app = entered(Ok(detail())).await;
+    press(&mut app, KeyCode::Tab);
+    for operation in [
+        "describe-warm-pool",
+        "describe-scaling-activities",
+        "describe-instance-refreshes",
+    ] {
+        press(&mut app, KeyCode::Tab);
+        let line = crate::cli_command::invocation(&app).unwrap().display;
+        let start = format!("aws autoscaling {operation} ");
+        assert!(line.starts_with(&start), "{line}");
+        assert!(line.contains(r#""AutoScalingGroupName":"web""#), "{line}");
+    }
 }

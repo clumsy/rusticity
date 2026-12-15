@@ -17,7 +17,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    autoscaling::{GroupInstance, GroupTag, LifecycleHook},
+    autoscaling::{Activity, GroupInstance, GroupTag, InstanceRefresh, LifecycleHook},
     AutoScalingClient, AutoScalingGroup, AwsConfig,
 };
 
@@ -112,6 +112,32 @@ pub(crate) const HOOK_COLUMNS: Spec<LifecycleHook> = &[
     }),
 ];
 
+/// The Activity columns: the newest scaling activities.
+pub(crate) const ACTIVITY_COLUMNS: Spec<Activity> = &[
+    ("Status", |a| crate::ui::words::camel(&a.status)),
+    ("Description", |a| a.description.clone()),
+    ("Cause", |a| a.cause.clone()),
+    ("Start time", |a| a.start.clone()),
+    ("End time", |a| a.end.clone()),
+];
+
+/// The Instance refresh columns: the newest refreshes.
+pub(crate) const REFRESH_COLUMNS: Spec<InstanceRefresh> = &[
+    ("Instance refresh ID", |r| r.id.clone()),
+    ("Status", |r| crate::ui::words::camel(&r.status)),
+    ("Status reason", |r| r.status_reason.clone()),
+    ("Start time", |r| r.start.clone()),
+    ("End time", |r| r.end.clone()),
+    ("Percent complete", |r| {
+        r.percentage_complete
+            .map(|p| format!("{p}%"))
+            .unwrap_or_default()
+    }),
+    ("Instances to update", |r| {
+        crate::ui::number::count(r.instances_to_update)
+    }),
+];
+
 /// The Tags columns: the console's two and whether new instances get it.
 pub(crate) const TAG_COLUMNS: Spec<GroupTag> = &[
     ("Key", |t| t.key.clone()),
@@ -130,6 +156,11 @@ fn words(value: &str, as_words: fn(&str) -> String) -> String {
     }
 }
 
+/// The rows of a section; none when it was not read or failed.
+fn rows<T: Clone>(section: &Option<Result<Vec<T>, String>>) -> Vec<T> {
+    section.clone().and_then(Result::ok).unwrap_or_default()
+}
+
 /// A group being deleted shows yellow.
 fn style(text: &str) -> Style {
     if text.ends_with("in progress") {
@@ -145,15 +176,32 @@ pub enum Tab {
     #[default]
     Instances,
     Hooks,
+    WarmPool,
+    Activity,
+    Refreshes,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Instances, Self::Hooks, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Instances,
+        Self::Hooks,
+        Self::WarmPool,
+        Self::Activity,
+        Self::Refreshes,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Instance management", "Lifecycle hooks", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Instance management",
+        "Lifecycle hooks",
+        "Warm pool",
+        "Activity",
+        "Instance refresh",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered group.
@@ -161,6 +209,9 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) instances: Table<GroupInstance>,
     pub(crate) hooks: Table<LifecycleHook>,
+    pub(crate) warm_pool: Table<GroupInstance>,
+    pub(crate) activities: Table<Activity>,
+    pub(crate) refreshes: Table<InstanceRefresh>,
     pub(crate) tags: Table<GroupTag>,
 }
 
@@ -246,6 +297,9 @@ impl page::Page for Tables {
             tab: Tab::default(),
             instances: Table::new(INSTANCE_COLUMNS),
             hooks: Table::new(HOOK_COLUMNS),
+            warm_pool: Table::new(INSTANCE_COLUMNS),
+            activities: Table::new(ACTIVITY_COLUMNS),
+            refreshes: Table::new(REFRESH_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -253,6 +307,9 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.instances.clear();
         self.hooks.clear();
+        self.warm_pool.clear();
+        self.activities.clear();
+        self.refreshes.clear();
         self.tags.clear();
     }
 
@@ -260,12 +317,18 @@ impl page::Page for Tables {
         self.instances.rows.items = g.instances.clone().into();
         let hooks = g.hooks.clone().and_then(Result::ok).unwrap_or_default();
         self.hooks.rows.items = hooks.into();
+        self.warm_pool.rows.items = rows(&g.warm_pool).into();
+        self.activities.rows.items = rows(&g.activities).into();
+        self.refreshes.rows.items = rows(&g.refreshes).into();
         self.tags.rows.items = g.tags.clone().into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Instances => instances,
         Tab::Hooks => hooks,
+        Tab::WarmPool => warm_pool,
+        Tab::Activity => activities,
+        Tab::Refreshes => refreshes,
         Tab::Tags => tags,
     });
 
@@ -273,12 +336,16 @@ impl page::Page for Tables {
         self.tab = self.tab.step(forward);
     }
 
-    /// A failed hooks read fills no rows: its error shows instead.
+    /// A failed section read fills no rows: its error shows instead.
     fn section_error<'a>(&self, d: &'a AutoScalingGroup) -> Option<&'a str> {
-        match (self.tab, &d.hooks) {
-            (Tab::Hooks, Some(Err(error))) => Some(error),
-            _ => None,
-        }
+        let section = match self.tab {
+            Tab::Hooks => d.hooks.as_ref().and_then(|r| r.as_ref().err()),
+            Tab::WarmPool => d.warm_pool.as_ref().and_then(|r| r.as_ref().err()),
+            Tab::Activity => d.activities.as_ref().and_then(|r| r.as_ref().err()),
+            Tab::Refreshes => d.refreshes.as_ref().and_then(|r| r.as_ref().err()),
+            Tab::Instances | Tab::Tags => None,
+        };
+        section.map(String::as_str)
     }
 
     fn list_style(text: &str) -> Style {
@@ -320,6 +387,57 @@ impl page::Page for Tables {
                 };
                 let table = &self.hooks;
                 tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::WarmPool => {
+                let texts = Texts {
+                    title: "Warm pool instances",
+                    placeholder: "Filter instances",
+                    no_items: "This group has no warm pool instances.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.warm_pool,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            Tab::Activity => {
+                let texts = Texts {
+                    title: "Activity history",
+                    placeholder: "Filter activities",
+                    no_items: "This group has no scaling activity.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.activities,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            Tab::Refreshes => {
+                let texts = Texts {
+                    title: "Instance refresh history",
+                    placeholder: "Filter instance refreshes",
+                    no_items: "This group has no instance refreshes.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.refreshes,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
             }
             Tab::Tags => {
                 let texts = Texts {

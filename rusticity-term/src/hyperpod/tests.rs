@@ -176,6 +176,16 @@ fn detail() -> HyperPodClusterDetail {
                 status: "Updating".into(),
                 execution_role: "arn:aws:iam::123456789012:role/hyperpod-exec".into(),
                 lifecycle_scripts: "s3://hp-scripts/lifecycle".into(),
+                scripts: vec!["on_create.sh".into()],
+                image_status: "UpdateAvailable".into(),
+                image_version: "3.0.8".into(),
+                capacity: "On-Demand".into(),
+                training_plan: "arn:aws:sagemaker:us-east-2:123456789012:training-plan/p5-week"
+                    .into(),
+                zones: vec!["us-east-2a".into()],
+                operations: vec![("Scaling".into(), 2)],
+                storage: Some(500),
+                gpu_partitions: "all-1g.10gb".into(),
             },
             InstanceGroup {
                 name: "controller".into(),
@@ -398,4 +408,55 @@ async fn ctrl_l_reads_what_the_cluster_runs_on() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[test]
+fn instance_groups_show_every_console_column_in_console_order() {
+    let headers: Vec<&str> = GROUP_COLUMNS.iter().map(|(h, _)| *h).collect();
+    assert_eq!(
+        headers,
+        [
+            "Instance group",
+            "Status",
+            "AMI status",
+            "AMI release version",
+            "Instance type",
+            "Instance capacity",
+            "Training plan",
+            "Current count",
+            "Target count",
+            "Availability Zone",
+            "Operations",
+            "Lifecycle configuration",
+            "Cluster creation scripts",
+            "Execution role ARN",
+            "Instance storage size in GB",
+            "GPU partition configuration",
+        ]
+    );
+    let group = detail().groups[0].clone();
+    let cell = |header: &str| {
+        let (_, read) = GROUP_COLUMNS.iter().find(|(h, _)| *h == header).unwrap();
+        read(&group)
+    };
+    for (header, text) in [
+        ("AMI status", "Update available"),
+        ("AMI release version", "3.0.8"),
+        ("Instance capacity", "On-Demand"),
+        ("Training plan", "p5-week"),
+        ("Availability Zone", "us-east-2a"),
+        ("Operations", "Scaling (2)"),
+        ("Lifecycle configuration", "s3://hp-scripts/lifecycle"),
+        ("Cluster creation scripts", "on_create.sh"),
+        (
+            "Execution role ARN",
+            "arn:aws:iam::123456789012:role/hyperpod-exec",
+        ),
+        ("Instance storage size in GB", "500"),
+        ("GPU partition configuration", "all-1g.10gb"),
+    ] {
+        assert_eq!(cell(header), text, "{header}");
+    }
+    assert_eq!(STATES.style("Update available").fg, Some(Color::Yellow));
+    assert_eq!(STATES.style("End of life").fg, Some(Color::Red));
 }

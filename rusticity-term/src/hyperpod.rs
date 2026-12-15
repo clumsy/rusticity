@@ -37,16 +37,39 @@ pub(crate) const COLUMNS: Spec<HyperPodCluster> = &[
 /// The columns shown until Preferences changes them, as the console shows.
 const SHOWN: &[&str] = &["Name", "Status", "Creation time"];
 
-/// The Instance groups columns.
+/// The Instance groups columns, as the console shows them.
 pub(crate) const GROUP_COLUMNS: Spec<InstanceGroup> = &[
     ("Instance group", |g| g.name.clone()),
     ("Status", |g| words::camel(&g.status)),
+    ("AMI status", |g| words::camel(&g.image_status)),
+    ("AMI release version", |g| g.image_version.clone()),
     ("Instance type", |g| g.instance_type.clone()),
+    ("Instance capacity", |g| g.capacity.clone()),
+    ("Training plan", |g| {
+        g.training_plan
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    }),
     ("Current count", |g| number::count(g.current)),
     ("Target count", |g| number::count(g.target)),
-    ("Execution role", |g| g.execution_role.clone()),
-    ("Lifecycle scripts", |g| g.lifecycle_scripts.clone()),
+    ("Availability Zone", |g| g.zones.join(", ")),
+    ("Operations", |g| operations(&g.operations)),
+    ("Lifecycle configuration", |g| g.lifecycle_scripts.clone()),
+    ("Cluster creation scripts", |g| g.scripts.join(", ")),
+    ("Execution role ARN", |g| g.execution_role.clone()),
+    ("Instance storage size in GB", |g| number::count(g.storage)),
+    ("GPU partition configuration", |g| g.gpu_partitions.clone()),
 ];
+
+/// `Scaling (2)` for each operation in progress, on how many instances.
+fn operations(ops: &[(String, i32)]) -> String {
+    ops.iter()
+        .map(|(op, n)| format!("{} ({n})", words::camel(op)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// The Nodes columns.
 pub(crate) const NODE_COLUMNS: Spec<ClusterNode> = &[
@@ -60,7 +83,7 @@ pub(crate) const NODE_COLUMNS: Spec<ClusterNode> = &[
 
 /// In service and running green; changing yellow; failed red.
 pub(crate) const STATES: Palette = Palette {
-    good: &["In service", "Running"],
+    good: &["In service", "Running", "Up to date"],
     busy: &[
         "Creating",
         "Updating",
@@ -73,8 +96,16 @@ pub(crate) const STATES: Palette = Palette {
         "Detach in progress",
         "Deep health check in progress",
         "Degraded",
+        "Update available",
+        "Scaling",
     ],
-    bad: &["Failed", "Failure", "Not found"],
+    bad: &[
+        "Failed",
+        "Failure",
+        "Not found",
+        "Security update required",
+        "End of life",
+    ],
 };
 
 /// Console tabs, below the fixed Details.

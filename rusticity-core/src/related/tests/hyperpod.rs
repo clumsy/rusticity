@@ -96,8 +96,9 @@ async fn a_cluster_names_what_it_runs_on_and_with_once_each() {
         .unwrap();
     assert!(describe.contains(TRAIN), "read by its ARN: {describe}");
     assert!(
-        seen.iter()
-            .all(|c| c.starts_with("SageMaker.Describe") || c.starts_with("SageMaker.List")),
+        seen.iter().all(|c| c.starts_with("SageMaker.Describe")
+            || c.starts_with("SageMaker.List")
+            || c.contains("Action=DescribeSubnets")),
         "read-only: {seen:?}"
     );
 }

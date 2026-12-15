@@ -13,6 +13,7 @@ use aws_sdk_sagemaker::config::{
     interceptors::FinalizerInterceptorContextMut, ConfigBag, Intercept, RuntimeComponents,
 };
 use aws_sdk_sagemaker::error::BoxError;
+use aws_sdk_sagemaker::types::ClusterInstanceGroupDetails;
 use aws_smithy_runtime_api::client::ser_de::{DeserializeResponse, SharedResponseDeserializer};
 use aws_smithy_types::body::SdkBody;
 
@@ -46,6 +47,25 @@ pub struct InstanceGroup {
     pub execution_role: String,
     /// The S3 location of its lifecycle scripts.
     pub lifecycle_scripts: String,
+    /// The scripts it runs from there: `on_create.sh`, then the one run once
+    /// a node is ready, if any.
+    pub scripts: Vec<String>,
+    /// `UpToDate`, `UpdateAvailable`, `SecurityUpdateRequired` or `EndOfLife`.
+    pub image_status: String,
+    /// `3.0.8`.
+    pub image_version: String,
+    /// `Spot` or `On-Demand`, empty when it does not say.
+    pub capacity: String,
+    pub training_plan: String,
+    /// The zones of its subnets, its own or the cluster's, from EC2
+    /// DescribeSubnets; none when that read fails.
+    pub zones: Vec<String>,
+    /// Each operation in progress and on how many instances: `Scaling` 2.
+    pub operations: Vec<(String, i32)>,
+    /// GiB of the EBS volumes it adds to each instance.
+    pub storage: Option<i32>,
+    /// Its MIG layout, the `nvidia.com/mig.config` label of its nodes.
+    pub gpu_partitions: String,
 }
 
 /// One node of a cluster.
@@ -173,10 +193,21 @@ impl SageMakerClient {
                 anyhow!("SageMaker HyperPod cluster not found or not accessible: {name}")
             })?;
         let arn = text(out.cluster_arn());
-        let tags = self.tags(&arn).await;
+        let vpc = out.vpc_config();
+        let cluster_subnets = vpc.map(|v| v.subnets()).unwrap_or_default();
+        let subnets_of = |g: &ClusterInstanceGroupDetails| -> Vec<String> {
+            match g.override_vpc_config().map(|v| v.subnets()) {
+                Some(own) if !own.is_empty() => own.to_vec(),
+                _ => cluster_subnets.to_vec(),
+            }
+        };
+        let mut every_subnet: Vec<String> =
+            out.instance_groups().iter().flat_map(subnets_of).collect();
+        every_subnet.sort();
+        every_subnet.dedup();
+        let (tags, zone_of) = tokio::join!(self.tags(&arn), self.zones(&every_subnet));
         let orchestrator = out.orchestrator();
         let eks = orchestrator.and_then(|o| o.eks());
-        let vpc = out.vpc_config();
         Ok(HyperPodClusterDetail {
             cluster: HyperPodCluster {
                 name: cluster_name.to_string(),
@@ -200,19 +231,104 @@ impl SageMakerClient {
             groups: out
                 .instance_groups()
                 .iter()
-                .map(|g| InstanceGroup {
-                    name: text(g.instance_group_name()),
-                    instance_type: text(g.instance_type().map(|t| t.as_str())),
-                    current: g.current_count(),
-                    target: g.target_count(),
-                    status: text(g.status().map(|s| s.as_str())),
-                    execution_role: text(g.execution_role()),
-                    lifecycle_scripts: text(g.life_cycle_config().and_then(|l| l.source_s3_uri())),
+                .map(|g| {
+                    let mut zones: Vec<String> = subnets_of(g)
+                        .iter()
+                        .filter_map(|s| zone_of.get(s).cloned())
+                        .collect();
+                    zones.sort();
+                    zones.dedup();
+                    instance_group(g, zones)
                 })
                 .collect(),
             nodes,
             tags,
         })
+    }
+}
+
+impl SageMakerClient {
+    /// The Availability Zone of each subnet of `ids`; none when the read
+    /// fails, which only leaves the zones out.
+    async fn zones(&self, ids: &[String]) -> std::collections::HashMap<String, String> {
+        if ids.is_empty() {
+            return Default::default();
+        }
+        let call = self
+            .config
+            .ec2_client()
+            .describe_subnets()
+            .set_subnet_ids(Some(ids.to_vec()))
+            .send();
+        let Ok(out) = section("EC2 DescribeSubnets", call).await else {
+            return Default::default();
+        };
+        out.subnets()
+            .iter()
+            .filter_map(|s| {
+                Some((
+                    s.subnet_id()?.to_string(),
+                    s.availability_zone()?.to_string(),
+                ))
+            })
+            .collect()
+    }
+}
+
+/// One instance group as its page shows it, in `zones`.
+fn instance_group(g: &ClusterInstanceGroupDetails, zones: Vec<String>) -> InstanceGroup {
+    let lifecycle = g.life_cycle_config();
+    let capacity = g.capacity_requirements();
+    let mut operations: Vec<(String, i32)> = g
+        .active_operations()
+        .map(|ops| {
+            ops.iter()
+                .map(|(op, n)| (op.as_str().to_string(), *n))
+                .collect()
+        })
+        .unwrap_or_default();
+    operations.sort();
+    let ebs = g
+        .instance_storage_configs()
+        .iter()
+        .filter_map(|c| c.as_ebs_volume_config().ok())
+        .filter(|v| v.root_volume() != Some(true))
+        .filter_map(|v| v.volume_size_in_gb());
+    let storage = ebs.reduce(|a, b| a + b);
+    InstanceGroup {
+        name: text(g.instance_group_name()),
+        instance_type: text(g.instance_type().map(|t| t.as_str())),
+        current: g.current_count(),
+        target: g.target_count(),
+        status: text(g.status().map(|s| s.as_str())),
+        execution_role: text(g.execution_role()),
+        lifecycle_scripts: text(lifecycle.and_then(|l| l.source_s3_uri())),
+        scripts: [
+            lifecycle.and_then(|l| l.on_create()),
+            lifecycle.and_then(|l| l.on_init_complete()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect(),
+        image_status: text(g.image_version_status().map(|s| s.as_str())),
+        image_version: text(g.current_image_release_version()),
+        capacity: match capacity {
+            Some(c) if c.spot().is_some() => "Spot".into(),
+            Some(c) if c.on_demand().is_some() => "On-Demand".into(),
+            _ => String::new(),
+        },
+        training_plan: text(g.training_plan_arn()),
+        zones,
+        operations,
+        storage,
+        gpu_partitions: text(
+            g.kubernetes_config()
+                .and_then(|k| k.current_labels())
+                .and_then(|labels| labels.get("nvidia.com/mig.config"))
+                .map(String::as_str),
+        ),
     }
 }
 

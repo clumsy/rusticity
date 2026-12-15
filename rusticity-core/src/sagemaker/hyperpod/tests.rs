@@ -26,7 +26,12 @@ fn cluster() -> String {
 "InstanceGroups":[
  {{"CurrentCount":2,"TargetCount":4,"InstanceGroupName":"workers","InstanceType":"ml.p5.48xlarge",
   "LifeCycleConfig":{{"SourceS3Uri":"s3://hp-scripts/lifecycle","OnCreate":"on_create.sh"}},
-  "ExecutionRole":"{ROLE}","ThreadsPerCore":1,"Status":"Updating"}}
+  "ExecutionRole":"{ROLE}","ThreadsPerCore":1,"Status":"Updating",
+  "CurrentImageReleaseVersion":"3.0.8","ImageVersionStatus":"UpdateAvailable",
+  "TrainingPlanArn":"arn:aws:sagemaker:us-east-2:123456789012:training-plan/p5-week",
+  "ActiveOperations":{{"Scaling":2}},"CapacityRequirements":{{"OnDemand":{{}}}},
+  "InstanceStorageConfigs":[{{"EbsVolumeConfig":{{"VolumeSizeInGB":500}}}}],
+  "KubernetesConfig":{{"CurrentLabels":{{"nvidia.com/mig.config":"all-1g.10gb"}}}}}}
 ],
 "VpcConfig":{{"SecurityGroupIds":["sg-0hp"],"Subnets":["subnet-0a"]}},
 "Orchestrator":{{"Eks":{{"ClusterArn":"{EKS}"}}}},"NodeRecovery":"Automatic"}}"#
@@ -54,8 +59,14 @@ fn denied(operation: &str) -> (u16, String) {
     )
 }
 
+/// EC2 DescribeSubnets, a Query call with no target: `subnet-0a` in
+/// us-east-2a.
+const SUBNETS: &str = r#"<DescribeSubnetsResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><subnetSet>
+<item><subnetId>subnet-0a</subnetId><availabilityZone>us-east-2a</availabilityZone></item></subnetSet></DescribeSubnetsResponse>"#;
+
 fn answer(operation: &str, body: &str) -> (u16, String) {
     match operation {
+        "" if body.contains("Action=DescribeSubnets") => (200, SUBNETS.into()),
         "ListClusters" => (200, clusters(body)),
         "DescribeCluster" => (200, cluster()),
         "ListClusterNodes" => (200, nodes(body)),
@@ -136,6 +147,15 @@ async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
             status: "Updating".into(),
             execution_role: ROLE.into(),
             lifecycle_scripts: "s3://hp-scripts/lifecycle".into(),
+            scripts: vec!["on_create.sh".into()],
+            image_status: "UpdateAvailable".into(),
+            image_version: "3.0.8".into(),
+            capacity: "On-Demand".into(),
+            training_plan: "arn:aws:sagemaker:us-east-2:123456789012:training-plan/p5-week".into(),
+            zones: vec!["us-east-2a".into()],
+            operations: vec![("Scaling".into(), 2)],
+            storage: Some(500),
+            gpu_partitions: "all-1g.10gb".into(),
         }]
     );
     let nodes = detail.nodes.clone().unwrap();
@@ -157,8 +177,9 @@ async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
     let tags = seen.iter().find(|c| c.starts_with("ListTags")).unwrap();
     assert!(tags.contains(TRAIN), "{tags}");
     assert!(
-        seen.iter()
-            .all(|c| c.starts_with("Describe") || c.starts_with("List")),
+        seen.iter().all(|c| c.starts_with("Describe")
+            || c.starts_with("List")
+            || c.starts_with(" Action=DescribeSubnets")),
         "read-only: {seen:?}"
     );
 }

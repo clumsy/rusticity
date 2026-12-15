@@ -20,6 +20,7 @@ fn group(name: &str) -> LogGroup {
         deletion_protection_enabled: None,
         kms_key_id: None,
         metric_filter_count: None,
+        ..Default::default()
     }
 }
 

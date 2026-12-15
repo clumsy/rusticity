@@ -52,6 +52,7 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
                         deletion_protection_enabled: None,
                         kms_key_id: None,
                         metric_filter_count: None,
+                        ..Default::default()
                     })
                     .collect()
             },

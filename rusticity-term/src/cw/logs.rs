@@ -26,14 +26,32 @@ pub fn init(i18n: &mut HashMap<String, String>) {
     for col in [
         LogGroupColumn::LogGroup,
         LogGroupColumn::LogClass,
+        LogGroupColumn::DataProtection,
         LogGroupColumn::Retention,
+        LogGroupColumn::MetricFilters,
+        LogGroupColumn::KmsKeyId,
         LogGroupColumn::StoredBytes,
         LogGroupColumn::CreationTime,
         LogGroupColumn::ARN,
+        LogGroupColumn::DeletionProtection,
+        LogGroupColumn::BearerTokenAuthentication,
+        LogGroupColumn::RetentionPolicyName,
     ] {
         i18n.entry(col.id().to_string())
             .or_insert_with(|| col.default_name().to_string());
     }
+}
+
+/// A value the API did not return shows as the dim `-`.
+fn dash(value: impl Into<Option<String>>) -> String {
+    value
+        .into()
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "-".to_string())
+}
+
+fn time(value: Option<chrono::DateTime<chrono::Utc>>) -> String {
+    value.map_or_else(|| "-".to_string(), |t| format_timestamp(&t))
 }
 
 pub fn console_url_list(region: &str) -> String {
@@ -70,10 +88,16 @@ pub fn console_url_stream(region: &str, group_name: &str, stream_name: &str) -> 
 pub enum LogGroupColumn {
     LogGroup,
     LogClass,
+    DataProtection,
     Retention,
+    MetricFilters,
+    KmsKeyId,
     StoredBytes,
     CreationTime,
     ARN,
+    DeletionProtection,
+    BearerTokenAuthentication,
+    RetentionPolicyName,
 }
 
 impl LogGroupColumn {
@@ -81,10 +105,18 @@ impl LogGroupColumn {
         match self {
             LogGroupColumn::LogGroup => "column.cw.group.log_group",
             LogGroupColumn::LogClass => "column.cw.group.log_class",
+            LogGroupColumn::DataProtection => "column.cw.group.data_protection",
             LogGroupColumn::Retention => "column.cw.group.retention",
+            LogGroupColumn::MetricFilters => "column.cw.group.metric_filters",
+            LogGroupColumn::KmsKeyId => "column.cw.group.kms_key_id",
             LogGroupColumn::StoredBytes => "column.cw.group.stored_bytes",
             LogGroupColumn::CreationTime => "column.cw.group.creation_time",
             LogGroupColumn::ARN => "column.cw.group.arn",
+            LogGroupColumn::DeletionProtection => "column.cw.group.deletion_protection",
+            LogGroupColumn::BearerTokenAuthentication => {
+                "column.cw.group.bearer_token_authentication"
+            }
+            LogGroupColumn::RetentionPolicyName => "column.cw.group.retention_policy_name",
         }
     }
 
@@ -92,10 +124,16 @@ impl LogGroupColumn {
         match self {
             LogGroupColumn::LogGroup => "Log group",
             LogGroupColumn::LogClass => "Log class",
+            LogGroupColumn::DataProtection => "Data protection",
             LogGroupColumn::Retention => "Retention",
+            LogGroupColumn::MetricFilters => "Metric filters",
+            LogGroupColumn::KmsKeyId => "KMS key ID",
             LogGroupColumn::StoredBytes => "Stored bytes",
             LogGroupColumn::CreationTime => "Creation time",
             LogGroupColumn::ARN => "ARN",
+            LogGroupColumn::DeletionProtection => "Deletion protection",
+            LogGroupColumn::BearerTokenAuthentication => "Bearer token authentication",
+            LogGroupColumn::RetentionPolicyName => "Retention policy name",
         }
     }
 
@@ -103,14 +141,20 @@ impl LogGroupColumn {
         Self::try_from(id).ok()
     }
 
-    pub fn all() -> [LogGroupColumn; 6] {
+    pub fn all() -> [LogGroupColumn; 12] {
         [
             LogGroupColumn::LogGroup,
             LogGroupColumn::LogClass,
+            LogGroupColumn::DataProtection,
             LogGroupColumn::Retention,
+            LogGroupColumn::MetricFilters,
+            LogGroupColumn::KmsKeyId,
             LogGroupColumn::StoredBytes,
             LogGroupColumn::CreationTime,
             LogGroupColumn::ARN,
+            LogGroupColumn::DeletionProtection,
+            LogGroupColumn::BearerTokenAuthentication,
+            LogGroupColumn::RetentionPolicyName,
         ]
     }
 
@@ -147,10 +191,16 @@ impl table::Column<LogGroup> for LogGroupColumn {
         match self {
             Self::LogGroup => 50,
             Self::LogClass => 15,
+            Self::DataProtection => 17,
             Self::Retention => 10,
+            Self::MetricFilters => 15,
+            Self::KmsKeyId => 40,
             Self::StoredBytes => 15,
             Self::CreationTime => UTC_TIMESTAMP_WIDTH,
             Self::ARN => 80,
+            Self::DeletionProtection => 20,
+            Self::BearerTokenAuthentication => 29,
+            Self::RetentionPolicyName => 25,
         }
     }
 
@@ -158,6 +208,11 @@ impl table::Column<LogGroup> for LogGroupColumn {
         let text = match self {
             Self::LogGroup => item.name.clone(),
             Self::LogClass => item.log_class.clone().unwrap_or_else(|| "-".to_string()),
+            Self::DataProtection => dash(
+                item.data_protection_status
+                    .as_deref()
+                    .map(crate::ui::words::sentence),
+            ),
             Self::Retention => item
                 .retention_days
                 .map(|d| d.to_string())
@@ -168,6 +223,15 @@ impl table::Column<LogGroup> for LogGroupColumn {
                 .map(|t| format_timestamp(&t))
                 .unwrap_or_else(|| "-".to_string()),
             Self::ARN => item.arn.clone().unwrap_or_else(|| "-".to_string()),
+            Self::MetricFilters => dash(crate::ui::number::count(item.metric_filter_count)),
+            Self::KmsKeyId => dash(item.kms_key_id.clone()),
+            Self::DeletionProtection => {
+                dash(crate::ui::flag::enabled(item.deletion_protection_enabled))
+            }
+            Self::BearerTokenAuthentication => dash(crate::ui::flag::enabled(
+                item.bearer_token_authentication_enabled,
+            )),
+            Self::RetentionPolicyName => dash(item.retention_policy_name.clone()),
         };
         (text, Style::default())
     }
@@ -273,18 +337,18 @@ impl table::Column<LogStream> for StreamColumn {
     fn render(&self, item: &LogStream) -> (String, Style) {
         let text = match self {
             StreamColumn::LogStream => item.name.clone(),
-            StreamColumn::ARN => "-".to_string(),
+            StreamColumn::ARN => dash(item.arn.clone()),
             StreamColumn::CreationTime => item
                 .creation_time
                 .map(|t| format_timestamp(&t))
                 .unwrap_or_else(|| "-".to_string()),
-            StreamColumn::FirstEventTime => "-".to_string(),
+            StreamColumn::FirstEventTime => time(item.first_event_time),
             StreamColumn::LastEventTime => item
                 .last_event_time
                 .map(|t| format_timestamp(&t))
                 .unwrap_or_else(|| "-".to_string()),
-            StreamColumn::LastIngestionTime => "-".to_string(),
-            StreamColumn::UploadSequenceToken => "-".to_string(),
+            StreamColumn::LastIngestionTime => time(item.last_ingestion_time),
+            StreamColumn::UploadSequenceToken => dash(item.upload_sequence_token.clone()),
         };
         (text, Style::default())
     }
@@ -388,6 +452,36 @@ impl table::Column<LogEvent> for EventColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_group_and_a_stream_cell_show_what_was_read_and_a_dash_for_the_rest() {
+        let group = LogGroup {
+            name: "g".into(),
+            data_protection_status: Some("ACTIVATED".into()),
+            metric_filter_count: Some(3),
+            deletion_protection_enabled: Some(true),
+            ..Default::default()
+        };
+        let cell = |column: LogGroupColumn| table::Column::render(&column, &group).0;
+        assert_eq!(cell(LogGroupColumn::DataProtection), "Activated");
+        assert_eq!(cell(LogGroupColumn::MetricFilters), "3");
+        assert_eq!(cell(LogGroupColumn::DeletionProtection), "Enabled");
+        assert_eq!(cell(LogGroupColumn::KmsKeyId), "-");
+        assert_eq!(cell(LogGroupColumn::BearerTokenAuthentication), "-");
+
+        let stream = LogStream {
+            arn: Some("arn:s".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            table::Column::render(&StreamColumn::ARN, &stream).0,
+            "arn:s"
+        );
+        assert_eq!(
+            table::Column::render(&StreamColumn::FirstEventTime, &stream).0,
+            "-"
+        );
+    }
 
     #[test]
     fn test_stream_column_all_returns_seven_columns() {

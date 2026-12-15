@@ -112,6 +112,14 @@ impl CloudWatchClient {
                     last_event_time: s
                         .last_event_timestamp()
                         .map(|t| DateTime::from_timestamp_millis(t).unwrap_or_default()),
+                    first_event_time: s
+                        .first_event_timestamp()
+                        .and_then(DateTime::from_timestamp_millis),
+                    last_ingestion_time: s
+                        .last_ingestion_time()
+                        .and_then(DateTime::from_timestamp_millis),
+                    arn: s.arn().map(str::to_owned),
+                    upload_sequence_token: s.upload_sequence_token().map(str::to_owned),
                 }
             }));
 
@@ -270,6 +278,16 @@ fn log_group(group: &aws_sdk_cloudwatchlogs::types::LogGroup) -> LogGroup {
         deletion_protection_enabled: group.deletion_protection_enabled(),
         kms_key_id: group.kms_key_id().map(str::to_owned),
         metric_filter_count: group.metric_filter_count(),
+        data_protection_status: group
+            .data_protection_status()
+            .map(|status| status.as_str().into()),
+        bearer_token_authentication_enabled: group.bearer_token_authentication_enabled(),
+        retention_policy_name: group.retention_policy_name().map(str::to_owned),
+        inherited_properties: group
+            .inherited_properties()
+            .iter()
+            .map(|property| property.as_str().into())
+            .collect(),
     }
 }
 

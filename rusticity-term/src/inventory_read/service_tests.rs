@@ -428,6 +428,7 @@ fn log_group(name: &str) -> rusticity_core::LogGroup {
         deletion_protection_enabled: None,
         kms_key_id: None,
         metric_filter_count: None,
+        ..Default::default()
     }
 }
 

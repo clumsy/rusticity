@@ -461,6 +461,38 @@ pub(crate) fn group_detail_lines(app: &App, group: &LogGroup) -> Vec<Line<'stati
                 .map_or_else(dash, |n| n.to_string()),
         ),
         labeled_field("KMS key ID", group.kms_key_id.clone().unwrap_or_else(dash)),
+        labeled_field(
+            "Data protection",
+            group
+                .data_protection_status
+                .as_deref()
+                .map_or_else(dash, crate::ui::words::sentence),
+        ),
+        labeled_field(
+            "Retention policy name",
+            group.retention_policy_name.clone().unwrap_or_else(dash),
+        ),
+        labeled_field(
+            "Bearer token authentication",
+            Some(crate::ui::flag::enabled(
+                group.bearer_token_authentication_enabled,
+            ))
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(dash),
+        ),
+        labeled_field(
+            "Inherited properties",
+            if group.inherited_properties.is_empty() {
+                dash()
+            } else {
+                group
+                    .inherited_properties
+                    .iter()
+                    .map(|property| crate::ui::words::sentence(property))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            },
+        ),
     ]
 }
 
@@ -1203,6 +1235,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             })
             .collect();
         app.log_groups_state.log_groups.page_size = crate::common::PageSize::Ten;
@@ -1329,6 +1362,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
             LogGroup {
                 name: "/aws/lambda/test-prod".to_string(),
@@ -1341,6 +1375,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
             LogGroup {
                 name: "/aws/lambda/production".to_string(),
@@ -1353,6 +1388,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
         ]
         .into();
@@ -1390,16 +1426,19 @@ mod tests {
                 name: "2024/01/01/stream1".to_string(),
                 creation_time: None,
                 last_event_time: None,
+                ..Default::default()
             },
             LogStream {
                 name: "2024/01/01/stream1-backup".to_string(),
                 creation_time: None,
                 last_event_time: None,
+                ..Default::default()
             },
             LogStream {
                 name: "2024/01/02/stream2".to_string(),
                 creation_time: None,
                 last_event_time: None,
+                ..Default::default()
             },
         ];
 
@@ -1588,6 +1627,7 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         }]
         .into();
 
@@ -1597,11 +1637,13 @@ mod tests {
                 name: "recent-stream".to_string(),
                 creation_time: None,
                 last_event_time: Some(now - chrono::Duration::days(3)),
+                ..Default::default()
             },
             LogStream {
                 name: "expired-stream".to_string(),
                 creation_time: None,
                 last_event_time: Some(now - chrono::Duration::days(10)),
+                ..Default::default()
             },
         ];
 
@@ -1642,6 +1684,7 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         }]
         .into();
 
@@ -1650,11 +1693,13 @@ mod tests {
                 name: "stream1".to_string(),
                 creation_time: None,
                 last_event_time: Some(now - chrono::Duration::days(100)),
+                ..Default::default()
             },
             LogStream {
                 name: "stream2".to_string(),
                 creation_time: None,
                 last_event_time: Some(now - chrono::Duration::days(1)),
+                ..Default::default()
             },
         ];
 
@@ -1689,6 +1734,7 @@ mod tests {
                 name: format!("stream-{}", i),
                 creation_time: None,
                 last_event_time: None,
+                ..Default::default()
             })
             .collect();
 
@@ -1770,6 +1816,7 @@ mod tests {
                 creation_time: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             })
             .collect();
 

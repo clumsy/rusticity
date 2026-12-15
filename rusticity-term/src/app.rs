@@ -5700,6 +5700,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             });
         app.log_groups_state.log_groups.reset();
         app.view_mode = ViewMode::Detail;
@@ -10417,6 +10418,7 @@ mod region_latency_tests {
                 name: format!("stream-{}", i),
                 creation_time: None,
                 last_event_time: None,
+                ..Default::default()
             })
             .collect();
 
@@ -16320,6 +16322,7 @@ mod lambda_version_tab_tests {
                 name: format!("stream-{}", i),
                 creation_time: None,
                 last_event_time: None,
+                ..Default::default()
             })
             .collect();
 
@@ -20853,6 +20856,7 @@ mod insights_log_group_dropdown_tests {
                 creation_time: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
             rusticity_core::LogGroup {
                 name: "/aws/containerinsights/my-cluster/application".to_string(),
@@ -20865,6 +20869,7 @@ mod insights_log_group_dropdown_tests {
                 creation_time: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
         ]
         .into();

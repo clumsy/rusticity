@@ -743,6 +743,7 @@ mod log_group_navigation_tests {
             deletion_protection_enabled: Some(true),
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         }
     }
 

@@ -3702,10 +3702,16 @@ mod tests {
             vec![
                 "Log group",
                 "Log class",
+                "Data protection",
                 "Retention",
+                "Metric filters",
+                "KMS key ID",
                 "Stored bytes",
                 "Creation time",
-                "ARN"
+                "ARN",
+                "Deletion protection",
+                "Bearer token authentication",
+                "Retention policy name"
             ]
         );
 
@@ -3718,14 +3724,14 @@ mod tests {
     }
 
     #[test]
-    fn test_log_groups_preferences_shows_all_six_columns() {
+    fn test_log_groups_preferences_shows_all_twelve_columns() {
         use crate::app::Service;
 
         let mut app = test_app();
         app.current_service = Service::CloudWatchLogGroups;
 
-        // Verify all 6 columns exist
-        assert_eq!(app.cw_log_group_column_ids.len(), 6);
+        // Verify all 12 columns exist
+        assert_eq!(app.cw_log_group_column_ids.len(), 12);
 
         // Verify each column by name
         let col_names: Vec<String> = app
@@ -5044,6 +5050,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
             rusticity_core::LogGroup {
                 name: "/aws/lambda/function2".to_string(),
@@ -5056,6 +5063,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
             rusticity_core::LogGroup {
                 name: "/aws/ecs/service1".to_string(),
@@ -5068,6 +5076,7 @@ mod tests {
                 deletion_protection_enabled: None,
                 kms_key_id: None,
                 metric_filter_count: None,
+                ..Default::default()
             },
         ]
         .into();
@@ -5095,6 +5104,7 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         };
 
         // Test collapsed state (►)
@@ -5141,6 +5151,7 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         }]
         .into();
         app.log_groups_state.log_groups.selected = 0;
@@ -5167,6 +5178,7 @@ mod tests {
             name: "stream-1".to_string(),
             creation_time: None,
             last_event_time: None,
+            ..Default::default()
         }];
         app.log_groups_state.selected_stream = 0;
 
@@ -5236,6 +5248,7 @@ mod tests {
             name: "test-stream".to_string(),
             creation_time: None,
             last_event_time: None,
+            ..Default::default()
         }];
         app.log_groups_state.selected_stream = 0;
         app.log_groups_state.expanded_stream = Some(0);
@@ -5284,6 +5297,7 @@ mod tests {
                     deletion_protection_enabled: None,
                     kms_key_id: None,
                     metric_filter_count: None,
+                    ..Default::default()
                 });
         }
 
@@ -5334,6 +5348,7 @@ mod tests {
                     deletion_protection_enabled: None,
                     kms_key_id: None,
                     metric_filter_count: None,
+                    ..Default::default()
                 });
         }
 
@@ -5373,6 +5388,7 @@ mod tests {
                     deletion_protection_enabled: None,
                     kms_key_id: None,
                     metric_filter_count: None,
+                    ..Default::default()
                 });
         }
 
@@ -5435,6 +5451,7 @@ mod tests {
                     deletion_protection_enabled: None,
                     kms_key_id: None,
                     metric_filter_count: None,
+                    ..Default::default()
                 });
         }
 
@@ -5480,6 +5497,7 @@ mod tests {
                     deletion_protection_enabled: None,
                     kms_key_id: None,
                     metric_filter_count: None,
+                    ..Default::default()
                 });
         }
 
@@ -6134,6 +6152,7 @@ mod tests {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         }]
         .into();
 

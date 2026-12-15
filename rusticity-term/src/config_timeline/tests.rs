@@ -388,6 +388,7 @@ fn a_kind_config_does_not_record_has_no_timeline_key() {
         deletion_protection_enabled: None,
         kms_key_id: None,
         metric_filter_count: None,
+        ..Default::default()
     }]
     .into();
     crate::cw::log_group_inventory::mark_loaded(&mut app);

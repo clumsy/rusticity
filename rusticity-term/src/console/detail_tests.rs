@@ -500,6 +500,7 @@ mod cw_logs {
             deletion_protection_enabled: None,
             kms_key_id: None,
             metric_filter_count: None,
+            ..Default::default()
         }
     }
 
@@ -508,6 +509,7 @@ mod cw_logs {
             name: name.into(),
             creation_time: None,
             last_event_time: None,
+            ..Default::default()
         }
     }
 

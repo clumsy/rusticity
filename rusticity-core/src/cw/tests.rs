@@ -123,3 +123,37 @@ async fn a_denied_page_says_which_call_failed() {
         "{error}"
     );
 }
+
+#[tokio::test]
+async fn a_group_and_a_stream_keep_the_fields_the_console_shows() {
+    let (logs, _) = client(|body| {
+        if body.contains("DescribeLogStreams") || body.contains("logGroupName") {
+            (
+                200,
+                r#"{"logStreams":[{"logStreamName":"s","arn":"arn:s","firstEventTimestamp":1000,
+                "lastIngestionTime":2000,"uploadSequenceToken":"tok"}]}"#,
+            )
+        } else {
+            (
+                200,
+                r#"{"logGroups":[{"logGroupName":"g","dataProtectionStatus":"ACTIVATED",
+                "retentionPolicyName":"p","bearerTokenAuthenticationEnabled":true,
+                "inheritedProperties":["ACCOUNT_DATA_PROTECTION"]}]}"#,
+            )
+        }
+    });
+    let (groups, _) = logs.list_log_groups_page("", None).await.unwrap();
+    assert_eq!(
+        groups[0].data_protection_status.as_deref(),
+        Some("ACTIVATED")
+    );
+    assert_eq!(groups[0].retention_policy_name.as_deref(), Some("p"));
+    assert_eq!(groups[0].bearer_token_authentication_enabled, Some(true));
+    assert_eq!(groups[0].inherited_properties, ["ACCOUNT_DATA_PROTECTION"]);
+
+    let streams = logs.list_log_streams("g").await.unwrap();
+    assert_eq!(streams[0].arn.as_deref(), Some("arn:s"));
+    assert_eq!(streams[0].upload_sequence_token.as_deref(), Some("tok"));
+    assert_eq!(streams[0].first_event_time.unwrap().timestamp(), 1);
+    assert_eq!(streams[0].last_ingestion_time.unwrap().timestamp(), 2);
+}

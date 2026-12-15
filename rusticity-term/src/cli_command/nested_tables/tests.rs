@@ -55,6 +55,7 @@ fn log_group(name: &str) -> LogGroup {
         deletion_protection_enabled: None,
         kms_key_id: None,
         metric_filter_count: None,
+        ..Default::default()
     }
 }
 
@@ -63,6 +64,7 @@ fn log_stream(name: &str) -> LogStream {
         name: name.into(),
         creation_time: None,
         last_event_time: None,
+        ..Default::default()
     }
 }
 

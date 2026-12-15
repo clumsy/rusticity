@@ -201,35 +201,98 @@ pub(crate) fn configuration_panes(
             },
         ),
     ]);
-    vec![
+    if let Some(on) = d.dedicated_log_volume {
+        storage.push(("Dedicated log volume", crate::ui::flag::enabled(Some(on))));
+    }
+    let mut instance = vec![
+        ("DB instance ID", value(&d.identifier)),
+        ("Engine version", value(&d.engine_version)),
+        ("RDS Extended Support", extended_support),
+        ("DB name", value(&d.db_name)),
+        ("License model", value(&title_words(&d.license_model))),
+        ("Option groups", groups(&d.option_groups)),
+        ("Amazon Resource Name (ARN)", value(&d.arn)),
+        ("Resource ID", value(&d.resource_id)),
+        ("Created time", timestamp(&d.created_time)),
+        ("DB instance parameter group", groups(&d.parameter_groups)),
         (
-            "Instance",
-            vec![
-                ("DB instance ID", value(&d.identifier)),
-                ("Engine version", value(&d.engine_version)),
-                ("RDS Extended Support", extended_support),
-                ("DB name", value(&d.db_name)),
-                ("License model", value(&title_words(&d.license_model))),
-                ("Option groups", groups(&d.option_groups)),
-                ("Amazon Resource Name (ARN)", value(&d.arn)),
-                ("Resource ID", value(&d.resource_id)),
-                ("Created time", timestamp(&d.created_time)),
-                ("DB instance parameter group", groups(&d.parameter_groups)),
-                (
-                    "Deletion protection",
-                    value(&crate::ui::flag::enabled(d.deletion_protection)),
-                ),
-                (
-                    "Architecture settings",
-                    if d.multi_tenant == Some(true) {
-                        "Multi-tenant architecture".into()
-                    } else {
-                        "Non-multitenant architecture".into()
-                    },
-                ),
-                ("Capacity reservation", value(&d.capacity_reservation)),
-            ],
+            "Deletion protection",
+            value(&crate::ui::flag::enabled(d.deletion_protection)),
         ),
+        (
+            "Architecture settings",
+            if d.multi_tenant == Some(true) {
+                "Multi-tenant architecture".into()
+            } else {
+                "Non-multitenant architecture".into()
+            },
+        ),
+        ("Capacity reservation", value(&d.capacity_reservation)),
+    ];
+    // Engine-specific: the console shows these only where they apply.
+    let applies = [
+        ("Character set", d.character_set.clone()),
+        ("NCHAR character set", d.nchar_character_set.clone()),
+        ("Time zone", d.timezone.clone()),
+        ("Active Directory domain", d.domains.join(", ")),
+        ("DB system ID", d.db_system_id.clone()),
+        (
+            "Automation mode",
+            crate::ui::words::sentence(&d.automation_mode),
+        ),
+        ("Resume automation", timestamp(&d.resume_automation)),
+    ];
+    instance.extend(
+        applies
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty() && v != "-"),
+    );
+    if let Some(owned) = d.customer_owned_ip {
+        instance.push(("Customer-owned IP", crate::ui::flag::enabled(Some(owned))));
+    }
+    let mut monitoring = vec![
+        (
+            "Monitoring type",
+            match d.database_insights_mode.as_str() {
+                "" => "-".into(),
+                mode => {
+                    format!("Database Insights - {}", crate::ui::words::capitalize(mode))
+                }
+            },
+        ),
+        (
+            "Database counter metrics",
+            value(&crate::ui::flag::enabled(d.performance_insights)),
+        ),
+        (
+            "Enhanced Monitoring",
+            match d.monitoring_interval {
+                Some(n) if n > 0 => format!("Enabled ({n} seconds)"),
+                Some(_) => "Disabled".into(),
+                None => "-".into(),
+            },
+        ),
+    ];
+    if let Some(days) = d.performance_insights_retention_days {
+        monitoring.push((
+            "Performance Insights retention period",
+            crate::ui::number::unit(Some(days), "days"),
+        ));
+    }
+    for (label, v) in [
+        (
+            "Performance Insights AWS KMS key",
+            d.performance_insights_kms_key.clone(),
+        ),
+        ("Monitoring role ARN", d.monitoring_role_arn.clone()),
+        ("Log exports", d.log_exports.join(", ")),
+    ] {
+        if !v.is_empty() {
+            monitoring.push((label, v));
+        }
+    }
+    vec![
+        ("Instance", instance),
         (
             "Instance class",
             vec![
@@ -255,32 +318,7 @@ pub(crate) fn configuration_panes(
             ],
         ),
         ("Primary storage", storage),
-        (
-            "Monitoring",
-            vec![
-                (
-                    "Monitoring type",
-                    match d.database_insights_mode.as_str() {
-                        "" => "-".into(),
-                        mode => {
-                            format!("Database Insights - {}", crate::ui::words::capitalize(mode))
-                        }
-                    },
-                ),
-                (
-                    "Database counter metrics",
-                    value(&crate::ui::flag::enabled(d.performance_insights)),
-                ),
-                (
-                    "Enhanced Monitoring",
-                    match d.monitoring_interval {
-                        Some(n) if n > 0 => format!("Enabled ({n} seconds)"),
-                        Some(_) => "Disabled".into(),
-                        None => "-".into(),
-                    },
-                ),
-            ],
-        ),
+        ("Monitoring", monitoring),
     ]
 }
 

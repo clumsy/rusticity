@@ -180,6 +180,9 @@ impl Tab {
         ("Destination AWS account", 24),
         ("Destination type", 28),
         ("Destination ARN", 60),
+        ("Data filter", 40),
+        ("Additional encryption context", 40),
+        ("Errors", 40),
     ];
     pub(crate) const MIGRATION_COLUMNS: &'static [(&'static str, u16)] = &[
         ("Name", 32),
@@ -422,6 +425,9 @@ impl View {
                             i.destination_account.clone(),
                             i.destination_type.clone(),
                             i.destination_arn.clone(),
+                            i.data_filter.clone(),
+                            i.encryption_context.clone(),
+                            i.errors.clone(),
                         ]
                     })
                     .collect(),

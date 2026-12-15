@@ -57,6 +57,11 @@ pub struct RdsIntegration {
     pub destination_account: String,
     pub destination_type: String,
     pub destination_arn: String,
+    pub data_filter: String,
+    /// `key=value`, sorted.
+    pub encryption_context: String,
+    /// `ErrorCode: message`, `; ` apart.
+    pub errors: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -328,6 +333,29 @@ pub(super) fn integration(i: &aws_sdk_rds::types::Integration) -> RdsIntegration
         destination_account: field(4).into(),
         destination_type: destination_type(field(2)),
         destination_arn,
+        data_filter: i.data_filter().unwrap_or_default().into(),
+        encryption_context: {
+            let mut pairs: Vec<String> = i
+                .additional_encryption_context()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            pairs.sort();
+            pairs.join(", ")
+        },
+        errors: i
+            .errors()
+            .iter()
+            .map(|e| {
+                format!(
+                    "{}: {}",
+                    e.error_code().unwrap_or_default(),
+                    e.error_message().unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
     }
 }
 

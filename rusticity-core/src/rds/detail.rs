@@ -80,6 +80,24 @@ pub struct RdsInstanceDetail {
     pub master_username: String,
     pub iam_auth: Option<bool>,
     pub performance_insights: Option<bool>,
+    /// Days; only with Performance Insights on.
+    pub performance_insights_retention_days: Option<i32>,
+    pub performance_insights_kms_key: String,
+    pub monitoring_role_arn: String,
+    /// `postgresql`, `upgrade`: the log types exported to CloudWatch Logs.
+    pub log_exports: Vec<String>,
+    pub dedicated_log_volume: Option<bool>,
+    /// Oracle and SQL Server only.
+    pub character_set: String,
+    pub nchar_character_set: String,
+    pub timezone: String,
+    /// `d-1234567890 (joined)` per Active Directory domain.
+    pub domains: Vec<String>,
+    pub customer_owned_ip: Option<bool>,
+    pub db_system_id: String,
+    /// RDS Custom: `full` or `paused`.
+    pub automation_mode: String,
+    pub resume_automation: String,
     // Maintenance & backups
     pub auto_minor_version_upgrade: Option<bool>,
     pub maintenance_window: String,
@@ -385,6 +403,31 @@ fn map(i: &DbInstance, region: &str) -> RdsInstanceDetail {
         master_username: text(i.master_username()),
         iam_auth: i.iam_database_authentication_enabled(),
         performance_insights: i.performance_insights_enabled(),
+        performance_insights_retention_days: i.performance_insights_retention_period(),
+        performance_insights_kms_key: text(i.performance_insights_kms_key_id()),
+        monitoring_role_arn: text(i.monitoring_role_arn()),
+        log_exports: i.enabled_cloudwatch_logs_exports().to_vec(),
+        dedicated_log_volume: i.dedicated_log_volume(),
+        character_set: text(i.character_set_name()),
+        nchar_character_set: text(i.nchar_character_set_name()),
+        timezone: text(i.timezone()),
+        domains: i
+            .domain_memberships()
+            .iter()
+            .map(|m| match (m.domain(), m.status()) {
+                (Some(domain), Some(status)) => format!("{domain} ({status})"),
+                (Some(domain), None) => domain.into(),
+                _ => String::new(),
+            })
+            .filter(|d| !d.is_empty())
+            .collect(),
+        customer_owned_ip: i.customer_owned_ip_enabled(),
+        db_system_id: text(i.db_system_id()),
+        automation_mode: i
+            .automation_mode()
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_default(),
+        resume_automation: timestamp(i.resume_full_automation_mode_time()),
         auto_minor_version_upgrade: i.auto_minor_version_upgrade(),
         maintenance_window: text(i.preferred_maintenance_window()),
         pending_changes: row.pending_changes,

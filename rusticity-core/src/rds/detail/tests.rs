@@ -241,7 +241,7 @@ async fn sections_read_this_instance_and_fail_independently() {
                 "DescribeIntegrations",
                 &format!(
                     "<Integrations>\
-                     <Integration><IntegrationName>mine</IntegrationName><SourceArn>{ARN}</SourceArn><TargetArn>arn:aws:redshift:t</TargetArn><Status>active</Status></Integration>\
+                     <Integration><IntegrationName>mine</IntegrationName><SourceArn>{ARN}</SourceArn><TargetArn>arn:aws:redshift:t</TargetArn><Status>active</Status><DataFilter>include: db.*</DataFilter><AdditionalEncryptionContext><entry><key>b</key><value>2</value></entry><entry><key>a</key><value>1</value></entry></AdditionalEncryptionContext><Errors><IntegrationError><ErrorCode>E1</ErrorCode><ErrorMessage>bad</ErrorMessage></IntegrationError></Errors></Integration>\
                      <Integration><IntegrationName>theirs</IntegrationName><SourceArn>arn:aws:rds:us-east-2:123456789012:db:other</SourceArn></Integration>\
                      </Integrations>"
                 ),
@@ -283,6 +283,9 @@ async fn sections_read_this_instance_and_fail_independently() {
     assert_eq!(integrations.len(), 1, "other sources are dropped");
     assert_eq!(integrations[0].name, "mine");
     assert_eq!(integrations[0].status, "active");
+    assert_eq!(integrations[0].data_filter, "include: db.*");
+    assert_eq!(integrations[0].encryption_context, "a=1, b=2");
+    assert_eq!(integrations[0].errors, "E1: bad");
     assert_eq!(integrations[0].source, "orders");
     assert_eq!(integrations[0].source_arn, ARN);
     let recommendations = s.recommendations.as_ref().unwrap();
@@ -516,8 +519,32 @@ fn maps_configuration_fields() {
         .is_storage_config_upgrade_available(false)
         .database_insights_mode(aws_sdk_rds::types::DatabaseInsightsMode::Standard)
         .monitoring_interval(0)
+        .performance_insights_retention_period(7)
+        .performance_insights_kms_key_id("alias/pi")
+        .monitoring_role_arn("arn:aws:iam::1:role/mon")
+        .enabled_cloudwatch_logs_exports("postgresql")
+        .enabled_cloudwatch_logs_exports("upgrade")
+        .dedicated_log_volume(true)
+        .character_set_name("AL32UTF8")
+        .timezone("UTC")
+        .domain_memberships(
+            aws_sdk_rds::types::DomainMembership::builder()
+                .domain("d-123")
+                .status("joined")
+                .build(),
+        )
+        .automation_mode(aws_sdk_rds::types::AutomationMode::Full)
         .build();
     let d = map(&sdk, "us-east-2");
+    assert_eq!(d.performance_insights_retention_days, Some(7));
+    assert_eq!(d.performance_insights_kms_key, "alias/pi");
+    assert_eq!(d.monitoring_role_arn, "arn:aws:iam::1:role/mon");
+    assert_eq!(d.log_exports, ["postgresql", "upgrade"]);
+    assert_eq!(d.dedicated_log_volume, Some(true));
+    assert_eq!(d.character_set, "AL32UTF8");
+    assert_eq!(d.timezone, "UTC");
+    assert_eq!(d.domains, ["d-123 (joined)"]);
+    assert_eq!(d.automation_mode, "full");
     assert_eq!(
         d.engine_lifecycle_support,
         "open-source-rds-extended-support"

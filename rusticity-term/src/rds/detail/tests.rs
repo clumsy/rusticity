@@ -325,7 +325,7 @@ fn preferences_route_to_tags_and_summary_tabs_are_read_only() {
     assert!(!model.is_enabled() && model.column_count() == 0);
     for (tab, count) in [
         (Tab::Tags, 2),
-        (Tab::ZeroEtl, 9),
+        (Tab::ZeroEtl, 12),
         (Tab::DataMigrations, 16),
         (Tab::Recommendations, 10),
         (Tab::Monitoring, 0),
@@ -890,6 +890,30 @@ mod console_tabs {
         };
         let storage = &view::configuration_panes(&encrypted)[2].1;
         assert_eq!(storage[1], ("AWS KMS key", "key-1".to_string()));
+
+        let custom = RdsInstanceDetail {
+            character_set: "AL32UTF8".into(),
+            performance_insights_retention_days: Some(7),
+            log_exports: vec!["postgresql".into(), "upgrade".into()],
+            dedicated_log_volume: Some(true),
+            ..d.clone()
+        };
+        let panes = view::configuration_panes(&custom);
+        let find = |label: &str| {
+            panes
+                .iter()
+                .flat_map(|(_, f)| f)
+                .find(|(l, _)| *l == label)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(find("Character set").as_deref(), Some("AL32UTF8"));
+        assert_eq!(find("Log exports").as_deref(), Some("postgresql, upgrade"));
+        assert_eq!(find("Dedicated log volume").as_deref(), Some("Enabled"));
+        assert_eq!(
+            find("Performance Insights retention period").as_deref(),
+            Some("7 days")
+        );
+        assert_eq!(find("Time zone"), None, "not returned: not shown");
 
         let mut app = opened(RdsInstanceDetail { ..d }).await;
         goto(&mut app, Tab::Configuration);

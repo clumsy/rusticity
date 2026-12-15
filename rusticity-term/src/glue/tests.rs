@@ -207,6 +207,7 @@ fn detail() -> GlueJobDetail {
             run("jr_old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
             run("jr_new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
         ]),
+        runs_next: None,
         triggers: Ok(vec![GlueTrigger {
             name: "nightly".into(),
             kind: "SCHEDULED".into(),
@@ -450,4 +451,22 @@ async fn ctrl_l_reads_what_the_job_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[tokio::test]
+async fn m_reads_one_more_page_of_runs_and_esc_cancels_it() {
+    let mut app = entered(Ok(GlueJobDetail {
+        runs_next: Some("page-2".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("Runs (2+)"));
+    let busy = |app: &App| app.glue_state.view.as_ref().unwrap().runs_more.is_busy();
+    press(&mut app, KeyCode::Char('m'));
+    assert!(busy(&app), "the read of the next page is queued");
+    press(&mut app, KeyCode::Esc);
+    assert!(!busy(&app), "Esc cancels it");
+    assert!(app.glue_state.view.is_some(), "and stays on the page");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.glue_state.view.is_none(), "the next Esc goes back");
 }

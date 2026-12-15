@@ -217,6 +217,7 @@ fn detail() -> WorkgroupDetail {
             run("q-old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
             run("q-new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
         ]),
+        queries_next: None,
         tags: Ok(vec![("team".into(), "bi".into())]),
     }
 }
@@ -519,4 +520,29 @@ fn the_ribbon_has_no_counts_before_the_read() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert!(!screen(&app).contains("Tags ("));
+}
+
+#[tokio::test]
+async fn m_reads_one_more_page_of_queries_and_esc_cancels_it() {
+    let mut app = entered(Ok(WorkgroupDetail {
+        queries_next: Some("page-2".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("Recent queries (2+)"));
+    let busy = |app: &App| {
+        app.athena_state
+            .view
+            .as_ref()
+            .unwrap()
+            .queries_more
+            .is_busy()
+    };
+    press(&mut app, KeyCode::Char('m'));
+    assert!(busy(&app), "the read of the next page is queued");
+    press(&mut app, KeyCode::Esc);
+    assert!(!busy(&app), "Esc cancels it");
+    assert!(app.athena_state.view.is_some(), "and stays on the page");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.athena_state.view.is_none(), "the next Esc goes back");
 }

@@ -233,6 +233,7 @@ fn detail() -> PipelineDetail {
             },
             execution("e2", "InProgress", "2026-12-03 10:00:00 (UTC)"),
         ]),
+        executions_next: None,
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }
@@ -626,4 +627,29 @@ async fn ctrl_l_reads_what_the_pipeline_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[tokio::test]
+async fn m_reads_one_more_page_of_executions_and_esc_cancels_it() {
+    let mut app = entered(Ok(PipelineDetail {
+        executions_next: Some("page-2".into()),
+        ..detail()
+    }))
+    .await;
+    let busy = |app: &App| {
+        let view = app.codepipeline_state.view.as_ref().unwrap();
+        view.executions_more.is_busy()
+    };
+    press(&mut app, KeyCode::Char('m'));
+    assert!(!busy(&app), "Stages has no next page");
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("Latest executions (2+)"));
+    press(&mut app, KeyCode::Char('m'));
+    assert!(busy(&app), "the read of the next page is queued");
+    press(&mut app, KeyCode::Esc);
+    assert!(!busy(&app), "Esc cancels it");
+    assert!(
+        app.codepipeline_state.view.is_some(),
+        "and stays on the page"
+    );
 }

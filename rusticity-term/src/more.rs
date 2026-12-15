@@ -127,6 +127,9 @@ pub(crate) fn available(app: &App) -> bool {
     use crate::app::Service;
     match app.current_service {
         Service::CodeBuildProjects => crate::codebuild::table(app).more(),
+        Service::CodePipelinePipelines => crate::codepipeline::table(app).more(),
+        Service::GlueJobs => crate::glue::table(app).more(),
+        Service::AthenaWorkgroups => crate::athena::table(app).more(),
         _ => false,
     }
 }

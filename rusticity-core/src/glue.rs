@@ -6,7 +6,7 @@
 //! hold secrets), and nothing runs.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::every_page;
+use crate::pagination::{every_page, split_page, Page};
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
@@ -16,7 +16,7 @@ use aws_sdk_glue::types::{Job, JobRun, Trigger};
 const PAGE_SIZE: i32 = 200;
 /// The pages read before a list stops.
 const PAGES: usize = 100;
-/// The runs a job page shows: one GetJobRuns page.
+/// The runs a job page shows: one GetJobRuns page, more on demand.
 const RUNS: i32 = 25;
 /// The pages of triggers read for one job.
 const TRIGGER_PAGES: usize = 20;
@@ -131,6 +131,8 @@ pub struct GlueJobDetail {
     pub job: GlueJob,
     /// Latest first; the error alone when the read failed.
     pub runs: std::result::Result<Vec<GlueJobRun>, String>,
+    /// The token of the next page of `runs`, when more remain.
+    pub runs_next: Option<String>,
     /// The triggers that start it, by name; the error alone when the read
     /// failed.
     pub triggers: std::result::Result<Vec<GlueTrigger>, String>,
@@ -285,20 +287,25 @@ impl GlueClient {
             .ok_or_else(|| anyhow!("Glue job not found or not accessible: {name}"))
     }
 
-    /// Its latest runs, latest first.
-    async fn runs(&self, name: &str) -> std::result::Result<Vec<GlueJobRun>, String> {
+    /// One page of the runs of `name`, latest first, from `token`.
+    pub async fn runs_page(
+        &self,
+        name: &str,
+        token: Option<String>,
+    ) -> std::result::Result<Page<GlueJobRun>, String> {
         let call = self
             .config
             .glue_client()
             .get_job_runs()
             .job_name(name)
             .max_results(RUNS)
+            .set_next_token(token)
             .send();
         let out = section("Glue GetJobRuns", call).await?;
         let mut runs: Vec<GlueJobRun> = out.job_runs().iter().map(GlueJobRun::from_sdk).collect();
         // `2024-01-02 03:04:05 (UTC)` sorts as its time.
         runs.sort_by(|a, b| b.started.cmp(&a.started));
-        Ok(runs)
+        Ok((runs, out.next_token().map(str::to_string)))
     }
 
     /// The triggers that start the job, every page, by name.
@@ -343,13 +350,15 @@ impl GlueClient {
         let arn = self.arn(name);
         let (job, runs, triggers, tags) = tokio::join!(
             self.job(name),
-            self.runs(name),
+            self.runs_page(name, None),
             self.triggers(name),
             self.tags(&arn)
         );
+        let (runs, runs_next) = split_page(runs);
         Ok(GlueJobDetail {
             job: job?,
             runs,
+            runs_next,
             triggers,
             tags,
         })

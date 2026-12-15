@@ -1,13 +1,14 @@
 //! Read-only CodePipeline pipelines, as the console Pipelines list and
 //! pipeline page show them: ListPipelines, every page, for the list; then
 //! GetPipeline for one pipeline, with its stage state (GetPipelineState),
-//! its latest executions (one ListPipelineExecutions page) and its tags
+//! its latest executions (one ListPipelineExecutions page, more on demand) and its tags
 //! (ListTagsForResource), each failing on its own; then one execution of it
 //! (GetPipelineExecution) with its action runs (ListActionExecutions, every
 //! page), which fail on their own. Nothing is ever started, stopped, retried
 //! or approved, and no action configuration or variable value is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::pagination::{split_page, Page};
 use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_codepipeline::types::{
@@ -239,6 +240,8 @@ pub struct PipelineDetail {
     pub actions: std::result::Result<Vec<PipelineAction>, String>,
     /// The latest, newest first; the error alone when the read failed.
     pub executions: std::result::Result<Vec<PipelineExecution>, String>,
+    /// The token of the next page of `executions`, when more remain.
+    pub executions_next: Option<String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -420,20 +423,27 @@ impl CodePipelineClient {
         Ok(out.stage_states().to_vec())
     }
 
-    async fn executions(&self, name: &str) -> std::result::Result<Vec<PipelineExecution>, String> {
+    /// One page of the executions of `name`, newest first, from `token`.
+    pub async fn executions_page(
+        &self,
+        name: &str,
+        token: Option<String>,
+    ) -> std::result::Result<Page<PipelineExecution>, String> {
         let call = self
             .config
             .codepipeline_client()
             .list_pipeline_executions()
             .pipeline_name(name)
             .max_results(EXECUTIONS)
+            .set_next_token(token)
             .send();
         let out = section("CodePipeline ListPipelineExecutions", call).await?;
-        Ok(out
+        let rows = out
             .pipeline_execution_summaries()
             .iter()
             .map(PipelineExecution::from_sdk)
-            .collect())
+            .collect();
+        Ok((rows, out.next_token().map(str::to_string)))
     }
 
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
@@ -590,7 +600,7 @@ impl CodePipelineClient {
         let (out, state, executions) = tokio::join!(
             bounded("CodePipeline GetPipeline", call),
             self.state(name),
-            self.executions(name)
+            self.executions_page(name, None)
         );
         let out = out?;
         // The SDK fills in a declaration the response left out: one without
@@ -719,6 +729,7 @@ impl CodePipelineClient {
             })
             .collect();
         let tags = self.tags(&pipeline.arn).await;
+        let (executions, executions_next) = split_page(executions);
         Ok(PipelineDetail {
             role_arn: declaration.role_arn().to_string(),
             artifact_bucket: store.map(|s| s.location().to_string()).unwrap_or_default(),
@@ -731,6 +742,7 @@ impl CodePipelineClient {
             pipeline,
             actions,
             executions,
+            executions_next,
             tags,
         })
     }

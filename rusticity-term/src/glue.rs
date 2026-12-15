@@ -6,7 +6,7 @@
 //! `crate::vpc::page`.
 use crate::{
     app::{App, Service},
-    async_read::ReadStatus,
+    async_read::{ReadScope, ReadStatus},
     common::CyclicEnum,
     console::{component, ConsoleUrl},
     elb::{
@@ -14,6 +14,8 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
+    keymap::{Action, Mode},
+    more::{self, More},
     spec_table::{Keys, Spec, Table, Texts},
     ui::{flag, number, palette::Palette, words},
     vpc::{list, page},
@@ -128,6 +130,7 @@ impl Tab {
 pub struct Tables {
     pub tab: Tab,
     pub(crate) runs: Table<GlueJobRun>,
+    runs_more: More<GlueJobRun>,
     pub(crate) triggers: Table<GlueTrigger>,
     pub(crate) tags: Table<TagRow>,
 }
@@ -215,6 +218,7 @@ impl page::Page for Tables {
                     "Start time",
                     crate::common::SortDirection::Desc,
                 )),
+            runs_more: More::default(),
             triggers: Table::new(TRIGGER_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
@@ -222,6 +226,7 @@ impl page::Page for Tables {
 
     fn clear(&mut self) {
         self.runs.clear();
+        self.runs_more = More::default();
         self.triggers.clear();
         self.tags.clear();
     }
@@ -229,6 +234,7 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &GlueJobDetail) {
         self.runs.rows.items = d.runs.clone().unwrap_or_default().into();
+        self.runs.rows.next_token = d.runs_next.clone();
         self.triggers.rows.items = d.triggers.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
@@ -239,6 +245,23 @@ impl page::Page for Tables {
         Tab::Schedules => triggers,
         Tab::Tags => tags,
     });
+
+    fn more_key(&mut self, mode: Mode, action: &Action, scope: ReadScope) -> bool {
+        self.tab == Tab::Runs && more::key(mode, action, &mut self.runs_more, &self.runs, scope)
+    }
+
+    fn read_more<'a>(
+        &'a mut self,
+        config: AwsConfig,
+        source: &'a GlueJob,
+        scope: &'a ReadScope,
+    ) -> impl std::future::Future<Output = more::Polled> + Send + 'a {
+        let name = source.name.clone();
+        self.runs_more
+            .poll(&mut self.runs, scope, "Glue runs", |token| async move {
+                GlueClient::new(config).runs_page(&name, Some(token)).await
+            })
+    }
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);

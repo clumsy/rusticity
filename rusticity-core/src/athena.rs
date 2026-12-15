@@ -5,7 +5,7 @@
 //! on its own. No query text or result is ever read, and nothing runs.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::every_page;
+use crate::pagination::{every_page, split_page, Page};
 use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_athena::types::{EngineVersion, QueryExecution};
@@ -104,6 +104,8 @@ pub struct WorkgroupDetail {
     pub settings: WorkgroupSettings,
     /// Latest first; the error alone when a read failed.
     pub queries: std::result::Result<Vec<QueryRun>, String>,
+    /// The token of the next page of `queries`, when more remain.
+    pub queries_next: Option<String>,
     /// By name; the error alone when a read failed.
     pub saved: std::result::Result<Vec<SavedQuery>, String>,
     /// Sorted by key; the error alone when the read failed.
@@ -200,18 +202,25 @@ impl AthenaClient {
         Ok(workgroups)
     }
 
-    /// Its latest queries, latest first.
-    async fn queries(&self, name: &str) -> std::result::Result<Vec<QueryRun>, String> {
+    /// One page of the queries of the workgroup `name`, latest first, from
+    /// `token`.
+    pub async fn queries_page(
+        &self,
+        name: &str,
+        token: Option<String>,
+    ) -> std::result::Result<Page<QueryRun>, String> {
         let client = self.config.athena_client();
         let call = client
             .list_query_executions()
             .work_group(name)
             .max_results(RECENT)
+            .set_next_token(token)
             .send();
-        let ids = section("Athena ListQueryExecutions", call).await?;
-        let ids = ids.query_execution_ids().to_vec();
+        let listed = section("Athena ListQueryExecutions", call).await?;
+        let next = listed.next_token().map(str::to_string);
+        let ids = listed.query_execution_ids().to_vec();
         if ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), next));
         }
         let call = client
             .batch_get_query_execution()
@@ -225,7 +234,7 @@ impl AthenaClient {
             .collect();
         // `2024-01-02 03:04:05 (UTC)` sorts as its time.
         runs.sort_by(|a, b| b.submitted.cmp(&a.submitted));
-        Ok(runs)
+        Ok((runs, next))
     }
 
     /// Its saved queries by name: ListNamedQueries, then BatchGetNamedQuery
@@ -364,15 +373,17 @@ impl AthenaClient {
         let arn = self.arn(name);
         let (read, queries, saved, tags) = tokio::join!(
             self.workgroup(name),
-            self.queries(name),
+            self.queries_page(name, None),
             self.saved_queries(name),
             self.tags(&arn)
         );
         let (workgroup, settings) = read?;
+        let (queries, queries_next) = split_page(queries);
         Ok(WorkgroupDetail {
             workgroup,
             settings,
             queries,
+            queries_next,
             saved,
             tags,
         })

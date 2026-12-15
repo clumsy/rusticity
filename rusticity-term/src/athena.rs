@@ -7,7 +7,7 @@
 //! `crate::vpc::page`.
 use crate::{
     app::{App, Service},
-    async_read::ReadStatus,
+    async_read::{ReadScope, ReadStatus},
     common::{format_bytes, CyclicEnum},
     console::{component, ConsoleUrl},
     elb::{
@@ -15,6 +15,8 @@ use crate::{
         view::{fresh, tab_table},
         TagRow, TAG_COLUMNS,
     },
+    keymap::{Action, Mode},
+    more::{self, More},
     spec_table::{Keys, Spec, Table, Texts},
     ui::{flag, number, palette::Palette, words},
     vpc::{list, page},
@@ -136,6 +138,7 @@ impl Tab {
 pub struct Tables {
     pub tab: Tab,
     pub(crate) queries: Table<QueryRun>,
+    queries_more: More<QueryRun>,
     pub(crate) saved: Table<SavedQuery>,
     pub(crate) tags: Table<TagRow>,
 }
@@ -235,6 +238,7 @@ impl page::Page for Tables {
                     "Submitted",
                     crate::common::SortDirection::Desc,
                 )),
+            queries_more: More::default(),
             saved: Table::new(SAVED_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
@@ -242,6 +246,7 @@ impl page::Page for Tables {
 
     fn clear(&mut self) {
         self.queries.clear();
+        self.queries_more = More::default();
         self.saved.clear();
         self.tags.clear();
     }
@@ -249,6 +254,7 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &WorkgroupDetail) {
         self.queries.rows.items = d.queries.clone().unwrap_or_default().into();
+        self.queries.rows.next_token = d.queries_next.clone();
         self.saved.rows.items = d.saved.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
@@ -259,6 +265,29 @@ impl page::Page for Tables {
         Tab::Saved => saved,
         Tab::Tags => tags,
     });
+
+    fn more_key(&mut self, mode: Mode, action: &Action, scope: ReadScope) -> bool {
+        self.tab == Tab::Queries
+            && more::key(mode, action, &mut self.queries_more, &self.queries, scope)
+    }
+
+    fn read_more<'a>(
+        &'a mut self,
+        config: AwsConfig,
+        source: &'a Workgroup,
+        scope: &'a ReadScope,
+    ) -> impl std::future::Future<Output = more::Polled> + Send + 'a {
+        let name = source.name.clone();
+        self.queries_more.poll(
+            &mut self.queries,
+            scope,
+            "Athena queries",
+            |token| async move {
+                let client = AthenaClient::new(config);
+                client.queries_page(&name, Some(token)).await
+            },
+        )
+    }
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);

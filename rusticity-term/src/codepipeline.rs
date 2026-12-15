@@ -20,6 +20,7 @@ use crate::{
         DetailRead, TagRow, TAG_COLUMNS,
     },
     keymap::{Action, Mode},
+    more::{self, More},
     spec_table::{Keys, Spec, Table, Texts},
     ui::words,
     vpc::{list, page},
@@ -371,6 +372,7 @@ pub struct Tables {
     pub execution: Option<ExecutionView>,
     pub(crate) actions: Table<PipelineAction>,
     pub(crate) executions: Table<PipelineExecution>,
+    executions_more: More<PipelineExecution>,
     pub(crate) triggers: Table<PipelineTrigger>,
     pub(crate) variables: Table<PipelineVariable>,
     pub(crate) settings: Table<Setting>,
@@ -474,6 +476,7 @@ impl page::Page for Tables {
                 ))
                 .sorting("Duration", |e| crate::ui::duration::sort_key(e.duration))
                 .showing(EXECUTIONS_SHOWN),
+            executions_more: More::default(),
             // In declaration order.
             triggers: Table::new(TRIGGER_COLUMNS).sorting("Source action", |_| String::new()),
             variables: Table::new(VARIABLE_COLUMNS).sorting("Name", |_| String::new()),
@@ -485,6 +488,7 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.actions.clear();
         self.executions.clear();
+        self.executions_more = More::default();
         self.triggers.clear();
         self.variables.clear();
         self.settings.clear();
@@ -495,6 +499,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &PipelineDetail) {
         self.actions.rows.items = d.actions.clone().unwrap_or_default().into();
         self.executions.rows.items = d.executions.clone().unwrap_or_default().into();
+        self.executions.rows.next_token = d.executions_next.clone();
         self.triggers.rows.items = d.triggers.clone().into();
         self.variables.rows.items = d.variables.clone().into();
         self.settings.rows.items = settings(d).into();
@@ -510,6 +515,35 @@ impl page::Page for Tables {
         Tab::Settings => settings,
         Tab::Tags => tags,
     });
+
+    fn more_key(&mut self, mode: Mode, action: &Action, scope: ReadScope) -> bool {
+        self.tab == Tab::Executions
+            && more::key(
+                mode,
+                action,
+                &mut self.executions_more,
+                &self.executions,
+                scope,
+            )
+    }
+
+    fn read_more<'a>(
+        &'a mut self,
+        config: AwsConfig,
+        source: &'a Pipeline,
+        scope: &'a ReadScope,
+    ) -> impl std::future::Future<Output = more::Polled> + Send + 'a {
+        let name = source.name.clone();
+        self.executions_more.poll(
+            &mut self.executions,
+            scope,
+            "CodePipeline executions",
+            |token| async move {
+                let client = CodePipelineClient::new(config);
+                client.executions_page(&name, Some(token)).await
+            },
+        )
+    }
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);

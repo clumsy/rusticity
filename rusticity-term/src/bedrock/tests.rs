@@ -29,6 +29,8 @@ fn detail() -> FoundationModelDetail {
             streaming: Some(false),
             lifecycle: "LEGACY".into(),
             legacy_time: "2026-06-01 00:00:00 (UTC)".into(),
+            start_of_life_time: "2025-01-01 00:00:00 (UTC)".into(),
+            public_extended_access_time: "2026-09-01 00:00:00 (UTC)".into(),
             ..model("b.text-v1", "Text One", "Bee")
         },
         access: Ok(ModelAccess {
@@ -210,6 +212,8 @@ async fn the_page_shows_the_fresh_model_and_its_access() {
         "Streaming: No",
         "Lifecycle status: Legacy",
         "Legacy date: 2026-06-01 00:00:00 (UTC)",
+        "Start of life: 2025-01-01 00:00:00 (UTC)",
+        "Public extended access date: 2026-09-01 00:00:00 (UTC)",
         "Authorization: Authorized",
         "Entitlement: Available",
         "Region availability: Available",

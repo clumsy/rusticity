@@ -13,7 +13,7 @@ const MODELS: &str = r#"{"modelSummaries":[
  {"modelArn":"arn:aws:bedrock:us-east-1::foundation-model/a.embed-v1","modelId":"a.embed-v1",
   "modelName":"Embed","providerName":"Ay","inputModalities":["TEXT"],"outputModalities":["EMBEDDING"],
   "customizationsSupported":[],"inferenceTypesSupported":["ON_DEMAND"],
-  "modelLifecycle":{"status":"LEGACY","legacyTime":"2026-06-01T00:00:00Z","endOfLifeTime":"2027-01-15T00:00:00Z"}}
+  "modelLifecycle":{"status":"LEGACY","startOfLifeTime":"2025-01-01T00:00:00Z","publicExtendedAccessTime":"2026-09-01T00:00:00Z","legacyTime":"2026-06-01T00:00:00Z","endOfLifeTime":"2027-01-15T00:00:00Z"}}
 ]}"#;
 
 const ONE_MODEL: &str = r#"{"modelDetails":
@@ -77,6 +77,11 @@ async fn the_list_keeps_api_names_and_lifecycle_dates_sorted_by_id() {
     assert!(embed.customizations.is_empty());
     assert_eq!(embed.lifecycle, "LEGACY");
     assert_eq!(embed.legacy_time, "2026-06-01 00:00:00 (UTC)");
+    assert_eq!(embed.start_of_life_time, "2025-01-01 00:00:00 (UTC)");
+    assert_eq!(
+        embed.public_extended_access_time,
+        "2026-09-01 00:00:00 (UTC)"
+    );
     assert_eq!(embed.end_of_life_time, "2027-01-15 00:00:00 (UTC)");
 
     let text = &rows[1];

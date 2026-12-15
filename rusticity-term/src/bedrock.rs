@@ -65,6 +65,10 @@ pub(crate) const COLUMNS: Spec<FoundationModel> = &[
     ("Legacy date", |m| m.legacy_time.clone()),
     ("End of life", |m| m.end_of_life_time.clone()),
     ("Model ARN", |m| m.arn.clone()),
+    ("Start of life", |m| m.start_of_life_time.clone()),
+    ("Public extended access date", |m| {
+        m.public_extended_access_time.clone()
+    }),
 ];
 
 /// Shown at first; the other columns are in preferences.
@@ -361,7 +365,12 @@ pub(crate) fn fields(
         ("Streaming", f(|m| crate::ui::flag::yes_no(m.streaming))),
         ("Customizations", f(|m| labels(&m.customizations))),
         ("Lifecycle status", f(|m| label(&m.lifecycle))),
+        ("Start of life", f(|m| m.start_of_life_time.clone())),
         ("Legacy date", f(|m| m.legacy_time.clone())),
+        (
+            "Public extended access date",
+            f(|m| m.public_extended_access_time.clone()),
+        ),
         ("End of life", f(|m| m.end_of_life_time.clone())),
         ("Model ARN", f(|m| m.arn.clone())),
     ]

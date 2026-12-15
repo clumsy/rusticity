@@ -26,8 +26,11 @@ pub struct FoundationModel {
     pub inference_types: Vec<String>,
     /// `ACTIVE` or `LEGACY`.
     pub lifecycle: String,
-    /// When the model became legacy, then reaches its end of life.
+    /// When the model became available, became legacy, may still be used
+    /// with extended access, then reaches its end of life.
+    pub start_of_life_time: String,
     pub legacy_time: String,
+    pub public_extended_access_time: String,
     pub end_of_life_time: String,
     pub arn: String,
 }
@@ -91,7 +94,11 @@ macro_rules! model_from {
             lifecycle: lifecycle
                 .map(|l| l.status().as_str().to_string())
                 .unwrap_or_default(),
+            start_of_life_time: crate::time::utc(lifecycle.and_then(|l| l.start_of_life_time())),
             legacy_time: crate::time::utc(lifecycle.and_then(|l| l.legacy_time())),
+            public_extended_access_time: crate::time::utc(
+                lifecycle.and_then(|l| l.public_extended_access_time()),
+            ),
             end_of_life_time: crate::time::utc(lifecycle.and_then(|l| l.end_of_life_time())),
             arn: m.model_arn().to_string(),
         }

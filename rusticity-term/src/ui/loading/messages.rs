@@ -4,6 +4,9 @@
 enum FailureKind {
     ExpiredCredentials,
     PermissionDenied,
+    /// The service has no endpoint in the Region: its host name does not
+    /// resolve.
+    NotInRegion,
     Other,
 }
 
@@ -39,6 +42,8 @@ fn kind(error: &str) -> FailureKind {
     .any(|code| has_code(error, code))
     {
         FailureKind::PermissionDenied
+    } else if lower.contains("dispatch failure") && lower.contains("dns error") {
+        FailureKind::NotInRegion
     } else {
         FailureKind::Other
     }
@@ -64,6 +69,10 @@ pub(crate) fn failure_text(error: Option<&str>) -> String {
         FailureKind::PermissionDenied => (
             "Read failed (permission denied)",
             "Check this profile's permissions for the requested read, then retry.\n",
+        ),
+        FailureKind::NotInRegion => (
+            "Read failed (not offered in this Region)",
+            "This service has no endpoint in this Region. Pick another Region (Space r), then retry.\n",
         ),
         FailureKind::Other => ("Read failed", ""),
     };
@@ -143,6 +152,26 @@ mod tests {
             assert!(text.contains("credentials expired") && text.contains("Renew"));
             assert!(text.contains(error) && text.contains("Ctrl+R: retry"));
             assert!(!text.contains("aws sso login"));
+        }
+    }
+
+    #[test]
+    fn a_service_with_no_endpoint_in_the_region_says_so() {
+        let error =
+            "CodeArtifact ListRepositories: dispatch failure: io error: client error (Connect): \
+dns error: failed to lookup address information: nodename nor servname provided, or not known";
+        assert_eq!(kind(error), FailureKind::NotInRegion);
+        let text = failure_text(Some(error));
+        assert!(
+            text.starts_with("Read failed (not offered in this Region): CodeArtifact"),
+            "{text}"
+        );
+        assert!(text.contains("Pick another Region") && text.contains("Ctrl+R: retry"));
+        for other in [
+            "dispatch failure: io error: connection refused",
+            "the domain was not found: dns error in a name",
+        ] {
+            assert_eq!(kind(other), FailureKind::Other, "{other}");
         }
     }
 

@@ -49,6 +49,10 @@ pub(crate) const DOMAIN_COLUMNS: Spec<DomainValidation> = &[
     ("CNAME name", |d| d.record_name.clone()),
     ("CNAME value", |d| d.record_value.clone()),
     ("Validation method", |d| d.method.clone()),
+    ("Validation domain", |d| d.validation_domain.clone()),
+    ("Validation emails", |d| d.validation_emails.join(", ")),
+    ("HTTP redirect from", |d| d.redirect_from.clone()),
+    ("HTTP redirect to", |d| d.redirect_to.clone()),
 ];
 
 const DOMAINS_SHOWN: &[&str] = &[
@@ -407,17 +411,49 @@ pub(crate) fn fields(
             f(|d| crate::ui::words::sentence(&d.renewal_status)),
         ),
         (
+            "Renewal status reason",
+            f(|d| crate::ui::words::sentence(&d.renewal_status_reason)),
+        ),
+        ("Renewal last updated", f(|d| time(&d.renewal_updated_at))),
+        (
             "Key algorithm",
             f(|d| d.certificate.key_algorithm.replace('_', " ")),
         ),
         ("Signature algorithm", f(|d| d.signature_algorithm.clone())),
         ("Serial number", f(|d| d.serial.clone())),
         ("Issuer", f(|d| d.issuer.clone())),
+        ("Subject", f(|d| d.subject.clone())),
+        ("Certificate authority ARN", f(|d| d.authority_arn.clone())),
         ("Requested at", f(|d| time(&d.certificate.created_at))),
         ("Issued at", f(|d| time(&d.certificate.issued_at))),
         ("Imported at", f(|d| time(&d.certificate.imported_at))),
         ("Not before", f(|d| time(&d.certificate.not_before))),
         ("Not after", f(|d| time(&d.certificate.not_after))),
+        ("Revoked at", f(|d| time(&d.certificate.revoked_at))),
+        (
+            "Revocation reason",
+            f(|d| crate::ui::words::sentence(&d.revocation_reason)),
+        ),
+        (
+            "Export option",
+            f(|d| crate::ui::words::sentence(&d.certificate.export_option)),
+        ),
+        (
+            "Key usages",
+            f(|d| columns::names(&d.certificate.key_usages)),
+        ),
+        (
+            "Extended key usages",
+            f(|d| columns::names(&d.certificate.extended_key_usages)),
+        ),
+        (
+            "Certificate usage",
+            f(|d| crate::ui::words::sentence(&d.certificate.certificate_usage)),
+        ),
+        (
+            "Key pair origin",
+            f(|d| crate::ui::words::sentence(&d.certificate.key_pair_origin)),
+        ),
         (
             "Managed by",
             f(|d| crate::ui::words::sentence(&d.certificate.managed_by)),

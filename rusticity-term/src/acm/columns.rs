@@ -26,6 +26,17 @@ pub(crate) const COLUMNS: Spec<Certificate> = &[
         crate::ui::flag::yes_no(Some(c.exported == Some(true)))
     }),
     ("Managed by", |c| crate::ui::words::sentence(&c.managed_by)),
+    ("Export option", |c| {
+        crate::ui::words::sentence(&c.export_option)
+    }),
+    ("Key usages", |c| names(&c.key_usages)),
+    ("Extended key usages", |c| names(&c.extended_key_usages)),
+    ("Certificate usage", |c| {
+        crate::ui::words::sentence(&c.certificate_usage)
+    }),
+    ("Key pair origin", |c| {
+        crate::ui::words::sentence(&c.key_pair_origin)
+    }),
 ];
 
 /// The columns a new tab shows; the rest are in preferences.
@@ -63,7 +74,27 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("Revoked at", "column.acm.certificate.revoked_at"),
     ("Exported", "column.acm.certificate.exported"),
     ("Managed by", "column.acm.certificate.managed_by"),
+    ("Export option", "column.acm.certificate.export_option"),
+    ("Key usages", "column.acm.certificate.key_usages"),
+    (
+        "Extended key usages",
+        "column.acm.certificate.extended_key_usages",
+    ),
+    (
+        "Certificate usage",
+        "column.acm.certificate.certificate_usage",
+    ),
+    ("Key pair origin", "column.acm.certificate.key_pair_origin"),
 ];
+
+/// Usage names as words, comma separated: `DIGITAL_SIGNATURE` as `Digital signature`.
+pub(crate) fn names(values: &[String]) -> String {
+    let words: Vec<String> = values
+        .iter()
+        .map(|v| crate::ui::words::sentence(v))
+        .collect();
+    words.join(", ")
+}
 
 fn timestamp(value: &str) -> String {
     if value.is_empty() {

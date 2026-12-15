@@ -46,6 +46,14 @@ pub struct Certificate {
     pub issued_at: String,
     pub imported_at: String,
     pub revoked_at: String,
+    /// `ENABLED` or `DISABLED`.
+    pub export_option: String,
+    pub key_usages: Vec<String>,
+    pub extended_key_usages: Vec<String>,
+    /// `CLIENT_AND_SERVER_AUTH`, `CLIENT_AUTH_ONLY` or a similar value.
+    pub certificate_usage: String,
+    /// Where the key pair came from, as AWS names it.
+    pub key_pair_origin: String,
 }
 
 /// One domain of a certificate, as its page lists it. Enum values keep
@@ -63,6 +71,12 @@ pub struct DomainValidation {
     pub record_name: String,
     pub record_type: String,
     pub record_value: String,
+    /// The domain the validation emails go to (email validation).
+    pub validation_domain: String,
+    pub validation_emails: Vec<String>,
+    /// HTTP validation: the redirect ACM follows.
+    pub redirect_from: String,
+    pub redirect_to: String,
 }
 
 /// The page of one certificate: DescribeCertificate, then its tags.
@@ -77,6 +91,14 @@ pub struct CertificateDetail {
     pub failure_reason: String,
     /// `PENDING_AUTO_RENEWAL`, `PENDING_VALIDATION`, `SUCCESS` or `FAILED`.
     pub renewal_status: String,
+    /// Why a managed renewal failed, such as `CAA_ERROR`.
+    pub renewal_status_reason: String,
+    /// RFC3339 UTC of the last renewal status change.
+    pub renewal_updated_at: String,
+    pub subject: String,
+    pub revocation_reason: String,
+    /// The private CA that issued it.
+    pub authority_arn: String,
     /// The ARNs of the resources that use it.
     pub in_use_by: Vec<String>,
     pub domains: Vec<DomainValidation>,
@@ -94,6 +116,11 @@ impl Default for CertificateDetail {
             signature_algorithm: String::new(),
             failure_reason: String::new(),
             renewal_status: String::new(),
+            renewal_status_reason: String::new(),
+            renewal_updated_at: String::new(),
+            subject: String::new(),
+            revocation_reason: String::new(),
+            authority_arn: String::new(),
             in_use_by: Vec::new(),
             domains: Vec::new(),
             tags: Ok(Vec::new()),
@@ -147,6 +174,7 @@ fn domains(detail: &aws_sdk_acm::types::CertificateDetail) -> Vec<DomainValidati
         .iter()
         .map(|d| {
             let record = d.resource_record();
+            let redirect = d.http_redirect();
             DomainValidation {
                 domain: d.domain_name().to_string(),
                 status: d
@@ -168,6 +196,16 @@ fn domains(detail: &aws_sdk_acm::types::CertificateDetail) -> Vec<DomainValidati
                     .map(|r| r.r#type().as_str().to_string())
                     .unwrap_or_default(),
                 record_value: record.map(|r| r.value().to_string()).unwrap_or_default(),
+                validation_domain: d.validation_domain().unwrap_or_default().to_string(),
+                validation_emails: d.validation_emails().to_vec(),
+                redirect_from: redirect
+                    .and_then(|r| r.redirect_from())
+                    .unwrap_or_default()
+                    .to_string(),
+                redirect_to: redirect
+                    .and_then(|r| r.redirect_to())
+                    .unwrap_or_default()
+                    .to_string(),
             }
         })
         .collect()
@@ -212,6 +250,26 @@ impl AcmClient {
             issued_at: rfc3339(detail.issued_at()),
             imported_at: rfc3339(detail.imported_at()),
             revoked_at: rfc3339(detail.revoked_at()),
+            export_option: text(
+                detail
+                    .options()
+                    .and_then(|o| o.export())
+                    .map(|v| v.as_str()),
+            ),
+            key_usages: detail
+                .key_usages()
+                .iter()
+                .filter_map(|k| k.name())
+                .map(|k| k.as_str().to_string())
+                .collect(),
+            extended_key_usages: detail
+                .extended_key_usages()
+                .iter()
+                .filter_map(|k| k.name().map(|n| n.as_str()).or(k.oid()))
+                .map(String::from)
+                .collect(),
+            certificate_usage: text(detail.certificate_usage().map(|v| v.as_str())),
+            key_pair_origin: text(detail.certificate_key_pair_origin().map(|v| v.as_str())),
         };
         let tags = crate::call::bounded(
             "ACM ListTagsForCertificate",
@@ -234,6 +292,16 @@ impl AcmClient {
                     .renewal_summary()
                     .map(|r| r.renewal_status().as_str()),
             ),
+            renewal_status_reason: text(
+                detail
+                    .renewal_summary()
+                    .and_then(|r| r.renewal_status_reason())
+                    .map(|v| v.as_str()),
+            ),
+            renewal_updated_at: rfc3339(detail.renewal_summary().map(|r| r.updated_at())),
+            subject: text(detail.subject()),
+            revocation_reason: text(detail.revocation_reason().map(|v| v.as_str())),
+            authority_arn: text(detail.certificate_authority_arn()),
             in_use_by,
             domains: domains(detail),
             tags,
@@ -299,6 +367,19 @@ impl AcmClient {
                     issued_at: rfc3339(entry.issued_at()),
                     imported_at: rfc3339(entry.imported_at()),
                     revoked_at: rfc3339(entry.revoked_at()),
+                    export_option: text(entry.export_option().map(|v| v.as_str())),
+                    key_usages: entry
+                        .key_usages()
+                        .iter()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    extended_key_usages: entry
+                        .extended_key_usages()
+                        .iter()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    certificate_usage: text(entry.certificate_usage().map(|v| v.as_str())),
+                    key_pair_origin: text(entry.certificate_key_pair_origin().map(|v| v.as_str())),
                 });
             }
             match pagination.advance(page.next_token) {

@@ -115,7 +115,12 @@ async fn maps_every_summary_field_without_inventing_absent_values() {
         "NotAfter": EXPIRES,
         "CreatedAt": ISSUED,
         "IssuedAt": ISSUED,
-        "ManagedBy": "CLOUDFRONT"
+        "ManagedBy": "CLOUDFRONT",
+        "ExportOption": "DISABLED",
+        "KeyUsages": ["DIGITAL_SIGNATURE"],
+        "ExtendedKeyUsages": ["TLS_WEB_SERVER_AUTHENTICATION"],
+        "CertificateUsage": "CLIENT_AND_SERVER_AUTH",
+        "CertificateKeyPairOrigin": "AWS_MANAGED"
     });
     let mock = Mock::default().page(
         200,
@@ -139,6 +144,11 @@ async fn maps_every_summary_field_without_inventing_absent_values() {
     assert_eq!(full.exported, Some(false));
     assert_eq!(full.renewal_eligibility, "ELIGIBLE");
     assert_eq!(full.managed_by, "CLOUDFRONT");
+    assert_eq!(full.export_option, "DISABLED");
+    assert_eq!(full.key_usages, ["DIGITAL_SIGNATURE"]);
+    assert_eq!(full.extended_key_usages, ["TLS_WEB_SERVER_AUTHENTICATION"]);
+    assert_eq!(full.certificate_usage, "CLIENT_AND_SERVER_AUTH");
+    assert_eq!(full.key_pair_origin, "AWS_MANAGED");
     assert_eq!(full.not_before, "2019-12-16T23:48:18Z");
     assert_eq!(full.not_after, "2020-12-16T23:48:18Z");
     assert!(full.imported_at.is_empty() && full.revoked_at.is_empty());
@@ -244,14 +254,20 @@ const DESCRIBED: &str = r#"{"Certificate":{
  "DomainName":"example.com","SubjectAlternativeNames":["example.com","www.example.com"],
  "DomainValidationOptions":[
   {"DomainName":"example.com","ValidationStatus":"SUCCESS","ValidationMethod":"DNS",
-   "ResourceRecord":{"Name":"_a1.example.com.","Type":"CNAME","Value":"_b1.acm-validations.aws."}},
-  {"DomainName":"www.example.com","ValidationStatus":"PENDING_VALIDATION","ValidationMethod":"EMAIL"}],
+   "ResourceRecord":{"Name":"_a1.example.com.","Type":"CNAME","Value":"_b1.acm-validations.aws."},
+   "HttpRedirect":{"RedirectFrom":"http://example.com/v","RedirectTo":"http://acm.example/v"}},
+  {"DomainName":"www.example.com","ValidationStatus":"PENDING_VALIDATION","ValidationMethod":"EMAIL",
+   "ValidationDomain":"example.com","ValidationEmails":["admin@example.com"]}],
+ "Subject":"CN=example.com","CertificateAuthorityArn":"arn:aws:acm-pca:us-east-1:123456789012:certificate-authority/ca",
+ "KeyUsages":[{"Name":"DIGITAL_SIGNATURE"}],
+ "ExtendedKeyUsages":[{"Name":"TLS_WEB_SERVER_AUTHENTICATION","OID":"1.3.6.1.5.5.7.3.1"}],
+ "Options":{"Export":"ENABLED"},
  "Serial":"0a:1b:2c","Issuer":"Amazon","Status":"ISSUED","Type":"AMAZON_ISSUED",
  "KeyAlgorithm":"EC_prime256v1","SignatureAlgorithm":"SHA256WITHECDSA",
  "InUseBy":["arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1"],
  "RenewalEligibility":"ELIGIBLE","CreatedAt":1576540098,"IssuedAt":1576540098,
  "NotBefore":1576540098,"NotAfter":1608162498,
- "RenewalSummary":{"RenewalStatus":"PENDING_AUTO_RENEWAL","UpdatedAt":1608000000,
+ "RenewalSummary":{"RenewalStatus":"PENDING_AUTO_RENEWAL","RenewalStatusReason":"CAA_ERROR","UpdatedAt":1608000000,
   "DomainValidationOptions":[{"DomainName":"example.com","ValidationStatus":"SUCCESS"}]}}}"#;
 const TAGS: &str = r#"{"Tags":[{"Key":"team","Value":"web"},{"Key":"env"}]}"#;
 const TAGS_DENIED: &str = r#"{"__type":"AccessDeniedException","message":"User is not authorized to perform: acm:ListTagsForCertificate"}"#;
@@ -328,6 +344,13 @@ async fn a_page_reads_the_certificate_and_its_tags_never_its_body() {
     assert_eq!(c.not_after, "2020-12-16T23:48:18Z");
     assert_eq!(c.imported_at, "", "not imported");
     assert_eq!(detail.serial, "0a:1b:2c");
+    assert_eq!(detail.subject, "CN=example.com");
+    assert_eq!(detail.renewal_status_reason, "CAA_ERROR");
+    assert_eq!(detail.renewal_updated_at, "2020-12-15T02:40:00Z");
+    assert!(detail.authority_arn.ends_with("certificate-authority/ca"));
+    assert_eq!(c.export_option, "ENABLED");
+    assert_eq!(c.key_usages, ["DIGITAL_SIGNATURE"]);
+    assert_eq!(c.extended_key_usages, ["TLS_WEB_SERVER_AUTHENTICATION"]);
     assert_eq!(detail.issuer, "Amazon");
     assert_eq!(detail.signature_algorithm, "SHA256WITHECDSA");
     assert_eq!(detail.renewal_status, "PENDING_AUTO_RENEWAL");
@@ -347,11 +370,16 @@ async fn a_page_reads_the_certificate_and_its_tags_never_its_body() {
                 record_name: "_a1.example.com.".into(),
                 record_type: "CNAME".into(),
                 record_value: "_b1.acm-validations.aws.".into(),
+                redirect_from: "http://example.com/v".into(),
+                redirect_to: "http://acm.example/v".into(),
+                ..Default::default()
             },
             DomainValidation {
                 domain: "www.example.com".into(),
                 status: "PENDING_VALIDATION".into(),
                 method: "EMAIL".into(),
+                validation_domain: "example.com".into(),
+                validation_emails: vec!["admin@example.com".into()],
                 ..Default::default()
             },
         ],

@@ -226,6 +226,18 @@ fn columns_render_console_labels_and_never_invent_values() {
     };
     assert_eq!(cell("Additional names", &truncated), "www.example.com, …");
     assert_eq!(cell("Not after", &c), "2027-01-02 03:04:05 (UTC)");
+    let usage = Certificate {
+        export_option: "ENABLED".into(),
+        key_usages: vec!["DIGITAL_SIGNATURE".into(), "KEY_ENCIPHERMENT".into()],
+        key_pair_origin: "AWS_MANAGED".into(),
+        ..c.clone()
+    };
+    assert_eq!(cell("Export option", &usage), "Enabled");
+    assert_eq!(
+        cell("Key usages", &usage),
+        "Digital signature, Key encipherment"
+    );
+    assert_eq!(cell("Key pair origin", &usage), "Aws managed");
     use ratatui::style::Color;
     assert_eq!(
         columns::STATES.style(&cell("Status", &c)).fg,
@@ -364,7 +376,7 @@ async fn copy_takes_the_selected_filtered_certificate_arn() {
 async fn preferences_expose_every_column_and_hide_one() {
     use crate::preferences::bindings::model_for;
     let (mut app, _) = loaded().await;
-    assert_eq!(model_for(&app, Service::AcmCertificates).column_count(), 16);
+    assert_eq!(model_for(&app, Service::AcmCertificates).column_count(), 21);
     app.acm_state
         .list
         .visible
@@ -422,6 +434,7 @@ fn detail() -> CertificateDetail {
         signature_algorithm: "SHA256WITHRSA".into(),
         failure_reason: String::new(),
         renewal_status: "PENDING_AUTO_RENEWAL".into(),
+        subject: "CN=alpha.example".into(),
         in_use_by: vec![
             "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1".into(),
         ],
@@ -434,6 +447,7 @@ fn detail() -> CertificateDetail {
                 record_name: "_a1.alpha.example.".into(),
                 record_type: "CNAME".into(),
                 record_value: "_b1.acm-validations.aws.".into(),
+                ..Default::default()
             },
             DomainValidation {
                 domain: "www.alpha.example".into(),
@@ -443,6 +457,7 @@ fn detail() -> CertificateDetail {
             },
         ],
         tags: Ok(vec![("team".into(), "web".into())]),
+        ..CertificateDetail::default()
     }
 }
 
@@ -506,15 +521,26 @@ async fn the_details_show_the_fresh_read_in_console_order() {
             "In use",
             "Renewal eligibility",
             "Renewal status",
+            "Renewal status reason",
+            "Renewal last updated",
             "Key algorithm",
             "Signature algorithm",
             "Serial number",
             "Issuer",
+            "Subject",
+            "Certificate authority ARN",
             "Requested at",
             "Issued at",
             "Imported at",
             "Not before",
             "Not after",
+            "Revoked at",
+            "Revocation reason",
+            "Export option",
+            "Key usages",
+            "Extended key usages",
+            "Certificate usage",
+            "Key pair origin",
             "Managed by",
         ]
     );

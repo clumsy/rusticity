@@ -1,6 +1,6 @@
 //! SES › Identities: the Amazon SES domains and email addresses of the
 //! Region on the shared spec table, then one identity with its Details and
-//! its DKIM records and Tags tabs. Enter opens an identity; one read fills
+//! its DNS records and Tags tabs. Enter opens an identity; one read fills
 //! the page, see `rusticity_core::ses::IdentityDetail`. No message is ever
 //! sent or read, and no sending authorization policy is shown. The list and
 //! page behavior is shared, see `crate::vpc::page`.
@@ -36,7 +36,7 @@ pub(crate) const COLUMNS: Spec<Identity> = &[
 /// The columns shown until Preferences changes them, as the console shows.
 const SHOWN: &[&str] = &["Identity", "Identity type", "Identity status", "Sending"];
 
-/// The DKIM records columns: what to publish in DNS.
+/// The DNS records columns: what to publish for DKIM and the MAIL FROM domain.
 pub(crate) const RECORD_COLUMNS: Spec<DnsRecord> = &[
     ("Name", |r| r.name.clone()),
     ("Type", |r| r.kind.clone()),
@@ -81,7 +81,7 @@ impl CyclicEnum for Tab {
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["DKIM records", "Tags"];
+    const NAMES: &'static [&'static str] = &["DNS records", "Tags"];
 }
 
 /// The tables of an entered identity.
@@ -218,9 +218,9 @@ impl page::Page for Tables {
         match self.tab {
             Tab::Records => {
                 let texts = Texts {
-                    title: "DKIM records",
+                    title: "DNS records",
                     placeholder: "Filter records",
-                    no_items: "This identity has no Easy DKIM records to publish.",
+                    no_items: "This identity has no DNS records to publish.",
                 };
                 let table = &self.records;
                 tab_table(frame, app, table, texts, status, error, section, area)
@@ -254,6 +254,7 @@ pub(crate) fn fields(
         ("Identity type", f(|d| kind(&d.identity.kind))),
         ("Identity status", f(|d| self::status(&d.identity.status))),
         ("ARN", f(|d| d.identity.arn.clone())),
+        ("AWS Region", f(|d| d.region.clone())),
         (
             "Verified for sending",
             f(|d| flag::yes_no(Some(d.identity.sending))),
@@ -268,6 +269,11 @@ pub(crate) fn fields(
                 _ => "Bring your own DKIM".into(),
             }),
         ),
+        (
+            "Next signing key length",
+            f(|d| key_length(&d.dkim_next_key_length)),
+        ),
+        ("Last key generated", f(|d| d.dkim_last_generated.clone())),
         ("MAIL FROM domain", f(|d| d.mail_from.clone())),
         ("MAIL FROM status", f(|d| self::status(&d.mail_from_status))),
         (

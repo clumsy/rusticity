@@ -17,7 +17,7 @@ fn identities(body: &str) -> String {
 fn domain() -> String {
     r#"{"IdentityType":"DOMAIN","FeedbackForwardingStatus":true,"VerifiedForSendingStatus":true,
 "DkimAttributes":{"SigningEnabled":true,"Status":"SUCCESS","Tokens":["tok1","tok2"],
- "SigningAttributesOrigin":"AWS_SES","CurrentSigningKeyLength":"RSA_2048_BIT"},
+ "SigningAttributesOrigin":"AWS_SES","CurrentSigningKeyLength":"RSA_2048_BIT","NextSigningKeyLength":"RSA_1024_BIT","LastKeyGenerationTimestamp":1700000000},
 "MailFromAttributes":{"MailFromDomain":"mail.example.com","MailFromDomainStatus":"SUCCESS","BehaviorOnMxFailure":"USE_DEFAULT_VALUE"},
 "Policies":{"send":"{\"Statement\":\"secret\"}"},
 "Tags":[{"Key":"team","Value":"mail"},{"Key":"app","Value":"shop"}],
@@ -126,7 +126,20 @@ async fn a_domain_page_reads_its_dkim_records_mail_from_and_tags() {
             value: "tok1.dkim.amazonses.com".into(),
         }
     );
-    assert_eq!(detail.dkim_records.len(), 2);
+    assert_eq!(detail.region, "us-east-2");
+    assert_eq!(detail.dkim_next_key_length, "RSA_1024_BIT");
+    assert_eq!(detail.dkim_last_generated, "2023-11-14 22:13:20 (UTC)");
+    // Two DKIM CNAMEs, then the MAIL FROM MX and TXT.
+    assert_eq!(detail.dkim_records.len(), 4);
+    assert_eq!(
+        detail.dkim_records[2],
+        DnsRecord {
+            name: "mail.example.com".into(),
+            kind: "MX".into(),
+            value: "10 feedback-smtp.us-east-2.amazonses.com".into(),
+        }
+    );
+    assert_eq!(detail.dkim_records[3].kind, "TXT");
     let tags = vec![
         ("app".into(), "shop".into()),
         ("team".into(), "mail".into()),

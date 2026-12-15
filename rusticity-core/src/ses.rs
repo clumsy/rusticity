@@ -1,6 +1,6 @@
 //! Read-only Amazon SES identities, as the console Identities list and
 //! identity page show them: ListEmailIdentities, every page; then
-//! GetEmailIdentity for one, with its DKIM records and tags; related
+//! GetEmailIdentity for one, with its DNS records and tags; related
 //! resources also read where its configuration set sends events
 //! (GetConfigurationSetEventDestinations). No message is ever sent or
 //! read, and no sending authorization policy is shown.
@@ -33,7 +33,7 @@ pub struct Identity {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DnsRecord {
     pub name: String,
-    /// `CNAME`.
+    /// `CNAME` for DKIM; `MX` or `TXT` for the MAIL FROM domain.
     pub kind: String,
     pub value: String,
 }
@@ -42,6 +42,8 @@ pub struct DnsRecord {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IdentityDetail {
     pub identity: Identity,
+    /// The Region the identity is read in.
+    pub region: String,
     pub feedback_forwarding: bool,
     pub dkim_signing: bool,
     /// `SUCCESS`, `PENDING`, `FAILED`, `TEMPORARY_FAILURE` or `NOT_STARTED`.
@@ -50,12 +52,17 @@ pub struct IdentityDetail {
     pub dkim_origin: String,
     /// `RSA_2048_BIT` or `RSA_1024_BIT`.
     pub dkim_key_length: String,
+    /// The key length the next rotation of the key uses; empty when none.
+    pub dkim_next_key_length: String,
+    /// When the signing key was last generated; empty when not returned.
+    pub dkim_last_generated: String,
     pub mail_from: String,
     pub mail_from_status: String,
     /// `USE_DEFAULT_VALUE` or `REJECT_MESSAGE`.
     pub mail_from_failure: String,
     pub configuration_set: String,
-    /// The Easy DKIM CNAME records of a domain.
+    /// The Easy DKIM CNAME records of a domain, then the MX and TXT records
+    /// of its custom MAIL FROM domain.
     pub dkim_records: Vec<DnsRecord>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
@@ -158,7 +165,7 @@ impl SesClient {
         let dkim = out.dkim_attributes();
         let mail_from = out.mail_from_attributes();
         // Easy DKIM: each token is published as a CNAME of the domain.
-        let dkim_records = match kind.as_str() {
+        let mut dkim_records = match kind.as_str() {
             "EMAIL_ADDRESS" => Vec::new(),
             _ => dkim
                 .map(|d| d.tokens())
@@ -171,7 +178,25 @@ impl SesClient {
                 })
                 .collect(),
         };
+        // The MAIL FROM domain is proven by an MX record to the Region's
+        // feedback endpoint and an SPF record.
+        if let Some(domain) = mail_from
+            .map(|m| m.mail_from_domain())
+            .filter(|d| !d.is_empty())
+        {
+            dkim_records.push(DnsRecord {
+                name: domain.to_string(),
+                kind: "MX".into(),
+                value: format!("10 feedback-smtp.{}.amazonses.com", self.config.region),
+            });
+            dkim_records.push(DnsRecord {
+                name: domain.to_string(),
+                kind: "TXT".into(),
+                value: "\"v=spf1 include:amazonses.com ~all\"".into(),
+            });
+        }
         Ok(IdentityDetail {
+            region: self.config.region.clone(),
             identity: Identity {
                 name: name.to_string(),
                 arn: self.arn(name),
@@ -189,6 +214,13 @@ impl SesClient {
             dkim_key_length: text(
                 dkim.and_then(|d| d.current_signing_key_length())
                     .map(|k| k.as_str()),
+            ),
+            dkim_next_key_length: text(
+                dkim.and_then(|d| d.next_signing_key_length())
+                    .map(|k| k.as_str()),
+            ),
+            dkim_last_generated: crate::time::utc(
+                dkim.and_then(|d| d.last_key_generation_timestamp()),
             ),
             mail_from: text(mail_from.map(|m| m.mail_from_domain())),
             mail_from_status: text(mail_from.map(|m| m.mail_from_domain_status().as_str())),

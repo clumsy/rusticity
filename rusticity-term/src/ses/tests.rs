@@ -1,6 +1,6 @@
 //! App-level tests for SES › Identities: registration, the console
 //! columns, filter, fresh-only refresh and failure, console and CLI; then
-//! the identity page: Details from the fresh read only, the DKIM records
+//! the identity page: Details from the fresh read only, the DNS records
 //! and Tags tabs, a failed page read, bookmarks, Event history, related
 //! resources and an ARN open. No test makes an AWS request.
 use super::*;
@@ -178,6 +178,9 @@ fn detail() -> IdentityDetail {
         dkim_status: "SUCCESS".into(),
         dkim_origin: "AWS_SES".into(),
         dkim_key_length: "RSA_2048_BIT".into(),
+        dkim_next_key_length: "RSA_2048_BIT".into(),
+        dkim_last_generated: "2023-11-14 22:13:20 (UTC)".into(),
+        region: "us-east-2".into(),
         mail_from: "mail.example.com".into(),
         mail_from_status: "PENDING".into(),
         mail_from_failure: "USE_DEFAULT_VALUE".into(),
@@ -221,6 +224,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Verified for sending: Yes",
         "DKIM signing: Enabled",
         "DKIM signing key: Easy DKIM, RSA 2048-bit",
+        "AWS Region: us-east-2",
+        "Next signing key length: RSA 2048-bit",
+        "Last key generated: 2023-11-14 22:13:20 (UTC)",
         "MAIL FROM domain: mail.example.com",
         "MAIL FROM status: Pending",
         "Behavior on MX failure: Use default value",
@@ -229,8 +235,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("DKIM records ⋮ Tags")
-            && text.contains("DKIM records (3)")
+        text.contains("DNS records ⋮ Tags")
+            && text.contains("DNS records (3)")
             && text.contains("tok1._domainkey.example.com")
             && text.contains("tok1.dkim.amazonses.com"),
         "{text}"

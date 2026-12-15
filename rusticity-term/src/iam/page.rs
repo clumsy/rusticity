@@ -7,7 +7,9 @@
 //! and a result is accepted only for the page and the AWS context it was
 //! requested for. A policy opened from Permissions reads its document the
 //! same way.
-use super::{rows, GroupUser, LastAccessedService, Policy, RoleTag, UserGroup, UserTag};
+use super::{
+    rows, GroupUser, LastAccessedService, Policy, RoleTag, SecurityCredential, UserGroup, UserTag,
+};
 use crate::{
     app::{App, Service, ViewMode},
     async_read::{ReadScope, ReadStatus},
@@ -47,6 +49,9 @@ pub(crate) struct Tabs {
     pub(crate) groups: Option<Result<Vec<UserGroup>, String>>,
     pub(crate) users: Option<Result<Vec<GroupUser>, String>>,
     pub(crate) trust: Option<Result<String, String>>,
+    pub(crate) credentials: Option<Vec<SecurityCredential>>,
+    /// The Details fields a read of its own adds to the list row's.
+    pub(crate) summary: Option<Vec<(&'static str, String)>>,
     pub(crate) tags: Option<Result<Vec<(String, String)>, String>>,
 }
 
@@ -58,6 +63,7 @@ pub(crate) enum Part {
     Users,
     Trust,
     Tags,
+    Credentials,
     LastAccessed,
 }
 
@@ -71,6 +77,7 @@ impl Tabs {
             Part::Groups => failed(&self.groups),
             Part::Users => failed(&self.users),
             Part::Trust => failed(&self.trust),
+            Part::Credentials => None,
             Part::Tags => failed(&self.tags),
             Part::LastAccessed => None,
         }
@@ -136,6 +143,8 @@ fn clear(state: &mut crate::ui::iam::State) {
     state.policies.reset();
     state.user_group_memberships.items.clear();
     state.user_group_memberships.reset();
+    state.user_credentials.items.clear();
+    state.user_credentials.reset();
     state.group_users.items.clear();
     state.group_users.reset();
     state.tags.items.clear();
@@ -168,6 +177,16 @@ pub(crate) fn request(app: &mut App) {
         .as_ref()
         .map(|entity| DetailRead::requested(scope(app, entity)));
     app.iam_state.access = entity.map(|entity| DetailRead::requested(access_scope(app, &entity)));
+}
+
+/// The Details fields the page read adds to the list row's, once read.
+pub(crate) fn summary_fields(app: &App) -> Vec<(&'static str, String)> {
+    app.iam_state
+        .page
+        .as_ref()
+        .and_then(DetailRead::detail)
+        .and_then(|tabs| tabs.summary.clone())
+        .unwrap_or_default()
 }
 
 /// Tests: the tables hold a fresh read of the page on screen.
@@ -473,15 +492,19 @@ async fn read_tabs(client: IamClient, entity: Entity) -> Tabs {
     };
     match &entity {
         Entity::User(name) => {
-            let (permissions, groups, tags) = tokio::join!(
+            let (permissions, groups, tags, credentials, summary) = tokio::join!(
                 client.user_policies(name),
                 client.user_memberships(name),
                 client.list_user_tags(name),
+                client.security_credentials(name),
+                client.user_summary(name),
             );
             Tabs {
                 permissions: Some(policies(permissions)),
                 groups: Some(groups.map(|read| read.iter().map(rows::membership).collect())),
                 tags: Some(tags),
+                credentials: Some(credentials.iter().map(rows::credential).collect()),
+                summary: Some(rows::user_summary(&summary)),
                 ..Default::default()
             }
         }
@@ -520,6 +543,9 @@ fn fill(state: &mut crate::ui::iam::State) {
     }
     if let Some(Ok(rows)) = &tabs.groups {
         state.user_group_memberships.items = rows.clone().into();
+    }
+    if let Some(rows) = &tabs.credentials {
+        state.user_credentials.items = rows.clone().into();
     }
     if let Some(Ok(rows)) = &tabs.users {
         state.group_users.items = rows.clone().into();

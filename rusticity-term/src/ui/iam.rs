@@ -6,8 +6,8 @@ use crate::common::{
 use crate::iam::page::Part;
 use crate::iam::{
     GroupColumn, GroupUser, GroupUserColumn, IamGroup, IamRole, IamUser, LastAccessedService,
-    LastAccessedServiceColumn, Policy, PolicyColumn, RoleColumn, RoleTag, UserColumn, UserGroup,
-    UserGroupColumn, UserTag,
+    LastAccessedServiceColumn, Policy, PolicyColumn, RoleColumn, RoleTag, SecurityCredential,
+    SecurityCredentialColumn, UserColumn, UserGroup, UserGroupColumn, UserTag,
 };
 use crate::keymap::Mode;
 use crate::table::TableState;
@@ -44,6 +44,7 @@ pub enum UserTab {
     Permissions,
     Groups,
     Tags,
+    SecurityCredentials,
     LastAccessed,
 }
 
@@ -52,6 +53,7 @@ impl CyclicEnum for UserTab {
         Self::Permissions,
         Self::Groups,
         Self::Tags,
+        Self::SecurityCredentials,
         Self::LastAccessed,
     ];
 }
@@ -62,6 +64,7 @@ impl UserTab {
             UserTab::Permissions => "Permissions",
             UserTab::Groups => "Groups",
             UserTab::Tags => "Tags",
+            UserTab::SecurityCredentials => "Security credentials",
             UserTab::LastAccessed => "Last Accessed",
         }
     }
@@ -160,6 +163,9 @@ pub struct State {
     pub user_tags_sort: crate::sort::SortOrder,
     /// The Groups tab of an entered user; see `crate::sort::Choice`.
     pub memberships_sort: crate::sort::Choice,
+    /// The Security credentials tab of an entered user; see
+    /// `crate::sort::Choice`.
+    pub credentials_sort: crate::sort::Choice,
     /// The Last accessed (Access Advisor) tab; see `crate::sort::Choice`.
     pub last_accessed_sort: crate::sort::Choice,
     /// The read of the entered user, role or group page; see
@@ -193,6 +199,7 @@ pub struct State {
     pub tags: TableState<RoleTag>,
     pub user_tags: TableState<UserTag>,
     pub user_group_memberships: TableState<UserGroup>,
+    pub user_credentials: TableState<SecurityCredential>,
     pub group_users: TableState<GroupUser>,
     pub last_accessed_services: TableState<LastAccessedService>,
     pub last_accessed_filter: String,
@@ -222,6 +229,7 @@ impl State {
             role_tags_sort: crate::tags::default_sort(),
             user_tags_sort: crate::tags::default_sort(),
             memberships_sort: Default::default(),
+            credentials_sort: Default::default(),
             last_accessed_sort: Default::default(),
             page: None,
             access: None,
@@ -250,6 +258,7 @@ impl State {
             tags: TableState::new(),
             user_tags: TableState::new(),
             user_group_memberships: TableState::new(),
+            user_credentials: TableState::new(),
             group_users: TableState::new(),
             last_accessed_services: TableState::new(),
             last_accessed_filter: String::new(),
@@ -893,13 +902,19 @@ pub fn render_user_detail(frame: &mut Frame, app: &App, area: Rect) {
             .iter()
             .find(|u| u.user_name == *user_name)
         {
-            vec![
+            let mut lines = vec![
                 labeled_field("ARN", &user.arn),
                 labeled_field("Console access", &user.console_access),
                 labeled_field("Access key", &user.access_key_id),
                 labeled_field("Created", &user.creation_time),
                 labeled_field("Last console sign-in", &user.console_last_sign_in),
-            ]
+            ];
+            lines.extend(
+                crate::iam::page::summary_fields(app)
+                    .iter()
+                    .map(|(label, value)| labeled_field(label, value)),
+            );
+            lines
         } else {
             vec![]
         }
@@ -953,6 +968,8 @@ pub fn render_user_detail(frame: &mut Frame, app: &App, area: Rect) {
         render_tags_section(frame, chunks[2], |f, area| {
             render_user_tags_table(f, app, area)
         });
+    } else if app.iam_state.user_tab == UserTab::SecurityCredentials {
+        render_user_credentials_table(frame, app, chunks[2]);
     } else if app.iam_state.user_tab == UserTab::LastAccessed {
         render_user_last_accessed_tab(frame, app, chunks[2]);
     }
@@ -1218,6 +1235,75 @@ pub fn render_user_groups_table(frame: &mut Frame, app: &App, area: Rect) {
         Part::Groups,
         "This user is not in any group.",
         !app.iam_state.user_group_memberships.items.is_empty(),
+    );
+}
+
+pub fn render_user_credentials_table(frame: &mut Frame, app: &App, area: Rect) {
+    let chunks = vertical([Constraint::Length(3), Constraint::Min(0)], area);
+    let table = &app.iam_state.user_credentials;
+    let page_size = table.page_size.value();
+    let filtered = filtered_credentials(app);
+    let total_pages = filtered.len().div_ceil(page_size);
+    let pagination = render_pagination_text(table.selected / page_size, total_pages);
+    render_simple_filter(
+        frame,
+        chunks[0],
+        SimpleFilterConfig {
+            filter_text: &table.filter,
+            placeholder: "Search",
+            pagination: &pagination,
+            mode: app.mode,
+            is_input_focused: app.iam_state.user_input_focus == InputFocus::Filter,
+            is_pagination_focused: app.iam_state.user_input_focus == InputFocus::Pagination,
+        },
+    );
+    let scroll_offset = table.scroll_offset;
+    let page_rows: Vec<&SecurityCredential> = filtered
+        .into_iter()
+        .skip(scroll_offset)
+        .take(page_size)
+        .collect();
+    let columns: Vec<Box<dyn Column<SecurityCredential>>> = SecurityCredentialColumn::ALL
+        .into_iter()
+        .map(|column| Box::new(column) as Box<dyn Column<SecurityCredential>>)
+        .collect();
+    let (sort_column, sort_direction) = credential_sort_header(app);
+    let expanded_index = table.expanded_item.and_then(|idx| {
+        (idx >= scroll_offset && idx < scroll_offset + page_size).then(|| idx - scroll_offset)
+    });
+    let config = TableConfig {
+        items: page_rows,
+        selected_index: table.selected - scroll_offset,
+        expanded_index,
+        columns: &columns,
+        sort_column: &sort_column,
+        sort_direction,
+        title: format_title(&format!("Security credentials ({})", table.items.len())),
+        area: chunks[1],
+        column_scroll: Some(&app.column_scroll),
+        matches: column_filter::marks::<SecurityCredential, _>(
+            &table.filter,
+            SecurityCredentialColumn::ALL,
+        ),
+        row_scroll: &app.row_scroll,
+        is_active: true,
+        get_expanded_content: Some(Box::new(|row: &SecurityCredential| {
+            plain_expanded_content(
+                SecurityCredentialColumn::ALL
+                    .iter()
+                    .map(|column| format!("{}: {}", column.name(), Column::render(column, row).0))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        })),
+    };
+    render_page_table(
+        frame,
+        app,
+        config,
+        Part::Credentials,
+        "This user has no security credentials.",
+        !table.items.is_empty(),
     );
 }
 
@@ -1551,6 +1637,60 @@ fn group_user_sort_header(app: &App) -> (String, SortDirection) {
 
 /// The columns of the Groups tab of a user, all shown.
 pub const MEMBERSHIP_COLUMNS: &[crate::common::ColumnId] = &["Group name", "Attached policies"];
+
+/// The columns of the Security credentials tab of a user, all shown.
+pub const CREDENTIAL_COLUMNS: &[crate::common::ColumnId] = &[
+    "Type",
+    "Identifier",
+    "Status",
+    "Created",
+    "Last used",
+    "Last used Region",
+    "Last used service",
+];
+
+/// The order until a column is chosen in Sort by.
+pub fn credentials_default_sort() -> crate::sort::SortOrder {
+    crate::sort::SortOrder::new("Type", SortDirection::Asc)
+}
+
+/// The entered user shows its Security credentials tab.
+pub fn shows_credentials(app: &App) -> bool {
+    app.current_service == crate::app::Service::IamUsers
+        && app.iam_state.current_user.is_some()
+        && app.iam_state.user_tab == UserTab::SecurityCredentials
+}
+
+/// The Security credentials rows of the entered user, in the order chosen in
+/// Preferences.
+pub fn filtered_credentials(app: &App) -> Vec<&SecurityCredential> {
+    let order = app
+        .iam_state
+        .credentials_sort
+        .order(credentials_default_sort(), CREDENTIAL_COLUMNS);
+    let table = &app.iam_state.user_credentials;
+    table.ordered(crate::table::order_key((&table.filter, order)), |items| {
+        let filter = column_filter::of::<SecurityCredential, _>(
+            &table.filter,
+            SecurityCredentialColumn::ALL,
+        );
+        let mut rows = filter_by_field(items, filter.free(), |c| &c.identifier);
+        filter.retain(&mut rows, |row, column| column.render(row).0);
+        crate::sort::apply(&mut rows, order, |row, id| {
+            crate::sort::cell(SecurityCredentialColumn::from_name(id), row)
+        });
+        rows
+    })
+}
+
+/// Header of the order in effect: the chosen column, else the table default.
+fn credential_sort_header(app: &App) -> (String, SortDirection) {
+    app.iam_state
+        .credentials_sort
+        .header(credentials_default_sort(), CREDENTIAL_COLUMNS, |id| {
+            crate::sort::name::<SecurityCredential, _>(SecurityCredentialColumn::from_name(id))
+        })
+}
 
 /// The columns of the Last accessed (Access Advisor) tab, all shown.
 pub const LAST_ACCESSED_COLUMNS: &[crate::common::ColumnId] =

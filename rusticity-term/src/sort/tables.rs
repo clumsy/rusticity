@@ -289,6 +289,15 @@ fn describe(app: &App, service: Service) -> Option<Described> {
                 crate::ui::iam::memberships_default_sort(),
             )
         }
+        Service::IamUsers if crate::ui::iam::shows_credentials(app) => {
+            let all = crate::ui::iam::CREDENTIAL_COLUMNS;
+            Described::choice(
+                columns(all, all, Some),
+                all,
+                app.iam_state.credentials_sort,
+                crate::ui::iam::credentials_default_sort(),
+            )
+        }
         Service::IamUsers | Service::IamRoles | Service::IamUserGroups
             if crate::ui::iam::shows_last_accessed(app) =>
         {
@@ -573,6 +582,10 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         Service::IamUsers if crate::ui::iam::shows_memberships(app) => {
             toggle_choice(&mut app.iam_state.memberships_sort);
             app.iam_state.user_group_memberships.reset();
+        }
+        Service::IamUsers if crate::ui::iam::shows_credentials(app) => {
+            toggle_choice(&mut app.iam_state.credentials_sort);
+            app.iam_state.user_credentials.reset();
         }
         Service::IamUsers | Service::IamRoles | Service::IamUserGroups
             if crate::ui::iam::shows_last_accessed(app) =>

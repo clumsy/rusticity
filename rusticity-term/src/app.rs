@@ -12395,6 +12395,9 @@ mod region_latency_tests {
 
         app.handle_action(Action::PrevDetailTab);
         assert_eq!(app.iam_state.user_tab, UserTab::LastAccessed);
+        app.handle_action(Action::PrevDetailTab);
+        assert_eq!(app.iam_state.user_tab, UserTab::SecurityCredentials);
+        app.handle_action(Action::NextDetailTab);
 
         // Test IAM Groups detail tabs
         app.current_service = Service::IamUserGroups;

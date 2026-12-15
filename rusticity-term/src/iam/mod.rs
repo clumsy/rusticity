@@ -217,6 +217,19 @@ pub struct GroupUser {
     pub creation_time: String,
 }
 
+/// One credential of a user, from the Security credentials tab: metadata
+/// only. A kind that could not be read is one row saying why.
+#[derive(Debug, Clone)]
+pub struct SecurityCredential {
+    pub kind: String,
+    pub identifier: String,
+    pub status: String,
+    pub created: String,
+    pub last_used: String,
+    pub last_used_region: String,
+    pub last_used_service: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct LastAccessedService {
     pub service: String,
@@ -550,6 +563,36 @@ impl UserGroupColumn {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub enum SecurityCredentialColumn {
+    Type,
+    Identifier,
+    Status,
+    Created,
+    LastUsed,
+    LastUsedRegion,
+    LastUsedService,
+}
+
+impl SecurityCredentialColumn {
+    pub const ALL: [SecurityCredentialColumn; 7] = [
+        Self::Type,
+        Self::Identifier,
+        Self::Status,
+        Self::Created,
+        Self::LastUsed,
+        Self::LastUsedRegion,
+        Self::LastUsedService,
+    ];
+
+    /// The column named `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|column| Column::<SecurityCredential>::name(column) == name)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub enum LastAccessedServiceColumn {
     Service,
     PoliciesGranting,
@@ -867,6 +910,45 @@ impl Column<UserGroup> for UserGroupColumn {
         let text = match self {
             Self::GroupName => item.group_name.clone(),
             Self::AttachedPolicies => item.attached_policies.clone(),
+        };
+        (text, ratatui::style::Style::default())
+    }
+}
+
+impl Column<SecurityCredential> for SecurityCredentialColumn {
+    fn name(&self) -> std::borrow::Cow<'_, str> {
+        std::borrow::Cow::Borrowed(match self {
+            Self::Type => "Type",
+            Self::Identifier => "Identifier",
+            Self::Status => "Status",
+            Self::Created => "Created",
+            Self::LastUsed => "Last used",
+            Self::LastUsedRegion => "Last used Region",
+            Self::LastUsedService => "Last used service",
+        })
+    }
+
+    fn width(&self) -> u16 {
+        let custom = match self {
+            Self::Type => 28,
+            Self::Identifier => 40,
+            Self::Status => 12,
+            Self::Created | Self::LastUsed => UTC_TIMESTAMP_WIDTH as usize,
+            Self::LastUsedRegion => 16,
+            Self::LastUsedService => 20,
+        };
+        self.name().len().max(custom) as u16
+    }
+
+    fn render(&self, item: &SecurityCredential) -> (String, ratatui::style::Style) {
+        let text = match self {
+            Self::Type => item.kind.clone(),
+            Self::Identifier => item.identifier.clone(),
+            Self::Status => item.status.clone(),
+            Self::Created => item.created.clone(),
+            Self::LastUsed => item.last_used.clone(),
+            Self::LastUsedRegion => item.last_used_region.clone(),
+            Self::LastUsedService => item.last_used_service.clone(),
         };
         (text, ratatui::style::Style::default())
     }

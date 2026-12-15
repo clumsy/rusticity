@@ -526,6 +526,12 @@ fn iam_users(app: &App) -> Result<Option<Target>, String> {
              read-only command reproduces it"
                 .into(),
         ),
+        UserTab::SecurityCredentials => Err(
+            "The Security credentials tab combines six IAM reads (login profile, MFA devices, access \
+             keys, SSH keys, service-specific credentials, signing certificates); no single \
+             read-only command reproduces it"
+                .into(),
+        ),
         UserTab::LastAccessed => Err("Last accessed requires an existing IAM report ID, which this view does not retain".into()),
     }
 }

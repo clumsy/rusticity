@@ -2,8 +2,8 @@ use crate::app::{App, Service};
 use crate::common::{CyclicEnum, InputFocus};
 use crate::table::TableState;
 use crate::ui::iam::{
-    filtered_group_users, filtered_iam_groups, filtered_iam_policies, filtered_iam_roles,
-    filtered_iam_users, filtered_last_accessed, filtered_memberships,
+    filtered_credentials, filtered_group_users, filtered_iam_groups, filtered_iam_policies,
+    filtered_iam_roles, filtered_iam_users, filtered_last_accessed, filtered_memberships,
     filtered_tags as filtered_iam_tags, filtered_user_tags, GroupTab, RoleTab, UserTab,
     GROUP_FILTER_CONTROLS, HISTORY_FILTER, POLICY_FILTER_CONTROLS, POLICY_TYPE_DROPDOWN,
     ROLE_FILTER_CONTROLS, USER_LAST_ACCESSED_FILTER_CONTROLS, USER_SIMPLE_FILTER_CONTROLS,
@@ -16,6 +16,7 @@ use crate::ui::iam::{
 pub(crate) enum PageTable {
     Policies,
     Memberships,
+    Credentials,
     GroupUsers,
     RoleTags,
     UserTags,
@@ -31,6 +32,7 @@ pub(crate) fn page_table(app: &App) -> Option<PageTable> {
             UserTab::Permissions => PageTable::Policies,
             UserTab::Groups => PageTable::Memberships,
             UserTab::Tags => PageTable::UserTags,
+            UserTab::SecurityCredentials => PageTable::Credentials,
             UserTab::LastAccessed => PageTable::LastAccessed,
         }),
         Service::IamRoles if state.current_role.is_some() => match state.role_tab {
@@ -55,6 +57,7 @@ pub(crate) fn page_filter_mut(app: &mut App) -> Option<&mut String> {
     Some(match table {
         PageTable::Policies => &mut state.policies.filter,
         PageTable::Memberships => &mut state.user_group_memberships.filter,
+        PageTable::Credentials => &mut state.user_credentials.filter,
         PageTable::GroupUsers => &mut state.group_users.filter,
         PageTable::RoleTags => &mut state.tags.filter,
         PageTable::UserTags => &mut state.user_tags.filter,
@@ -99,6 +102,10 @@ fn step_page(app: &mut App, how: Step) -> bool {
         PageTable::Memberships => {
             let len = filtered_memberships(app).len();
             step(&mut app.iam_state.user_group_memberships, len, how);
+        }
+        PageTable::Credentials => {
+            let len = filtered_credentials(app).len();
+            step(&mut app.iam_state.user_credentials, len, how);
         }
         PageTable::GroupUsers => {
             let len = filtered_group_users(app).len();
@@ -869,6 +876,7 @@ pub fn console_url_users(app: &App) -> String {
             UserTab::Permissions => "permissions",
             UserTab::Groups => "groups",
             UserTab::Tags => "tags",
+            UserTab::SecurityCredentials => "security_credentials",
             UserTab::LastAccessed => "access_advisor",
         };
         iam::console_url_user_detail(&app.aws.config.region, user_name, section)

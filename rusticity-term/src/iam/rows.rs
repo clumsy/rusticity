@@ -1,9 +1,11 @@
 //! IAM list values from what was read. A failed or timed-out read shows
 //! "Unavailable", never a value; "-" is a value read and absent.
-use super::{GroupUser, IamUser, LastAccessedService, Policy, UserGroup};
+use super::{GroupUser, IamUser, LastAccessedService, Policy, SecurityCredential, UserGroup};
 use crate::common::format_optional_timestamp;
 use chrono::{DateTime, Utc};
-use rusticity_core::iam::page::{Member, Membership, PolicySource, ServiceAccess};
+use rusticity_core::iam::page::{
+    Credential, CredentialRead, Member, Membership, PolicySource, ServiceAccess, UserSummary,
+};
 use rusticity_core::iam::{AccessKey, GroupFacts, PolicyFacts, UserCredentials};
 
 pub(crate) const UNAVAILABLE: &str = "Unavailable";
@@ -232,6 +234,65 @@ pub(crate) fn member(read: &Member) -> GroupUser {
     GroupUser {
         user_name: read.name.clone(),
         creation_time: format_optional_timestamp(read.created),
+    }
+}
+
+/// The Details fields of a user that GetUser adds to its list row.
+pub(crate) fn user_summary(read: &Result<UserSummary, String>) -> Vec<(&'static str, String)> {
+    vec![(
+        "Permissions boundary",
+        match read {
+            Ok(summary) => boundary(&summary.boundary),
+            Err(_) => UNAVAILABLE.into(),
+        },
+    )]
+}
+
+/// The ARN of a permissions boundary, `-` without one.
+fn boundary(arn: &str) -> String {
+    if arn.is_empty() {
+        "-".into()
+    } else {
+        arn.to_string()
+    }
+}
+
+/// A Security credentials row. A time never set is `-`.
+pub(crate) fn credential(read: &CredentialRead) -> SecurityCredential {
+    match read {
+        CredentialRead::Found(c) => found_credential(c),
+        CredentialRead::Failed { kind, error } => SecurityCredential {
+            kind: (*kind).into(),
+            identifier: format!("{UNAVAILABLE}: {error}"),
+            status: UNAVAILABLE.into(),
+            created: UNAVAILABLE.into(),
+            last_used: UNAVAILABLE.into(),
+            last_used_region: UNAVAILABLE.into(),
+            last_used_service: UNAVAILABLE.into(),
+        },
+    }
+}
+
+fn found_credential(c: &Credential) -> SecurityCredential {
+    let dash = |text: &str| {
+        if text.is_empty() {
+            "-".into()
+        } else {
+            text.to_string()
+        }
+    };
+    SecurityCredential {
+        kind: if c.kind == "MFA device" {
+            format!("MFA device ({})", mfa_type(&c.id))
+        } else {
+            c.kind.into()
+        },
+        identifier: dash(&c.id),
+        status: dash(&c.status),
+        created: format_optional_timestamp(c.created),
+        last_used: format_optional_timestamp(c.last_used),
+        last_used_region: dash(&c.last_used_region),
+        last_used_service: dash(&c.last_used_service),
     }
 }
 

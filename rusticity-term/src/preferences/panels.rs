@@ -43,6 +43,7 @@ pub(super) enum Panel {
     Policies,
     StackTags,
     Memberships,
+    Credentials,
     LastAccessed,
     Empty,
 }
@@ -149,6 +150,7 @@ impl Panel {
                     match app.iam_state.user_tab {
                         iam::UserTab::Permissions => Self::Policies,
                         iam::UserTab::Groups => Self::Memberships,
+                        iam::UserTab::SecurityCredentials => Self::Credentials,
                         iam::UserTab::LastAccessed => Self::LastAccessed,
                         _ => Self::Empty,
                     }
@@ -427,6 +429,7 @@ impl Panel {
             Self::StackTags => fixed(&["Key", "Value"]),
             Self::GroupUsers => fixed(&["User name", "Creation time"]),
             Self::Memberships => fixed(crate::ui::iam::MEMBERSHIP_COLUMNS),
+            Self::Credentials => fixed(crate::ui::iam::CREDENTIAL_COLUMNS),
             Self::LastAccessed => fixed(crate::ui::iam::LAST_ACCESSED_COLUMNS),
             Self::Empty => Vec::new(),
         };
@@ -487,6 +490,7 @@ impl Panel {
                 | Self::GroupUsers
                 | Self::Policies
                 | Self::Memberships
+                | Self::Credentials
                 | Self::LastAccessed
         )
     }
@@ -521,6 +525,7 @@ impl Panel {
             Self::Policies => Some(app.iam_state.policies.page_size),
             Self::StackTags => Some(app.cfn_state.tags.page_size),
             Self::Memberships => Some(app.iam_state.user_group_memberships.page_size),
+            Self::Credentials => Some(app.iam_state.user_credentials.page_size),
             Self::LastAccessed => Some(app.iam_state.last_accessed_services.page_size),
             Self::LogStreams => PAGE_SIZE_OPTIONS
                 .iter()
@@ -563,6 +568,7 @@ impl Panel {
             Self::Policies => app.iam_state.policies.page_size = size,
             Self::StackTags => app.cfn_state.tags.page_size = size,
             Self::Memberships => app.iam_state.user_group_memberships.page_size = size,
+            Self::Credentials => app.iam_state.user_credentials.page_size = size,
             Self::LastAccessed => app.iam_state.last_accessed_services.page_size = size,
             Self::LogStreams => {
                 app.log_groups_state.stream_page_size = size.value();

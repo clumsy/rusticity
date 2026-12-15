@@ -11,7 +11,9 @@ use crate::iam::{IamGroup, IamRole, IamUser};
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::iam::page::{Member, Membership, ServiceAccess};
+use rusticity_core::iam::page::{
+    Credential, CredentialRead, Member, Membership, ServiceAccess, UserSummary,
+};
 use rusticity_core::iam::PolicyFacts;
 
 const ACCOUNT: &str = "123456789012";
@@ -165,6 +167,34 @@ fn user_tabs() -> Tabs {
             }),
         ])),
         tags: Some(Ok(vec![("team".into(), "core".into())])),
+        credentials: Some(vec![
+            rows::credential(&CredentialRead::Found(Credential {
+                kind: "Access key",
+                id: "AKIAEXAMPLE".into(),
+                status: "Active".into(),
+                created: Some(at("2025-01-01")),
+                last_used: Some(at("2025-05-05")),
+                last_used_region: "us-east-1".into(),
+                last_used_service: "s3".into(),
+            })),
+            rows::credential(&CredentialRead::Found(Credential {
+                kind: "MFA device",
+                id: "arn:aws:iam::123456789012:mfa/phone".into(),
+                status: String::new(),
+                created: Some(at("2025-02-01")),
+                last_used: None,
+                last_used_region: String::new(),
+                last_used_service: String::new(),
+            })),
+            rows::credential(&CredentialRead::Failed {
+                kind: "SSH public key",
+                error: "AccessDenied".into(),
+            }),
+        ]),
+        summary: Some(rows::user_summary(&Ok(UserSummary {
+            boundary: "arn:aws:iam::aws:policy/Bound".into(),
+            signed_in: None,
+        }))),
         ..Default::default()
     }
 }
@@ -448,6 +478,25 @@ async fn a_user_page_reads_policies_through_its_groups_and_moves_its_own_rows() 
 
     press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("team"));
+
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.iam_state.user_tab, UserTab::SecurityCredentials);
+    let text = screen(&app);
+    assert!(text.contains("Security credentials (3)"), "{text}");
+    assert!(
+        text.contains("Access key") && text.contains("AKIAEXAMPLE"),
+        "{text}"
+    );
+    assert!(
+        text.contains("us-east-1") && text.contains("Active"),
+        "{text}"
+    );
+    assert!(text.contains("MFA device (Virtual)"), "{text}");
+    assert!(text.contains(rows::UNAVAILABLE), "a kind not read says so");
+    assert!(
+        text.contains("Permissions boundary: arn:aws:iam::aws:policy/Bound"),
+        "{text}"
+    );
 
     press(&mut app, KeyCode::Tab);
     assert_eq!(app.iam_state.user_tab, UserTab::LastAccessed);

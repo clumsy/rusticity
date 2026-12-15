@@ -37,6 +37,51 @@ pub struct Member {
     pub created: Option<DateTime<Utc>>,
 }
 
+/// What the Details pane of a user adds to its list row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserSummary {
+    /// The ARN of the permissions boundary; empty when none is set.
+    pub boundary: String,
+    /// The last console sign-in.
+    pub signed_in: Option<DateTime<Utc>>,
+}
+
+/// What the Details pane and Trust relationships of a role read with GetRole.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoleSummary {
+    /// The trust policy, pretty JSON.
+    pub trust: Result<String, String>,
+    pub last_used: Option<DateTime<Utc>>,
+    /// The Region of the last use.
+    pub last_used_region: String,
+    /// The ARN of the permissions boundary; empty when none is set.
+    pub boundary: String,
+}
+
+/// One security credential of a user: metadata only, never a secret.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Credential {
+    /// `Console password`, `MFA device`, `Access key`, `SSH public key`,
+    /// `Service-specific credential` or `Signing certificate`.
+    pub kind: &'static str,
+    /// The device serial number, key ID, service user name or certificate ID.
+    pub id: String,
+    /// `Active`, `Inactive`, `Expired`, `Enabled`, `Disabled`; empty for a
+    /// device.
+    pub status: String,
+    pub created: Option<DateTime<Utc>>,
+    pub last_used: Option<DateTime<Utc>>,
+    pub last_used_region: String,
+    pub last_used_service: String,
+}
+
+/// A kind of credential read, or the reason it could not be.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CredentialRead {
+    Found(Credential),
+    Failed { kind: &'static str, error: String },
+}
+
 /// A service the entity may use, from the Access Advisor report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServiceAccess {
@@ -63,6 +108,36 @@ fn names_of(policies: &[aws_sdk_iam::types::AttachedPolicy]) -> Vec<(String, Str
         .iter()
         .filter_map(|p| Some((p.policy_name()?.to_string(), p.policy_arn()?.to_string())))
         .collect()
+}
+
+fn boundary(attached: Option<&aws_sdk_iam::types::AttachedPermissionsBoundary>) -> String {
+    attached
+        .and_then(|b| b.permissions_boundary_arn())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn empty() -> Credential {
+    Credential {
+        kind: "",
+        id: String::new(),
+        status: String::new(),
+        created: None,
+        last_used: None,
+        last_used_region: String::new(),
+        last_used_service: String::new(),
+    }
+}
+
+fn failed<E, R>(kind: &'static str, error: aws_sdk_iam::error::SdkError<E, R>) -> CredentialRead
+where
+    E: std::error::Error + 'static,
+    R: std::fmt::Debug,
+{
+    CredentialRead::Failed {
+        kind,
+        error: sdk_error(error),
+    }
 }
 
 fn pretty(document: &str) -> Result<String, String> {
@@ -259,6 +334,192 @@ impl IamClient {
                 created: utc(u.create_date()),
             })
             .collect())
+    }
+
+    /// The permissions boundary and last console sign-in of a user: GetUser.
+    pub async fn user_summary(&self, user: &str) -> Result<UserSummary, String> {
+        let out = self
+            .config
+            .iam_client()
+            .get_user()
+            .user_name(user)
+            .send()
+            .await
+            .map_err(sdk_error)?;
+        let user = out.user().ok_or("GetUser returned no user")?;
+        Ok(UserSummary {
+            boundary: boundary(user.permissions_boundary()),
+            signed_in: user.password_last_used().and_then(utc),
+        })
+    }
+
+    /// The metadata of every credential of a user: the console password,
+    /// MFA devices, access keys, SSH public keys, service-specific
+    /// credentials and signing certificates. A kind that cannot be read is a
+    /// row of its own saying why; nothing secret is read.
+    pub async fn security_credentials(&self, user: &str) -> Vec<CredentialRead> {
+        let client = self.config.iam_client();
+        let (profile, summary, mfa, keys, ssh, service, certs) = tokio::join!(
+            client.get_login_profile().user_name(user).send(),
+            self.user_summary(user),
+            client.list_mfa_devices().user_name(user).send(),
+            client.list_access_keys().user_name(user).send(),
+            client.list_ssh_public_keys().user_name(user).send(),
+            client
+                .list_service_specific_credentials()
+                .user_name(user)
+                .send(),
+            client.list_signing_certificates().user_name(user).send(),
+        );
+        let mut read = Vec::new();
+        let signed_in = summary.as_ref().ok().and_then(|s| s.signed_in);
+        match profile {
+            Ok(out) => read.push(CredentialRead::Found(Credential {
+                kind: "Console password",
+                id: String::new(),
+                status: if out
+                    .login_profile()
+                    .is_some_and(|p| p.password_reset_required())
+                {
+                    "Enabled, reset required".into()
+                } else {
+                    "Enabled".into()
+                },
+                created: out.login_profile().and_then(|p| utc(p.create_date())),
+                last_used: signed_in,
+                ..empty()
+            })),
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(|e| e.is_no_such_entity_exception()) =>
+            {
+                read.push(CredentialRead::Found(Credential {
+                    kind: "Console password",
+                    status: "Disabled".into(),
+                    last_used: signed_in,
+                    ..empty()
+                }));
+            }
+            Err(error) => read.push(failed("Console password", error)),
+        }
+        match mfa {
+            Ok(out) => read.extend(out.mfa_devices().iter().map(|d| {
+                CredentialRead::Found(Credential {
+                    kind: "MFA device",
+                    id: d.serial_number().to_string(),
+                    created: utc(d.enable_date()),
+                    ..empty()
+                })
+            })),
+            Err(error) => read.push(failed("MFA device", error)),
+        }
+        match keys {
+            Ok(out) => {
+                for key in out.access_key_metadata() {
+                    let id = key.access_key_id().unwrap_or_default().to_string();
+                    let used = client
+                        .get_access_key_last_used()
+                        .access_key_id(&id)
+                        .send()
+                        .await;
+                    let used = used.as_ref().ok().and_then(|u| u.access_key_last_used());
+                    // IAM words a key never used `N/A`.
+                    let known = |text: Option<&str>| {
+                        text.filter(|t| *t != "N/A").unwrap_or_default().to_string()
+                    };
+                    read.push(CredentialRead::Found(Credential {
+                        kind: "Access key",
+                        status: key.status().map(|s| s.as_str().into()).unwrap_or_default(),
+                        created: key.create_date().and_then(utc),
+                        last_used: used.and_then(|u| u.last_used_date()).and_then(utc),
+                        last_used_region: known(used.map(|u| u.region())),
+                        last_used_service: known(used.map(|u| u.service_name())),
+                        id,
+                    }));
+                }
+            }
+            Err(error) => read.push(failed("Access key", error)),
+        }
+        match ssh {
+            Ok(out) => read.extend(out.ssh_public_keys().iter().map(|k| {
+                CredentialRead::Found(Credential {
+                    kind: "SSH public key",
+                    id: k.ssh_public_key_id().to_string(),
+                    status: k.status().as_str().into(),
+                    created: utc(k.upload_date()),
+                    ..empty()
+                })
+            })),
+            Err(error) => read.push(failed("SSH public key", error)),
+        }
+        match service {
+            Ok(out) => read.extend(out.service_specific_credentials().iter().map(|c| {
+                CredentialRead::Found(Credential {
+                    kind: "Service-specific credential",
+                    id: format!("{} ({})", c.service_user_name(), c.service_name()),
+                    status: c.status().as_str().into(),
+                    created: utc(c.create_date()),
+                    ..empty()
+                })
+            })),
+            Err(error) => read.push(failed("Service-specific credential", error)),
+        }
+        match certs {
+            Ok(out) => read.extend(out.certificates().iter().map(|c| {
+                CredentialRead::Found(Credential {
+                    kind: "Signing certificate",
+                    id: c.certificate_id().to_string(),
+                    status: c.status().as_str().into(),
+                    created: c.upload_date().and_then(utc),
+                    ..empty()
+                })
+            })),
+            Err(error) => read.push(failed("Signing certificate", error)),
+        }
+        read
+    }
+
+    /// GetRole: the trust policy, last use and permissions boundary.
+    pub async fn role_summary(&self, role: &str) -> Result<RoleSummary, String> {
+        let out = self
+            .config
+            .iam_client()
+            .get_role()
+            .role_name(role)
+            .send()
+            .await
+            .map_err(sdk_error)?;
+        let role = out.role().ok_or("GetRole returned no role")?;
+        let used = role.role_last_used();
+        Ok(RoleSummary {
+            trust: role
+                .assume_role_policy_document()
+                .ok_or_else(|| "No assume role policy document found".to_string())
+                .and_then(pretty),
+            last_used: used.and_then(|u| u.last_used_date()).and_then(utc),
+            last_used_region: used
+                .and_then(|u| u.region())
+                .unwrap_or_default()
+                .to_string(),
+            boundary: boundary(role.permissions_boundary()),
+        })
+    }
+
+    /// The ARN of each instance profile the role is in.
+    pub async fn instance_profiles_of_role(&self, role: &str) -> Result<Vec<String>, String> {
+        let profiles = self
+            .config
+            .iam_client()
+            .list_instance_profiles_for_role()
+            .role_name(role)
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>()
+            .await
+            .map_err(sdk_error)?;
+        Ok(profiles.iter().map(|p| p.arn().to_string()).collect())
     }
 
     /// The services `arn` may use and when it last used each: the Access

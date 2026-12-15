@@ -269,3 +269,101 @@ async fn inline_documents_of_users_and_groups_read_pretty() {
 fn url_encoded(json: &str) -> String {
     percent_encoding::utf8_percent_encode(json, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
+
+#[tokio::test]
+async fn security_credentials_list_metadata_and_keep_a_failed_kind_apart() {
+    use super::super::tests::at;
+    let (client, calls) = client(|action, body| {
+        match action {
+        "GetLoginProfile" => ok(
+            action,
+            &format!("<LoginProfile><UserName>alice</UserName><CreateDate>{DATE}</CreateDate><PasswordResetRequired>true</PasswordResetRequired></LoginProfile>"),
+        ),
+        "GetUser" => ok(
+            action,
+            &format!("<User><UserName>alice</UserName><UserId>AIDA</UserId><Path>/</Path><Arn>arn:aws:iam::123456789012:user/alice</Arn><CreateDate>{DATE}</CreateDate><PasswordLastUsed>2024-06-01T00:00:00Z</PasswordLastUsed><PermissionsBoundary><PermissionsBoundaryType>Policy</PermissionsBoundaryType><PermissionsBoundaryArn>arn:aws:iam::123456789012:policy/Bound</PermissionsBoundaryArn></PermissionsBoundary></User>"),
+        ),
+        "ListMFADevices" => ok(
+            action,
+            &format!("<MFADevices><member><UserName>alice</UserName><SerialNumber>arn:aws:iam::123456789012:mfa/phone</SerialNumber><EnableDate>{DATE}</EnableDate></member></MFADevices><IsTruncated>false</IsTruncated>"),
+        ),
+        "ListAccessKeys" => ok(
+            action,
+            &format!("<AccessKeyMetadata><member><UserName>alice</UserName><AccessKeyId>AKIAOLD</AccessKeyId><Status>Active</Status><CreateDate>{DATE}</CreateDate></member></AccessKeyMetadata><IsTruncated>false</IsTruncated>"),
+        ),
+        "GetAccessKeyLastUsed" => ok(
+            action,
+            "<UserName>alice</UserName><AccessKeyLastUsed><LastUsedDate>2024-05-01T00:00:00Z</LastUsedDate><ServiceName>s3</ServiceName><Region>us-west-2</Region></AccessKeyLastUsed>",
+        ),
+        "ListSSHPublicKeys" => error(403, "AccessDenied"),
+        "ListServiceSpecificCredentials" => ok(
+            action,
+            &format!("<ServiceSpecificCredentials><member><UserName>alice</UserName><Status>Inactive</Status><ServiceUserName>alice-at-123</ServiceUserName><CreateDate>{DATE}</CreateDate><ServiceSpecificCredentialId>ACCA1</ServiceSpecificCredentialId><ServiceName>codecommit.amazonaws.com</ServiceName></member></ServiceSpecificCredentials>"),
+        ),
+        "ListSigningCertificates" => ok(
+            action,
+            &format!("<Certificates><member><UserName>alice</UserName><CertificateId>CERT1</CertificateId><CertificateBody>BODY</CertificateBody><Status>Active</Status><UploadDate>{DATE}</UploadDate></member></Certificates><IsTruncated>false</IsTruncated>"),
+        ),
+        _ => panic!("unexpected {action} {body}"),
+    }
+    });
+    let read = client.security_credentials("alice").await;
+    let found: Vec<_> = read
+        .iter()
+        .filter_map(|r| match r {
+            CredentialRead::Found(c) => Some((c.kind, c.id.as_str(), c.status.as_str())),
+            CredentialRead::Failed { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("Console password", "", "Enabled, reset required"),
+            ("MFA device", "arn:aws:iam::123456789012:mfa/phone", ""),
+            ("Access key", "AKIAOLD", "Active"),
+            (
+                "Service-specific credential",
+                "alice-at-123 (codecommit.amazonaws.com)",
+                "Inactive"
+            ),
+            ("Signing certificate", "CERT1", "Active"),
+        ]
+    );
+    let CredentialRead::Found(console) = &read[0] else {
+        panic!("{read:?}")
+    };
+    assert_eq!(
+        console.last_used,
+        at(2024, 6, 1),
+        "the last console sign-in"
+    );
+    let CredentialRead::Found(key) = &read[2] else {
+        panic!("{read:?}")
+    };
+    assert_eq!(
+        (
+            key.last_used,
+            key.last_used_region.as_str(),
+            key.last_used_service.as_str()
+        ),
+        (at(2024, 5, 1), "us-west-2", "s3")
+    );
+    assert!(
+        read.iter().any(|r| matches!(r, CredentialRead::Failed { kind: "SSH public key", error } if error.contains("AccessDenied"))),
+        "{read:?}"
+    );
+    // Metadata only: never a read that returns a key, password or body.
+    let seen = calls.lock().unwrap().clone();
+    for secret in [
+        "GetSSHPublicKey",
+        "GetSigningCertificate",
+        "CreateAccessKey",
+        "GetCredentialReport",
+    ] {
+        assert!(!seen.iter().any(|c| c == secret), "{secret}");
+    }
+
+    let summary = client.user_summary("alice").await.unwrap();
+    assert_eq!(summary.boundary, "arn:aws:iam::123456789012:policy/Bound");
+    assert_eq!(summary.signed_in, at(2024, 6, 1));
+}

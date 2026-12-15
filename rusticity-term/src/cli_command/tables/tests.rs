@@ -356,7 +356,12 @@ fn kms_entered_detail_aliases_and_tags_tabs_scope_by_key_arn_others_are_none() {
     app.handle_action(Action::NextDetailTab);
     assert!(matches!(target(&app), Ok(None)));
 
-    // Regionality → Tags.
+    // Regionality → Public key.
+    app.handle_action(Action::NextDetailTab);
+    let (op, _) = view_of(&target(&app));
+    assert_eq!(op, "kms get-public-key");
+
+    // Public key → Tags.
     app.handle_action(Action::NextDetailTab);
     let (op, input) = view_of(&target(&app));
     assert_eq!(op, "kms list-resource-tags");

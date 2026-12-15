@@ -356,7 +356,7 @@ fn view_targets() -> Vec<Target> {
             "sqs list-queue-tags" => json!({"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/orders"}),
             "sqs list-message-move-tasks" => json!({"SourceArn":"arn:aws:sqs:us-east-1:123456789012:orders"}),
             "lambda list-event-source-mappings" => json!({"EventSourceArn":"arn:aws:sqs:us-east-1:123456789012:orders"}),
-            "kms list-aliases" | "kms list-key-rotations" | "kms list-resource-tags" => json!({"KeyId":"arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"}),
+            "kms list-aliases" | "kms list-key-rotations" | "kms get-public-key" | "kms list-resource-tags" => json!({"KeyId":"arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"}),
             "events list-rules" => json!({"EventBusName":"orders"}),
             "events describe-rule" => json!({"Name":"nightly","EventBusName":"orders"}),
             "events list-targets-by-rule" => json!({"Rule":"nightly","EventBusName":"orders"}),

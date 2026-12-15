@@ -803,3 +803,34 @@ async fn alias_for_a_different_key_is_a_section_error() {
     assert!(detail.aliases.unwrap_err().contains("different key"));
     assert!(detail.policy.is_ok() && detail.tags.is_ok());
 }
+
+#[tokio::test]
+async fn an_asymmetric_key_reads_its_public_key_as_pem_and_a_symmetric_one_does_not() {
+    let mut body: serde_json::Value = serde_json::from_str(&describe_key_body(&key_arn())).unwrap();
+    body["KeyMetadata"]["KeySpec"] = serde_json::json!("RSA_2048");
+    let mock = happy_mock().ok("DescribeKey", body.to_string()).ok(
+        "GetPublicKey",
+        r#"{"PublicKey":"AQID","KeySpec":"RSA_2048"}"#,
+    );
+    let detail = mock.client().key_details(&key_arn()).await.unwrap();
+    let pem = detail.public_key.unwrap().unwrap();
+    assert_eq!(
+        pem,
+        "-----BEGIN PUBLIC KEY-----\nAQID\n-----END PUBLIC KEY-----"
+    );
+    assert!(mock.targets().iter().any(|t| t == "GetPublicKey"));
+
+    let mock = happy_mock();
+    let detail = mock.client().key_details(&key_arn()).await.unwrap();
+    assert!(detail.public_key.is_none(), "symmetric: nothing to read");
+    assert!(!mock.targets().iter().any(|t| t == "GetPublicKey"));
+
+    let mock = happy_mock().ok("DescribeKey", body.to_string()).on(
+        "GetPublicKey",
+        denied("GetPublicKey").0,
+        denied("GetPublicKey").1,
+    );
+    let detail = mock.client().key_details(&key_arn()).await.unwrap();
+    assert!(detail.public_key.unwrap().is_err());
+    assert!(detail.tags.is_ok(), "the rest stays");
+}

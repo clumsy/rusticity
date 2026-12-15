@@ -37,6 +37,7 @@ pub enum Tab {
     Rotations,
     Policy,
     Regionality,
+    PublicKey,
     Tags,
 }
 
@@ -48,6 +49,7 @@ impl CyclicEnum for Tab {
         Self::Rotations,
         Self::Policy,
         Self::Regionality,
+        Self::PublicKey,
         Self::Tags,
     ];
 }
@@ -61,6 +63,7 @@ impl Tab {
             Self::Rotations => "Rotations",
             Self::Policy => "Key policy",
             Self::Regionality => "Regionality",
+            Self::PublicKey => "Public key",
             Self::Tags => "Tags",
         }
     }
@@ -213,7 +216,10 @@ pub struct View {
     policy_error: Option<String>,
     pub(crate) policy_scroll: usize,
     crypto: KmsCrypto,
-    tabs: [TabData; 7],
+    public_key: Option<String>,
+    public_key_loaded: bool,
+    public_key_error: Option<String>,
+    tabs: [TabData; 8],
 }
 
 impl View {
@@ -255,6 +261,22 @@ impl View {
         section_status(loading, self.rotation_error.is_some(), self.rotation_loaded)
     }
 
+    pub(crate) fn public_key(&self) -> Option<&str> {
+        self.public_key.as_deref()
+    }
+
+    pub(crate) fn public_key_status(&self, loading: Option<ReadStatus>) -> ReadStatus {
+        section_status(
+            loading,
+            self.public_key_error.is_some(),
+            self.public_key_loaded,
+        )
+    }
+
+    pub(crate) fn public_key_error(&self) -> Option<&str> {
+        self.public_key_error.as_deref()
+    }
+
     pub(crate) fn policy_status(&self, loading: Option<ReadStatus>) -> ReadStatus {
         section_status(loading, self.policy_error.is_some(), self.policy_loaded)
     }
@@ -285,6 +307,9 @@ impl View {
         self.policy_error = None;
         self.policy_scroll = 0;
         self.crypto = KmsCrypto::default();
+        self.public_key = None;
+        self.public_key_loaded = false;
+        self.public_key_error = None;
         for data in &mut self.tabs {
             data.clear();
         }
@@ -347,6 +372,7 @@ impl State {
         let any_error = view.general_error.is_some()
             || view.rotation_error.is_some()
             || view.policy_error.is_some()
+            || view.public_key_error.is_some()
             || view.tabs.iter().any(|tab| tab.error.is_some());
         if any_error {
             ReadStatus::Failed
@@ -442,6 +468,9 @@ fn open(app: &mut App) {
             policy_error: None,
             policy_scroll: 0,
             crypto: KmsCrypto::default(),
+            public_key: None,
+            public_key_loaded: false,
+            public_key_error: None,
             tabs: std::array::from_fn(|index| TabData::new(Tab::ALL[index])),
         }),
         read: AsyncRead::requested(read_scope),
@@ -635,6 +664,9 @@ pub async fn poll(app: &mut App) -> bool {
                 view.policy_loaded = true;
                 view.policy_error = Some(error.clone());
                 view.policy_scroll = 0;
+                view.public_key = None;
+                view.public_key_loaded = true;
+                view.public_key_error = Some(error.clone());
                 for data in &mut view.tabs {
                     data.table.items.clear();
                     data.table.reset();
@@ -702,6 +734,21 @@ fn apply_detail(view: &mut View, detail: KmsKeyDetail) {
     regionality.table.reset();
     regionality.loaded = true;
     view.crypto = detail.crypto;
+    match detail.public_key {
+        Some(Ok(pem)) => {
+            view.public_key_error = None;
+            view.public_key = Some(pem);
+        }
+        Some(Err(error)) => {
+            view.public_key_error = Some(error);
+            view.public_key = None;
+        }
+        None => {
+            view.public_key_error = None;
+            view.public_key = None;
+        }
+    }
+    view.public_key_loaded = true;
     match detail.rotation {
         Ok(rotation) => {
             view.rotation_error = None;

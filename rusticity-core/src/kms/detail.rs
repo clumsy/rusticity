@@ -43,6 +43,24 @@ pub struct KmsKeyDetail {
     /// Newest first; empty for a key that cannot rotate on its own (not
     /// SYMMETRIC_DEFAULT), which is not read.
     pub rotations: Result<Vec<KmsKeyRotation>, String>,
+    /// The public key as PEM, for an asymmetric key; `None` for a key that
+    /// has none (symmetric or HMAC), which is not read. A public key is not
+    /// secret material.
+    pub public_key: Option<Result<String, String>>,
+}
+
+/// DER bytes as a `PUBLIC KEY` PEM block, 64 characters a line.
+fn pem(der: &[u8]) -> String {
+    let body = aws_smithy_types::base64::encode(der);
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|c| std::str::from_utf8(c).unwrap_or_default())
+        .collect();
+    format!(
+        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
+        lines.join("\n")
+    )
 }
 
 /// The DescribeKey fields the Cryptographic configuration and Regionality
@@ -208,12 +226,15 @@ async fn key_details_inner(
     let rotatable = meta
         .key_spec()
         .is_none_or(|spec| spec.as_str() == "SYMMETRIC_DEFAULT");
+    let asymmetric = meta
+        .key_spec()
+        .is_some_and(|s| s.as_str() != "SYMMETRIC_DEFAULT" && !s.as_str().starts_with("HMAC_"));
     // Keep every sub-request bound to the validated full identity.
     let key_id = key_arn.to_string();
 
     // Independent sections share the original deadline. A slow or denied
     // section must not discard fresh metadata or another successful section.
-    let (aliases, rotation, policy, tags, rotations) = tokio::join!(
+    let (aliases, rotation, policy, tags, rotations, public_key) = tokio::join!(
         section_read(deadline, fetch_aliases(&client, &key_id, max_pages)),
         section_read(deadline, fetch_rotation(&client, &key_id)),
         section_read(deadline, fetch_policy(&client, &key_id)),
@@ -225,6 +246,13 @@ async fn key_details_inner(
                 Ok(Vec::new())
             }
         }),
+        async {
+            if asymmetric {
+                Some(section_read(deadline, fetch_public_key(&client, &key_id)).await)
+            } else {
+                None
+            }
+        },
     );
 
     Ok(KmsKeyDetail {
@@ -235,6 +263,7 @@ async fn key_details_inner(
         tags,
         crypto,
         rotations,
+        public_key,
     })
 }
 
@@ -320,6 +349,19 @@ fn describe_to_crypto(meta: &aws_sdk_kms::types::KeyMetadata) -> KmsCrypto {
         pending_deletion_window_days: meta.pending_deletion_window_in_days(),
         regions,
     }
+}
+
+async fn fetch_public_key(client: &aws_sdk_kms::Client, key_id: &str) -> Result<String> {
+    let out = client
+        .get_public_key()
+        .key_id(key_id)
+        .send()
+        .await
+        .context("KMS GetPublicKey request failed")?;
+    let der = out
+        .public_key()
+        .context("KMS GetPublicKey returned no public key")?;
+    Ok(pem(der.as_ref()))
 }
 
 async fn fetch_rotations(

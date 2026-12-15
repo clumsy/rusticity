@@ -352,6 +352,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "kms list-keys",
     "kms list-aliases",
     "kms list-key-rotations",
+    "kms get-public-key",
     "kms list-resource-tags",
     "efs describe-file-systems",
     "efs describe-access-points",

@@ -264,6 +264,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
             .render(frame, body);
         }
         Tab::Policy => render_policy(frame, app, view, loading, body),
+        Tab::PublicKey => render_public_key(frame, view, loading, body),
         Tab::Aliases | Tab::Rotations | Tab::Regionality | Tab::Tags => {
             render_results(frame, app, view, loading, body)
         }
@@ -310,6 +311,27 @@ fn render_policy(
             area,
         ),
     }
+}
+
+/// The public key of an asymmetric key as PEM. A symmetric or HMAC key has
+/// none. A public key is not secret material.
+fn render_public_key(frame: &mut Frame, view: &View, loading: Option<ReadStatus>, area: Rect) {
+    if ui::loading::render(
+        frame,
+        area,
+        view.public_key_status(loading),
+        "public key",
+        view.public_key_error(),
+    ) {
+        return;
+    }
+    let text = view
+        .public_key()
+        .unwrap_or("This key has no public key: it is not an asymmetric key.");
+    frame.render_widget(
+        Paragraph::new(text.to_string()).block(ui::titled_block("Public key")),
+        area,
+    );
 }
 
 /// Shared column adapter for a detail-table tab, driven by the Tab schema and

@@ -1446,6 +1446,12 @@ fn kms(app: &App) -> Result<Option<Target>, String> {
                 None,
                 scope,
             ))),
+            Tab::PublicKey => Ok(Some(view(
+                "kms get-public-key",
+                json!({ "KeyId": key_arn }),
+                None,
+                scope,
+            ))),
             Tab::Tags => Ok(Some(view(
                 "kms list-resource-tags",
                 json!({ "KeyId": key_arn }),

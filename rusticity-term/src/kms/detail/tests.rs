@@ -103,6 +103,9 @@ fn detail(
             ],
             ..KmsCrypto::default()
         },
+        public_key: Some(Ok(
+            "-----BEGIN PUBLIC KEY-----\nAQID\n-----END PUBLIC KEY-----".into(),
+        )),
         rotations: Ok(vec![KmsKeyRotation {
             date: "2026-03-04T05:06:07Z".into(),
             rotation_type: "ON_DEMAND".into(),
@@ -154,7 +157,8 @@ fn tab_cycles_all_seven_tabs() {
     assert_eq!(Tab::Rotation.next(), Tab::Rotations);
     assert_eq!(Tab::Rotations.next(), Tab::Policy);
     assert_eq!(Tab::Policy.next(), Tab::Regionality);
-    assert_eq!(Tab::Regionality.next(), Tab::Tags);
+    assert_eq!(Tab::Regionality.next(), Tab::PublicKey);
+    assert_eq!(Tab::PublicKey.next(), Tab::Tags);
     assert_eq!(Tab::Tags.next(), Tab::General);
     assert_eq!(Tab::General.prev(), Tab::Tags);
 }
@@ -194,7 +198,7 @@ fn aliases_and_tags_rows_render_from_worker_result() {
     let out = screen(&app, 160);
     assert!(out.contains("alias/prod-key"), "alias name visible");
     // Tags tab
-    for _ in 0..5 {
+    for _ in 0..6 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE);
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Tags);
@@ -279,7 +283,7 @@ fn per_section_error_is_visible_not_no_results() {
     assert!(out.contains("AccessDenied"), "error text visible");
     assert!(!out.contains("No aliases"));
     // A sibling section that succeeded still renders Ready.
-    for _ in 0..5 {
+    for _ in 0..6 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE); // -> Tags
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Tags);
@@ -465,7 +469,7 @@ fn preferences_bind_only_table_tabs_no_leakage_on_summary_tabs() {
     let model = bindings::model_for(&app, Service::KmsKeys);
     assert!(model.column_count() >= 2, "alias columns present");
     // Tags tab: real columns present, independent of Aliases.
-    for _ in 0..5 {
+    for _ in 0..6 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE);
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Tags);
@@ -735,7 +739,7 @@ fn status_hints_and_rendering_survive_narrow_areas_on_every_tab() {
                     out.contains("^o") && out.contains("^p") && out.contains("^r"),
                     "{tab:?}: {out}"
                 );
-                if !matches!(tab, Tab::General | Tab::Regionality) {
+                if !matches!(tab, Tab::General | Tab::Regionality | Tab::PublicKey) {
                     assert!(out.contains("Denied") || out.contains("Unsupported"));
                 }
             }
@@ -773,6 +777,12 @@ fn the_cryptographic_fields_rotations_and_regionality_show() {
     let out = screen(&app, 160);
     assert!(
         out.contains("Rotations (1)") && out.contains("On demand") && out.contains("km-0"),
+        "{out}"
+    );
+    app.kms_state.detail.view_mut().unwrap().tab = Tab::PublicKey;
+    let out = screen(&app, 160);
+    assert!(
+        out.contains("BEGIN PUBLIC KEY") && out.contains("AQID"),
         "{out}"
     );
     app.kms_state.detail.view_mut().unwrap().tab = Tab::Regionality;

@@ -43,6 +43,7 @@ pub mod finder;
 pub mod firehose;
 pub mod fsx;
 pub mod glue;
+pub mod guardduty;
 pub mod hyperpod;
 pub mod iam;
 pub mod inventory;

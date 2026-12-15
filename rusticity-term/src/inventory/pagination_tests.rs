@@ -255,6 +255,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.iam_policies_state.list.rows.selected,
         ),
         (
+            Service::GuardDutyFindings,
+            |a| fill(&mut a.guardduty_state.list.rows),
+            |a| a.guardduty_state.list.rows.selected,
+        ),
+        (
             Service::OrganizationsAccounts,
             |a| fill(&mut a.organizations_state.list.rows),
             |a| a.organizations_state.list.rows.selected,

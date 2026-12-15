@@ -100,6 +100,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::MskClusters => Ok(Some(msk_clusters(app))),
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
+        Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
@@ -1322,6 +1323,35 @@ fn codecommit_repositories(app: &App) -> Target {
         ),
     };
     view(operation, input, None, None)
+}
+
+// Findings table → list-findings of the Region's detector (list-detectors
+// until a row names it). Entered finding: Resource and Action → the finding
+// itself. Never an archive or a change.
+fn guardduty_findings(app: &App) -> Target {
+    let state = &app.guardduty_state;
+    if let Some(finding) = state.view.as_ref() {
+        let source = &finding.source;
+        return view(
+            "guardduty get-findings",
+            json!({ "DetectorId": source.detector_id, "FindingIds": [source.id] }),
+            None,
+            None,
+        );
+    }
+    match state.list.rows.items.first() {
+        Some(row) => view(
+            "guardduty list-findings",
+            json!({
+                "DetectorId": row.detector_id,
+                "FindingCriteria": { "Criterion": { "service.archived": { "Equals": ["false"] } } },
+                "SortCriteria": { "AttributeName": "updatedAt", "OrderBy": "DESC" }
+            }),
+            None,
+            None,
+        ),
+        None => view("guardduty list-detectors", json!({}), None, None),
+    }
 }
 
 // Applications table → list-applications. Entered application: Deployment

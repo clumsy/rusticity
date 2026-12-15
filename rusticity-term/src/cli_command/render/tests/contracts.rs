@@ -136,6 +136,24 @@ fn on_the_wire(input: &Value) -> Value {
     }
 }
 
+/// `value` with the first letter of every key in lower case.
+fn fold_keys(value: &Value) -> Value {
+    match value {
+        Value::Array(values) => Value::Array(values.iter().map(fold_keys).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    let mut chars = key.chars();
+                    let first = chars.next().map(|c| c.to_lowercase().to_string());
+                    (first.unwrap_or_default() + chars.as_str(), fold_keys(value))
+                })
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
 #[test]
 fn a_time_goes_on_the_wire_as_epoch_seconds_and_nothing_else_changes() {
     let input = json!({
@@ -274,11 +292,21 @@ fn installed_aws_cli_accepts_every_generated_command() {
         // JSON protocol commands preserve the complete selected-resource input.
         // An empty body is a REST POST whose input is all in the URI.
         if body.starts_with('{') && body != "{}" {
-            assert_eq!(
-                serde_json::from_str::<Value>(body).unwrap(),
-                on_the_wire(&expected),
-                "{command}"
-            );
+            let sent = serde_json::from_str::<Value>(body).unwrap();
+            let mut wire = on_the_wire(&expected);
+            // GuardDuty is REST-JSON: the CLI takes its members in Pascal
+            // case and sends them in camel case, and a member in the URI
+            // path (the detector ID) is in the request line, not the body.
+            // Every other service is compared exactly.
+            if command.split_whitespace().nth(1) == Some("guardduty") {
+                let line = urlencoding::decode(request.lines().next().unwrap()).unwrap();
+                if let Some(members) = wire.as_object_mut() {
+                    members.retain(|_, v| !v.as_str().is_some_and(|s| line.contains(s)));
+                }
+                assert_eq!(fold_keys(&sent), fold_keys(&wire), "{command}");
+            } else {
+                assert_eq!(sent, wire, "{command}");
+            }
         } else {
             // Query/REST protocols encode identifiers in form parameters or URI.
             let decoded = urlencoding::decode(&request).unwrap();
@@ -486,6 +514,8 @@ fn view_targets() -> Vec<Target> {
             "batch list-jobs" => json!({"jobQueue":"work","jobStatus":"RUNNING"}),
             "batch describe-jobs" => json!({"jobs":["1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"]}),
             "codecommit get-repository" => json!({"repositoryName":"web"}),
+            "guardduty list-findings" => json!({"DetectorId":"d1","FindingCriteria":{"Criterion":{"service.archived":{"Equals":["false"]}}},"SortCriteria":{"AttributeName":"updatedAt","OrderBy":"DESC"}}),
+            "guardduty get-findings" => json!({"DetectorId":"d1","FindingIds":["f1"]}),
             "codecommit list-branches" => json!({"repositoryName":"web"}),
             "codecommit list-pull-requests" => json!({"repositoryName":"web","pullRequestStatus":"OPEN"}),
             "codecommit list-tags-for-resource" => json!({"resourceArn":"arn:aws:codecommit:us-east-1:123456789012:web"}),

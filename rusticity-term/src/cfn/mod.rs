@@ -157,6 +157,11 @@ pub struct StackSettings {
     pub last_operations: Vec<String>,
     /// Why the stack policy was not read; empty when it was.
     pub stack_policy_error: String,
+    pub template_resource_types: Vec<String>,
+    pub template_transforms: Vec<String>,
+    pub template_version: String,
+    /// Why the template summary was not read; empty when it was.
+    pub template_summary_error: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

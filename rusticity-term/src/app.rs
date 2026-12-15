@@ -5105,6 +5105,11 @@ impl App {
             .cloudformation_client
             .get_stack_policy(stack_name)
             .await;
+        let summary = self
+            .aws
+            .cloudformation_client
+            .get_template_summary(stack_name)
+            .await;
         if let Some(stack) = self
             .cfn_state
             .table
@@ -5129,7 +5134,19 @@ impl App {
                 alias_name: details.alias_name,
                 last_operations: details.last_operations,
                 stack_policy_error: String::new(),
+                template_resource_types: Vec::new(),
+                template_transforms: Vec::new(),
+                template_version: String::new(),
+                template_summary_error: String::new(),
             };
+            match summary {
+                Ok(summary) => {
+                    stack.settings.template_resource_types = summary.resource_types;
+                    stack.settings.template_transforms = summary.transforms;
+                    stack.settings.template_version = summary.version;
+                }
+                Err(error) => stack.settings.template_summary_error = format!("{error:#}"),
+            }
             match policy {
                 Ok(body) => stack.stack_policy = body,
                 Err(error) => stack.settings.stack_policy_error = format!("{error:#}"),

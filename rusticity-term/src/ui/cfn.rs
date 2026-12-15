@@ -794,6 +794,19 @@ fn stack_setting_fields(stack: &CfnStack) -> Vec<(&'static str, String)> {
         ("Change set ID", text(settings.change_set_id.clone())),
         ("Stack alias", text(settings.alias_name.clone())),
         ("Last operations", list(&settings.last_operations)),
+        (
+            "Template format version",
+            text(settings.template_version.clone()),
+        ),
+        ("Template transforms", list(&settings.template_transforms)),
+        (
+            "Template resource types",
+            if settings.template_summary_error.is_empty() {
+                list(&settings.template_resource_types)
+            } else {
+                settings.template_summary_error.clone()
+            },
+        ),
     ]
 }
 
@@ -2977,6 +2990,18 @@ mod resource_tests {
         assert_eq!(value("Timeout"), "30 minutes");
         assert_eq!(value("Rollback on failure"), "Enabled");
         assert_eq!(value("Stack alias"), "-");
+        assert_eq!(value("Template resource types"), "-");
+        stack.settings.template_resource_types = vec!["AWS::S3::Bucket".into()];
+        stack.settings.template_transforms = vec!["AWS::Serverless-2016-10-31".into()];
+        let fields = stack_setting_fields(&stack);
+        let value = |label: &str| fields.iter().find(|f| f.0 == label).unwrap().1.clone();
+        assert_eq!(value("Template resource types"), "AWS::S3::Bucket");
+        assert_eq!(value("Template transforms"), "AWS::Serverless-2016-10-31");
+        stack.settings.template_summary_error =
+            "CloudFormation GetTemplateSummary: AccessDenied".into();
+        let fields = stack_setting_fields(&stack);
+        let value = |label: &str| fields.iter().find(|f| f.0 == label).unwrap().1.clone();
+        assert!(value("Template resource types").contains("AccessDenied"));
     }
 
     #[test]

@@ -1377,6 +1377,29 @@ mod pagination_tests {
     }
 
     #[tokio::test]
+    async fn a_template_summary_lists_resource_types_and_transforms() {
+        let uri = "https://cloudformation.us-east-1.amazonaws.com/";
+        let summary = "<GetTemplateSummaryResponse><GetTemplateSummaryResult><Version>2010-09-09</Version><ResourceTypes><member>AWS::S3::Bucket</member><member>AWS::Lambda::Function</member></ResourceTypes><DeclaredTransforms><member>AWS::Serverless-2016-10-31</member></DeclaredTransforms></GetTemplateSummaryResult></GetTemplateSummaryResponse>";
+        let http = StaticReplayClient::new(vec![replay(
+            uri,
+            "Action=GetTemplateSummary&Version=2010-05-15&StackName=orders-app".into(),
+            200,
+            summary.into(),
+        )]);
+        let summary = crate::cfn::CloudFormationClient::new(config(&http))
+            .get_template_summary("orders-app")
+            .await
+            .unwrap();
+        assert_eq!(
+            summary.resource_types,
+            ["AWS::Lambda::Function", "AWS::S3::Bucket"]
+        );
+        assert_eq!(summary.transforms, ["AWS::Serverless-2016-10-31"]);
+        assert_eq!(summary.version, "2010-09-09");
+        http.assert_requests_match(&[]);
+    }
+
+    #[tokio::test]
     async fn security_groups_paginate_and_fail_on_a_failed_later_page() {
         let uri = "https://ec2.us-east-1.amazonaws.com/";
         let request = "Action=DescribeSecurityGroups&Version=2016-11-15";

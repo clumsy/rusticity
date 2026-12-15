@@ -197,7 +197,47 @@ pub struct StackDetails {
     pub notification_arns: Vec<String>,
 }
 
+/// What GetTemplateSummary says about the template of a stack.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TemplateSummary {
+    /// The `AWS::Lambda::Function` style names of the resource types used.
+    pub resource_types: Vec<String>,
+    /// The macros and transforms the template declares, such as `AWS::Serverless-2016-10-31`.
+    pub transforms: Vec<String>,
+    /// The `AWSTemplateFormatVersion`; empty when the template has none.
+    pub version: String,
+}
+
 impl CloudFormationClient {
+    /// The summary of the template of `stack_name`: a read of its own so a
+    /// denied one leaves the rest of the stack page.
+    pub async fn get_template_summary(&self, stack_name: &str) -> Result<TemplateSummary> {
+        let response = crate::call::bounded(
+            "CloudFormation GetTemplateSummary",
+            self.config
+                .cloudformation_client()
+                .get_template_summary()
+                .stack_name(stack_name)
+                .send(),
+        )
+        .await?;
+        let mut resource_types: Vec<String> = response
+            .resource_types()
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        resource_types.sort();
+        Ok(TemplateSummary {
+            resource_types,
+            transforms: response
+                .declared_transforms()
+                .iter()
+                .map(|t| t.to_string())
+                .collect(),
+            version: response.version().unwrap_or("").to_string(),
+        })
+    }
+
     /// The stack policy JSON; empty for a stack that has none. A read of its
     /// own so a denied policy leaves the rest of the page.
     pub async fn get_stack_policy(&self, stack_name: &str) -> Result<String> {

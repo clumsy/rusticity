@@ -197,10 +197,22 @@ async fn detail_maps_metadata_rotation_replicas_tags_and_versions() {
 async fn only_metadata_operations_are_called_and_scoped_by_full_arn() {
     let mock = Mock::new()
         .ok("DescribeSecret", describe_body())
-        .ok("ListSecretVersionIds", versions_body(&[], None));
+        .ok("ListSecretVersionIds", versions_body(&[], None))
+        .ok("GetResourcePolicy", "{}");
     secret_details(&mock.config(), ARN).await.unwrap();
-    assert_eq!(mock.ops(), ["DescribeSecret", "ListSecretVersionIds"]);
-    for op in ["DescribeSecret", "ListSecretVersionIds"] {
+    assert_eq!(
+        mock.ops(),
+        [
+            "DescribeSecret",
+            "ListSecretVersionIds",
+            "GetResourcePolicy"
+        ]
+    );
+    for op in [
+        "DescribeSecret",
+        "ListSecretVersionIds",
+        "GetResourcePolicy",
+    ] {
         for body in mock.bodies(op) {
             assert_eq!(body["SecretId"], ARN);
         }
@@ -209,6 +221,33 @@ async fn only_metadata_operations_are_called_and_scoped_by_full_arn() {
         .ops()
         .iter()
         .any(|op| op.contains("SecretValue") || op.starts_with("Put") || op.starts_with("Update")));
+}
+
+#[tokio::test]
+async fn resource_policy_is_its_own_section() {
+    let policy = r#"{"Version":"2012-10-17","Statement":[]}"#;
+    let mock = Mock::new()
+        .ok("DescribeSecret", describe_body())
+        .ok("ListSecretVersionIds", versions_body(&[], None))
+        .ok(
+            "GetResourcePolicy",
+            serde_json::json!({"ARN": ARN, "Name": "prod/db", "ResourcePolicy": policy})
+                .to_string(),
+        );
+    let detail = secret_details(&mock.config(), ARN).await.unwrap();
+    assert_eq!(detail.policy.unwrap(), policy);
+
+    let denied = Mock::new()
+        .ok("DescribeSecret", describe_body())
+        .ok("ListSecretVersionIds", versions_body(&[], None))
+        .on(
+            "GetResourcePolicy",
+            400,
+            r#"{"__type":"AccessDeniedException","message":"no"}"#,
+        );
+    let detail = secret_details(&denied.config(), ARN).await.unwrap();
+    assert!(detail.policy.unwrap_err().contains("GetResourcePolicy"));
+    assert!(detail.versions.is_ok());
 }
 
 #[tokio::test]

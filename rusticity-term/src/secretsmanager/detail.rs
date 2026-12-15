@@ -184,6 +184,8 @@ impl TabData {
 pub struct View {
     pub tab: Tab,
     metadata: Option<SecretDescription>,
+    /// The resource policy, read apart from the metadata; `None` until read.
+    policy: Option<Result<String, String>>,
     error: Option<String>,
     tabs: [TabData; 5],
 }
@@ -193,6 +195,7 @@ impl View {
         Self {
             tab: Tab::Overview,
             metadata: None,
+            policy: None,
             error: None,
             tabs: std::array::from_fn(|index| TabData::new(Tab::ALL[index])),
         }
@@ -210,6 +213,10 @@ impl View {
         self.metadata.as_ref()
     }
 
+    pub(crate) fn policy(&self) -> Option<&Result<String, String>> {
+        self.policy.as_ref()
+    }
+
     pub(crate) fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -221,6 +228,7 @@ impl View {
 
     fn clear_all(&mut self) {
         self.metadata = None;
+        self.policy = None;
         self.error = None;
         for data in &mut self.tabs {
             data.clear();
@@ -516,6 +524,7 @@ fn apply(view: &mut View, detail: SecretDetail) {
             .map(|list| list.iter().map(version_row).collect()),
     );
     view.error = None;
+    view.policy = Some(detail.policy);
     view.metadata = Some(meta);
 }
 

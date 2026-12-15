@@ -76,6 +76,27 @@ pub(crate) fn overview_fields(meta: &SecretDescription) -> Vec<(&'static str, St
     ]
 }
 
+/// The "Resource permissions" pane: the policy document indented, or why it
+/// could not be read.
+pub(crate) fn policy_lines(policy: Option<&Result<String, String>>) -> Vec<Line<'static>> {
+    match policy {
+        None => vec![Line::from(crate::ui::field::PENDING)],
+        Some(Err(error)) => vec![Line::from(Span::styled(
+            format!("Unavailable: {}", clean(error)),
+            Style::default().fg(Color::Red),
+        ))],
+        Some(Ok(text)) if text.is_empty() => {
+            vec![Line::from("No resource policy is attached to this secret.")]
+        }
+        Some(Ok(text)) => {
+            let pretty = serde_json::from_str::<serde_json::Value>(text)
+                .and_then(|json| serde_json::to_string_pretty(&json))
+                .unwrap_or_else(|_| text.clone());
+            pretty.lines().map(|line| Line::from(clean(line))).collect()
+        }
+    }
+}
+
 pub(crate) fn rotation_fields(meta: &SecretDescription) -> Vec<(&'static str, String)> {
     let rotation = &meta.rotation;
     let schedule = if !rotation.schedule_expression.is_empty() {
@@ -185,7 +206,16 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
                 .iter()
                 .map(|(label, text)| ui::labeled_field(label, text))
                 .collect();
-            Summary::new(view.tab.name(), lines).render(frame, body);
+            let fields = Summary::new(view.tab.name(), lines).render(frame, body);
+            if view.tab == Tab::Overview {
+                let rest = Rect {
+                    y: fields.bottom(),
+                    height: body.bottom().saturating_sub(fields.bottom()),
+                    ..body
+                };
+                Summary::new("Resource permissions", policy_lines(view.policy()))
+                    .render_fill(frame, rest);
+            }
         }
         Tab::Replication | Tab::Versions | Tab::Tags => {
             render_results(frame, app, view, loading, body)

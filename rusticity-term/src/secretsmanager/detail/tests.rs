@@ -75,6 +75,7 @@ fn detail(versions: Result<Vec<SecretVersion>, String>) -> SecretDetail {
     SecretDetail {
         metadata: description(ARN),
         versions,
+        policy: Ok(r#"{"Version":"2012-10-17","Statement":[]}"#.into()),
     }
 }
 
@@ -246,6 +247,22 @@ async fn secret_details_pane_is_fixed_across_every_tab() {
     let fields = view::overview_fields(&description(ARN));
     let labels: Vec<_> = fields.iter().map(|(label, _)| *label).collect();
     assert!(labels.contains(&"Managed by") && !labels.contains(&"Secret ARN"));
+}
+
+#[tokio::test]
+async fn overview_shows_the_resource_policy_apart_from_the_metadata() {
+    let mut app = app();
+    open_first(&mut app);
+    finish(&mut app, Ok(detail(Ok(versions())))).await;
+    let text = screen(&app);
+    assert!(text.contains("Resource permissions"), "{text}");
+    assert!(text.contains("\"Version\": \"2012-10-17\""), "{text}");
+    let none = view::policy_lines(Some(&Ok(String::new())));
+    assert!(none[0].to_string().contains("No resource policy"));
+    let denied = view::policy_lines(Some(&Err("AccessDenied".into())));
+    assert!(denied[0]
+        .to_string()
+        .starts_with("Unavailable: AccessDenied"));
 }
 
 #[tokio::test]

@@ -6,8 +6,8 @@
 //! ListSecretVersionIds and are gathered independently so a missing permission
 //! there surfaces as that section's `Err(String)`, never as an empty success.
 //!
-//! API allowlist (read-only): DescribeSecret and ListSecretVersionIds. Neither
-//! returns a secret value. GetSecretValue / BatchGetSecretValue and every
+//! API allowlist (read-only): DescribeSecret, ListSecretVersionIds and
+//! GetResourcePolicy. None returns a secret value. GetSecretValue / BatchGetSecretValue and every
 //! mutating call are never issued.
 use super::{date_only, rfc3339, validate_secret_arn};
 use crate::config::AwsConfig;
@@ -29,6 +29,9 @@ const PAGE_SIZE: i32 = 100;
 pub struct SecretDetail {
     pub metadata: SecretDescription,
     pub versions: Result<Vec<SecretVersion>, String>,
+    /// The resource policy document as the API returns it; empty when the
+    /// secret has none.
+    pub policy: Result<String, String>,
 }
 
 /// Fresh DescribeSecret metadata. Absent SDK values stay `None`/empty rather
@@ -210,7 +213,18 @@ async fn secret_details_inner(
             })
             .and_then(|read| read.map_err(|error| format!("{error:#}")));
 
-    Ok(SecretDetail { metadata, versions })
+    let policy = crate::call::section(
+        "Secrets Manager GetResourcePolicy",
+        client.get_resource_policy().secret_id(secret_arn).send(),
+    )
+    .await
+    .map(|out| out.resource_policy().unwrap_or_default().to_string());
+
+    Ok(SecretDetail {
+        metadata,
+        versions,
+        policy,
+    })
 }
 
 async fn fetch_versions(

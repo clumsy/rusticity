@@ -151,6 +151,7 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::EventBridgeEventBuses => match crate::eventbridge::level(app) {
             crate::eventbridge::Level::Buses => "event buses",
             crate::eventbridge::Level::Rules => "rules",
+            crate::eventbridge::Level::Bus(_) => "event bus",
             crate::eventbridge::Level::Rule(_) => "rule",
         },
         Service::RdsInstances if app.rds_state.detail.source.is_some() => "database details",
@@ -699,7 +700,14 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
         if app.current_service == Service::EventBridgeEventBuses {
             match crate::eventbridge::level(app) {
                 crate::eventbridge::Level::Buses => hints.extend(hint("⏎", "rules")),
-                crate::eventbridge::Level::Rules => hints.extend(hint("⏎", "rule details")),
+                crate::eventbridge::Level::Rules => {
+                    hints.extend(hint("⏎", "rule details"));
+                    hints.extend(hint("⇤⇥", "tabs"));
+                }
+                crate::eventbridge::Level::Bus(_) => {
+                    hints.extend(hint("⇤⇥", "tabs"));
+                    hints.extend(hint("⎋", "back"));
+                }
                 crate::eventbridge::Level::Rule(_) => {
                     hints.extend(hint("⇤⇥", "tabs"));
                     hints.extend(hint("⎋", "back"));

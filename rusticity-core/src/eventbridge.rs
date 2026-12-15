@@ -37,6 +37,37 @@ pub struct EventBus {
     /// when it has none, "Unavailable" when the Schemas read failed.
     pub schema_discovery: String,
     pub managed_by: String,
+    /// The resource policy document, as returned (JSON).
+    pub policy: String,
+}
+
+/// One archive of a bus.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Archive {
+    pub name: String,
+    /// Built from the bus ARN: ListArchives returns none.
+    pub arn: String,
+    pub state: String,
+    pub state_reason: String,
+    pub retention_days: Option<i32>,
+    pub size_bytes: Option<i64>,
+    pub event_count: Option<i64>,
+    /// RFC3339 UTC, or empty.
+    pub created: String,
+}
+
+/// One replay of an archive of a bus.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Replay {
+    pub name: String,
+    pub archive_arn: String,
+    pub state: String,
+    pub state_reason: String,
+    pub event_start: String,
+    pub event_end: String,
+    pub last_replayed: String,
+    pub replay_start: String,
+    pub replay_end: String,
 }
 
 /// What DescribeEventBus adds to a bus of the list.
@@ -306,6 +337,7 @@ impl EventBridgeClient {
                 last_modified: rfc3339(b.last_modified_time()),
                 schema_discovery: String::new(),
                 managed_by: text(b.managed_by()),
+                policy: text(b.policy()),
             }));
             match pagination.advance(page.next_token) {
                 Ok(Some(next)) => token = Some(next),
@@ -341,6 +373,100 @@ impl EventBridgeClient {
                     .map(|v| v.as_str()),
             ),
         })
+    }
+
+    /// The archives of the bus with ARN `bus_arn`, by name.
+    pub async fn archives(&self, bus_arn: &str) -> Result<Vec<Archive>> {
+        let client = self.config.eventbridge_client();
+        // `arn:aws:events:us-east-1:123456789012:event-bus/orders` names its
+        // archives `arn:aws:events:us-east-1:123456789012:archive/<name>`.
+        let prefix = bus_arn
+            .split_once(":event-bus/")
+            .map(|(head, _)| head)
+            .unwrap_or_default();
+        let mut archives = Vec::new();
+        let mut token = None;
+        let mut pagination = Pagination::new(MAX_PAGES);
+        loop {
+            let page = tokio::time::timeout(
+                SECTION_TIMEOUT,
+                client
+                    .list_archives()
+                    .event_source_arn(bus_arn)
+                    .set_next_token(token)
+                    .send(),
+            )
+            .await
+            .map_err(|_| anyhow!("ListArchives timed out after {SECTION_TIMEOUT:?}"))??;
+            archives.extend(page.archives().iter().map(|a| {
+                let name = text(a.archive_name());
+                Archive {
+                    arn: format!("{prefix}:archive/{name}"),
+                    name,
+                    state: text(a.state().map(|s| s.as_str())),
+                    state_reason: text(a.state_reason()),
+                    retention_days: a.retention_days(),
+                    size_bytes: Some(a.size_bytes()),
+                    event_count: Some(a.event_count()),
+                    created: rfc3339(a.creation_time()),
+                }
+            }));
+            match pagination.advance(page.next_token) {
+                Ok(Some(next)) => token = Some(next),
+                Ok(None) => break,
+                Err(StopReason::RepeatedToken) => return Err(repeated("ListArchives")),
+                Err(_) => bail!("EventBridge ListArchives exceeded {MAX_PAGES} pages"),
+            }
+        }
+        archives.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(archives)
+    }
+
+    /// The replays of the given archives, by name. One Region-wide
+    /// ListReplays feeds them all: it filters by archive, not by bus.
+    pub async fn replays(&self, archive_arns: &[String]) -> Result<Vec<Replay>> {
+        if archive_arns.is_empty() {
+            return Ok(Vec::new());
+        }
+        let client = self.config.eventbridge_client();
+        let mut replays = Vec::new();
+        let mut token = None;
+        let mut pagination = Pagination::new(MAX_PAGES);
+        loop {
+            let page = tokio::time::timeout(
+                SECTION_TIMEOUT,
+                client.list_replays().set_next_token(token).send(),
+            )
+            .await
+            .map_err(|_| anyhow!("ListReplays timed out after {SECTION_TIMEOUT:?}"))??;
+            replays.extend(
+                page.replays()
+                    .iter()
+                    .filter(|r| {
+                        r.event_source_arn()
+                            .is_some_and(|a| archive_arns.iter().any(|x| x == a))
+                    })
+                    .map(|r| Replay {
+                        name: text(r.replay_name()),
+                        archive_arn: text(r.event_source_arn()),
+                        state: text(r.state().map(|s| s.as_str())),
+                        state_reason: text(r.state_reason()),
+                        event_start: rfc3339(r.event_start_time()),
+                        event_end: rfc3339(r.event_end_time()),
+                        last_replayed: rfc3339(r.event_last_replayed_time()),
+                        replay_start: rfc3339(r.replay_start_time()),
+                        replay_end: rfc3339(r.replay_end_time()),
+                    }),
+            );
+            match pagination.advance(page.next_token) {
+                Ok(Some(next)) => token = Some(next),
+                Ok(None) => break,
+                Err(StopReason::RepeatedToken) => return Err(repeated("ListReplays")),
+                Err(_) => bail!("EventBridge ListReplays exceeded {MAX_PAGES} pages"),
+            }
+        }
+        replays.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(replays)
     }
 
     /// Every rule on one bus, by name. Rules from another bus are refused.

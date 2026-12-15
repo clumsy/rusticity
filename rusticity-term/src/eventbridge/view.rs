@@ -199,28 +199,90 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             area,
         ),
         Some(bus) => match &bus.rule {
-            None => {
-                let header = summary("Details", bus_fields(bus));
-                let chunks = Layout::vertical([
-                    Constraint::Length(header.height(area.width)),
-                    Constraint::Min(0),
-                ])
-                .split(area);
-                header.render_fill(frame, chunks[0]);
-                render_list(
-                    frame,
-                    app,
-                    &bus.rules,
-                    "Rules",
-                    "Filter rules",
-                    "No rules on this event bus.",
-                    bus.status(),
-                    bus.error(),
-                    chunks[1],
-                )
-            }
+            None => render_bus(frame, app, bus, area),
             Some(rule) => render_rule(frame, app, rule, area),
         },
+    }
+}
+
+fn render_bus(frame: &mut Frame, app: &App, bus: &BusView, area: Rect) {
+    let header = summary("Details", bus_fields(bus));
+    let chunks = Layout::vertical([
+        Constraint::Length(header.height(area.width)),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .split(area);
+    header.render_fill(frame, chunks[0]);
+    let tabs: Vec<(&str, BusTab)> = BusTab::ALL.iter().map(|t| (t.name(), *t)).collect();
+    ui::render_tabs(frame, chunks[1], &tabs, &bus.tab);
+    let body = chunks[2];
+    let status = bus.status();
+    match bus.tab {
+        BusTab::Rules => render_list(
+            frame,
+            app,
+            &bus.rules,
+            "Rules",
+            "Filter rules",
+            "No rules on this event bus.",
+            status,
+            bus.error(),
+            body,
+        ),
+        BusTab::Archives => {
+            let (status, error) = section(status, bus.error(), bus.sections.as_ref().map(|s| &s.0));
+            render_list(
+                frame,
+                app,
+                &bus.archives,
+                "Archives",
+                "Filter archives",
+                "No archives of this event bus.",
+                status,
+                error,
+                body,
+            );
+        }
+        BusTab::Replays => {
+            let (status, error) = section(status, bus.error(), bus.sections.as_ref().map(|s| &s.1));
+            render_list(
+                frame,
+                app,
+                &bus.replays,
+                "Replays",
+                "Filter replays",
+                "No replays of the archives of this event bus.",
+                status,
+                error,
+                body,
+            );
+        }
+        BusTab::Permissions => {
+            if ui::loading::render(frame, body, status, "event bus", bus.error()) {
+                return;
+            }
+            let lines = if bus.bus.policy.is_empty() {
+                vec!["This event bus has no resource policy.".to_string()]
+            } else {
+                pattern_lines(&bus.bus.policy)
+            };
+            let block = Block::default()
+                .title(ui::format_title("Resource policy"))
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded);
+            let visible: Vec<Line> = lines
+                .into_iter()
+                .skip(bus.policy_scroll)
+                .map(Line::from)
+                .collect();
+            frame.render_widget(
+                Paragraph::new(visible)
+                    .block(block)
+                    .wrap(Wrap { trim: false }),
+                body,
+            );
+        }
     }
 }
 

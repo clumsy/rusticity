@@ -11,7 +11,9 @@ use crate::{
     console::{component, ConsoleUrl},
     keymap::{Action, Mode},
 };
-use rusticity_core::eventbridge::{BusSettings, EventTarget, RuleDetail, RULE_METRICS};
+use rusticity_core::eventbridge::{
+    Archive, BusSettings, EventTarget, Replay, RuleDetail, Section, RULE_METRICS,
+};
 use rusticity_core::{EventBridgeClient, EventBus, EventRule};
 
 pub mod view;
@@ -81,6 +83,63 @@ pub(crate) const TARGET_COLUMNS: Spec<EventTarget> = &[
 /// The target columns shown until Preferences changes them.
 const TARGETS_SHOWN: &[&str] = &["Target ID", "Type", "ARN", "Input", "Role"];
 
+pub(crate) const ARCHIVE_COLUMNS: Spec<Archive> = &[
+    ("Name", |a| a.name.clone()),
+    ("Status", |a| {
+        view::state(&crate::ui::words::sentence(&a.state))
+    }),
+    ("Status reason", |a| a.state_reason.clone()),
+    ("Retention period", |a| {
+        crate::ui::number::unit(a.retention_days, "days")
+    }),
+    ("Size", |a| {
+        a.size_bytes
+            .map(crate::common::format_bytes)
+            .unwrap_or_default()
+    }),
+    ("Event count", |a| crate::ui::number::count(a.event_count)),
+    ("Creation time", |a| view::timestamp(&a.created)),
+    ("ARN", |a| a.arn.clone()),
+];
+
+/// The archive columns shown until Preferences changes them.
+const ARCHIVES_SHOWN: &[&str] = &[
+    "Name",
+    "Status",
+    "Retention period",
+    "Size",
+    "Event count",
+    "Creation time",
+];
+
+pub(crate) const REPLAY_COLUMNS: Spec<Replay> = &[
+    ("Name", |r| r.name.clone()),
+    ("Status", |r| crate::ui::words::sentence(&r.state)),
+    ("Status reason", |r| r.state_reason.clone()),
+    ("Source archive", |r| {
+        r.archive_arn
+            .rsplit_once("archive/")
+            .map(|(_, name)| name.to_string())
+            .unwrap_or_else(|| r.archive_arn.clone())
+    }),
+    ("Event start time", |r| view::timestamp(&r.event_start)),
+    ("Event end time", |r| view::timestamp(&r.event_end)),
+    ("Replay start time", |r| view::timestamp(&r.replay_start)),
+    ("Replay end time", |r| view::timestamp(&r.replay_end)),
+    ("Last event replayed", |r| view::timestamp(&r.last_replayed)),
+];
+
+/// The replay columns shown until Preferences changes them.
+const REPLAYS_SHOWN: &[&str] = &[
+    "Name",
+    "Status",
+    "Source archive",
+    "Event start time",
+    "Event end time",
+    "Replay start time",
+    "Replay end time",
+];
+
 pub(crate) const TAG_COLUMNS: Spec<TagRow> =
     &[("Key", |t| t.key.clone()), ("Value", |t| t.value.clone())];
 
@@ -113,6 +172,36 @@ impl Tab {
             Self::Targets => "Targets",
             Self::Monitoring => "Monitoring",
             Self::Tags => "Tags",
+        }
+    }
+}
+
+/// Bus tabs, in console order. The first is the rules table.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BusTab {
+    #[default]
+    Rules,
+    Permissions,
+    Archives,
+    Replays,
+}
+
+impl CyclicEnum for BusTab {
+    const ALL: &'static [Self] = &[
+        Self::Rules,
+        Self::Permissions,
+        Self::Archives,
+        Self::Replays,
+    ];
+}
+
+impl BusTab {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rules => "Rules",
+            Self::Permissions => "Permissions",
+            Self::Archives => "Archives",
+            Self::Replays => "Replays",
         }
     }
 }
@@ -173,6 +262,12 @@ pub struct BusView {
     /// What DescribeEventBus adds to the row, or why it is unavailable. It
     /// fails alone: the rules stay.
     pub(crate) settings: Option<Result<BusSettings, String>>,
+    pub tab: BusTab,
+    /// Each fails alone: the rules stay.
+    pub(crate) archives: Table<Archive>,
+    pub(crate) replays: Table<Replay>,
+    pub(crate) sections: Option<(Section<Archive>, Section<Replay>)>,
+    pub(crate) policy_scroll: usize,
     error: Option<String>,
     read: AsyncRead<BusRead>,
     pub rule: Option<RuleView>,
@@ -188,8 +283,14 @@ impl BusView {
     }
 }
 
-/// The rules of a bus and its settings, read together.
-type BusRead = (Vec<EventRule>, Result<BusSettings, String>);
+/// The rules of a bus, its settings, archives and replays, read together;
+/// all but the rules fail alone.
+type BusRead = (
+    Vec<EventRule>,
+    Result<BusSettings, String>,
+    Section<Archive>,
+    Section<Replay>,
+);
 
 fn list_status<T>(read: &AsyncRead<T>, error: &Option<String>) -> ReadStatus {
     if read.is_busy() {
@@ -255,6 +356,8 @@ impl State {
 pub(crate) enum Level {
     Buses,
     Rules,
+    /// A bus tab other than Rules.
+    Bus(BusTab),
     Rule(Tab),
 }
 
@@ -263,7 +366,8 @@ pub(crate) fn level(app: &App) -> Level {
         Some(BusView {
             rule: Some(rule), ..
         }) => Level::Rule(rule.tab),
-        Some(_) => Level::Rules,
+        Some(bus) if bus.tab == BusTab::Rules => Level::Rules,
+        Some(bus) => Level::Bus(bus.tab),
         None => Level::Buses,
     }
 }
@@ -316,6 +420,11 @@ fn open_bus(app: &mut App) {
         bus,
         rules: Table::new(RULE_COLUMNS).showing(RULES_SHOWN),
         settings: None,
+        tab: BusTab::default(),
+        archives: Table::new(ARCHIVE_COLUMNS).showing(ARCHIVES_SHOWN),
+        replays: Table::new(REPLAY_COLUMNS).showing(REPLAYS_SHOWN),
+        sections: None,
+        policy_scroll: 0,
         error: None,
         read: AsyncRead::requested(scope),
         rule: None,
@@ -408,6 +517,14 @@ fn rules_table(state: &mut State) -> Option<&mut Table<EventRule>> {
     state.bus.as_mut().map(|b| &mut b.rules)
 }
 
+fn archives_table(state: &mut State) -> Option<&mut Table<Archive>> {
+    state.bus.as_mut().map(|b| &mut b.archives)
+}
+
+fn replays_table(state: &mut State) -> Option<&mut Table<Replay>> {
+    state.bus.as_mut().map(|b| &mut b.replays)
+}
+
 fn targets_table(state: &mut State) -> Option<&mut Table<EventTarget>> {
     state.bus.as_mut()?.rule.as_mut().map(|r| &mut r.targets)
 }
@@ -445,10 +562,13 @@ fn global(action: &Action) -> bool {
 fn refresh(app: &mut App) {
     match level(app) {
         Level::Buses => request(app),
-        Level::Rules => {
+        Level::Rules | Level::Bus(_) => {
             let scope = rules_scope(app).unwrap();
             let bus = app.eventbridge_state.bus.as_mut().unwrap();
             bus.rules.clear();
+            bus.archives.clear();
+            bus.replays.clear();
+            bus.sections = None;
             bus.settings = None;
             bus.error = None;
             bus.read.request(scope);
@@ -477,6 +597,9 @@ fn back(app: &mut App) -> bool {
         Some(bus) if bus.read.is_busy() => {
             bus.read.cancel();
             bus.rules.clear();
+            bus.archives.clear();
+            bus.replays.clear();
+            bus.sections = None;
             bus.settings = None;
             bus.error = Some("Cancelled — Ctrl+R to retry".into());
             return true;
@@ -491,6 +614,26 @@ fn back(app: &mut App) -> bool {
         None => return false,
     }
     app.update_current_tab_breadcrumb();
+    true
+}
+
+/// Tab and Shift+Tab move between the bus tabs; the policy scrolls.
+fn bus_tab_keys(app: &mut App, action: &Action) -> bool {
+    if app.mode != Mode::Normal {
+        return false;
+    }
+    let Some(bus) = app.eventbridge_state.bus.as_mut() else {
+        return false;
+    };
+    match action {
+        Action::NextDetailTab => bus.tab = bus.tab.next(),
+        Action::PrevDetailTab => bus.tab = bus.tab.prev(),
+        Action::NextItem if bus.tab == BusTab::Permissions => bus.policy_scroll += 1,
+        Action::PrevItem if bus.tab == BusTab::Permissions => {
+            bus.policy_scroll = bus.policy_scroll.saturating_sub(1)
+        }
+        _ => return false,
+    }
     true
 }
 
@@ -533,11 +676,25 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
             table_input(app, buses_table, action)
         }
         Level::Rules => {
+            if bus_tab_keys(app, action) {
+                return true;
+            }
             if app.mode == Mode::Normal && *action == Action::Select {
                 open_rule(app);
                 return true;
             }
             table_input(app, rules_table, action)
+        }
+        Level::Bus(tab) => {
+            if bus_tab_keys(app, action) {
+                return true;
+            }
+            match tab {
+                BusTab::Archives => table_input(app, archives_table, action),
+                BusTab::Replays => table_input(app, replays_table, action),
+                // The policy swallows table keys.
+                _ => app.mode == Mode::Normal,
+            }
         }
         Level::Rule(tab) => {
             if app.mode == Mode::Normal {
@@ -634,21 +791,42 @@ pub async fn poll(app: &mut App) -> bool {
         if bus.read.is_pending() {
             let config = app.aws.config.clone();
             let name = bus.bus.name.clone();
+            let bus_arn = bus.bus.arn.clone();
             changed |= bus.read.start(async move {
                 let client = EventBridgeClient::new(config);
                 let (rules, settings) =
                     tokio::join!(client.list_rules(&name), client.bus_settings(&name));
                 let settings = settings.map_err(|e| view::clean(&format!("{e:#}")));
+                let bus_arn = bus_arn;
+                let archives = client.archives(&bus_arn).await;
+                let replays = match &archives {
+                    Ok(rows) => {
+                        let arns: Vec<String> = rows.iter().map(|a| a.arn.clone()).collect();
+                        client.replays(&arns).await
+                    }
+                    Err(_) => Err(anyhow::anyhow!("its archives are unavailable")),
+                };
+                let part = |e: anyhow::Error| {
+                    format!(
+                        "Archives and replays unavailable: {}",
+                        view::clean(&format!("{e:#}"))
+                    )
+                };
+                let archives = archives.map_err(part);
+                let replays = replays.map_err(part);
                 rules
-                    .map(|rules| (rules, settings))
+                    .map(|rules| (rules, settings, archives, replays))
                     .map_err(|e| view::clean(&format!("{e:#}")))
             });
         }
         if let Some(result) = bus.read.take_ready(&scope).await {
             bus.rules.clear();
             match result {
-                Ok((rows, settings)) => {
+                Ok((rows, settings, archives, replays)) => {
                     bus.rules.rows.items = rows.into();
+                    bus.archives.rows.items = archives.clone().unwrap_or_default().into();
+                    bus.replays.rows.items = replays.clone().unwrap_or_default().into();
+                    bus.sections = Some((archives, replays));
                     bus.settings = Some(settings);
                     bus.error = None;
                 }
@@ -746,6 +924,8 @@ pub(crate) fn columns(app: &App) -> (Vec<&'static str>, Vec<&'static str>) {
     match (&state.bus, level(app)) {
         (_, Level::Buses) => ids(&state.buses),
         (Some(bus), Level::Rules) => ids(&bus.rules),
+        (Some(bus), Level::Bus(BusTab::Archives)) => ids(&bus.archives),
+        (Some(bus), Level::Bus(BusTab::Replays)) => ids(&bus.replays),
         (Some(bus), Level::Rule(Tab::Targets)) => ids(&bus.rule.as_ref().unwrap().targets),
         (Some(bus), Level::Rule(Tab::Tags)) => ids(&bus.rule.as_ref().unwrap().tags),
         _ => (Vec::new(), Vec::new()),
@@ -759,8 +939,15 @@ pub(crate) fn visible_mut(app: &mut App) -> &mut Vec<&'static str> {
         Level::Rule(tab) => Some(tab),
         _ => None,
     };
+    let bus_tab = level(app);
     let state = &mut app.eventbridge_state;
     match (state.bus.as_mut(), tab) {
+        (Some(bus), None) if matches!(bus_tab, Level::Bus(BusTab::Archives)) => {
+            &mut bus.archives.visible
+        }
+        (Some(bus), None) if matches!(bus_tab, Level::Bus(BusTab::Replays)) => {
+            &mut bus.replays.visible
+        }
         (Some(bus), Some(Tab::Targets)) => &mut bus.rule.as_mut().unwrap().targets.visible,
         (Some(bus), Some(Tab::Tags)) => &mut bus.rule.as_mut().unwrap().tags.visible,
         (Some(bus), None) => &mut bus.rules.visible,
@@ -773,6 +960,8 @@ pub(crate) fn page_size(app: &App) -> crate::common::PageSize {
     match (&state.bus, level(app)) {
         (Some(bus), Level::Rule(Tab::Targets)) => bus.rule.as_ref().unwrap().targets.rows.page_size,
         (Some(bus), Level::Rule(Tab::Tags)) => bus.rule.as_ref().unwrap().tags.rows.page_size,
+        (Some(bus), Level::Bus(BusTab::Archives)) => bus.archives.rows.page_size,
+        (Some(bus), Level::Bus(BusTab::Replays)) => bus.replays.rows.page_size,
         (Some(bus), _) => bus.rules.rows.page_size,
         _ => state.buses.rows.page_size,
     }
@@ -783,8 +972,15 @@ pub(crate) fn set_page_size(app: &mut App, size: crate::common::PageSize) {
         Level::Rule(tab) => Some(tab),
         _ => None,
     };
+    let bus_tab = level(app);
     let state = &mut app.eventbridge_state;
     match (state.bus.as_mut(), tab) {
+        (Some(bus), None) if matches!(bus_tab, Level::Bus(BusTab::Archives)) => {
+            bus.archives.rows.set_page_size(size)
+        }
+        (Some(bus), None) if matches!(bus_tab, Level::Bus(BusTab::Replays)) => {
+            bus.replays.rows.set_page_size(size)
+        }
         (Some(bus), Some(Tab::Targets)) => {
             bus.rule.as_mut().unwrap().targets.rows.set_page_size(size)
         }
@@ -796,7 +992,10 @@ pub(crate) fn set_page_size(app: &mut App, size: crate::common::PageSize) {
 
 /// Whether the screen is a table (preferences enabled).
 pub(crate) fn is_table(app: &App) -> bool {
-    !matches!(level(app), Level::Rule(Tab::Pattern | Tab::Monitoring))
+    !matches!(
+        level(app),
+        Level::Rule(Tab::Pattern | Tab::Monitoring) | Level::Bus(BusTab::Permissions)
+    )
 }
 
 #[cfg(test)]

@@ -84,7 +84,7 @@ fn sns_tags(app: &App) -> bool {
 
 /// The sortable table on screen for `service`, if any.
 fn describe(app: &App, service: Service) -> Option<Described> {
-    use crate::eventbridge::{Level, Tab};
+    use crate::eventbridge::{BusTab, Level, Tab};
     Some(match service {
         Service::RdsInstances if crate::rds::detail::active(app) => {
             let view = app.rds_state.detail.view()?;
@@ -477,6 +477,8 @@ fn describe(app: &App, service: Service) -> Option<Described> {
             match (crate::eventbridge::level(app), &state.bus) {
                 (Level::Buses, _) => spec_dyn(&state.buses),
                 (Level::Rules, Some(bus)) => spec_dyn(&bus.rules),
+                (Level::Bus(BusTab::Archives), Some(bus)) => spec_dyn(&bus.archives),
+                (Level::Bus(BusTab::Replays), Some(bus)) => spec_dyn(&bus.replays),
                 (Level::Rule(Tab::Targets), Some(bus)) => spec_dyn(&bus.rule.as_ref()?.targets),
                 (Level::Rule(Tab::Tags), Some(bus)) => spec_dyn(&bus.rule.as_ref()?.tags),
                 _ => return None,
@@ -511,7 +513,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         order.toggle(value, default, &visible);
     };
     let toggle_choice = |choice: &mut Choice| choice.toggle(value, table.default, &visible);
-    use crate::eventbridge::{Level, Tab};
+    use crate::eventbridge::{BusTab, Level, Tab};
     let level = crate::eventbridge::level(app);
     match service {
         Service::RdsInstances if crate::rds::detail::active(app) => {
@@ -783,6 +785,8 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
             match (level, bus) {
                 (Level::Buses, _) => pick!(&mut state.buses),
                 (Level::Rules, Some(bus)) => pick!(&mut bus.rules),
+                (Level::Bus(BusTab::Archives), Some(bus)) => pick!(&mut bus.archives),
+                (Level::Bus(BusTab::Replays), Some(bus)) => pick!(&mut bus.replays),
                 (Level::Rule(Tab::Targets), Some(bus)) => {
                     pick!(&mut bus.rule.as_mut().unwrap().targets)
                 }

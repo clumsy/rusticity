@@ -324,20 +324,39 @@ fn rds(app: &App) -> Result<Option<Target>, String> {
 
 // ── EventBridge ───────────────────────────────────────────────────────────────
 // Event buses table → list-event-buses. Entered bus: its rules table →
-// list-rules for that bus. Entered rule: Targets → list-targets-by-rule, Tags →
+// list-rules for that bus; Permissions → describe-event-bus, Archives →
+// list-archives, Replays → list-replays. Entered rule: Targets → list-targets-by-rule, Tags →
 // list-tags-for-resource by rule ARN, other tabs → describe-rule.
 fn eventbridge(app: &App) -> Target {
-    use crate::eventbridge::{BusView, Tab};
+    use crate::eventbridge::{BusTab, BusView, Tab};
     match &app.eventbridge_state.bus {
         None => view("events list-event-buses", json!({}), None, None),
         Some(BusView {
-            bus, rule: None, ..
-        }) => view(
-            "events list-rules",
-            json!({ "EventBusName": bus.name }),
-            None,
-            None,
-        ),
+            bus,
+            rule: None,
+            tab,
+            ..
+        }) => match tab {
+            BusTab::Rules => view(
+                "events list-rules",
+                json!({ "EventBusName": bus.name }),
+                None,
+                None,
+            ),
+            BusTab::Permissions => view(
+                "events describe-event-bus",
+                json!({ "Name": bus.name }),
+                None,
+                None,
+            ),
+            BusTab::Archives => view(
+                "events list-archives",
+                json!({ "EventSourceArn": bus.arn }),
+                None,
+                None,
+            ),
+            BusTab::Replays => view("events list-replays", json!({}), None, None),
+        },
         Some(BusView {
             bus,
             rule: Some(rule),

@@ -73,7 +73,7 @@ async fn buses_list_default_first() {
     let (config, _) = routed(|_| {
         (
             200,
-            r#"{"EventBuses":[{"Name":"zeta","Arn":"arn:z"},{"Name":"default","Arn":"arn:d"},{"Name":"alpha","Arn":"arn:a","CreationTime":1767225600,"ManagedBy":"scheduler.amazonaws.com"}]}"#.into(),
+            r#"{"EventBuses":[{"Name":"zeta","Arn":"arn:z"},{"Name":"default","Arn":"arn:d"},{"Name":"alpha","Arn":"arn:a","CreationTime":1767225600,"ManagedBy":"scheduler.amazonaws.com","Policy":"{\"Version\":\"2012-10-17\"}"}]}"#.into(),
         )
     });
     let buses = EventBridgeClient::new(config)
@@ -84,6 +84,48 @@ async fn buses_list_default_first() {
     assert_eq!(names, ["default", "alpha", "zeta"]);
     assert_eq!(buses[1].created, "2026-01-01T00:00:00Z");
     assert_eq!(buses[1].managed_by, "scheduler.amazonaws.com");
+    assert!(buses[1].policy.contains("2012-10-17"));
+}
+
+#[tokio::test]
+async fn archives_and_the_replays_of_those_archives_only() {
+    let bus = "arn:aws:events:us-east-2:123456789012:event-bus/orders";
+    let (config, seen) = routed(|target| {
+        match target {
+        "ListArchives" => (
+            200,
+            r#"{"Archives":[{"ArchiveName":"b","State":"ENABLED","RetentionDays":7,"SizeBytes":10,"EventCount":3,"CreationTime":1767225600},
+ {"ArchiveName":"a","State":"DISABLED","StateReason":"user"}]}"#
+                .into(),
+        ),
+        "ListReplays" => (
+            200,
+            r#"{"Replays":[{"ReplayName":"r1","EventSourceArn":"arn:aws:events:us-east-2:123456789012:archive/a","State":"COMPLETED","EventStartTime":1767225600},
+ {"ReplayName":"other","EventSourceArn":"arn:aws:events:us-east-2:123456789012:archive/elsewhere","State":"RUNNING"}]}"#
+                .into(),
+        ),
+        _ => (403, DENIED.into()),
+    }
+    });
+    let client = EventBridgeClient::new(config);
+    let archives = client.archives(bus).await.unwrap();
+    assert_eq!(archives[0].name, "a");
+    assert_eq!(
+        archives[0].arn,
+        "arn:aws:events:us-east-2:123456789012:archive/a"
+    );
+    assert_eq!(archives[0].state_reason, "user");
+    assert_eq!(
+        (archives[1].retention_days, archives[1].event_count),
+        (Some(7), Some(3))
+    );
+    assert!(seen.lock().unwrap()[0].contains(bus), "scoped to the bus");
+    let arns: Vec<_> = archives.iter().map(|a| a.arn.clone()).collect();
+    let replays = client.replays(&arns).await.unwrap();
+    assert_eq!(replays.len(), 1, "another bus's replay is not listed");
+    assert_eq!(replays[0].name, "r1");
+    assert_eq!(replays[0].event_start, "2026-01-01T00:00:00Z");
+    assert!(client.replays(&[]).await.unwrap().is_empty());
 }
 
 #[tokio::test]

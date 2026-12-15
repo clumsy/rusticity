@@ -115,9 +115,16 @@ async fn finish_buses(app: &mut App, result: Result<Vec<EventBus>, String>) {
 
 async fn finish_rules(app: &mut App, result: Result<Vec<EventRule>, String>) {
     let bus = app.eventbridge_state.bus.as_mut().unwrap();
-    assert!(bus
-        .read
-        .start(async move { result.map(|rules| (rules, Ok(BusSettings::default()))) }));
+    assert!(bus.read.start(async move {
+        result.map(|rules| {
+            (
+                rules,
+                Ok(BusSettings::default()),
+                Ok(Vec::new()),
+                Ok(Vec::new()),
+            )
+        })
+    }));
     tokio::task::yield_now().await;
     assert!(poll(app).await);
 }
@@ -506,7 +513,9 @@ async fn a_bus_shows_its_details_above_its_rules() {
         log_include_detail: "FULL".into(),
         ..Default::default()
     };
-    assert!(bus.read.start(async move { Ok((rules(), Ok(settings))) }));
+    assert!(bus
+        .read
+        .start(async move { Ok((rules(), Ok(settings), Ok(vec![]), Ok(vec![]))) }));
     tokio::task::yield_now().await;
     assert!(poll(&mut app).await);
     let text = screen(&app);
@@ -527,6 +536,8 @@ async fn a_bus_shows_its_details_above_its_rules() {
         Ok((
             rules(),
             Err("AccessDenied: events:DescribeEventBus".to_string()),
+            Ok(vec![]),
+            Ok(vec![]),
         ))
     }));
     tokio::task::yield_now().await;
@@ -568,4 +579,91 @@ fn the_other_columns_are_in_preferences_only() {
     assert_eq!(cell("Maximum retry attempts"), "185");
     assert_eq!(cell("Maximum age of event"), "1d");
     assert!(cell("Dead-letter queue").ends_with(":dlq"));
+}
+
+#[tokio::test]
+async fn a_bus_has_permissions_archives_and_replays_tabs() {
+    let mut app = app();
+    let mut orders = buses();
+    orders[1].policy = r#"{"Version":"2012-10-17","Statement":[]}"#.into();
+    finish_buses(&mut app, Ok(orders)).await;
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let archive = Archive {
+        name: "keep".into(),
+        arn: "arn:aws:events:us-east-2:123456789012:archive/keep".into(),
+        state: "ENABLED".into(),
+        retention_days: Some(7),
+        size_bytes: Some(2048),
+        event_count: Some(3),
+        ..Default::default()
+    };
+    let replay = Replay {
+        name: "again".into(),
+        archive_arn: archive.arn.clone(),
+        state: "COMPLETED".into(),
+        ..Default::default()
+    };
+    let bus = app.eventbridge_state.bus.as_mut().unwrap();
+    assert!(bus.read.start(async move {
+        Ok((
+            rules(),
+            Ok(BusSettings::default()),
+            Ok(vec![archive]),
+            Err("Archives and replays unavailable: denied".to_string()),
+        ))
+    }));
+    tokio::task::yield_now().await;
+    assert!(poll(&mut app).await);
+    let _ = replay;
+    let text = screen(&app);
+    assert!(
+        text.contains("Rules ⋮ Permissions ⋮ Archives ⋮ Replays"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Resource policy") && text.contains("2012-10-17"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Archives (1)") && text.contains("keep") && text.contains("7 days"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("denied") && !text.contains("Rules (2)"),
+        "{text}"
+    );
+    assert_eq!(app.breadcrumbs(), "EventBridge > Event buses > orders");
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("Rules (2)"), "back to the rules");
+    assert!(crate::cli_command::invocation(&app)
+        .unwrap()
+        .display
+        .starts_with("aws events list-rules "));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws events list-archives ") && line.contains("event-bus/orders"),
+        "{line}"
+    );
+}
+
+#[test]
+fn replays_name_their_archive_and_hide_the_other_columns() {
+    let replay = Replay {
+        archive_arn: "arn:aws:events:us-east-2:123456789012:archive/keep".into(),
+        state: "RUNNING".into(),
+        ..Default::default()
+    };
+    let cell = |name: &str| (REPLAY_COLUMNS.iter().find(|c| c.0 == name).unwrap().1)(&replay);
+    assert_eq!(cell("Source archive"), "keep");
+    assert_eq!(cell("Status"), "Running");
+    assert_eq!(REPLAY_COLUMNS.len(), REPLAYS_SHOWN.len() + 2);
 }

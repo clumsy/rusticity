@@ -38,6 +38,8 @@ fn instance(id: &str, lifecycle: &str) -> GroupInstance {
         health: "Healthy".into(),
         launch: "web-lt | Version 3".into(),
         protected: Some(false),
+        zone_id: "use2-az1".into(),
+        weighted_capacity: "2".into(),
     }
 }
 
@@ -140,6 +142,18 @@ fn groups_show_the_console_columns_by_name() {
             "Health check type",
             "Subnets",
             "Date created",
+            "Default cooldown",
+            "Health check grace period",
+            "Target groups",
+            "Load balancers",
+            "Termination policies",
+            "Capacity rebalance",
+            "Max instance lifetime",
+            "Service-linked role",
+            "Warm pool size",
+            "Default instance warmup",
+            "Deletion protection",
+            "Desired capacity type",
         ],
         "every column, the console eight first"
     );
@@ -249,7 +263,41 @@ fn detail() -> AutoScalingGroup {
         termination_policies: vec!["OldestInstance".into(), "Default".into()],
         capacity_rebalance: Some(true),
         service_linked_role: "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling".into(),
-        tags: vec![("team".into(), "web".into())],
+        tags: vec![rusticity_core::autoscaling::GroupTag {
+            key: "team".into(),
+            value: "web".into(),
+            propagate: Some(true),
+        }],
+        desired_capacity_type: "vcpu".into(),
+        predicted: Some(4),
+        zone_ids: vec!["use2-az1".into(), "use2-az2".into()],
+        zone_distribution: "balanced-best-effort".into(),
+        zonal_shift: Some(true),
+        impaired_zone_health_check: "ReplaceUnhealthy".into(),
+        traffic_sources: vec!["lattice-arn".into()],
+        default_warmup: Some(120),
+        min_healthy: Some(90),
+        max_healthy: Some(110),
+        lifecycle_policy: "retain".into(),
+        capacity_reservation: "capacity-reservations-first".into(),
+        scale_in_protected: Some(true),
+        suspended: vec!["AZRebalance".into()],
+        metrics: vec!["GroupDesiredCapacity".into()],
+        placement_group: "pg-1".into(),
+        deletion_protection: "prevent-force-deletion".into(),
+        warm_pool_size: Some(2),
+        operator: "ops.amazonaws.com".into(),
+        override_types: vec!["c5.large".into(), "m5.large".into()],
+        on_demand_base: Some(1),
+        on_demand_percentage: Some(25),
+        on_demand_strategy: "prioritized".into(),
+        spot_strategy: "price-capacity-optimized".into(),
+        hooks: Some(Ok(vec![LifecycleHook {
+            name: "drain".into(),
+            transition: "autoscaling:EC2_INSTANCE_TERMINATING".into(),
+            heartbeat_timeout: Some(600),
+            default_result: "CONTINUE".into(),
+        }])),
         ..group("web")
     }
 }
@@ -302,23 +350,67 @@ async fn the_details_show_the_fresh_read_in_console_order() {
             "ARN",
             "Date created",
             "Desired capacity",
+            "Desired capacity type",
             "Minimum capacity",
             "Maximum capacity",
+            "Predicted capacity",
             "Status",
             "Launch template/configuration",
+            "Instance types",
+            "On-Demand base capacity",
+            "On-Demand percentage above base",
+            "On-Demand allocation strategy",
+            "Spot allocation strategy",
             "Availability Zones",
+            "Availability Zone IDs",
+            "Availability Zone distribution",
+            "Availability Zone impairment policy",
+            "Impaired zone health check behavior",
             "Subnets",
             "Load balancer target groups",
             "Classic Load Balancers",
+            "Traffic sources",
             "Health check type",
             "Health check grace period",
             "Default cooldown",
+            "Default instance warmup",
             "Termination policies",
+            "Minimum healthy percentage",
+            "Maximum healthy percentage",
+            "Instance lifecycle policy",
             "Capacity rebalance",
+            "Capacity reservation preference",
             "Maximum instance lifetime",
+            "Instance scale-in protection",
+            "Suspended processes",
+            "Enabled group metrics",
+            "Placement group",
             "Service-linked role",
+            "Deletion protection",
+            "Warm pool size",
+            "Operator",
         ]
     );
+    let shown: std::collections::HashMap<_, _> = fields.iter().cloned().collect();
+    for (name, value) in [
+        ("Desired capacity type", "vcpu"),
+        ("Predicted capacity", "4"),
+        ("Availability Zone distribution", "Balanced best effort"),
+        ("Availability Zone impairment policy", "Enabled"),
+        ("Impaired zone health check behavior", "Replace unhealthy"),
+        ("Minimum healthy percentage", "90%"),
+        ("Instance lifecycle policy", "Retain"),
+        (
+            "Capacity reservation preference",
+            "Capacity reservations first",
+        ),
+        ("Instance scale-in protection", "Enabled"),
+        ("Deletion protection", "Prevent force deletion"),
+        ("On-Demand allocation strategy", "Prioritized"),
+        ("Instance types", "c5.large, m5.large"),
+    ] {
+        assert_eq!(shown[name], value, "{name}");
+    }
     let text = screen(&app);
     for field in [
         "Desired capacity: 3",
@@ -339,7 +431,10 @@ async fn the_details_show_the_fresh_read_in_console_order() {
 async fn each_tab_shows_its_table_from_the_fresh_read() {
     let mut app = entered(Ok(detail())).await;
     let text = screen(&app);
-    assert!(text.contains("Instance management ⋮ Tags"), "{text}");
+    assert!(
+        text.contains("Instance management ⋮ Lifecycle hooks ⋮ Tags"),
+        "{text}"
+    );
     assert!(
         text.contains("Instances (2)") && text.contains("i-0c"),
         "{text}"
@@ -347,7 +442,18 @@ async fn each_tab_shows_its_table_from_the_fresh_read() {
     assert!(!text.contains("i-0b"), "never the row's instances");
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
-    assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
+    let hooks = text.contains("Lifecycle hooks (1)") && text.contains("Instance terminate");
+    assert!(
+        hooks && text.contains("600 seconds") && text.contains("Continue"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    let tags = text.contains("Tags (1)") && text.contains("team");
+    assert!(
+        tags && text.contains("Tag new instances") && text.contains("Yes"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -469,4 +575,32 @@ async fn ctrl_l_reads_what_the_group_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[tokio::test]
+async fn a_failed_hooks_read_shows_its_error_and_the_page_stays() {
+    let denied = "Auto Scaling DescribeLifecycleHooks: AccessDenied";
+    let mut group = detail();
+    group.hooks = Some(Err(denied.into()));
+    let mut app = entered(Ok(group)).await;
+    let text = screen(&app);
+    assert!(
+        text.contains("Desired capacity: 3") && text.contains("i-0c"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains(denied) && !text.contains("drain"), "{text}");
+}
+
+#[tokio::test]
+async fn the_hooks_tab_follows_describe_lifecycle_hooks() {
+    let mut app = entered(Ok(detail())).await;
+    press(&mut app, KeyCode::Tab);
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    let hooks = line.starts_with("aws autoscaling describe-lifecycle-hooks ");
+    assert!(
+        hooks && line.contains(r#""AutoScalingGroupName":"web""#),
+        "{line}"
+    );
 }

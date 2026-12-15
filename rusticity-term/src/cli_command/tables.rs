@@ -656,18 +656,30 @@ fn elasticache_caches(app: &App) -> Target {
     view(operation, input, None, None)
 }
 
-// Groups table → every group. Entered group: that group, by name.
+// Groups table → every group. Entered group: Lifecycle hooks → its hooks;
+// else that group, by name.
 fn autoscaling_groups(app: &App) -> Target {
-    let input = match app.autoscaling_state.view.as_ref() {
-        Some(group) => json!({ "AutoScalingGroupNames": [group.source.name] }),
-        None => json!({}),
+    use crate::autoscaling::Tab;
+    let Some(group) = app.autoscaling_state.view.as_ref() else {
+        return view(
+            "autoscaling describe-auto-scaling-groups",
+            json!({}),
+            None,
+            None,
+        );
     };
-    view(
-        "autoscaling describe-auto-scaling-groups",
-        input,
-        None,
-        None,
-    )
+    let name = &group.source.name;
+    let (operation, input) = match group.tab {
+        Tab::Hooks => (
+            "autoscaling describe-lifecycle-hooks",
+            json!({ "AutoScalingGroupName": name }),
+        ),
+        Tab::Instances | Tab::Tags => (
+            "autoscaling describe-auto-scaling-groups",
+            json!({ "AutoScalingGroupNames": [name] }),
+        ),
+    };
+    view(operation, input, None, None)
 }
 
 // Distributions table → list-distributions. Entered distribution: Tags → its

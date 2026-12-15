@@ -1,4 +1,4 @@
-use crate::autoscaling::{AutoScalingGroup, GroupInstance};
+use crate::autoscaling::{AutoScalingGroup, GroupInstance, GroupTag, LifecycleHook};
 use crate::config::AwsConfig;
 use crate::AutoScalingClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -25,6 +25,7 @@ fn web() -> String {
 <LaunchTemplate><LaunchTemplateId>lt-0abc</LaunchTemplateId><LaunchTemplateName>web-lt</LaunchTemplateName><Version>3</Version></LaunchTemplate>\
 <ProtectedFromScaleIn>false</ProtectedFromScaleIn></member>\
 <member><InstanceId>i-0b</InstanceId><InstanceType>t3.micro</InstanceType><AvailabilityZone>us-east-2b</AvailabilityZone>\
+<AvailabilityZoneId>use2-az2</AvailabilityZoneId><WeightedCapacity>2</WeightedCapacity>\
 <LifecycleState>Pending</LifecycleState><HealthStatus>Healthy</HealthStatus><ProtectedFromScaleIn>true</ProtectedFromScaleIn></member></Instances>\
 <CreatedTime>2023-11-14T22:13:20.000Z</CreatedTime>\
 <VPCZoneIdentifier>subnet-0a,subnet-0b</VPCZoneIdentifier>\
@@ -32,6 +33,20 @@ fn web() -> String {
 <member><ResourceId>web</ResourceId><ResourceType>auto-scaling-group</ResourceType><Key>app</Key><Value>site</Value><PropagateAtLaunch>false</PropagateAtLaunch></member></Tags>\
 <TerminationPolicies><member>Default</member></TerminationPolicies>\
 <CapacityRebalance>false</CapacityRebalance>\
+<DesiredCapacityType>units</DesiredCapacityType><PredictedCapacity>3</PredictedCapacity>\
+<AvailabilityZoneIds><member>use2-az1</member><member>use2-az2</member></AvailabilityZoneIds>\
+<AvailabilityZoneDistribution><CapacityDistributionStrategy>balanced-best-effort</CapacityDistributionStrategy></AvailabilityZoneDistribution>\
+<AvailabilityZoneImpairmentPolicy><ZonalShiftEnabled>true</ZonalShiftEnabled><ImpairedZoneHealthCheckBehavior>ReplaceUnhealthy</ImpairedZoneHealthCheckBehavior></AvailabilityZoneImpairmentPolicy>\
+<TrafficSources><member><Identifier>{TG}</Identifier><Type>elbv2/targetgroup</Type></member></TrafficSources>\
+<DefaultInstanceWarmup>120</DefaultInstanceWarmup>\
+<InstanceMaintenancePolicy><MinHealthyPercentage>90</MinHealthyPercentage><MaxHealthyPercentage>110</MaxHealthyPercentage></InstanceMaintenancePolicy>\
+<InstanceLifecyclePolicy><RetentionTriggers><TerminateHookAbandon>retain</TerminateHookAbandon></RetentionTriggers></InstanceLifecyclePolicy>\
+<CapacityReservationSpecification><CapacityReservationPreference>capacity-reservations-first</CapacityReservationPreference></CapacityReservationSpecification>\
+<NewInstancesProtectedFromScaleIn>true</NewInstancesProtectedFromScaleIn>\
+<SuspendedProcesses><member><ProcessName>AZRebalance</ProcessName><SuspensionReason>by user</SuspensionReason></member></SuspendedProcesses>\
+<EnabledMetrics><member><Metric>GroupDesiredCapacity</Metric><Granularity>1Minute</Granularity></member></EnabledMetrics>\
+<PlacementGroup>pg-1</PlacementGroup><DeletionProtection>prevent-force-deletion</DeletionProtection>\
+<WarmPoolSize>2</WarmPoolSize><Operator><Principal>ops.amazonaws.com</Principal></Operator>\
 <ServiceLinkedRoleARN>arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling</ServiceLinkedRoleARN>\
 </member>"
     )
@@ -45,7 +60,11 @@ const BATCH: &str = "<member><AutoScalingGroupName>batch</AutoScalingGroupName>\
 /// `mixed`: a mixed instances policy.
 const MIXED: &str = "<member><AutoScalingGroupName>mixed</AutoScalingGroupName>\
 <MixedInstancesPolicy><LaunchTemplate><LaunchTemplateSpecification><LaunchTemplateName>spot-lt</LaunchTemplateName>\
-<Version>$Latest</Version></LaunchTemplateSpecification></LaunchTemplate></MixedInstancesPolicy></member>";
+<Version>$Latest</Version></LaunchTemplateSpecification>\
+<Overrides><member><InstanceType>c5.large</InstanceType></member><member><InstanceType>m5.large</InstanceType></member></Overrides></LaunchTemplate>\
+<InstancesDistribution><OnDemandAllocationStrategy>prioritized</OnDemandAllocationStrategy><OnDemandBaseCapacity>1</OnDemandBaseCapacity>\
+<OnDemandPercentageAboveBaseCapacity>25</OnDemandPercentageAboveBaseCapacity><SpotAllocationStrategy>price-capacity-optimized</SpotAllocationStrategy></InstancesDistribution>\
+</MixedInstancesPolicy></member>";
 
 fn groups(members: &str, next: Option<&str>) -> String {
     let next = next.map_or(String::new(), |t| format!("<NextToken>{t}</NextToken>"));
@@ -53,6 +72,17 @@ fn groups(members: &str, next: Option<&str>) -> String {
         "<DescribeAutoScalingGroupsResponse {NS}><DescribeAutoScalingGroupsResult>\
 <AutoScalingGroups>{members}</AutoScalingGroups>{next}</DescribeAutoScalingGroupsResult>\
 <ResponseMetadata><RequestId>1</RequestId></ResponseMetadata></DescribeAutoScalingGroupsResponse>"
+    )
+}
+
+fn hooks() -> String {
+    format!(
+        "<DescribeLifecycleHooksResponse {NS}><DescribeLifecycleHooksResult><LifecycleHooks>\
+<member><LifecycleHookName>drain</LifecycleHookName><AutoScalingGroupName>web</AutoScalingGroupName>\
+<LifecycleTransition>autoscaling:EC2_INSTANCE_TERMINATING</LifecycleTransition>\
+<HeartbeatTimeout>600</HeartbeatTimeout><DefaultResult>CONTINUE</DefaultResult></member>\
+</LifecycleHooks></DescribeLifecycleHooksResult>\
+<ResponseMetadata><RequestId>1</RequestId></ResponseMetadata></DescribeLifecycleHooksResponse>"
     )
 }
 
@@ -118,6 +148,8 @@ fn expected_web() -> AutoScalingGroup {
                 health: "Healthy".into(),
                 launch: "web-lt | Version 3".into(),
                 protected: Some(false),
+                zone_id: String::new(),
+                weighted_capacity: String::new(),
             },
             GroupInstance {
                 id: "i-0b".into(),
@@ -127,6 +159,8 @@ fn expected_web() -> AutoScalingGroup {
                 health: "Healthy".into(),
                 launch: String::new(),
                 protected: Some(true),
+                zone_id: "use2-az2".into(),
+                weighted_capacity: "2".into(),
             },
         ],
         desired: Some(2),
@@ -145,7 +179,38 @@ fn expected_web() -> AutoScalingGroup {
         capacity_rebalance: Some(false),
         max_instance_lifetime: None,
         service_linked_role: "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling".into(),
-        tags: vec![("app".into(), "site".into()), ("team".into(), "web".into())],
+        tags: vec![
+            GroupTag {
+                key: "app".into(),
+                value: "site".into(),
+                propagate: Some(false),
+            },
+            GroupTag {
+                key: "team".into(),
+                value: "web".into(),
+                propagate: Some(true),
+            },
+        ],
+        desired_capacity_type: "units".into(),
+        predicted: Some(3),
+        zone_ids: vec!["use2-az1".into(), "use2-az2".into()],
+        zone_distribution: "balanced-best-effort".into(),
+        zonal_shift: Some(true),
+        impaired_zone_health_check: "ReplaceUnhealthy".into(),
+        traffic_sources: vec![TG.into()],
+        default_warmup: Some(120),
+        min_healthy: Some(90),
+        max_healthy: Some(110),
+        lifecycle_policy: "retain".into(),
+        capacity_reservation: "capacity-reservations-first".into(),
+        scale_in_protected: Some(true),
+        suspended: vec!["AZRebalance".into()],
+        metrics: vec!["GroupDesiredCapacity".into()],
+        placement_group: "pg-1".into(),
+        deletion_protection: "prevent-force-deletion".into(),
+        warm_pool_size: Some(2),
+        operator: "ops.amazonaws.com".into(),
+        ..Default::default()
     }
 }
 
@@ -155,7 +220,7 @@ async fn every_page_of_groups_reads_by_name() {
     let groups = autoscaling.list_groups().await.unwrap();
     let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["batch", "mixed", "web"], "by name");
-    assert_eq!(groups[2], expected_web());
+    assert_eq!(groups[2], expected_web(), "a list row reads no hooks");
     let batch = &groups[0];
     assert_eq!(batch.launch, "batch-lc", "a launch configuration");
     assert_eq!(batch.status, "Delete in progress");
@@ -168,6 +233,14 @@ async fn every_page_of_groups_reads_by_name() {
         groups[1].launch, "spot-lt | Version $Latest",
         "a mixed policy"
     );
+    let mixed = &groups[1];
+    assert_eq!(mixed.override_types, ["c5.large", "m5.large"]);
+    assert_eq!(
+        (mixed.on_demand_base, mixed.on_demand_percentage),
+        (Some(1), Some(25))
+    );
+    assert_eq!(mixed.on_demand_strategy, "prioritized");
+    assert_eq!(mixed.spot_strategy, "price-capacity-optimized");
 
     // Only DescribeAutoScalingGroups, 100 a call, the second from the token.
     let seen = seen.lock().unwrap().clone();
@@ -181,14 +254,49 @@ async fn every_page_of_groups_reads_by_name() {
 
 #[tokio::test]
 async fn a_group_page_reads_that_group_by_name() {
-    let (autoscaling, seen) = client(|_| (200, groups(&web(), None)));
+    let (autoscaling, seen) = client(|body| {
+        if body.contains("Action=DescribeLifecycleHooks") {
+            (200, hooks())
+        } else {
+            (200, groups(&web(), None))
+        }
+    });
     let group = autoscaling.group("web").await.unwrap();
-    assert_eq!(group, expected_web());
+    let hook = LifecycleHook {
+        name: "drain".into(),
+        transition: "autoscaling:EC2_INSTANCE_TERMINATING".into(),
+        heartbeat_timeout: Some(600),
+        default_result: "CONTINUE".into(),
+    };
+    let expected = AutoScalingGroup {
+        hooks: Some(Ok(vec![hook])),
+        ..expected_web()
+    };
+    assert_eq!(group, expected);
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 1);
+    assert_eq!(seen.len(), 2);
     assert!(
         seen[0].contains("AutoScalingGroupNames.member.1=web"),
         "{seen:?}"
+    );
+    assert!(
+        seen[1].contains("Action=DescribeLifecycleHooks")
+            && seen[1].contains("AutoScalingGroupName=web"),
+        "{seen:?}"
+    );
+    // A denied hooks read leaves the page and fills only its section.
+    let (autoscaling, _) = client(|body| {
+        if body.contains("Action=DescribeLifecycleHooks") {
+            (403, denied())
+        } else {
+            (200, groups(&web(), None))
+        }
+    });
+    let group = autoscaling.group("web").await.unwrap();
+    let error = group.hooks.unwrap().unwrap_err();
+    assert!(
+        error.starts_with("Auto Scaling DescribeLifecycleHooks:"),
+        "{error}"
     );
     let (autoscaling, _) = client(|_| (200, groups("", None)));
     let error = autoscaling.group("gone").await.unwrap_err().to_string();

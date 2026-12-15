@@ -981,7 +981,7 @@ async fn auto_scaling_group_inner(
     tx: mpsc::Sender<SearchUpdate>,
 ) -> Result<bool> {
     let group = crate::autoscaling::AutoScalingClient::new(config.clone())
-        .group(&source.id)
+        .describe(&source.id)
         .await?;
     for id in &group.subnets {
         if let Some(r) = subnet_arn(&config, id) {

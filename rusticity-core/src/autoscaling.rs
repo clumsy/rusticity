@@ -1,7 +1,7 @@
 //! Read-only EC2 Auto Scaling groups, as the console Auto Scaling groups
 //! list and group page show them: DescribeAutoScalingGroups alone, every
 //! page for the list, the one group by name for its page.
-use crate::call::bounded;
+use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::text::text;
 use anyhow::{anyhow, Result};
@@ -23,6 +23,30 @@ pub struct GroupInstance {
     /// Its launch template and version, else its launch configuration.
     pub launch: String,
     pub protected: Option<bool>,
+    pub zone_id: String,
+    /// The weight it counts for, as returned (`2`).
+    pub weighted_capacity: String,
+}
+
+/// One lifecycle hook, as its tab lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LifecycleHook {
+    pub name: String,
+    /// `autoscaling:EC2_INSTANCE_LAUNCHING` or `..._TERMINATING`.
+    pub transition: String,
+    /// Seconds.
+    pub heartbeat_timeout: Option<i32>,
+    /// `CONTINUE` or `ABANDON`.
+    pub default_result: String,
+}
+
+/// One tag of a group.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GroupTag {
+    pub key: String,
+    pub value: String,
+    /// Whether new instances get it (`Tag new instances`).
+    pub propagate: Option<bool>,
 }
 
 /// One group. Empty strings and `None` are fields the API did not return.
@@ -55,7 +79,40 @@ pub struct AutoScalingGroup {
     pub max_instance_lifetime: Option<i32>,
     pub service_linked_role: String,
     /// Sorted by key.
-    pub tags: Vec<(String, String)>,
+    pub tags: Vec<GroupTag>,
+    pub desired_capacity_type: String,
+    pub predicted: Option<i32>,
+    pub zone_ids: Vec<String>,
+    /// `balanced-best-effort`, `balanced-only`.
+    pub zone_distribution: String,
+    pub zonal_shift: Option<bool>,
+    /// `ReplaceUnhealthy` or `IgnoreUnhealthy`.
+    pub impaired_zone_health_check: String,
+    /// VPC Lattice and load balancer traffic sources, by identifier.
+    pub traffic_sources: Vec<String>,
+    pub default_warmup: Option<i32>,
+    pub min_healthy: Option<i32>,
+    pub max_healthy: Option<i32>,
+    /// What an abandoned terminate hook does, as returned.
+    pub lifecycle_policy: String,
+    pub capacity_reservation: String,
+    pub scale_in_protected: Option<bool>,
+    pub suspended: Vec<String>,
+    pub metrics: Vec<String>,
+    pub placement_group: String,
+    /// `none`, `prevent-force-deletion`, `prevent-all-deletion`.
+    pub deletion_protection: String,
+    pub warm_pool_size: Option<i32>,
+    pub operator: String,
+    /// The instance types a mixed instances policy overrides with.
+    pub override_types: Vec<String>,
+    pub on_demand_base: Option<i32>,
+    pub on_demand_percentage: Option<i32>,
+    pub on_demand_strategy: String,
+    pub spot_strategy: String,
+    /// `None` until the page read it (a list row never has it); a failed
+    /// read is its message and the page stays.
+    pub hooks: Option<std::result::Result<Vec<LifecycleHook>, String>>,
 }
 
 /// `name | Version v`, as the console names a launch template.
@@ -81,7 +138,25 @@ impl AutoScalingGroup {
             .or(mixed)
             .map(template)
             .unwrap_or_else(|| text(g.launch_configuration_name()));
-        let tags = crate::tags::sorted(g.tags().iter().map(|t| (t.key(), t.value())));
+        let mut tags: Vec<GroupTag> = g
+            .tags()
+            .iter()
+            .map(|t| GroupTag {
+                key: text(t.key()),
+                value: text(t.value()),
+                propagate: t.propagate_at_launch(),
+            })
+            .collect();
+        tags.sort_by(|a, b| a.key.cmp(&b.key));
+        let mixed_policy = g.mixed_instances_policy();
+        let distribution = mixed_policy.and_then(|p| p.instances_distribution());
+        let override_types = mixed_policy
+            .and_then(|p| p.launch_template())
+            .map(|t| t.overrides())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|o| o.instance_type().map(str::to_string))
+            .collect();
         Self {
             name: text(g.auto_scaling_group_name()),
             arn: text(g.auto_scaling_group_arn()),
@@ -100,6 +175,8 @@ impl AutoScalingGroup {
                         .map(template)
                         .unwrap_or_else(|| text(i.launch_configuration_name())),
                     protected: i.protected_from_scale_in(),
+                    zone_id: text(i.availability_zone_id()),
+                    weighted_capacity: text(i.weighted_capacity()),
                 })
                 .collect(),
             desired: g.desired_capacity(),
@@ -126,6 +203,67 @@ impl AutoScalingGroup {
             max_instance_lifetime: g.max_instance_lifetime(),
             service_linked_role: text(g.service_linked_role_arn()),
             tags,
+            desired_capacity_type: text(g.desired_capacity_type()),
+            predicted: g.predicted_capacity(),
+            zone_ids: g.availability_zone_ids().to_vec(),
+            zone_distribution: text(
+                g.availability_zone_distribution()
+                    .and_then(|d| d.capacity_distribution_strategy())
+                    .map(|s| s.as_str()),
+            ),
+            zonal_shift: g
+                .availability_zone_impairment_policy()
+                .and_then(|p| p.zonal_shift_enabled()),
+            impaired_zone_health_check: text(
+                g.availability_zone_impairment_policy()
+                    .and_then(|p| p.impaired_zone_health_check_behavior())
+                    .map(|b| b.as_str()),
+            ),
+            traffic_sources: g
+                .traffic_sources()
+                .iter()
+                .filter_map(|t| t.identifier().map(str::to_string))
+                .collect(),
+            default_warmup: g.default_instance_warmup(),
+            min_healthy: g
+                .instance_maintenance_policy()
+                .and_then(|p| p.min_healthy_percentage()),
+            max_healthy: g
+                .instance_maintenance_policy()
+                .and_then(|p| p.max_healthy_percentage()),
+            lifecycle_policy: text(
+                g.instance_lifecycle_policy()
+                    .and_then(|p| p.retention_triggers())
+                    .and_then(|t| t.terminate_hook_abandon())
+                    .map(|a| a.as_str()),
+            ),
+            capacity_reservation: text(
+                g.capacity_reservation_specification()
+                    .and_then(|c| c.capacity_reservation_preference())
+                    .map(|p| p.as_str()),
+            ),
+            scale_in_protected: g.new_instances_protected_from_scale_in(),
+            suspended: g
+                .suspended_processes()
+                .iter()
+                .filter_map(|p| p.process_name().map(str::to_string))
+                .collect(),
+            metrics: g
+                .enabled_metrics()
+                .iter()
+                .filter_map(|m| m.metric().map(str::to_string))
+                .collect(),
+            placement_group: text(g.placement_group()),
+            deletion_protection: text(g.deletion_protection().map(|d| d.as_str())),
+            warm_pool_size: g.warm_pool_size(),
+            operator: text(g.operator().and_then(|o| o.principal())),
+            override_types,
+            on_demand_base: distribution.and_then(|d| d.on_demand_base_capacity()),
+            on_demand_percentage: distribution
+                .and_then(|d| d.on_demand_percentage_above_base_capacity()),
+            on_demand_strategy: text(distribution.and_then(|d| d.on_demand_allocation_strategy())),
+            spot_strategy: text(distribution.and_then(|d| d.spot_allocation_strategy())),
+            hooks: None,
         }
     }
 }
@@ -159,8 +297,36 @@ impl AutoScalingClient {
         Ok(groups)
     }
 
-    /// The group `name`, read fresh for its page.
+    /// The group `name`, read fresh for its page, with its lifecycle hooks:
+    /// a failed hooks read fills only [`AutoScalingGroup::hooks`].
     pub async fn group(&self, name: &str) -> Result<AutoScalingGroup> {
+        let mut group = self.describe(name).await?;
+        group.hooks = Some(self.hooks(name).await);
+        Ok(group)
+    }
+
+    async fn hooks(&self, name: &str) -> std::result::Result<Vec<LifecycleHook>, String> {
+        let call = self
+            .config
+            .autoscaling_client()
+            .describe_lifecycle_hooks()
+            .auto_scaling_group_name(name)
+            .send();
+        let out = section("Auto Scaling DescribeLifecycleHooks", call).await?;
+        Ok(out
+            .lifecycle_hooks()
+            .iter()
+            .map(|h| LifecycleHook {
+                name: text(h.lifecycle_hook_name()),
+                transition: text(h.lifecycle_transition()),
+                heartbeat_timeout: h.heartbeat_timeout(),
+                default_result: text(h.default_result()),
+            })
+            .collect())
+    }
+
+    /// The group alone, with no section read.
+    pub async fn describe(&self, name: &str) -> Result<AutoScalingGroup> {
         let call = self
             .config
             .autoscaling_client()

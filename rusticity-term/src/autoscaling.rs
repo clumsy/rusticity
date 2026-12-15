@@ -11,13 +11,15 @@ use crate::{
     elb::{
         keys,
         view::{fresh, tab_table},
-        TagRow, TAG_COLUMNS,
     },
     spec_table::{Keys, Spec, Table, Texts},
     vpc::{list, page},
 };
 use ratatui::prelude::*;
-use rusticity_core::{autoscaling::GroupInstance, AutoScalingClient, AutoScalingGroup, AwsConfig};
+use rusticity_core::{
+    autoscaling::{GroupInstance, GroupTag, LifecycleHook},
+    AutoScalingClient, AutoScalingGroup, AwsConfig,
+};
 
 /// The console columns: those it shows first, then more from the group.
 pub(crate) const COLUMNS: Spec<AutoScalingGroup> = &[
@@ -33,6 +35,36 @@ pub(crate) const COLUMNS: Spec<AutoScalingGroup> = &[
     ("Health check type", |g| g.health_check_type.clone()),
     ("Subnets", |g| g.subnets.join(", ")),
     ("Date created", |g| g.created.clone()),
+    ("Default cooldown", |g| {
+        crate::ui::number::unit(g.default_cooldown, "seconds")
+    }),
+    ("Health check grace period", |g| {
+        crate::ui::number::unit(g.health_check_grace, "seconds")
+    }),
+    ("Target groups", |g| target_groups(&g.target_groups)),
+    ("Load balancers", |g| g.load_balancers.join(", ")),
+    ("Termination policies", |g| {
+        g.termination_policies.join(", ")
+    }),
+    ("Capacity rebalance", |g| {
+        crate::ui::flag::enabled(g.capacity_rebalance)
+    }),
+    ("Max instance lifetime", |g| {
+        crate::ui::number::unit(g.max_instance_lifetime, "seconds")
+    }),
+    ("Service-linked role", |g| {
+        last_segment(&g.service_linked_role)
+    }),
+    ("Warm pool size", |g| {
+        crate::ui::number::count(g.warm_pool_size)
+    }),
+    ("Default instance warmup", |g| {
+        crate::ui::number::unit(g.default_warmup, "seconds")
+    }),
+    ("Deletion protection", |g| {
+        words(&g.deletion_protection, crate::ui::words::spaced)
+    }),
+    ("Desired capacity type", |g| g.desired_capacity_type.clone()),
 ];
 
 /// The columns shown until Preferences changes them, as the console shows.
@@ -52,13 +84,51 @@ pub(crate) const INSTANCE_COLUMNS: Spec<GroupInstance> = &[
     ("Instance ID", |i| i.id.clone()),
     ("Lifecycle", |i| i.lifecycle.clone()),
     ("Instance type", |i| i.instance_type.clone()),
+    ("Weighted capacity", |i| i.weighted_capacity.clone()),
     ("Launch template/configuration", |i| i.launch.clone()),
     ("Availability Zone", |i| i.zone.clone()),
+    ("Availability Zone ID", |i| i.zone_id.clone()),
     ("Health status", |i| i.health.clone()),
     ("Protected from scale in", |i| {
         crate::ui::flag::yes_no(i.protected)
     }),
 ];
+
+/// The Lifecycle hooks columns.
+pub(crate) const HOOK_COLUMNS: Spec<LifecycleHook> = &[
+    ("Name", |h| h.name.clone()),
+    ("Lifecycle transition", |h| {
+        match h.transition.strip_prefix("autoscaling:") {
+            Some("EC2_INSTANCE_LAUNCHING") => "Instance launch".to_string(),
+            Some("EC2_INSTANCE_TERMINATING") => "Instance terminate".to_string(),
+            _ => h.transition.clone(),
+        }
+    }),
+    ("Heartbeat timeout", |h| {
+        crate::ui::number::unit(h.heartbeat_timeout, "seconds")
+    }),
+    ("Default result", |h| {
+        words(&h.default_result, crate::ui::words::sentence)
+    }),
+];
+
+/// The Tags columns: the console's two and whether new instances get it.
+pub(crate) const TAG_COLUMNS: Spec<GroupTag> = &[
+    ("Key", |t| t.key.clone()),
+    ("Value", |t| t.value.clone()),
+    ("Tag new instances", |t| {
+        crate::ui::flag::yes_no(t.propagate)
+    }),
+];
+
+/// `value` as words, empty when the API returned none.
+fn words(value: &str, as_words: fn(&str) -> String) -> String {
+    if value.is_empty() {
+        String::new()
+    } else {
+        as_words(value)
+    }
+}
 
 /// A group being deleted shows yellow.
 fn style(text: &str) -> Style {
@@ -74,22 +144,24 @@ fn style(text: &str) -> Style {
 pub enum Tab {
     #[default]
     Instances,
+    Hooks,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Instances, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Instances, Self::Hooks, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Instance management", "Tags"];
+    const NAMES: &'static [&'static str] = &["Instance management", "Lifecycle hooks", "Tags"];
 }
 
 /// The tables of an entered group.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) instances: Table<GroupInstance>,
-    pub(crate) tags: Table<TagRow>,
+    pub(crate) hooks: Table<LifecycleHook>,
+    pub(crate) tags: Table<GroupTag>,
 }
 
 /// The entered group.
@@ -173,27 +245,40 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             instances: Table::new(INSTANCE_COLUMNS),
+            hooks: Table::new(HOOK_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
         self.instances.clear();
+        self.hooks.clear();
         self.tags.clear();
     }
 
     fn fill(&mut self, g: &AutoScalingGroup) {
         self.instances.rows.items = g.instances.clone().into();
-        self.tags.rows.items = crate::elb::tag_rows(&g.tags).into();
+        let hooks = g.hooks.clone().and_then(Result::ok).unwrap_or_default();
+        self.hooks.rows.items = hooks.into();
+        self.tags.rows.items = g.tags.clone().into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Instances => instances,
+        Tab::Hooks => hooks,
         Tab::Tags => tags,
     });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
+    }
+
+    /// A failed hooks read fills no rows: its error shows instead.
+    fn section_error<'a>(&self, d: &'a AutoScalingGroup) -> Option<&'a str> {
+        match (self.tab, &d.hooks) {
+            (Tab::Hooks, Some(Err(error))) => Some(error),
+            _ => None,
+        }
     }
 
     fn list_style(text: &str) -> Style {
@@ -227,6 +312,15 @@ impl page::Page for Tables {
                 let table = &self.instances;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
+            Tab::Hooks => {
+                let texts = Texts {
+                    title: "Lifecycle hooks",
+                    placeholder: "Filter lifecycle hooks",
+                    no_items: "This group has no lifecycle hooks.",
+                };
+                let table = &self.hooks;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
             Tab::Tags => {
                 let texts = Texts {
                     title: "Tags",
@@ -258,17 +352,56 @@ pub(crate) fn fields(
             "Desired capacity",
             f(|d| crate::ui::number::count(d.desired)),
         ),
+        (
+            "Desired capacity type",
+            f(|d| d.desired_capacity_type.clone()),
+        ),
         ("Minimum capacity", f(|d| crate::ui::number::count(d.min))),
         ("Maximum capacity", f(|d| crate::ui::number::count(d.max))),
+        (
+            "Predicted capacity",
+            f(|d| crate::ui::number::count(d.predicted)),
+        ),
         ("Status", f(|d| d.status.clone())),
         ("Launch template/configuration", f(|d| d.launch.clone())),
+        ("Instance types", f(|d| d.override_types.join(", "))),
+        (
+            "On-Demand base capacity",
+            f(|d| crate::ui::number::count(d.on_demand_base)),
+        ),
+        (
+            "On-Demand percentage above base",
+            f(|d| crate::ui::number::count(d.on_demand_percentage)),
+        ),
+        (
+            "On-Demand allocation strategy",
+            f(|d| words(&d.on_demand_strategy, crate::ui::words::spaced)),
+        ),
+        (
+            "Spot allocation strategy",
+            f(|d| words(&d.spot_strategy, crate::ui::words::spaced)),
+        ),
         ("Availability Zones", f(|d| d.zones.join(", "))),
+        ("Availability Zone IDs", f(|d| d.zone_ids.join(", "))),
+        (
+            "Availability Zone distribution",
+            f(|d| words(&d.zone_distribution, crate::ui::words::spaced)),
+        ),
+        (
+            "Availability Zone impairment policy",
+            f(|d| crate::ui::flag::enabled(d.zonal_shift)),
+        ),
+        (
+            "Impaired zone health check behavior",
+            f(|d| words(&d.impaired_zone_health_check, crate::ui::words::camel)),
+        ),
         ("Subnets", f(|d| d.subnets.join(", "))),
         (
             "Load balancer target groups",
             f(|d| target_groups(&d.target_groups)),
         ),
         ("Classic Load Balancers", f(|d| d.load_balancers.join(", "))),
+        ("Traffic sources", f(|d| d.traffic_sources.join(", "))),
         ("Health check type", f(|d| d.health_check_type.clone())),
         (
             "Health check grace period",
@@ -279,22 +412,57 @@ pub(crate) fn fields(
             f(|d| crate::ui::number::unit(d.default_cooldown, "seconds")),
         ),
         (
+            "Default instance warmup",
+            f(|d| crate::ui::number::unit(d.default_warmup, "seconds")),
+        ),
+        (
             "Termination policies",
             f(|d| d.termination_policies.join(", ")),
+        ),
+        ("Minimum healthy percentage", f(|d| percent(d.min_healthy))),
+        ("Maximum healthy percentage", f(|d| percent(d.max_healthy))),
+        (
+            "Instance lifecycle policy",
+            f(|d| words(&d.lifecycle_policy, crate::ui::words::spaced)),
         ),
         (
             "Capacity rebalance",
             f(|d| crate::ui::flag::enabled(d.capacity_rebalance)),
         ),
         (
+            "Capacity reservation preference",
+            f(|d| words(&d.capacity_reservation, crate::ui::words::spaced)),
+        ),
+        (
             "Maximum instance lifetime",
             f(|d| crate::ui::number::unit(d.max_instance_lifetime, "seconds")),
         ),
         (
+            "Instance scale-in protection",
+            f(|d| crate::ui::flag::enabled(d.scale_in_protected)),
+        ),
+        ("Suspended processes", f(|d| d.suspended.join(", "))),
+        ("Enabled group metrics", f(|d| d.metrics.join(", "))),
+        ("Placement group", f(|d| d.placement_group.clone())),
+        (
             "Service-linked role",
             f(|d| last_segment(&d.service_linked_role)),
         ),
+        (
+            "Deletion protection",
+            f(|d| words(&d.deletion_protection, crate::ui::words::spaced)),
+        ),
+        (
+            "Warm pool size",
+            f(|d| crate::ui::number::count(d.warm_pool_size)),
+        ),
+        ("Operator", f(|d| d.operator.clone())),
     ]
+}
+
+/// `90%`, or empty when not returned.
+fn percent(n: Option<i32>) -> String {
+    n.map(|n| format!("{n}%")).unwrap_or_default()
 }
 
 /// The target groups by name, as the console names them.

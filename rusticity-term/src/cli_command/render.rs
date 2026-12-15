@@ -190,6 +190,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager list-secret-version-ids",
     "ssm describe-parameters",
     "autoscaling describe-auto-scaling-groups",
+    "autoscaling describe-lifecycle-hooks",
     "elasticache describe-cache-clusters",
     "elasticache describe-replication-groups",
     "elasticache list-tags-for-resource",

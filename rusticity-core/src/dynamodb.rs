@@ -40,9 +40,41 @@ pub struct DdbTable {
     pub global_secondary_indexes: Vec<DdbIndex>,
     pub local_secondary_indexes: Vec<DdbIndex>,
     pub replicas: Vec<DdbReplica>,
+    pub latest_stream_label: String,
+    pub global_table_version: String,
+    /// "Enabled" / "Disabled"; empty when not returned.
+    pub disassociation_protection: String,
+    /// `EVENTUAL` or `STRONG`; empty when not returned.
+    pub multi_region_consistency: String,
+    /// "Enabled", "Enabling", ...; empty when the table has no SSE description.
+    pub sse_status: String,
+    /// The backup or table ARN a restored table came from.
+    pub restore_source: String,
+    pub restore_time: String,
+    pub restore_in_progress: bool,
+    pub archival_time: String,
+    pub archival_reason: String,
+    pub archival_backup_arn: String,
+    pub warm_throughput: Option<DdbWarmThroughput>,
+    /// Maximum on-demand request units (read, write), when set.
+    pub on_demand_max_read: Option<i64>,
+    pub on_demand_max_write: Option<i64>,
+}
+
+/// Warm throughput of a table or index.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DdbWarmThroughput {
+    pub read_units: Option<i64>,
+    pub write_units: Option<i64>,
+    pub status: String,
 }
 
 impl DdbTable {
+    /// Table size over item count, in bytes; `None` for an empty table.
+    pub fn average_item_size(&self) -> Option<i64> {
+        (self.item_count > 0).then(|| self.total_size_bytes / self.item_count)
+    }
+
     /// Total number of secondary indexes (global + local).
     pub fn index_count(&self) -> usize {
         self.global_secondary_indexes.len() + self.local_secondary_indexes.len()
@@ -74,6 +106,11 @@ pub struct DdbIndex {
     pub size_bytes: i64,
     pub item_count: i64,
     pub index_arn: String,
+    /// Global indexes only: the index is being built.
+    pub backfilling: Option<bool>,
+    pub provisioned_read_units: Option<i64>,
+    pub provisioned_write_units: Option<i64>,
+    pub warm_throughput: Option<DdbWarmThroughput>,
 }
 
 /// A global-table replica.
@@ -85,6 +122,13 @@ pub struct DdbReplica {
     pub table_class: String,
     pub kms_key_id: String,
     pub index_count: usize,
+    pub replica_arn: String,
+    pub inaccessible_time: String,
+    /// Read capacity units overridden for the replica.
+    pub provisioned_read_override: Option<i64>,
+    /// Maximum on-demand read request units overridden for the replica.
+    pub on_demand_read_override: Option<i64>,
+    pub warm_throughput: Option<DdbWarmThroughput>,
 }
 
 /// Point-in-time recovery / TTL settings loaded on demand (Additional settings tab).
@@ -95,6 +139,8 @@ pub struct DdbTableSettings {
     pub ttl_attribute: String,
     /// "Enabled" / "Disabled".
     pub pitr_status: String,
+    /// "Enabled" / "Disabled" for continuous backups.
+    pub continuous_backups_status: String,
     /// Backup recovery period in days (0 when unknown/disabled).
     pub recovery_period_days: i32,
     pub earliest_restorable_time: String,
@@ -196,6 +242,8 @@ impl DynamoDbClient {
             .await
         {
             if let Some(cb) = resp.continuous_backups_description() {
+                settings.continuous_backups_status =
+                    enabled_disabled(cb.continuous_backups_status().as_str());
                 if let Some(pitr) = cb.point_in_time_recovery_description() {
                     settings.pitr_status = match pitr.point_in_time_recovery_status() {
                         Some(s) => enabled_disabled(s.as_str()),
@@ -792,6 +840,21 @@ fn table_from_description(t: &aws_sdk_dynamodb::types::TableDescription) -> DdbT
                 size_bytes: g.index_size_bytes().unwrap_or(0),
                 item_count: g.item_count().unwrap_or(0),
                 index_arn: g.index_arn().unwrap_or("").to_string(),
+                backfilling: g.backfilling(),
+                provisioned_read_units: g
+                    .provisioned_throughput()
+                    .and_then(|p| p.read_capacity_units()),
+                provisioned_write_units: g
+                    .provisioned_throughput()
+                    .and_then(|p| p.write_capacity_units()),
+                warm_throughput: g.warm_throughput().map(|w| DdbWarmThroughput {
+                    read_units: w.read_units_per_second(),
+                    write_units: w.write_units_per_second(),
+                    status: w
+                        .status()
+                        .map(|s| s.as_str().to_string())
+                        .unwrap_or_default(),
+                }),
             }
         })
         .collect();
@@ -813,6 +876,7 @@ fn table_from_description(t: &aws_sdk_dynamodb::types::TableDescription) -> DdbT
                 size_bytes: l.index_size_bytes().unwrap_or(0),
                 item_count: l.item_count().unwrap_or(0),
                 index_arn: l.index_arn().unwrap_or("").to_string(),
+                ..Default::default()
             }
         })
         .collect();
@@ -834,6 +898,15 @@ fn table_from_description(t: &aws_sdk_dynamodb::types::TableDescription) -> DdbT
                 .unwrap_or_default(),
             kms_key_id: r.kms_master_key_id().unwrap_or("").to_string(),
             index_count: r.global_secondary_indexes().len(),
+            replica_arn: r.replica_arn().unwrap_or("").to_string(),
+            inaccessible_time: fmt_time(r.replica_inaccessible_date_time()),
+            provisioned_read_override: r
+                .provisioned_throughput_override()
+                .and_then(|p| p.read_capacity_units()),
+            on_demand_read_override: r
+                .on_demand_throughput_override()
+                .and_then(|o| o.max_read_request_units()),
+            warm_throughput: r.warm_throughput().map(warm),
         })
         .collect();
 
@@ -893,6 +966,65 @@ fn table_from_description(t: &aws_sdk_dynamodb::types::TableDescription) -> DdbT
         global_secondary_indexes,
         local_secondary_indexes,
         replicas,
+        latest_stream_label: t.latest_stream_label().unwrap_or("").to_string(),
+        global_table_version: t.global_table_version().unwrap_or("").to_string(),
+        disassociation_protection: match t.disassociation_protection_enabled() {
+            Some(true) => "Enabled".to_string(),
+            Some(false) => "Disabled".to_string(),
+            None => String::new(),
+        },
+        multi_region_consistency: t
+            .multi_region_consistency()
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_default(),
+        sse_status: t
+            .sse_description()
+            .and_then(|s| s.status())
+            .map(|s| enabled_disabled(s.as_str()))
+            .unwrap_or_default(),
+        restore_source: t
+            .restore_summary()
+            .map(|r| {
+                r.source_backup_arn()
+                    .or(r.source_table_arn())
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .unwrap_or_default(),
+        restore_time: t
+            .restore_summary()
+            .map(|r| fmt_time(Some(r.restore_date_time())))
+            .unwrap_or_default(),
+        restore_in_progress: t.restore_summary().is_some_and(|r| r.restore_in_progress()),
+        archival_time: fmt_time(t.archival_summary().and_then(|a| a.archival_date_time())),
+        archival_reason: t
+            .archival_summary()
+            .and_then(|a| a.archival_reason())
+            .unwrap_or("")
+            .to_string(),
+        archival_backup_arn: t
+            .archival_summary()
+            .and_then(|a| a.archival_backup_arn())
+            .unwrap_or("")
+            .to_string(),
+        warm_throughput: t.warm_throughput().map(warm),
+        on_demand_max_read: t
+            .on_demand_throughput()
+            .and_then(|o| o.max_read_request_units()),
+        on_demand_max_write: t
+            .on_demand_throughput()
+            .and_then(|o| o.max_write_request_units()),
+    }
+}
+
+fn warm(w: &aws_sdk_dynamodb::types::TableWarmThroughputDescription) -> DdbWarmThroughput {
+    DdbWarmThroughput {
+        read_units: w.read_units_per_second(),
+        write_units: w.write_units_per_second(),
+        status: w
+            .status()
+            .map(|s| s.as_str().to_string())
+            .unwrap_or_default(),
     }
 }
 
@@ -939,6 +1071,90 @@ mod tests {
         assert_eq!(enabled_disabled("Enabling"), "Enabled");
         assert_eq!(enabled_disabled("DISABLED"), "Disabled");
         assert_eq!(enabled_disabled("UNKNOWN"), "UNKNOWN");
+    }
+
+    #[test]
+    fn a_description_keeps_what_the_console_shows_beyond_the_columns() {
+        use aws_sdk_dynamodb::types::{
+            ArchivalSummary, GlobalSecondaryIndexDescription,
+            GlobalSecondaryIndexWarmThroughputDescription, IndexStatus, OnDemandThroughput,
+            ProvisionedThroughputDescription, ReplicaDescription, RestoreSummary, TableDescription,
+        };
+        let when = aws_smithy_types::DateTime::from_secs(1_700_000_000);
+        let gsi = GlobalSecondaryIndexDescription::builder()
+            .index_name("by-user")
+            .index_status(IndexStatus::Active)
+            .backfilling(true)
+            .provisioned_throughput(
+                ProvisionedThroughputDescription::builder()
+                    .read_capacity_units(5)
+                    .write_capacity_units(7)
+                    .build(),
+            )
+            .warm_throughput(
+                GlobalSecondaryIndexWarmThroughputDescription::builder()
+                    .read_units_per_second(12000)
+                    .build(),
+            )
+            .build();
+        let replica = ReplicaDescription::builder()
+            .region_name("eu-west-1")
+            .replica_arn("arn:aws:dynamodb:eu-west-1:123456789012:table/orders")
+            .replica_inaccessible_date_time(when)
+            .build();
+        let description = TableDescription::builder()
+            .table_name("orders")
+            .item_count(4)
+            .table_size_bytes(400)
+            .latest_stream_label("2026-01-01T00:00:00.000")
+            .global_table_version("2019.11.21")
+            .disassociation_protection_enabled(true)
+            .restore_summary(
+                RestoreSummary::builder()
+                    .source_backup_arn(
+                        "arn:aws:dynamodb:us-east-1:123456789012:table/orders/backup/1",
+                    )
+                    .restore_date_time(when)
+                    .restore_in_progress(false)
+                    .build()
+                    .unwrap(),
+            )
+            .archival_summary(
+                ArchivalSummary::builder()
+                    .archival_reason("inaccessible KMS key")
+                    .build(),
+            )
+            .on_demand_throughput(
+                OnDemandThroughput::builder()
+                    .max_read_request_units(100)
+                    .build(),
+            )
+            .global_secondary_indexes(gsi)
+            .replicas(replica)
+            .build();
+        let table = table_from_description(&description);
+        assert_eq!(table.average_item_size(), Some(100));
+        assert_eq!(table.latest_stream_label, "2026-01-01T00:00:00.000");
+        assert_eq!(table.global_table_version, "2019.11.21");
+        assert_eq!(table.disassociation_protection, "Enabled");
+        assert!(table.restore_source.ends_with("backup/1"));
+        assert_eq!(table.archival_reason, "inaccessible KMS key");
+        assert_eq!(table.on_demand_max_read, Some(100));
+        assert_eq!(table.on_demand_max_write, None);
+        let index = &table.global_secondary_indexes[0];
+        assert_eq!(index.backfilling, Some(true));
+        assert_eq!(
+            (index.provisioned_read_units, index.provisioned_write_units),
+            (Some(5), Some(7))
+        );
+        assert_eq!(
+            index.warm_throughput.as_ref().unwrap().read_units,
+            Some(12000)
+        );
+        let replica = &table.replicas[0];
+        assert!(replica.replica_arn.ends_with("table/orders"));
+        assert!(!replica.inaccessible_time.is_empty());
+        assert_eq!(DdbTable::default().average_item_size(), None);
     }
 
     #[test]

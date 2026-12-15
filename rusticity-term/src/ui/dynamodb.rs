@@ -16,7 +16,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 use rusticity_core::dynamodb::{
     DdbBackup, DdbIndex, DdbItem, DdbItemCursor, DdbMonitoringData, DdbReplica, DdbTable,
-    DdbTableSettings,
+    DdbTableSettings, DdbWarmThroughput,
 };
 
 pub const FILTER_CONTROLS: [InputFocus; 2] = [InputFocus::Filter, InputFocus::Pagination];
@@ -82,7 +82,7 @@ impl ItemProjection {
 }
 
 /// Fixed column names for the Indexes detail table.
-pub const INDEXES_COLUMNS: [&str; 10] = [
+pub const INDEXES_COLUMNS: [&str; 15] = [
     "Name",
     "Type",
     "Status",
@@ -93,12 +93,30 @@ pub const INDEXES_COLUMNS: [&str; 10] = [
     "Write capacity mode",
     "Size",
     "Item count",
+    "Backfilling",
+    "Provisioned read capacity",
+    "Provisioned write capacity",
+    "Warm throughput",
+    "Index ARN",
 ];
 /// Fixed column names for the Global tables (replicas) detail table.
-pub const REPLICAS_COLUMNS: [&str; 5] = ["Region", "Status", "Table class", "KMS key", "Indexes"];
+pub const REPLICAS_COLUMNS: [&str; 11] = [
+    "Region",
+    "Status",
+    "Table class",
+    "KMS key",
+    "Indexes",
+    "Status description",
+    "Inaccessible since",
+    "Provisioned read capacity override",
+    "Maximum on-demand read override",
+    "Warm throughput",
+    "Replica ARN",
+];
 /// Fixed column names for the Backups detail table.
-pub const BACKUPS_COLUMNS: [&str; 6] = [
+pub const BACKUPS_COLUMNS: [&str; 7] = [
     "Backup name",
+    "Backup ARN",
     "Status",
     "Type",
     "Size",
@@ -367,6 +385,36 @@ fn or_dash(value: &str) -> String {
     }
 }
 
+fn yes_no(flag: Option<bool>) -> String {
+    match flag {
+        Some(true) => "Yes".to_string(),
+        Some(false) => "No".to_string(),
+        None => "-".to_string(),
+    }
+}
+
+fn count(n: Option<i64>) -> String {
+    n.map_or_else(|| "-".to_string(), |n| n.to_string())
+}
+
+/// `Read 100, write 50 (Active)`; `-` when not returned.
+fn warm_text(w: Option<&DdbWarmThroughput>) -> String {
+    let Some(w) = w else {
+        return "-".to_string();
+    };
+    let units = |n: Option<i64>| n.map_or_else(|| "-".to_string(), |n| n.to_string());
+    let status = if w.status.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", crate::ui::words::sentence(&w.status))
+    };
+    format!(
+        "Read {}, write {}{status}",
+        units(w.read_units),
+        units(w.write_units)
+    )
+}
+
 fn build_summary_lines(t: &DdbTable) -> Vec<Line<'static>> {
     use crate::ui::{labeled_field, labeled_field_colored};
 
@@ -492,6 +540,7 @@ fn render_settings(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         labeled_field("ARN", or_dash(&t.table_arn)),
         labeled_field("Table ID", or_dash(&t.table_id)),
         labeled_field("Encryption type", or_dash(&t.encryption_type)),
+        labeled_field("Encryption status", or_dash(&t.sse_status)),
         labeled_field("KMS key ARN", or_dash(&t.kms_key_arn)),
         labeled_field_colored(
             "Time to Live (TTL)",
@@ -516,7 +565,55 @@ fn render_settings(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         ),
         labeled_field("Table class", t.table_class.clone()),
         labeled_field("Replicas", t.replicas.len().to_string()),
+        labeled_field(
+            "Average item size",
+            t.average_item_size().map_or("-".to_string(), format_bytes),
+        ),
+        labeled_field("Warm throughput", warm_text(t.warm_throughput.as_ref())),
+        labeled_field(
+            "Maximum on-demand read request units",
+            count(t.on_demand_max_read),
+        ),
+        labeled_field(
+            "Maximum on-demand write request units",
+            count(t.on_demand_max_write),
+        ),
+        labeled_field("Global table version", or_dash(&t.global_table_version)),
+        labeled_field(
+            "Disassociation protection",
+            or_dash(&t.disassociation_protection),
+        ),
+        labeled_field(
+            "Multi-Region consistency",
+            or_dash(&crate::ui::words::sentence(&t.multi_region_consistency)),
+        ),
     ];
+    let mut capacity = capacity;
+    if !t.restore_source.is_empty() {
+        capacity.push(labeled_field("Restore source", t.restore_source.clone()));
+        capacity.push(labeled_field(
+            "Restore time",
+            format_iso_timestamp(&t.restore_time),
+        ));
+        capacity.push(labeled_field(
+            "Restore in progress",
+            yes_no(Some(t.restore_in_progress)),
+        ));
+    }
+    if !t.archival_time.is_empty() {
+        capacity.push(labeled_field(
+            "Archival time",
+            format_iso_timestamp(&t.archival_time),
+        ));
+        capacity.push(labeled_field(
+            "Archival reason",
+            or_dash(&t.archival_reason),
+        ));
+        capacity.push(labeled_field(
+            "Archival backup ARN",
+            or_dash(&t.archival_backup_arn),
+        ));
+    }
 
     let summary = Summary::new("General information", general);
     let h1 = summary.height(area.width).min(area.height);
@@ -544,6 +641,7 @@ fn render_exports_streams(frame: &mut Frame, t: &DdbTable, area: Rect) {
         ),
         labeled_field("View type", or_dash(&t.stream_view_type)),
         labeled_field("Latest stream ARN", or_dash(&t.latest_stream_arn)),
+        labeled_field("Latest stream label", or_dash(&t.latest_stream_label)),
     ];
 
     let block = crate::ui::titled_block(" DynamoDB stream details ");
@@ -668,6 +766,31 @@ fn render_indexes_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
             width: 11,
             get: |i: &DdbIndex| i.item_count.to_string(),
         }),
+        Box::new(FieldCol {
+            label: "Backfilling",
+            width: 12,
+            get: |i: &DdbIndex| yes_no(i.backfilling),
+        }),
+        Box::new(FieldCol {
+            label: "Provisioned read capacity",
+            width: 26,
+            get: |i: &DdbIndex| count(i.provisioned_read_units),
+        }),
+        Box::new(FieldCol {
+            label: "Provisioned write capacity",
+            width: 27,
+            get: |i: &DdbIndex| count(i.provisioned_write_units),
+        }),
+        Box::new(FieldCol {
+            label: "Warm throughput",
+            width: 30,
+            get: |i: &DdbIndex| warm_text(i.warm_throughput.as_ref()),
+        }),
+        Box::new(FieldCol {
+            label: "Index ARN",
+            width: 40,
+            get: |i: &DdbIndex| or_dash(&i.index_arn),
+        }),
     ];
 
     let selected = app
@@ -747,6 +870,42 @@ fn render_global_tables_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Re
             width: 8,
             get: |r: &DdbReplica| r.index_count.to_string(),
         }),
+        Box::new(FieldCol {
+            label: "Status description",
+            width: 24,
+            get: |r: &DdbReplica| or_dash(&r.status_description),
+        }),
+        Box::new(FieldCol {
+            label: "Inaccessible since",
+            width: UTC_TIMESTAMP_WIDTH,
+            get: |r: &DdbReplica| {
+                if r.inaccessible_time.is_empty() {
+                    "-".to_string()
+                } else {
+                    format_iso_timestamp(&r.inaccessible_time)
+                }
+            },
+        }),
+        Box::new(FieldCol {
+            label: "Provisioned read capacity override",
+            width: 35,
+            get: |r: &DdbReplica| count(r.provisioned_read_override),
+        }),
+        Box::new(FieldCol {
+            label: "Maximum on-demand read override",
+            width: 32,
+            get: |r: &DdbReplica| count(r.on_demand_read_override),
+        }),
+        Box::new(FieldCol {
+            label: "Warm throughput",
+            width: 30,
+            get: |r: &DdbReplica| warm_text(r.warm_throughput.as_ref()),
+        }),
+        Box::new(FieldCol {
+            label: "Replica ARN",
+            width: 40,
+            get: |r: &DdbReplica| or_dash(&r.replica_arn),
+        }),
     ];
 
     let selected = app
@@ -789,15 +948,23 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         "Off".to_string()
     };
-    let mut pitr_lines: Vec<Line> = vec![labeled_field_colored(
-        "Status",
-        pitr_status.clone(),
-        if pitr_status == "On" {
-            Color::Green
-        } else {
-            Color::Yellow
-        },
-    )];
+    let continuous = if app.dynamodb_state.settings_loading {
+        "Loading...".to_string()
+    } else {
+        or_dash(&s.continuous_backups_status)
+    };
+    let mut pitr_lines: Vec<Line> = vec![
+        labeled_field("Continuous backups", continuous),
+        labeled_field_colored(
+            "Status",
+            pitr_status.clone(),
+            if pitr_status == "On" {
+                Color::Green
+            } else {
+                Color::Yellow
+            },
+        ),
+    ];
     if s.recovery_period_days > 0 {
         pitr_lines.push(labeled_field(
             "Backup recovery period",
@@ -846,6 +1013,11 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
             label: "Backup name",
             width: 30,
             get: |b: &DdbBackup| b.name.clone(),
+        }),
+        Box::new(FieldCol {
+            label: "Backup ARN",
+            width: 40,
+            get: |b: &DdbBackup| or_dash(&b.backup_arn),
         }),
         Box::new(FieldCol {
             label: "Status",
@@ -1572,6 +1744,48 @@ mod tests {
     }
 
     #[test]
+    fn test_settings_and_indexes_show_the_rest_of_the_description() {
+        let mut app = app_with_table();
+        app.dynamodb_state.current_table = Some("orders".into());
+        app.dynamodb_state.detail_tab = DetailTab::Settings;
+        {
+            let t = &mut app.dynamodb_state.tables.items[0];
+            t.item_count = 4;
+            t.total_size_bytes = 400;
+            t.sse_status = "Enabled".into();
+            t.global_table_version = "2019.11.21".into();
+            t.restore_source = "arn:aws:dynamodb:::backup/1".into();
+            t.restore_time = "2026-07-27T15:11:44Z".into();
+            t.global_secondary_indexes[0].backfilling = Some(true);
+            t.global_secondary_indexes[0].provisioned_read_units = Some(5);
+            t.global_secondary_indexes[0].warm_throughput = Some(DdbWarmThroughput {
+                read_units: Some(12000),
+                write_units: None,
+                status: "ACTIVE".into(),
+            });
+        }
+        let text = render_to_string(&app, 300, 60);
+        for label in [
+            "Average item size:",
+            "Encryption status:",
+            "Global table version:",
+            "Restore source:",
+            "Warm throughput:",
+        ] {
+            assert!(text.contains(label), "{label}");
+        }
+        app.dynamodb_state.detail_tab = DetailTab::Indexes;
+        let text = render_to_string(&app, 400, 40);
+        for cell in [
+            "Backfilling",
+            "Provisioned read capacity",
+            "Read 12000, write - (Active)",
+        ] {
+            assert!(text.contains(cell), "{cell}");
+        }
+    }
+
+    #[test]
     fn test_summary_and_general_render_in_tiny_viewports() {
         use ratatui::{backend::TestBackend, Terminal};
         let mut app = app_with_table();
@@ -1875,16 +2089,16 @@ mod tests {
         assert!(content.contains("Partition key"));
         assert!(content.contains("Read capacity mode"));
 
-        // Indexes tab → the 10 fixed index columns (the summary pane behind the
+        // Indexes tab → the 15 fixed index columns (the summary pane behind the
         // popup still shows table fields, so assert on the counts).
         app.dynamodb_state.current_table = Some("orders".to_string());
         app.dynamodb_state.detail_tab = DetailTab::Indexes;
-        assert_eq!(crate::dynamodb::actions::column_count(&app), 10);
-        assert_eq!(crate::dynamodb::actions::column_selector_max(&app), 10 + 6);
+        assert_eq!(crate::dynamodb::actions::column_count(&app), 15);
+        assert_eq!(crate::dynamodb::actions::column_selector_max(&app), 15 + 6);
 
-        // Global tables tab → the 5 replica columns only.
+        // Global tables tab → the 11 replica columns only.
         app.dynamodb_state.detail_tab = DetailTab::GlobalTables;
-        assert_eq!(crate::dynamodb::actions::column_count(&app), 5);
+        assert_eq!(crate::dynamodb::actions::column_count(&app), 11);
         let content = render_to_string(&app, 160, 40);
         assert!(content.contains("Region"));
 

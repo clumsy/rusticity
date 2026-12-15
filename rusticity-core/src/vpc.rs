@@ -8,6 +8,7 @@ use aws_sdk_ec2::types::{
 
 mod elastic_ip;
 mod endpoint;
+mod flow_log;
 mod gateways;
 mod nat_gateway;
 mod network_acl;
@@ -16,12 +17,13 @@ mod security_group;
 mod subnet;
 pub use elastic_ip::{ElasticIp, ElasticIpDetail};
 pub use endpoint::VpcEndpoint;
+pub use flow_log::FlowLog;
 pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};
 pub use network_acl::{NetworkAcl, NetworkAclDetail};
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Route, RouteTableDetail};
 pub use security_group::SecurityGroupDetail;
-pub use subnet::{NetworkAclRule, SubnetDetail};
+pub use subnet::{CidrReservation, NetworkAclRule, SubnetDetail};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Vpc {

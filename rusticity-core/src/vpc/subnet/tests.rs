@@ -35,6 +35,22 @@ const ZONES: &str = "<DescribeAvailabilityZonesResponse><availabilityZoneInfo><i
 <zoneName>us-east-1a</zoneName><networkBorderGroup>us-east-1</networkBorderGroup>\
 </item></availabilityZoneInfo></DescribeAvailabilityZonesResponse>";
 
+const FLOW_LOGS: &str = "<DescribeFlowLogsResponse><flowLogSet>\
+<item><flowLogId>fl-2</flowLogId><trafficType>REJECT</trafficType><logDestinationType>s3</logDestinationType>\
+<logDestination>arn:aws:s3:::logs</logDestination><maxAggregationInterval>60</maxAggregationInterval></item>\
+<item><flowLogId>fl-1</flowLogId><trafficType>ALL</trafficType><logDestinationType>cloud-watch-logs</logDestinationType>\
+<logGroupName>vpc-logs</logGroupName><logDestination>arn:aws:logs:us-east-1:123456789012:log-group:vpc-logs</logDestination>\
+<deliverLogsPermissionArn>arn:aws:iam::123456789012:role/flow</deliverLogsPermissionArn>\
+<maxAggregationInterval>600</maxAggregationInterval><logFormat>${version} ${srcaddr}</logFormat>\
+<tagSet><item><key>Name</key><value>all-traffic</value></item></tagSet></item>\
+</flowLogSet></DescribeFlowLogsResponse>";
+
+const RESERVATIONS: &str = "<GetSubnetCidrReservationsResponse>\
+<subnetIpv6CidrReservationSet><item><cidr>2001:db8::/80</cidr><reservationType>explicit</reservationType></item></subnetIpv6CidrReservationSet>\
+<subnetIpv4CidrReservationSet><item><subnetCidrReservationId>scr-1</subnetCidrReservationId><cidr>10.0.1.0/28</cidr>\
+<reservationType>prefix</reservationType><description>prefixes</description></item></subnetIpv4CidrReservationSet>\
+</GetSubnetCidrReservationsResponse>";
+
 fn client(respond: fn(&str) -> (u16, &'static str)) -> VpcClient {
     let http = infallible_client_fn(move |request| {
         let body = std::str::from_utf8(request.body().bytes().unwrap())
@@ -76,6 +92,13 @@ fn ok(body: &str) -> (u16, &'static str) {
         );
         assert!(body.contains("Filter.1.Value.1=subnet-"), "{body}");
         (200, ACLS)
+    } else if body.contains("Action=DescribeFlowLogs") {
+        assert!(body.contains("Filter.1.Name=resource-id"), "{body}");
+        assert!(body.contains("Filter.1.Value.1=subnet-"), "{body}");
+        (200, FLOW_LOGS)
+    } else if body.contains("Action=GetSubnetCidrReservations") {
+        assert!(body.contains("SubnetId=subnet-"), "{body}");
+        (200, RESERVATIONS)
     } else {
         assert!(body.contains("Action=DescribeAvailabilityZones"), "{body}");
         (200, ZONES)
@@ -145,6 +168,30 @@ async fn the_page_reads_the_subnet_its_route_table_acl_and_tags() {
     let outbound = detail.outbound.unwrap();
     assert_eq!(outbound.len(), 1);
     assert_eq!(outbound[0].peer, "::/0");
+    let logs = detail.flow_logs.unwrap();
+    let ids: Vec<_> = logs.iter().map(|l| l.flow_log_id.as_str()).collect();
+    assert_eq!(ids, ["fl-1", "fl-2"], "by ID");
+    assert_eq!(logs[0].name, "all-traffic");
+    assert_eq!(logs[0].filter, "ALL");
+    assert_eq!(logs[0].destination_type, "cloud-watch-logs");
+    assert_eq!(logs[0].destination, "vpc-logs", "the log group by name");
+    assert_eq!(logs[0].iam_role, "arn:aws:iam::123456789012:role/flow");
+    assert_eq!(logs[0].max_aggregation_interval, Some(600));
+    assert_eq!(logs[0].log_format, "${version} ${srcaddr}");
+    assert_eq!(logs[1].destination, "arn:aws:s3:::logs");
+    let reservations = detail.reservations.unwrap();
+    assert_eq!(
+        reservations
+            .iter()
+            .map(|r| (r.cidr.as_str(), r.reservation_type.as_str(), r.ipv6))
+            .collect::<Vec<_>>(),
+        [
+            ("10.0.1.0/28", "prefix", false),
+            ("2001:db8::/80", "explicit", true)
+        ],
+        "IPv4 first"
+    );
+    assert_eq!(reservations[0].description, "prefixes");
     assert_eq!(
         detail.tags,
         [
@@ -159,6 +206,8 @@ async fn a_denied_related_read_marks_only_what_it_fills() {
     let detail = client(|body| {
         if body.contains("Action=DescribeNetworkAcls")
             || body.contains("Action=DescribeRouteTables")
+            || body.contains("Action=DescribeFlowLogs")
+            || body.contains("Action=GetSubnetCidrReservations")
         {
             (403, DENIED)
         } else {
@@ -173,6 +222,11 @@ async fn a_denied_related_read_marks_only_what_it_fills() {
     assert_eq!(detail.subnet.network_acl, "Unavailable");
     assert!(detail.routes.unwrap_err().contains("denied"));
     assert!(detail.inbound.is_err() && detail.outbound.is_err());
+    assert!(detail.flow_logs.unwrap_err().contains("DescribeFlowLogs"));
+    assert!(detail
+        .reservations
+        .unwrap_err()
+        .contains("GetSubnetCidrReservations"));
     assert_eq!(
         detail.subnet.ipv4_cidr, "10.0.1.0/24",
         "the subnet still shows"

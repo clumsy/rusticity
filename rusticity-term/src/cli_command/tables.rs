@@ -430,8 +430,9 @@ fn load_balancers(app: &App) -> Option<Target> {
     Some(view(operation, input, None, None))
 }
 
-// Subnets table → describe-subnets. Entered subnet: Route table → the route
-// tables of its VPC, Network ACL → its network ACL, Tags → the subnet itself.
+// Subnets table → describe-subnets. Entered subnet: Flow logs → its flow
+// logs, Route table → the route tables of its VPC, Network ACL → its network
+// ACL, CIDR reservations → its reservations, Tags → the subnet itself.
 fn subnets(app: &App) -> Target {
     use crate::vpc::subnets::Tab;
     let Some(subnet) = app.subnets_state.view.as_ref() else {
@@ -439,6 +440,13 @@ fn subnets(app: &App) -> Target {
     };
     let id = &subnet.source.subnet_id;
     match subnet.tab {
+        Tab::FlowLogs => flow_logs(id),
+        Tab::CidrReservations => view(
+            "ec2 get-subnet-cidr-reservations",
+            json!({ "SubnetId": id }),
+            None,
+            None,
+        ),
         Tab::RouteTable => view(
             "ec2 describe-route-tables",
             json!({ "Filters": [{ "Name": "vpc-id", "Values": [subnet.source.vpc_id] }] }),
@@ -458,6 +466,16 @@ fn subnets(app: &App) -> Target {
             None,
         ),
     }
+}
+
+/// The flow logs of the VPC or subnet `id`.
+fn flow_logs(id: &str) -> Target {
+    view(
+        "ec2 describe-flow-logs",
+        json!({ "Filter": [{ "Name": "resource-id", "Values": [id] }] }),
+        None,
+        None,
+    )
 }
 
 // Foundation models table → list-foundation-models. Entered model → that

@@ -1,16 +1,19 @@
-//! One subnet with its route table, network ACL and tags, as its VPC console
-//! page shows them. Four read-only calls in parallel: DescribeSubnets for the
-//! subnet and its tags, DescribeRouteTables of its VPC (its explicit route
-//! table, else the main one), DescribeNetworkAcls for the ACL associated with
-//! it, and DescribeAvailabilityZones for its network border group. Never a
-//! mutating call.
+//! One subnet with its route table, network ACL, flow logs, CIDR
+//! reservations and tags, as its VPC console page shows them. Six read-only
+//! calls in parallel: DescribeSubnets for the subnet and its tags,
+//! DescribeRouteTables of its VPC (its explicit route table, else the main
+//! one), DescribeNetworkAcls for the ACL associated with it,
+//! DescribeAvailabilityZones for its network border group, DescribeFlowLogs
+//! and GetSubnetCidrReservations. Never a mutating call.
 use super::{
     apply_network_border_groups, apply_subnet_network_acls, apply_subnet_route_tables,
-    route_table::route, Route, Subnet, VpcClient,
+    route_table::route, FlowLog, Route, Subnet, VpcClient,
 };
 use crate::ec2::detail::{port_range_of, protocol, protocol_name, rule_type_of, Section};
 use anyhow::{anyhow, Result};
-use aws_sdk_ec2::types::{Filter, NetworkAcl as SdkNetworkAcl, NetworkAclEntry, RuleAction};
+use aws_sdk_ec2::types::{
+    Filter, NetworkAcl as SdkNetworkAcl, NetworkAclEntry, RuleAction, SubnetCidrReservation,
+};
 use std::time::Duration;
 
 /// Bound on each of the reads.
@@ -33,6 +36,29 @@ pub struct NetworkAclRule {
     pub action: String,
 }
 
+/// One CIDR reservation of a subnet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CidrReservation {
+    pub cidr: String,
+    /// `prefix` or `explicit`, as the API names it.
+    pub reservation_type: String,
+    pub description: String,
+    /// An IPv6 reservation; IPv4 otherwise.
+    pub ipv6: bool,
+}
+
+impl CidrReservation {
+    fn from_sdk(reservation: &SubnetCidrReservation, ipv6: bool) -> Self {
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        Self {
+            cidr: text(reservation.cidr()),
+            reservation_type: text(reservation.reservation_type().map(|t| t.as_str())),
+            description: text(reservation.description()),
+            ipv6,
+        }
+    }
+}
+
 /// The page of one subnet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubnetDetail {
@@ -44,6 +70,9 @@ pub struct SubnetDetail {
     /// The rules of its network ACL, in evaluation order.
     pub inbound: Section<NetworkAclRule>,
     pub outbound: Section<NetworkAclRule>,
+    pub flow_logs: Section<FlowLog>,
+    /// The IPv4 reservations, then the IPv6 ones.
+    pub reservations: Section<CidrReservation>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
 }
@@ -102,9 +131,41 @@ fn timed_out(what: &str) -> String {
 }
 
 impl VpcClient {
+    /// The CIDR reservations of one subnet, every page, IPv4 first.
+    async fn cidr_reservations(&self, subnet_id: &str) -> Section<CidrReservation> {
+        let client = self.config.ec2_client();
+        let mut rows = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let read = client
+                .get_subnet_cidr_reservations()
+                .subnet_id(subnet_id)
+                .set_next_token(token.take())
+                .send();
+            let page = crate::call::section("EC2 GetSubnetCidrReservations", read).await?;
+            rows.extend(
+                page.subnet_ipv4_cidr_reservations()
+                    .iter()
+                    .map(|r| CidrReservation::from_sdk(r, false)),
+            );
+            rows.extend(
+                page.subnet_ipv6_cidr_reservations()
+                    .iter()
+                    .map(|r| CidrReservation::from_sdk(r, true)),
+            );
+            match page.next_token() {
+                Some(next) if !next.is_empty() => token = Some(next.to_string()),
+                _ => break,
+            }
+        }
+        rows.sort_by_key(|r| r.ipv6);
+        Ok(rows)
+    }
+
     /// Read one subnet of the VPC `vpc_id` with what its page shows. A
-    /// subnet that is not in this Region is an error; the route table, ACL
-    /// or zone read failing only marks what it fills.
+    /// subnet that is not in this Region is an error; the route table, ACL,
+    /// zone, flow log or CIDR reservation read failing only marks what it
+    /// fills.
     pub async fn subnet_details(&self, subnet_id: &str, vpc_id: &str) -> Result<SubnetDetail> {
         let client = self.config.ec2_client();
         let filter = |name: &str, value: &str| Filter::builder().name(name).values(value).build();
@@ -124,11 +185,13 @@ impl VpcClient {
             .send()
             .collect::<Result<Vec<_>, _>>();
         let zones = client.describe_availability_zones().send();
-        let (subnets, tables, acls, zones) = tokio::join!(
+        let (subnets, tables, acls, zones, flow_logs, reservations) = tokio::join!(
             tokio::time::timeout(TIMEOUT, subnets),
             tokio::time::timeout(TIMEOUT, tables),
             tokio::time::timeout(TIMEOUT, acls),
             tokio::time::timeout(TIMEOUT, zones),
+            self.flow_logs(subnet_id),
+            self.cidr_reservations(subnet_id),
         );
         let described = subnets
             .map_err(|_| anyhow!("Subnet read timed out after {}s", TIMEOUT.as_secs()))??;
@@ -192,6 +255,8 @@ impl VpcClient {
             routes,
             inbound,
             outbound,
+            flow_logs,
+            reservations,
             tags,
         })
     }

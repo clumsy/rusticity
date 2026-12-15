@@ -1,6 +1,7 @@
 //! VPC › Subnets: the read-only list, with the route table, network ACL and
 //! network border group of each subnet, then one subnet with its console
-//! tabs: Route table, Network ACL and Tags. Enter opens a subnet; one detail
+//! tabs: Flow logs, Route table, Network ACL, CIDR reservations and Tags.
+//! Enter opens a subnet; one detail
 //! read fills every tab, see `rusticity_core::vpc::SubnetDetail`. Network
 //! ACL holds the inbound and the outbound rules, one table at a time:
 //! `f`/`F` move along its second ribbon. The list and page behavior is
@@ -19,7 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    vpc::{NetworkAclRule, Route, Subnet, SubnetDetail},
+    vpc::{CidrReservation, FlowLog, NetworkAclRule, Route, Subnet, SubnetDetail},
     AwsConfig, VpcClient,
 };
 
@@ -116,6 +117,41 @@ const DETAILS: Spec<Subnet> = &[
     }),
 ];
 
+/// `cloud-watch-logs` as `CloudWatch Logs`, `s3` as `S3`.
+fn destination_type(raw: &str) -> String {
+    match raw {
+        "cloud-watch-logs" => "CloudWatch Logs".into(),
+        "s3" => "S3".into(),
+        "kinesis-data-firehose" => "Kinesis Data Firehose".into(),
+        other => crate::ui::words::spaced(other),
+    }
+}
+
+/// The Flow logs table of a VPC or subnet page, in console order.
+pub(crate) const FLOW_LOG_COLUMNS: Spec<FlowLog> = &[
+    ("Name", |l| l.name.clone()),
+    ("Flow log ID", |l| l.flow_log_id.clone()),
+    ("Filter", |l| crate::ui::words::sentence(&l.filter)),
+    ("Destination type", |l| {
+        destination_type(&l.destination_type)
+    }),
+    ("Destination name", |l| l.destination.clone()),
+    ("IAM role ARN", |l| l.iam_role.clone()),
+    ("Maximum aggregation interval", |l| {
+        crate::ui::duration::seconds(l.max_aggregation_interval.map(i64::from))
+    }),
+    ("Log line format", |l| l.log_format.clone()),
+];
+
+/// The CIDR reservations table, in console order.
+pub(crate) const RESERVATION_COLUMNS: Spec<CidrReservation> = &[
+    ("CIDR", |r| r.cidr.clone()),
+    ("Reservation type", |r| {
+        crate::ui::words::capitalize(&r.reservation_type)
+    }),
+    ("Description", |r| r.description.clone()),
+];
+
 /// The Inbound rules table of the Network ACL tab, in console order.
 pub(crate) const INBOUND_COLUMNS: Spec<NetworkAclRule> = &[
     ("Rule number", |r| r.rule_number.clone()),
@@ -155,22 +191,36 @@ pub(super) fn rules(spec: Spec<NetworkAclRule>) -> Table<NetworkAclRule> {
         ))
 }
 
-/// Console tabs, in console order, below the fixed Details pane. Flow logs,
-/// CIDR reservations and Sharing are not read, so they are not shown.
+/// Console tabs, in console order, below the fixed Details pane. Sharing
+/// needs another service, so it is not shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
+    FlowLogs,
     RouteTable,
     NetworkAcl,
+    CidrReservations,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::RouteTable, Self::NetworkAcl, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::FlowLogs,
+        Self::RouteTable,
+        Self::NetworkAcl,
+        Self::CidrReservations,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Route table", "Network ACL", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Flow logs",
+        "Route table",
+        "Network ACL",
+        "CIDR reservations",
+        "Tags",
+    ];
 
     pub fn name(self) -> &'static str {
         Self::NAMES[self as usize]
@@ -202,9 +252,11 @@ pub struct Tables {
     pub tab: Tab,
     /// The table the Network ACL tab shows.
     pub rules: Rules,
+    pub(crate) flow_logs: Table<FlowLog>,
     pub(crate) routes: Table<Route>,
     pub(crate) inbound: Table<NetworkAclRule>,
     pub(crate) outbound: Table<NetworkAclRule>,
+    pub(crate) reservations: Table<CidrReservation>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -271,31 +323,39 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             rules: Rules::default(),
+            flow_logs: Table::new(FLOW_LOG_COLUMNS),
             routes: Table::new(super::route_tables::ROUTE_COLUMNS),
             inbound: rules(INBOUND_COLUMNS),
             outbound: rules(OUTBOUND_COLUMNS),
+            reservations: Table::new(RESERVATION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
+        self.flow_logs.clear();
         self.routes.clear();
         self.inbound.clear();
         self.outbound.clear();
+        self.reservations.clear();
         self.tags.clear();
     }
 
     fn fill(&mut self, d: &SubnetDetail) {
+        self.flow_logs.rows.items = d.flow_logs.clone().unwrap_or_default().into();
         self.routes.rows.items = d.routes.clone().unwrap_or_default().into();
         self.inbound.rows.items = d.inbound.clone().unwrap_or_default().into();
         self.outbound.rows.items = d.outbound.clone().unwrap_or_default().into();
+        self.reservations.rows.items = d.reservations.clone().unwrap_or_default().into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, (tab, rules) {
+        (Tab::FlowLogs, _) => flow_logs,
         (Tab::RouteTable, _) => routes,
         (Tab::NetworkAcl, Rules::Inbound) => inbound,
         (Tab::NetworkAcl, Rules::Outbound) => outbound,
+        (Tab::CidrReservations, _) => reservations,
         (Tab::Tags, _) => tags,
     });
 
@@ -317,9 +377,11 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a SubnetDetail) -> Option<&'a str> {
         match (self.tab, self.rules) {
+            (Tab::FlowLogs, _) => d.flow_logs.as_ref().err(),
             (Tab::RouteTable, _) => d.routes.as_ref().err(),
             (Tab::NetworkAcl, Rules::Inbound) => d.inbound.as_ref().err(),
             (Tab::NetworkAcl, Rules::Outbound) => d.outbound.as_ref().err(),
+            (Tab::CidrReservations, _) => d.reservations.as_ref().err(),
             (Tab::Tags, _) => None,
         }
         .map(String::as_str)
@@ -348,6 +410,34 @@ impl page::Page for Tables {
             no_items,
         };
         match (self.tab, self.rules) {
+            (Tab::FlowLogs, _) => tab_table(
+                frame,
+                app,
+                &self.flow_logs,
+                texts(
+                    "Flow logs",
+                    "Filter flow logs",
+                    "No flow logs are published for this subnet.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            (Tab::CidrReservations, _) => tab_table(
+                frame,
+                app,
+                &self.reservations,
+                texts(
+                    "CIDR reservations",
+                    "Filter CIDR reservations",
+                    "No CIDR reservations in this subnet.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
             (Tab::RouteTable, _) => tab_table(
                 frame,
                 app,
@@ -403,7 +493,7 @@ impl page::Page for Tables {
 crate::vpc::page::surface!(Tables, scope, handle_action, table_focus_hint);
 
 /// The Details pane: the list columns in console order but Name, then the
-/// fields only the page shows; the subnet ID from the entered row and every
+/// fields only the page shows and the CIDR reservations; the subnet ID from the entered row and every
 /// other field only from the fresh read.
 pub(crate) fn fields(
     source: &Subnet,
@@ -411,7 +501,7 @@ pub(crate) fn fields(
     status: ReadStatus,
 ) -> Vec<(&'static str, String)> {
     use crate::spec_table::value;
-    COLUMNS
+    let mut fields: Vec<(&'static str, String)> = COLUMNS
         .iter()
         .chain(DETAILS)
         .filter(|(name, _)| *name != "Name")
@@ -423,5 +513,23 @@ pub(crate) fn fields(
             };
             (*name, text)
         })
-        .collect()
+        .collect();
+    for (name, ipv6) in [
+        ("IPv4 CIDR reservations", false),
+        ("IPv6 CIDR reservations", true),
+    ] {
+        let text = fresh(status, detail, |d| match &d.reservations {
+            Ok(rows) => value(
+                &rows
+                    .iter()
+                    .filter(|r| r.ipv6 == ipv6)
+                    .map(|r| r.cidr.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+            Err(_) => "unavailable".into(),
+        });
+        fields.push((name, text));
+    }
+    fields
 }

@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::CodeConnectionsConnections
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -205,6 +204,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::BuildProject,
             page::selected::<crate::codebuild::Tables>(app),
             |p| (&p.name, &p.name, &p.arn),
+            region,
+        ),
+        // The entered connection, else the selected row: by ARN.
+        Service::CodeConnectionsConnections => vpc_row(
+            ResourceKind::CodeConnection,
+            page::selected::<crate::codeconnections::Tables>(app),
+            |c| (&c.arn, &c.name, &c.arn),
             region,
         ),
         // The entered repository, else the selected row: by `domain/name`.

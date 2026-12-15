@@ -305,7 +305,8 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         ],
         // SNS, Step Functions, ACM and Elastic Load Balancing calls take the
         // ARN only.
-        Topic | StateMachine | Execution | Certificate | LoadBalancer | TargetGroup => vec![arn],
+        Topic | StateMachine | Execution | Certificate | LoadBalancer | TargetGroup
+        | CodeConnection => vec![arn],
         // CloudFront calls take the distribution ID.
         Distribution => vec![Some(resource.id.clone()), arn],
         // CodeArtifact calls take the repository name, without its domain.

@@ -1476,6 +1476,7 @@ mod cloudfront;
 mod codeartifact;
 mod codebuild;
 mod codecommit;
+mod codeconnections;
 mod codedeploy;
 mod codepipeline;
 mod cognito;

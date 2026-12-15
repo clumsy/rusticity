@@ -570,6 +570,35 @@ fn finder_execution_arns_open_by_arn() {
 }
 
 #[test]
+fn finder_codeconnections_connection_arns_open_by_arn() {
+    for service in ["codeconnections", "codestar-connections"] {
+        let arn = format!("arn:aws:{service}:us-east-2:123456789012:connection/aaaa-1111");
+        let connection = Resource::from_arn(&arn).unwrap();
+        assert_eq!(connection.kind, ResourceKind::CodeConnection, "{service}");
+        let found = (
+            connection.id.as_str(),
+            connection.name.as_str(),
+            connection.region.as_str(),
+        );
+        assert_eq!(found, (arn.as_str(), "aaaa-1111", "us-east-2"));
+    }
+    let arn = "arn:aws:codeconnections:us-east-2:123456789012:connection/aaaa-1111";
+    let indexed = Resource::from_index("codeconnections:connection", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        Resource::from_arn(arn).unwrap(),
+        "a Resource Explorer row opens the same"
+    );
+    assert_eq!(
+        Resource::from_arn("arn:aws:codeconnections:us-east-2:123456789012:host/h-1")
+            .unwrap()
+            .kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::CodeConnection));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");

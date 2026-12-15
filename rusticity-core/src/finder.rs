@@ -95,6 +95,9 @@ pub enum ResourceKind {
     /// A CodeArtifact repository, by `domain/name`: a name repeats across
     /// domains.
     CodeArtifactRepository,
+    /// A CodeConnections connection, by ARN: its name is not unique and its
+    /// ARN ends in a random ID.
+    CodeConnection,
     /// A CodeCommit repository, by name.
     CodeCommitRepository,
     /// A CodeDeploy application, by name.
@@ -139,7 +142,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 36] = [
+    pub const LINKED: [Self; 37] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -176,6 +179,7 @@ impl ResourceKind {
         Self::CodeDeployApplication,
         Self::CodeArtifactRepository,
         Self::Execution,
+        Self::CodeConnection,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -223,6 +227,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis",
             Self::Pipeline => "codepipeline",
             Self::CodeCommitRepository => "codecommit",
+            Self::CodeConnection => "codeconnections",
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::Volume => "ec2",
@@ -282,6 +287,7 @@ impl ResourceKind {
             Self::DataStream => "Data stream",
             Self::Pipeline => "Pipeline",
             Self::CodeCommitRepository => "CodeCommit repository",
+            Self::CodeConnection => "CodeConnections connection",
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::Volume => "Volume",
@@ -348,6 +354,7 @@ impl ResourceKind {
             Self::DataStream => "kinesis:stream",
             Self::Pipeline => "codepipeline:pipeline",
             Self::CodeCommitRepository => "codecommit:repository",
+            Self::CodeConnection => "codeconnections:connection,codestar-connections:connection",
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::Volume => "ec2:volume",
@@ -501,7 +508,8 @@ impl Resource {
             | ResourceKind::LoadBalancer
             | ResourceKind::TargetGroup
             | ResourceKind::HyperPodCluster
-            | ResourceKind::Execution => arn,
+            | ResourceKind::Execution
+            | ResourceKind::CodeConnection => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
             _ => id,
         };
@@ -559,6 +567,13 @@ impl Resource {
                 Some(ResourceKind::CodeDeployApplication)
             }
             "codedeploy" => None,
+            // `connection/<id>`, under the old service name too.
+            "codeconnections" | "codestar-connections"
+                if tail.starts_with("connection/") && tail.matches('/').count() == 1 =>
+            {
+                Some(ResourceKind::CodeConnection)
+            }
+            "codeconnections" | "codestar-connections" => None,
             _ => ResourceKind::resolvable().find(|kind| {
                 kind.resource_types().split(',').any(|resource_type| {
                     let Some((expected_service, resource_type)) = resource_type.split_once(':')

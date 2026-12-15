@@ -560,6 +560,11 @@ fn resource_command(
                 json!({"domain":domain,"repository":name}),
             )
         }
+        // The ID is the ARN.
+        CodeConnection => (
+            "codeconnections get-connection",
+            json!({"ConnectionArn":id}),
+        ),
         CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.

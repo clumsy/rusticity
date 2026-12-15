@@ -126,6 +126,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::CodeCommitRepository => {
                             codecommit_repository_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::CodeConnection => {
+                            code_connection_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::CodeArtifactRepository => {
                             codeartifact_repository_inner(config, source, tx.clone()).await
                         }
@@ -277,6 +280,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
             | ResourceKind::CodeCommitRepository
+            | ResourceKind::CodeConnection
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::Volume
@@ -1328,6 +1332,20 @@ async fn codecommit_repository_inner(
         .references(&source.id)
         .await?;
     push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What a CodeConnections connection goes through: its host, when it has
+/// one. No token or provider credential is read.
+async fn code_connection_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let connection = crate::CodeConnectionsClient::new(config)
+        .connection(&source.id)
+        .await?;
+    push_arns(&tx, vec![connection.host_arn]).await;
     Ok(false)
 }
 

@@ -369,6 +369,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
             ],
         ),
+        // CodeConnections calls take the connection ARN.
+        (
+            resource(
+                CodeConnection,
+                "arn:aws:codeconnections:us-east-2:123456789012:connection/aaaa-1111",
+                "aaaa-1111",
+                "arn:aws:codeconnections:us-east-2:123456789012:connection/aaaa-1111",
+                "us-east-2",
+            ),
+            vec!["arn:aws:codeconnections:us-east-2:123456789012:connection/aaaa-1111"],
+        ),
         // CodeArtifact calls take the repository name without its domain.
         (
             resource(

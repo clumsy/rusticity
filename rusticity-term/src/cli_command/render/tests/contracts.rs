@@ -51,6 +51,11 @@ fn targets() -> Vec<Target> {
             resource.arn = "arn:aws:states:us-east-1:123456789012:execution:orders:run-1".into();
             resource.id = resource.arn.clone();
         }
+        if kind == ResourceKind::CodeConnection {
+            resource.arn =
+                "arn:aws:codeconnections:us-east-1:123456789012:connection/aaaa-1111".into();
+            resource.id = resource.arn.clone();
+        }
         if kind == ResourceKind::Secret {
             resource.arn =
                 "arn:aws:secretsmanager:us-east-1:123456789012:secret:selected-resource-AbCdEf"

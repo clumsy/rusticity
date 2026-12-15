@@ -159,6 +159,7 @@ pub struct App {
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
+    pub codedeploy_state: crate::codedeploy::State,
     pub codecommit_state: crate::codecommit::State,
     pub organizations_state: crate::organizations::State,
     pub hyperpod_state: crate::hyperpod::State,
@@ -436,6 +437,7 @@ pub enum Service {
     VpcEndpoints,
     SsmParameters,
     CloudFrontDistributions,
+    CodeDeployApplications,
     CodeCommitRepositories,
     OrganizationsAccounts,
     HyperPodClusters,
@@ -504,6 +506,7 @@ impl Service {
             Service::VpcEndpoints => "VPC › Endpoints",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
+            Service::CodeDeployApplications => "CodeDeploy › Applications",
             Service::CodeCommitRepositories => "CodeCommit › Repositories",
             Service::OrganizationsAccounts => "Organizations › AWS accounts",
             Service::HyperPodClusters => "SageMaker › HyperPod clusters",
@@ -773,6 +776,7 @@ impl App {
             vpc_endpoints_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
+            codedeploy_state: Default::default(),
             codecommit_state: Default::default(),
             organizations_state: Default::default(),
             hyperpod_state: Default::default(),
@@ -1126,6 +1130,7 @@ impl App {
             || crate::vpc::endpoints::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
+            || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
             || crate::hyperpod::handle_action(self, &action)
@@ -3077,6 +3082,7 @@ impl App {
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb(self)),
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
+            Service::CodeDeployApplications => parts.extend(crate::codedeploy::breadcrumb(self)),
             Service::CodeCommitRepositories => parts.extend(crate::codecommit::breadcrumb(self)),
             Service::OrganizationsAccounts => parts.extend(crate::organizations::breadcrumb(self)),
             Service::HyperPodClusters => parts.extend(crate::hyperpod::breadcrumb(self)),
@@ -3213,6 +3219,7 @@ impl App {
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
+            Service::CodeDeployApplications => crate::codedeploy::console_url(self),
             Service::CodeCommitRepositories => crate::codecommit::console_url(self),
             Service::OrganizationsAccounts => crate::organizations::console_url(self),
             Service::HyperPodClusters => crate::hyperpod::console_url(self),
@@ -4336,6 +4343,7 @@ impl App {
                     "VPC › Endpoints" => Service::VpcEndpoints,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
+                    "CodeDeploy › Applications" => Service::CodeDeployApplications,
                     "CodeCommit › Repositories" => Service::CodeCommitRepositories,
                     "Organizations › AWS accounts" => Service::OrganizationsAccounts,
                     "SageMaker › HyperPod clusters" => Service::HyperPodClusters,
@@ -5367,6 +5375,7 @@ impl ServicePickerState {
                 "CloudFront › Distributions",
                 "CodeBuild › Build projects",
                 "CodeCommit › Repositories",
+                "CodeDeploy › Applications",
                 "CodePipeline › Pipelines",
                 "Cognito › User pools",
                 "EC2 › Instances",
@@ -5451,6 +5460,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcEndpoints" => Some(Service::VpcEndpoints),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
+        "CodeDeployApplications" => Some(Service::CodeDeployApplications),
         "CodeCommitRepositories" => Some(Service::CodeCommitRepositories),
         "OrganizationsAccounts" => Some(Service::OrganizationsAccounts),
         "HyperPodClusters" => Some(Service::HyperPodClusters),

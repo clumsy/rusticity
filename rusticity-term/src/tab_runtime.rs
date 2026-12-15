@@ -88,6 +88,7 @@ enum Snapshot {
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
     CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
+    CodeDeployApplications(Box<crate::codedeploy::State>, ViewMode),
     CodeCommitRepositories(Box<crate::codecommit::State>, ViewMode),
     OrganizationsAccounts(Box<crate::organizations::State>, ViewMode),
     HyperPodClusters(Box<crate::hyperpod::State>, ViewMode),
@@ -158,6 +159,7 @@ impl Snapshot {
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
             Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
+            Snapshot::CodeDeployApplications(..) => Service::CodeDeployApplications,
             Snapshot::CodeCommitRepositories(..) => Service::CodeCommitRepositories,
             Snapshot::OrganizationsAccounts(..) => Service::OrganizationsAccounts,
             Snapshot::HyperPodClusters(..) => Service::HyperPodClusters,
@@ -283,6 +285,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::CloudFrontDistributions => Snapshot::CloudFrontDistributions(
             Box::new(std::mem::take(&mut app.cloudfront_state)),
+            view_mode,
+        ),
+        Service::CodeDeployApplications => Snapshot::CodeDeployApplications(
+            Box::new(std::mem::take(&mut app.codedeploy_state)),
             view_mode,
         ),
         Service::CodeCommitRepositories => Snapshot::CodeCommitRepositories(
@@ -515,6 +521,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::CloudFrontDistributions(s, vm) => {
             app.cloudfront_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::CodeDeployApplications(s, vm) => {
+            app.codedeploy_state = *s;
             app.view_mode = vm;
         }
         Snapshot::CodeCommitRepositories(s, vm) => {
@@ -934,6 +944,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
         Service::SsmParameters => crate::ssm::request(app),
         Service::CloudFrontDistributions => crate::cloudfront::request(app),
+        Service::CodeDeployApplications => crate::codedeploy::request(app),
         Service::CodeCommitRepositories => crate::codecommit::request(app),
         Service::OrganizationsAccounts => crate::organizations::request(app),
         Service::HyperPodClusters => crate::hyperpod::request(app),
@@ -1080,6 +1091,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcEndpoints
             | Service::SsmParameters
             | Service::CloudFrontDistributions
+            | Service::CodeDeployApplications
             | Service::CodeCommitRepositories
             | Service::OrganizationsAccounts
             | Service::HyperPodClusters
@@ -1174,6 +1186,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
         Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
+        Service::CodeDeployApplications => app.codedeploy_state.load_status(),
         Service::CodeCommitRepositories => app.codecommit_state.load_status(),
         Service::OrganizationsAccounts => app.organizations_state.load_status(),
         Service::HyperPodClusters => app.hyperpod_state.load_status(),
@@ -1246,6 +1259,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
         Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
+        Snapshot::CodeDeployApplications(s, _) => s.load_status(),
         Snapshot::CodeCommitRepositories(s, _) => s.load_status(),
         Snapshot::OrganizationsAccounts(s, _) => s.load_status(),
         Snapshot::HyperPodClusters(s, _) => s.load_status(),
@@ -1545,6 +1559,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
         Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
+        Service::CodeDeployApplications => crate::codedeploy::poll(app).await,
         Service::CodeCommitRepositories => crate::codecommit::poll(app).await,
         Service::OrganizationsAccounts => crate::organizations::poll(app).await,
         Service::HyperPodClusters => crate::hyperpod::poll(app).await,

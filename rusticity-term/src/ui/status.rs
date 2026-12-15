@@ -183,6 +183,10 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "distribution details"
         }
         Service::CloudFrontDistributions => "distributions",
+        Service::CodeDeployApplications if app.codedeploy_state.view.is_some() => {
+            "application details"
+        }
+        Service::CodeDeployApplications => "applications",
         Service::CodeCommitRepositories if app.codecommit_state.view.is_some() => {
             "repository details"
         }
@@ -527,6 +531,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::route53::detail_active(app)
             || crate::acm::detail_active(app)
             || crate::cloudfront::detail_active(app)
+            || crate::codedeploy::detail_active(app)
             || crate::codecommit::detail_active(app)
             || crate::organizations::detail_active(app)
             || crate::hyperpod::detail_active(app)
@@ -645,6 +650,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcEndpoints
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
+                | Service::CodeDeployApplications
                 | Service::CodeCommitRepositories
                 | Service::OrganizationsAccounts
                 | Service::HyperPodClusters

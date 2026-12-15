@@ -96,6 +96,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SageMakerEndpoints => Ok(Some(sagemaker_endpoints(app))),
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
+        Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
         Service::WafWebAcls => Ok(Some(waf_web_acls(app))),
         Service::CodePipelinePipelines => Ok(Some(codepipeline_pipelines(app))),
@@ -1001,6 +1002,32 @@ fn codecommit_repositories(app: &App) -> Target {
         Tab::Tags => (
             "codecommit list-tags-for-resource",
             json!({ "resourceArn": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
+}
+
+// Applications table → list-applications. Entered application: Deployment
+// groups → its deployment groups; Deployments → its deployments; Tags → its
+// tags. Never a deployment, stop or rollback.
+fn codedeploy_applications(app: &App) -> Target {
+    use crate::codedeploy::Tab;
+    let Some(application) = app.codedeploy_state.view.as_ref() else {
+        return view("deploy list-applications", json!({}), None, None);
+    };
+    let source = &application.source;
+    let (operation, input) = match application.tab {
+        Tab::DeploymentGroups => (
+            "deploy list-deployment-groups",
+            json!({ "applicationName": source.name }),
+        ),
+        Tab::Deployments => (
+            "deploy list-deployments",
+            json!({ "applicationName": source.name }),
+        ),
+        Tab::Tags => (
+            "deploy list-tags-for-resource",
+            json!({ "ResourceArn": source.arn }),
         ),
     };
     view(operation, input, None, None)

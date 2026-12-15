@@ -420,6 +420,10 @@ impl AwsConfig {
         aws_sdk_codecommit::Client::new(&self.sdk_config)
     }
 
+    pub fn codedeploy_client(&self) -> aws_sdk_codedeploy::Client {
+        aws_sdk_codedeploy::Client::new(&self.sdk_config)
+    }
+
     pub fn opensearch_client(&self) -> aws_sdk_opensearch::Client {
         aws_sdk_opensearch::Client::new(&self.sdk_config)
     }

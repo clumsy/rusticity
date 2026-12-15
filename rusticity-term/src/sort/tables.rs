@@ -437,6 +437,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcEndpoints => spec_dyn(crate::vpc::endpoints::table(app)),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
+        Service::CodeDeployApplications => spec_dyn(crate::codedeploy::table(app)),
         Service::CodeCommitRepositories => spec_dyn(crate::codecommit::table(app)),
         Service::OrganizationsAccounts => spec_dyn(crate::organizations::table(app)),
         Service::HyperPodClusters => spec_dyn(crate::hyperpod::table(app)),
@@ -669,6 +670,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcEndpoints
         | Service::SsmParameters
         | Service::CloudFrontDistributions
+        | Service::CodeDeployApplications
         | Service::CodeCommitRepositories
         | Service::OrganizationsAccounts
         | Service::HyperPodClusters
@@ -706,6 +708,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcEndpoints => Some(crate::vpc::endpoints::table_mut(app)),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
+                Service::CodeDeployApplications => Some(crate::codedeploy::table_mut(app)),
                 Service::CodeCommitRepositories => Some(crate::codecommit::table_mut(app)),
                 Service::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),
                 Service::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),

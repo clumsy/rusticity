@@ -3,7 +3,7 @@ use aws_sdk_cloudwatchlogs::Client;
 use chrono::DateTime;
 
 use crate::config::AwsConfig;
-use crate::types::{LogEvent, LogGroup, LogStream};
+use crate::types::{LogEvent, LogGroup, LogStream, MetricFilter, SubscriptionFilter};
 
 /// The most log groups one DescribeLogGroups call returns.
 pub const LOG_GROUPS_PAGE: i32 = 50;
@@ -130,6 +130,102 @@ impl CloudWatchClient {
         }
 
         Ok(streams)
+    }
+
+    /// Every metric filter of the group, over all DescribeMetricFilters pages.
+    pub async fn list_metric_filters(&self, log_group: &str) -> Result<Vec<MetricFilter>> {
+        let mut pages = self
+            .client
+            .describe_metric_filters()
+            .log_group_name(log_group)
+            .into_paginator()
+            .send();
+        let mut filters = Vec::new();
+        while let Some(page) = pages.next().await {
+            let page = page.map_err(|error| {
+                anyhow::anyhow!(
+                    "CloudWatch Logs DescribeMetricFilters: {}",
+                    aws_sdk_cloudwatchlogs::error::DisplayErrorContext(error)
+                )
+            })?;
+            filters.extend(page.metric_filters().iter().map(|filter| {
+                let join = |read: &dyn Fn(
+                    &aws_sdk_cloudwatchlogs::types::MetricTransformation,
+                ) -> String| {
+                    filter
+                        .metric_transformations()
+                        .iter()
+                        .map(read)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                MetricFilter {
+                    name: filter.filter_name().unwrap_or_default().into(),
+                    pattern: filter.filter_pattern().unwrap_or_default().into(),
+                    metric_namespace: join(&|t| t.metric_namespace().into()),
+                    metric_name: join(&|t| t.metric_name().into()),
+                    metric_value: join(&|t| t.metric_value().into()),
+                    default_value: filter
+                        .metric_transformations()
+                        .iter()
+                        .find_map(|t| t.default_value())
+                        .map(|value| value.to_string()),
+                    unit: join(&|t| t.unit().map(|u| u.as_str().into()).unwrap_or_default()),
+                    dimensions: join(&|t| {
+                        let mut pairs: Vec<_> = t
+                            .dimensions()
+                            .map(|d| d.iter().map(|(k, v)| format!("{k}={v}")).collect())
+                            .unwrap_or_default();
+                        pairs.sort();
+                        pairs.join(" ")
+                    }),
+                    created: filter
+                        .creation_time()
+                        .and_then(DateTime::from_timestamp_millis),
+                }
+            }));
+        }
+        filters.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(filters)
+    }
+
+    /// Every subscription filter of the group, over all pages.
+    pub async fn list_subscription_filters(
+        &self,
+        log_group: &str,
+    ) -> Result<Vec<SubscriptionFilter>> {
+        let mut pages = self
+            .client
+            .describe_subscription_filters()
+            .log_group_name(log_group)
+            .into_paginator()
+            .send();
+        let mut filters = Vec::new();
+        while let Some(page) = pages.next().await {
+            let page = page.map_err(|error| {
+                anyhow::anyhow!(
+                    "CloudWatch Logs DescribeSubscriptionFilters: {}",
+                    aws_sdk_cloudwatchlogs::error::DisplayErrorContext(error)
+                )
+            })?;
+            filters.extend(page.subscription_filters().iter().map(|filter| {
+                SubscriptionFilter {
+                    name: filter.filter_name().unwrap_or_default().into(),
+                    destination_arn: filter.destination_arn().unwrap_or_default().into(),
+                    role_arn: filter.role_arn().unwrap_or_default().into(),
+                    pattern: filter.filter_pattern().unwrap_or_default().into(),
+                    distribution: filter
+                        .distribution()
+                        .map(|d| d.as_str().into())
+                        .unwrap_or_default(),
+                    created: filter
+                        .creation_time()
+                        .and_then(DateTime::from_timestamp_millis),
+                }
+            }));
+        }
+        filters.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(filters)
     }
 
     pub async fn get_log_events(

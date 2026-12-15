@@ -1650,7 +1650,10 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
                 || inventory
         }
         Service::CloudFormationStacks => crate::cfn::inventory::poll(app).await,
-        Service::CloudWatchLogGroups => crate::cw::log_group_inventory::poll(app).await,
+        Service::CloudWatchLogGroups => {
+            let inventory = crate::cw::log_group_inventory::poll(app).await;
+            crate::cw::filters::poll(app).await || inventory
+        }
         Service::CloudWatchAlarms => crate::cw::alarm_inventory::poll(app).await,
         Service::CloudTrailEvents => crate::cloudtrail::inventory::poll(app).await,
         Service::ApiGatewayApis => crate::apig::inventory::poll(app).await,

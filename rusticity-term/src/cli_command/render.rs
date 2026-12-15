@@ -384,6 +384,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "ecr describe-image-signing-status",
     "logs describe-log-groups",
     "logs describe-log-streams",
+    "logs describe-metric-filters",
+    "logs describe-subscription-filters",
     "logs get-log-events",
     "logs list-tags-for-resource",
     "cloudwatch describe-alarms",

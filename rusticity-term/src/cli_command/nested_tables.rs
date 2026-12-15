@@ -159,6 +159,24 @@ fn logs(app: &App) -> Result<Option<Target>, String> {
                 scope,
             )))
         }
+        ViewMode::Detail
+            if matches!(
+                state.detail_tab,
+                LogsDetailTab::MetricFilters | LogsDetailTab::SubscriptionFilters
+            ) =>
+        {
+            let scope = log_group_scope(app).ok_or("Enter a log group first")?;
+            let operation = if state.detail_tab == LogsDetailTab::MetricFilters {
+                "logs describe-metric-filters"
+            } else {
+                "logs describe-subscription-filters"
+            };
+            Ok(Some(scoped(
+                operation,
+                json!({ "logGroupName": &scope.id }),
+                scope,
+            )))
+        }
         ViewMode::Detail if state.detail_tab == LogsDetailTab::Tags => {
             let scope = log_group_scope(app).ok_or("Enter a log group first")?;
             if scope.arn.is_empty() {

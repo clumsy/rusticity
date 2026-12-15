@@ -29,6 +29,8 @@ pub struct CloudWatchLogGroupsState {
     pub log_streams: Vec<LogStream>,
     pub log_events: Vec<LogEvent>,
     pub tags: crate::table::TableState<(String, String)>,
+    /// The Metric filters and Subscription filters tabs of an entered group.
+    pub filters: crate::cw::filters::State,
     pub selected_stream: usize,
     pub selected_event: usize,
     pub loading: bool,
@@ -80,6 +82,7 @@ impl Default for CloudWatchLogGroupsState {
             log_streams: Vec::new(),
             log_events: Vec::new(),
             tags: crate::table::TableState::new(),
+            filters: Default::default(),
             selected_stream: 0,
             selected_event: 0,
             loading: false,
@@ -154,23 +157,32 @@ impl EventFilterFocus {
 /// The log group tabs Rusticity reads; the other console tabs are not shown.
 pub enum DetailTab {
     LogStreams,
+    MetricFilters,
+    SubscriptionFilters,
     Tags,
 }
 
 impl CyclicEnum for DetailTab {
-    const ALL: &'static [Self] = &[Self::LogStreams, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::LogStreams,
+        Self::MetricFilters,
+        Self::SubscriptionFilters,
+        Self::Tags,
+    ];
 }
 
 impl DetailTab {
     pub fn name(&self) -> &'static str {
         match self {
             DetailTab::LogStreams => "Log streams",
+            DetailTab::MetricFilters => "Metric filters",
+            DetailTab::SubscriptionFilters => "Subscription filters",
             DetailTab::Tags => "Tags",
         }
     }
 
     pub fn all() -> Vec<DetailTab> {
-        vec![DetailTab::LogStreams, DetailTab::Tags]
+        Self::ALL.to_vec()
     }
 }
 
@@ -550,6 +562,9 @@ pub fn render_group_detail(frame: &mut Frame, app: &App, area: Rect) {
 
     match app.log_groups_state.detail_tab {
         DetailTab::LogStreams => render_log_streams_table(frame, app, chunks[2], border_style),
+        DetailTab::MetricFilters | DetailTab::SubscriptionFilters => {
+            crate::cw::filters::render(frame, app, chunks[2])
+        }
         DetailTab::Tags => render_tags_table(frame, app, chunks[2], border_style),
     }
 }
@@ -558,9 +573,6 @@ fn render_tab_menu(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
     let all_tabs = DetailTab::all();
     let tabs: Vec<(&str, DetailTab)> = all_tabs.iter().map(|tab| (tab.name(), *tab)).collect();
-
-    // Debug: verify we have both tabs
-    debug_assert_eq!(tabs.len(), 2, "Should have 2 tabs: LogStreams and Tags");
 
     render_tabs(frame, area, &tabs, &app.log_groups_state.detail_tab);
 }
@@ -1510,8 +1522,10 @@ mod tests {
         // Initially on LogStreams tab
         assert_eq!(app.log_groups_state.detail_tab, DetailTab::LogStreams);
 
-        // Cycle to Tags tab
-        app.log_groups_state.detail_tab = app.log_groups_state.detail_tab.next();
+        // Cycle through the filters tabs to Tags
+        for _ in 0..3 {
+            app.log_groups_state.detail_tab = app.log_groups_state.detail_tab.next();
+        }
         assert_eq!(app.log_groups_state.detail_tab, DetailTab::Tags);
 
         // Cycle back to LogStreams

@@ -387,7 +387,7 @@ fn view_targets() -> Vec<Target> {
             "ecr describe-images" | "ecr-public describe-images" => json!({"repositoryName":"team/repo"}),
             "ecr list-image-referrers" => json!({"repositoryName":"team/repo","subjectId":{"imageDigest":format!("sha256:{}", "a".repeat(64))}}),
             "ecr describe-image-scan-findings" | "ecr describe-image-replication-status" | "ecr describe-image-signing-status" => json!({"repositoryName":"team/repo","imageId":{"imageDigest":format!("sha256:{}", "a".repeat(64))}}),
-            "logs describe-log-streams" => json!({"logGroupName":"/aws/demo"}),
+            "logs describe-log-streams" | "logs describe-metric-filters" | "logs describe-subscription-filters" => json!({"logGroupName":"/aws/demo"}),
             "logs get-log-events" => json!({"logGroupName":"/aws/demo","logStreamName":"stream","startFromHead":false}),
             "logs filter-log-events" => json!({"logGroupName":"/aws/demo","logStreamNames":["stream"],"filterPattern":"ERROR"}),
             "logs list-tags-for-resource" => json!({"resourceArn":"arn:aws:logs:us-east-1:123456789012:log-group:/aws/demo"}),

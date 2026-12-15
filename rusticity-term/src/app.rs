@@ -1145,6 +1145,7 @@ impl App {
             || crate::codeartifact::handle_action(self, &action)
             || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
+            || crate::cw::filters::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
             || crate::hyperpod::handle_action(self, &action)
             || crate::sagemaker::handle_action(self, &action)

@@ -157,3 +157,43 @@ async fn a_group_and_a_stream_keep_the_fields_the_console_shows() {
     assert_eq!(streams[0].first_event_time.unwrap().timestamp(), 1);
     assert_eq!(streams[0].last_ingestion_time.unwrap().timestamp(), 2);
 }
+
+#[tokio::test]
+async fn metric_and_subscription_filters_read_every_field_the_tabs_show() {
+    let (logs, seen) = client(|body| {
+        if body.contains("DescribeSubscriptionFilters") || body.contains("sub") {
+            (
+                200,
+                r#"{"subscriptionFilters":[{"filterName":"to-kinesis","destinationArn":"arn:aws:kinesis:us-east-1:1:stream/s",
+                "roleArn":"arn:aws:iam::1:role/r","filterPattern":"ERROR","distribution":"ByLogStream","creationTime":2000}]}"#,
+            )
+        } else {
+            (
+                200,
+                r#"{"metricFilters":[{"filterName":"errors","filterPattern":"ERROR","creationTime":1000,
+                "metricTransformations":[{"metricName":"Errors","metricNamespace":"App","metricValue":"1","defaultValue":0.0,"unit":"Count",
+                "dimensions":{"Host":"$host"}}]}]}"#,
+            )
+        }
+    });
+    let metric = logs.list_metric_filters("g").await.unwrap();
+    assert_eq!(metric[0].name, "errors");
+    assert_eq!(metric[0].metric_namespace, "App");
+    assert_eq!(metric[0].metric_value, "1");
+    assert_eq!(metric[0].default_value.as_deref(), Some("0"));
+    assert_eq!(metric[0].unit, "Count");
+    assert_eq!(metric[0].dimensions, "Host=$host");
+    assert_eq!(metric[0].created.unwrap().timestamp(), 1);
+    assert!(seen.lock().unwrap()[0].contains("DescribeMetricFilters"));
+
+    let (logs, _) = client(|_| {
+        (
+            200,
+            r#"{"subscriptionFilters":[{"filterName":"to-kinesis","destinationArn":"arn:d","roleArn":"arn:r","filterPattern":"ERROR","distribution":"ByLogStream","creationTime":2000}]}"#,
+        )
+    });
+    let subscription = logs.list_subscription_filters("g").await.unwrap();
+    assert_eq!(subscription[0].destination_arn, "arn:d");
+    assert_eq!(subscription[0].distribution, "ByLogStream");
+    assert_eq!(subscription[0].created.unwrap().timestamp(), 2);
+}

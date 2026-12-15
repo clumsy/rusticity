@@ -58,6 +58,7 @@ fn close_group(app: &mut App) {
     state.log_events.clear();
     state.tags.items.clear();
     state.tags.reset();
+    state.filters.clear();
 }
 
 /// The rows were read in-line by a finder open, with no page after them.

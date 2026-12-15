@@ -92,6 +92,22 @@ fn logs_list_view_is_describe_log_groups_unscoped() {
 }
 
 #[test]
+fn logs_filter_tabs_describe_the_filters_of_the_entered_group() {
+    let mut app = self::app(Service::CloudWatchLogGroups);
+    app.view_mode = ViewMode::Detail;
+    app.log_groups_state.log_groups.items = vec![log_group("entered")].into();
+    app.log_groups_state.detail_tab = LogsDetailTab::MetricFilters;
+    let (op, input, _, scope) = resolved(&app);
+    assert_eq!(op, "logs describe-metric-filters");
+    assert_eq!(input, json!({"logGroupName": "entered"}));
+    assert_eq!(scope.unwrap().kind, ResourceKind::LogGroup);
+    app.log_groups_state.detail_tab = LogsDetailTab::SubscriptionFilters;
+    let (op, input, _, _) = resolved(&app);
+    assert_eq!(op, "logs describe-subscription-filters");
+    assert_eq!(input, json!({"logGroupName": "entered"}));
+}
+
+#[test]
 fn logs_streams_table_describes_streams_of_entered_group_not_selected_stream() {
     let mut app = self::app(Service::CloudWatchLogGroups);
     app.view_mode = ViewMode::Detail;

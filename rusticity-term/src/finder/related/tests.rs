@@ -1069,6 +1069,7 @@ fn sqs_queue(name: &str) -> crate::sqs::queue::Queue {
         redrive_allow_policy: "-".to_string(),
         redrive_policy: String::new(),
         policy: String::new(),
+        kms_data_key_reuse_period: String::new(),
     }
 }
 

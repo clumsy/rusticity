@@ -181,10 +181,15 @@ async fn redrive_tasks_show_the_latest_task_or_say_there_is_none() {
             status: "RUNNING".into(),
             percent: "25%".into(),
             destination: String::new(),
+            messages_moved: 25,
+            messages_to_move: Some(100),
+            failure_reason: "AccessDenied".into(),
         }]),
     );
     let text = screen(&app);
     assert!(text.contains("task-1") && text.contains("RUNNING") && text.contains("25%"));
+    assert!(text.contains("Messages moved: 25") && text.contains("Messages to move: 100"));
+    assert!(text.contains("Failure reason: AccessDenied"), "{text}");
     assert!(!text.contains("Redrive destination"), "not read, not shown");
 }
 

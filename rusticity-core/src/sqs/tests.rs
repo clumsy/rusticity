@@ -64,6 +64,9 @@ async fn move_tasks_are_read_for_the_queue_arn_and_a_failure_is_an_error() {
             status: "RUNNING".into(),
             percent: "25%".into(),
             destination: "arn:aws:sqs:us-east-1:123456789012:orders".into(),
+            messages_moved: 25,
+            messages_to_move: Some(100),
+            failure_reason: String::new(),
         }
     );
     assert_eq!(tasks[1].percent, "", "no total to move: no percent");
@@ -154,7 +157,7 @@ async fn a_queue_page_reads_only_the_attributes_of_its_queues() {
                 "NextToken": "page2"
             })
         } else {
-            serde_json::json!({"Attributes": {"Policy": "{\"Version\":\"2012-10-17\"}"}})
+            serde_json::json!({"Attributes": {"Policy": "{\"Version\":\"2012-10-17\"}", "KmsDataKeyReusePeriodSeconds": "300"}})
         };
         http::Response::builder()
             .status(200)
@@ -170,6 +173,7 @@ async fn a_queue_page_reads_only_the_attributes_of_its_queues() {
     assert_eq!(names, ["billing", "orders"]);
     assert_eq!(next.as_deref(), Some("page2"));
     assert_eq!(queues[0].policy, r#"{"Version":"2012-10-17"}"#);
+    assert_eq!(queues[0].kms_data_key_reuse_period, "300");
     let seen = seen.lock().unwrap();
     assert!(seen[0].starts_with("AmazonSQS.ListQueues"));
     assert!(seen[0].contains("\"MaxResults\":2") && seen[0].contains("\"NextToken\":\"page1\""));

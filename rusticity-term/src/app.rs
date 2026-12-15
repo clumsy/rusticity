@@ -13760,6 +13760,7 @@ mod sqs_tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             })
             .collect();
 
@@ -13800,6 +13801,7 @@ mod sqs_tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             })
             .collect();
 
@@ -13838,6 +13840,7 @@ mod sqs_tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
+            kms_data_key_reuse_period: String::new(),
         }]
         .into();
         app.sqs_state.queues.selected = 0;
@@ -13940,6 +13943,7 @@ mod sqs_tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
+            kms_data_key_reuse_period: String::new(),
         }]
         .into();
         app.sqs_state.queues.selected = 0;
@@ -14275,6 +14279,7 @@ mod sqs_tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             },
             SqsQueue {
                 name: "queue2".to_string(),
@@ -14299,6 +14304,7 @@ mod sqs_tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             },
         ]
         .into();

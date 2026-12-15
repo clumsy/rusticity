@@ -38,6 +38,8 @@ pub struct Queue {
     pub redrive_policy: String,
     /// The access policy JSON; empty when the queue has none.
     pub policy: String,
+    /// `KmsDataKeyReusePeriodSeconds`, in seconds; empty when not returned.
+    pub kms_data_key_reuse_period: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -291,6 +293,7 @@ mod tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
+            kms_data_key_reuse_period: String::new(),
         };
 
         let (text, _) = Column::MaximumMessageSize.render(&queue);
@@ -322,6 +325,7 @@ mod tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
+            kms_data_key_reuse_period: String::new(),
         };
 
         let (text, _) = Column::VisibilityTimeout.render(&queue);
@@ -362,6 +366,7 @@ mod tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
+            kms_data_key_reuse_period: String::new(),
         };
 
         let (text, _) = Column::Created.render(&queue);

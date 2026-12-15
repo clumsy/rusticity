@@ -443,6 +443,7 @@ fn sqs_nested_table_commands_use_entered_url_not_highlighted_row() {
         redrive_allow_policy: String::new(),
         redrive_policy: String::new(),
         policy: String::new(),
+        kms_data_key_reuse_period: String::new(),
     };
     app.sqs_state.current_queue = Some(queue.url.clone());
     app.sqs_state.queues.items = vec![queue].into();

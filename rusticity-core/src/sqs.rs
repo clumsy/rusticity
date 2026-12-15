@@ -28,6 +28,8 @@ pub struct SqsQueue {
     pub redrive_policy: String,
     /// The access policy JSON; empty when the queue has none.
     pub policy: String,
+    /// `KmsDataKeyReusePeriodSeconds`, in seconds; empty when not returned.
+    pub kms_data_key_reuse_period: String,
 }
 
 #[derive(Clone, Debug)]
@@ -74,6 +76,10 @@ pub struct MessageMoveTask {
     /// Empty when the API gives no total to move.
     pub percent: String,
     pub destination: String,
+    pub messages_moved: i64,
+    /// `None` when the API gives no total to move.
+    pub messages_to_move: Option<i64>,
+    pub failure_reason: String,
 }
 
 /// An SNS subscription that delivers to a queue.
@@ -283,6 +289,10 @@ impl SqsClient {
                         .get(&aws_sdk_sqs::types::QueueAttributeName::Policy)
                         .map(|v| v.to_string())
                         .unwrap_or_default(),
+                    kms_data_key_reuse_period: attrs
+                        .get(&aws_sdk_sqs::types::QueueAttributeName::KmsDataKeyReusePeriodSeconds)
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
                 });
             }
         }
@@ -319,6 +329,9 @@ impl SqsClient {
                     status: task.status().unwrap_or_default().to_string(),
                     percent,
                     destination: task.destination_arn().unwrap_or_default().to_string(),
+                    messages_moved: moved,
+                    messages_to_move: task.approximate_number_of_messages_to_move(),
+                    failure_reason: task.failure_reason().unwrap_or_default().to_string(),
                 }
             })
             .collect())

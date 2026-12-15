@@ -442,6 +442,7 @@ fn related_app() -> App {
         redrive_allow_policy: String::new(),
         redrive_policy: String::new(),
         policy: String::new(),
+        kms_data_key_reuse_period: String::new(),
     });
     open_related(&mut app);
     app

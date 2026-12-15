@@ -377,6 +377,7 @@ pub(crate) fn queue_rows(queues: Vec<rusticity_core::sqs::SqsQueue>) -> Vec<Queu
             messages_delayed: q.messages_delayed,
             redrive_allow_policy: q.redrive_allow_policy,
             redrive_policy: q.redrive_policy,
+            kms_data_key_reuse_period: q.kms_data_key_reuse_period,
             policy: pretty_json(&q.policy),
         })
         .collect()
@@ -1151,7 +1152,7 @@ fn render_encryption_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::p
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(0)])
+        .constraints([Constraint::Length(4), Constraint::Min(0)])
         .split(area);
 
     let block = titled_block("Encryption");
@@ -1165,7 +1166,17 @@ fn render_encryption_tab(frame: &mut ratatui::Frame, app: &App, area: ratatui::p
             format!("Server-side encryption is managed by {}", q.encryption)
         };
 
-        frame.render_widget(Paragraph::new(encryption_text), inner);
+        let mut lines = vec![ratatui::text::Line::from(encryption_text)];
+        // Only a KMS-encrypted queue has a data key reuse period.
+        if q.encryption == "SSE-KMS" {
+            if let Ok(seconds) = q.kms_data_key_reuse_period.parse::<i32>() {
+                lines.push(labeled_field(
+                    "Data key reuse period",
+                    format_duration_seconds(seconds),
+                ));
+            }
+        }
+        frame.render_widget(Paragraph::new(lines), inner);
     }
 }
 
@@ -1193,7 +1204,17 @@ fn render_dlq_redrive_tasks_tab(
     if !task.percent.is_empty() {
         lines.push(labeled_field("Percent processed", &task.percent));
     }
+    lines.push(labeled_field(
+        "Messages moved",
+        task.messages_moved.to_string(),
+    ));
+    if let Some(total) = task.messages_to_move {
+        lines.push(labeled_field("Messages to move", total.to_string()));
+    }
     lines.push(labeled_field("Status", &task.status));
+    if !task.failure_reason.is_empty() {
+        lines.push(labeled_field("Failure reason", &task.failure_reason));
+    }
     if !task.destination.is_empty() {
         lines.push(labeled_field("Redrive destination", &task.destination));
     }
@@ -1363,6 +1384,7 @@ mod tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             },
             Queue {
                 name: "queue2".to_string(),
@@ -1387,6 +1409,7 @@ mod tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             },
         ];
 
@@ -1420,6 +1443,7 @@ mod tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             },
             Queue {
                 name: "dev-orders".to_string(),
@@ -1444,6 +1468,7 @@ mod tests {
                 redrive_allow_policy: "-".to_string(),
                 redrive_policy: "".to_string(),
                 policy: String::new(),
+                kms_data_key_reuse_period: String::new(),
             },
         ];
 
@@ -1477,6 +1502,7 @@ mod tests {
             redrive_allow_policy: "-".to_string(),
             redrive_policy: "".to_string(),
             policy: String::new(),
+            kms_data_key_reuse_period: String::new(),
         }];
 
         let filtered = filtered_queues(&queues, "my");

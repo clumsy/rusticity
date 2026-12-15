@@ -116,6 +116,100 @@ fn the_list_follows_auto_scaling_in_the_picker_and_opens_a_reading_tab() {
 }
 
 #[test]
+fn every_console_column_reads_in_console_order() {
+    let headers: Vec<&str> = COLUMNS.iter().map(|(header, _)| *header).collect();
+    assert_eq!(
+        headers,
+        [
+            "Name",
+            "Volume ID",
+            "Outposts ARN",
+            "Type",
+            "Size",
+            "IOPS",
+            "Throughput",
+            "Owner ID",
+            "Snapshot ID",
+            "Source volume ID",
+            "Created",
+            "Availability Zone",
+            "Configuration",
+            "Standby Availability Zone",
+            "Replication data state",
+            "Failover readiness",
+            "TRIM On Attach",
+            "Volume state",
+            "Attached resources",
+            "Status check",
+            "Initialization state",
+            "Encryption",
+            "KMS key ID",
+            "KMS key alias",
+            "Fast snapshot restored",
+            "Multi-Attach enabled",
+            "Managed",
+            "Operator",
+            "ARN",
+        ],
+        "the console's, without Alarm status, which CloudWatch holds"
+    );
+    let volume = Volume {
+        outpost_arn: "arn:aws:outposts:us-east-2:123456789012:outpost/op-1".into(),
+        owner: "123456789012".into(),
+        source_volume: "vol-0orig".into(),
+        configuration: "multi-az-1".into(),
+        standby_zones: vec!["us-east-2c".into()],
+        replication: "catching-up".into(),
+        failover: "not-ready".into(),
+        trim_on_attach: "enabled".into(),
+        status: "insufficient-data".into(),
+        initialized: Some(45),
+        kms_alias: "ebs-data".into(),
+        fast_restored: Some(true),
+        managed: Some(true),
+        operator: "eks.amazonaws.com".into(),
+        ..data()
+    };
+    let cell = |header: &str| {
+        let (_, read) = COLUMNS.iter().find(|(h, _)| *h == header).unwrap();
+        read(&volume)
+    };
+    for (header, text) in [
+        (
+            "Outposts ARN",
+            "arn:aws:outposts:us-east-2:123456789012:outpost/op-1",
+        ),
+        ("Owner ID", "123456789012"),
+        ("Source volume ID", "vol-0orig"),
+        ("Configuration", "Multi-AZ"),
+        ("Standby Availability Zone", "us-east-2c"),
+        ("Replication data state", "Catching up"),
+        ("Failover readiness", "Not ready"),
+        ("TRIM On Attach", "Enabled"),
+        ("Status check", "Insufficient data"),
+        ("Initialization state", "Initializing (45%)"),
+        ("KMS key alias", "ebs-data"),
+        ("Fast snapshot restored", "Yes"),
+        ("Managed", "Yes"),
+        ("Operator", "eks.amazonaws.com"),
+    ] {
+        assert_eq!(cell(header), text, "{header}");
+    }
+    let done = Volume {
+        initialized: Some(100),
+        ..data()
+    };
+    let (_, read) = COLUMNS
+        .iter()
+        .find(|(h, _)| *h == "Initialization state")
+        .unwrap();
+    assert_eq!(read(&done), "Completed");
+    assert_eq!(read(&data()), "", "no status read for it");
+    assert_eq!(STATES.style("Not ready").fg, Some(Color::Red));
+    assert_eq!(STATES.style("In sync").fg, Some(Color::Green));
+}
+
+#[test]
 fn volumes_show_the_console_columns_by_name() {
     let app = app();
     let model = crate::preferences::bindings::model_for(&app, Service::Ec2Volumes);

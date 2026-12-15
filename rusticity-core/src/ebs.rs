@@ -1,7 +1,10 @@
 //! Read-only EBS volumes, as the console Volumes list and volume page show
-//! them: DescribeVolumes, every page, for the list; then the one volume by
-//! ID for its page, with its health from DescribeVolumeStatus, which fails
-//! on its own. No snapshot is taken and no data is read.
+//! them: DescribeVolumes, every page, for the list, with the status of
+//! every volume (DescribeVolumeStatus) and the aliases of their keys (KMS
+//! ListAliases), each of which only leaves its columns empty when it
+//! fails; then the one volume by ID for its page, with its health from
+//! DescribeVolumeStatus, which fails on its own. No snapshot is taken and
+//! no data is read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::text::text;
@@ -10,6 +13,8 @@ use aws_sdk_ec2::types::Volume as SdkVolume;
 
 /// The most volumes one DescribeVolumes call returns.
 const PAGE_SIZE: i32 = 500;
+/// The most statuses one DescribeVolumeStatus call returns.
+const STATUS_PAGE_SIZE: i32 = 1000;
 
 /// Where a volume is attached.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -50,6 +55,31 @@ pub struct Volume {
     pub attachments: Vec<VolumeAttachment>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
+    pub outpost_arn: String,
+    pub owner: String,
+    /// The volume it was copied from.
+    pub source_volume: String,
+    /// `multi-az-1`, or empty for a volume in one Availability Zone.
+    pub configuration: String,
+    /// Where a Multi-AZ volume keeps its standby replica.
+    pub standby_zones: Vec<String>,
+    /// `enabled` or `disabled`.
+    pub trim_on_attach: String,
+    pub fast_restored: Option<bool>,
+    /// Whether a service manages it, and which one.
+    pub managed: Option<bool>,
+    pub operator: String,
+    /// The list only, from DescribeVolumeStatus: `ok`, `impaired`,
+    /// `warning` or `insufficient-data`.
+    pub status: String,
+    /// The list only: how far it is initialized, 0 to 100.
+    pub initialized: Option<i64>,
+    /// The list only: `in-sync`, `catching-up`, `out-of-sync`, ...
+    pub replication: String,
+    /// The list only: `ready`, `not-ready` or `insufficient-data`.
+    pub failover: String,
+    /// The list only: the alias of its KMS key, without `alias/`.
+    pub kms_alias: String,
 }
 
 /// The health of a volume, as its Status checks show it.
@@ -109,8 +139,41 @@ impl Volume {
                 })
                 .collect(),
             tags,
+            outpost_arn: text(v.outpost_arn()),
+            owner: text(v.owner_id()),
+            source_volume: text(v.source_volume_id()),
+            configuration: text(
+                v.multi_availability_zone_configuration()
+                    .and_then(|c| c.configuration_type())
+                    .map(|t| t.as_str()),
+            ),
+            standby_zones: v
+                .multi_availability_zone_configuration()
+                .map(|c| c.standby_availability_zones())
+                .unwrap_or_default()
+                .iter()
+                .map(|z| text(z.availability_zone()))
+                .collect(),
+            trim_on_attach: text(v.trim_on_attach().map(|t| t.as_str())),
+            fast_restored: v.fast_restored(),
+            managed: v.operator().and_then(|o| o.managed()),
+            operator: text(v.operator().and_then(|o| o.principal())),
             id,
+            ..Default::default()
         }
+    }
+
+    /// The columns only the status of the volume fills.
+    fn set_status(&mut self, s: &aws_sdk_ec2::types::VolumeStatusItem) {
+        let info = s.volume_status().and_then(|i| i.status());
+        self.status = text(info.map(|i| i.as_str()));
+        self.initialized = s.initialization_status_details().and_then(|d| d.progress());
+        let az = s.multi_availability_zone_status_details();
+        self.replication = text(
+            az.and_then(|d| d.replication_data_state())
+                .map(|r| r.as_str()),
+        );
+        self.failover = text(az.and_then(|d| d.failover_readiness()).map(|r| r.as_str()));
     }
 }
 
@@ -123,7 +186,8 @@ impl EbsClient {
         Self { config }
     }
 
-    /// Every volume of the Region, by name, then ID.
+    /// Every volume of the Region, by name, then ID, with its status and
+    /// the alias of its key when those reads succeed.
     pub async fn list_volumes(&self) -> Result<Vec<Volume>> {
         let pages = self
             .config
@@ -133,14 +197,70 @@ impl EbsClient {
             .into_paginator()
             .send()
             .collect::<std::result::Result<Vec<_>, _>>();
-        let pages = bounded("EC2 DescribeVolumes", pages).await?;
-        let mut volumes: Vec<Volume> = pages
+        let (pages, statuses, aliases) = tokio::join!(
+            bounded("EC2 DescribeVolumes", pages),
+            self.statuses(),
+            self.aliases()
+        );
+        let mut volumes: Vec<Volume> = pages?
             .iter()
             .flat_map(|page| page.volumes())
             .map(|v| Volume::from_sdk(v, &self.config))
             .collect();
+        for volume in &mut volumes {
+            if let Some(status) = statuses.iter().find(|s| s.volume_id() == Some(&volume.id)) {
+                volume.set_status(status);
+            }
+            let key = volume.kms_key.rsplit('/').next().unwrap_or_default();
+            if let Some((_, alias)) = aliases.iter().find(|(id, _)| !key.is_empty() && id == key) {
+                volume.kms_alias = alias.clone();
+            }
+        }
         volumes.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         Ok(volumes)
+    }
+
+    /// The status of every volume of the Region; none when the read fails.
+    async fn statuses(&self) -> Vec<aws_sdk_ec2::types::VolumeStatusItem> {
+        let pages = self
+            .config
+            .ec2_client()
+            .describe_volume_status()
+            .max_results(STATUS_PAGE_SIZE)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("EC2 DescribeVolumeStatus", pages).await;
+        pages
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|page| page.volume_statuses.unwrap_or_default())
+            .collect()
+    }
+
+    /// Each KMS key of the Region with an alias, by key ID, and its first
+    /// alias without `alias/`; none when the read fails.
+    async fn aliases(&self) -> Vec<(String, String)> {
+        let pages = self
+            .config
+            .kms_client()
+            .list_aliases()
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("KMS ListAliases", pages).await;
+        pages
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|page| page.aliases())
+            .filter_map(|a| {
+                let name = a.alias_name()?;
+                Some((
+                    a.target_key_id()?.to_string(),
+                    name.trim_start_matches("alias/").to_string(),
+                ))
+            })
+            .collect()
     }
 
     async fn health(&self, id: &str) -> std::result::Result<VolumeHealth, String> {

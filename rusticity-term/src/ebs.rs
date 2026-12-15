@@ -28,6 +28,7 @@ use rusticity_core::{
 pub(crate) const COLUMNS: Spec<Volume> = &[
     ("Name", |v| v.name.clone()),
     ("Volume ID", |v| v.id.clone()),
+    ("Outposts ARN", |v| v.outpost_arn.clone()),
     ("Type", |v| v.volume_type.clone()),
     ("Size", |v| gib(v.size)),
     ("IOPS", |v| crate::ui::number::count(v.iops)),
@@ -36,14 +37,29 @@ pub(crate) const COLUMNS: Spec<Volume> = &[
             .map(|n| format!("{n} MiB/s"))
             .unwrap_or_default()
     }),
+    ("Owner ID", |v| v.owner.clone()),
     ("Snapshot ID", |v| v.snapshot.clone()),
+    ("Source volume ID", |v| v.source_volume.clone()),
     ("Created", |v| v.created.clone()),
     ("Availability Zone", |v| v.zone.clone()),
+    ("Configuration", |v| configuration(&v.configuration)),
+    ("Standby Availability Zone", |v| v.standby_zones.join(", ")),
+    ("Replication data state", |v| {
+        words::sentence(&v.replication)
+    }),
+    ("Failover readiness", |v| words::sentence(&v.failover)),
+    ("TRIM On Attach", |v| words::sentence(&v.trim_on_attach)),
     ("Volume state", |v| state(&v.state)),
     ("Attached resources", |v| attached(v)),
+    ("Status check", |v| words::sentence(&v.status)),
+    ("Initialization state", |v| initialization(v.initialized)),
     ("Encryption", |v| encryption(v.encrypted)),
     ("KMS key ID", |v| v.kms_key.clone()),
+    ("KMS key alias", |v| v.kms_alias.clone()),
+    ("Fast snapshot restored", |v| flag::yes_no(v.fast_restored)),
     ("Multi-Attach enabled", |v| flag::yes_no(v.multi_attach)),
+    ("Managed", |v| flag::yes_no(v.managed)),
+    ("Operator", |v| v.operator.clone()),
     ("ARN", |v| v.arn.clone()),
 ];
 
@@ -96,6 +112,24 @@ fn encryption(encrypted: Option<bool>) -> String {
     }
 }
 
+/// `multi-az-1` as `Multi-AZ`; empty for a volume in one zone.
+fn configuration(raw: &str) -> String {
+    match raw {
+        "multi-az-1" => "Multi-AZ".into(),
+        other => other.into(),
+    }
+}
+
+/// How far a volume is initialized: `Completed`, `Initializing (45%)`, or
+/// empty when the status read did not say.
+fn initialization(progress: Option<i64>) -> String {
+    match progress {
+        Some(100..) => "Completed".into(),
+        Some(n) => format!("Initializing ({n}%)"),
+        None => String::new(),
+    }
+}
+
 /// `i-0web (/dev/xvdf): attached`, for each attachment.
 fn attached(volume: &Volume) -> String {
     volume
@@ -117,9 +151,23 @@ fn check(raw: &str) -> String {
 
 /// Available and passed green; changing yellow; failed red.
 pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
-    good: &["Available", "In-use", "Passed", "Ok"],
-    busy: &["Creating", "Deleting", "Insufficient data"],
-    bad: &["Error", "Failed", "Impaired"],
+    good: &[
+        "Available",
+        "In-use",
+        "Passed",
+        "Ok",
+        "In sync",
+        "Ready",
+        "Completed",
+    ],
+    busy: &[
+        "Creating",
+        "Deleting",
+        "Insufficient data",
+        "Warning",
+        "Catching up",
+    ],
+    bad: &["Error", "Failed", "Impaired", "Out of sync", "Not ready"],
 };
 
 /// Console tabs, below the fixed Details.

@@ -231,6 +231,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Pipeline => "codepipeline",
         ResourceKind::CodeCommitRepository => "codecommit",
         ResourceKind::CodeConnection => "codeconnections",
+        ResourceKind::BatchJobQueue | ResourceKind::BatchJob => "batch",
         ResourceKind::CodeArtifactRepository => "codeartifact",
         ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::MskCluster => "kafka",
@@ -299,6 +300,8 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::Pipeline => "codepipeline_pipeline",
         ResourceKind::CodeCommitRepository => "codecommit_repository",
         ResourceKind::CodeConnection => "codeconnections_connection",
+        ResourceKind::BatchJobQueue => "batch_job_queue",
+        ResourceKind::BatchJob => "batch_job",
         ResourceKind::CodeArtifactRepository => "codeartifact_repository",
         ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::MskCluster => "msk_cluster",
@@ -369,6 +372,8 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "codepipeline_pipeline" => ResourceKind::Pipeline,
         "codecommit_repository" => ResourceKind::CodeCommitRepository,
         "codeconnections_connection" => ResourceKind::CodeConnection,
+        "batch_job_queue" => ResourceKind::BatchJobQueue,
+        "batch_job" => ResourceKind::BatchJob,
         "codeartifact_repository" => ResourceKind::CodeArtifactRepository,
         "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "msk_cluster" => ResourceKind::MskCluster,
@@ -1008,6 +1013,18 @@ mod tests {
                 "arn:aws:codeartifact:us-east-2:123456789012:repository/acme/web",
                 "us-east-2",
             ),
+            ResourceKind::BatchJobQueue => (
+                "work",
+                "work",
+                "arn:aws:batch:us-east-2:123456789012:job-queue/work",
+                "us-east-2",
+            ),
+            ResourceKind::BatchJob => (
+                "1a2b-3c",
+                "1a2b-3c",
+                "arn:aws:batch:us-east-2:123456789012:job/1a2b-3c",
+                "us-east-2",
+            ),
             ResourceKind::CodeConnection => (
                 "arn:aws:codeconnections:us-east-2:123456789012:connection/aaaa-1111",
                 "aaaa-1111",
@@ -1158,7 +1175,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 62);
+        assert_eq!(all.len(), 64);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

@@ -165,6 +165,8 @@ pub struct App {
     pub codecommit_state: crate::codecommit::State,
     pub msk_state: crate::msk::State,
     pub batch_state: crate::batch::State,
+    /// The job to open once its queue's page is in, from an ARN.
+    pub batch_open_job: Option<String>,
     pub organizations_state: crate::organizations::State,
     pub hyperpod_state: crate::hyperpod::State,
     pub sagemaker_state: crate::sagemaker::State,
@@ -802,6 +804,7 @@ impl App {
             codecommit_state: Default::default(),
             msk_state: Default::default(),
             batch_state: Default::default(),
+            batch_open_job: None,
             organizations_state: Default::default(),
             hyperpod_state: Default::default(),
             sagemaker_state: Default::default(),

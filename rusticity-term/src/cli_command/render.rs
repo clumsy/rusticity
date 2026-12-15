@@ -625,6 +625,8 @@ fn resource_command(
             json!({"ConnectionArn":id}),
         ),
         CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
+        BatchJobQueue => ("batch describe-job-queues", json!({"jobQueues":[id]})),
+        BatchJob => ("batch describe-jobs", json!({"jobs":[id]})),
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.
         Cache if resource.arn.contains(":cluster:") => (

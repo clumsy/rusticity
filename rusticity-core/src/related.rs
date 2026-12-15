@@ -126,6 +126,10 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::CodeCommitRepository => {
                             codecommit_repository_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::BatchJobQueue => {
+                            batch_job_queue_inner(config, source, tx.clone()).await
+                        }
+                        ResourceKind::BatchJob => batch_job_inner(config, source, tx.clone()).await,
                         ResourceKind::CodeConnection => {
                             code_connection_inner(config, source, tx.clone()).await
                         }
@@ -286,6 +290,8 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::Pipeline
             | ResourceKind::CodeCommitRepository
             | ResourceKind::CodeConnection
+            | ResourceKind::BatchJobQueue
+            | ResourceKind::BatchJob
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
@@ -1414,6 +1420,61 @@ async fn codecommit_repository_inner(
         .references(&source.id)
         .await?;
     push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What the compute environments of a Batch job queue run with and in: their
+/// service and instance roles, subnets and security groups, ECS or EKS
+/// cluster and launch template. Nothing is submitted or changed.
+async fn batch_job_queue_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let environments = crate::BatchClient::new(config.clone())
+        .queue_environments(&source.id)
+        .await?;
+    let mut arns = Vec::new();
+    let mut found = Vec::new();
+    for e in &environments {
+        arns.push(e.service_role.clone());
+        arns.push(e.instance_role.clone());
+        arns.push(e.ecs_cluster_arn.clone());
+        arns.push(e.eks_cluster_arn.clone());
+        let template = match e.launch_template_id.as_str() {
+            "" => e.launch_template_name.clone(),
+            id => id.to_string(),
+        };
+        if !template.is_empty() {
+            let id = format!("launch-template/{template}");
+            arns.push(crate::arn::regional(&config, "ec2", &id));
+        }
+        let subnets = e.subnets.iter().map(String::as_str);
+        let groups = e.security_groups.iter().map(String::as_str);
+        found.extend(network(&config, None, subnets, groups));
+    }
+    for r in found {
+        push(&tx, r).await;
+    }
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What a Batch job logs to and runs as: its log group, its job role and
+/// its execution role. No log is read.
+async fn batch_job_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let job = crate::BatchClient::new(config.clone())
+        .job_details(&source.id)
+        .await?;
+    let group = match job.log_group.as_str() {
+        "" => String::new(),
+        name => log_group_arn(&config, name),
+    };
+    push_arns(&tx, vec![group, job.job_role, job.execution_role]).await;
     Ok(false)
 }
 

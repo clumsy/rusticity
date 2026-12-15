@@ -89,6 +89,8 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         LogGroup
         | CodeCommitRepository
         | CodeConnection
+        | BatchJobQueue
+        | BatchJob
         | CodeArtifactRepository
         | CodeDeployApplication
         | Fsx

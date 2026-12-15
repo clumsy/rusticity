@@ -62,6 +62,8 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::DataStream
         | ResourceKind::Pipeline
         | ResourceKind::CodeCommitRepository
+        | ResourceKind::BatchJobQueue
+        | ResourceKind::BatchJob
         | ResourceKind::CodeConnection
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
@@ -183,6 +185,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::Pipeline => Service::CodePipelinePipelines,
         ResourceKind::CodeCommitRepository => Service::CodeCommitRepositories,
         ResourceKind::CodeConnection => Service::CodeConnectionsConnections,
+        ResourceKind::BatchJobQueue | ResourceKind::BatchJob => Service::BatchJobQueues,
         ResourceKind::CodeArtifactRepository => Service::CodeArtifactRepositories,
         ResourceKind::CodeDeployApplication => Service::CodeDeployApplications,
         ResourceKind::MskCluster => Service::MskClusters,
@@ -683,6 +686,18 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::CodeConnection => {
             vpc::page::request_focus::<crate::codeconnections::Tables>(app, &resource.id)
         }
+        ResourceKind::BatchJobQueue => {
+            vpc::page::request_focus::<crate::batch::Tables>(app, &resource.id)
+        }
+        // The job's queue opens, then the job: the queue is the job's own.
+        ResourceKind::BatchJob => {
+            let job = rusticity_core::BatchClient::new(app.aws.config.clone())
+                .job_details(&resource.id)
+                .await?;
+            let queue = rusticity_core::batch::resource_name(&job.queue);
+            vpc::page::request_focus::<crate::batch::Tables>(app, queue);
+            app.batch_open_job = Some(resource.id.clone());
+        }
         ResourceKind::CodeArtifactRepository => {
             vpc::page::request_focus::<crate::codeartifact::Tables>(app, &resource.id)
         }
@@ -758,6 +773,8 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::DataStream
                 | ResourceKind::Pipeline
                 | ResourceKind::CodeCommitRepository
+                | ResourceKind::BatchJobQueue
+                | ResourceKind::BatchJob
                 | ResourceKind::CodeConnection
                 | ResourceKind::CodeArtifactRepository
                 | ResourceKind::CodeDeployApplication

@@ -351,7 +351,9 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         | GlueJob
         | RedshiftCluster
         | SesIdentity
-        | SageMakerEndpoint => {
+        | SageMakerEndpoint
+        | BatchJobQueue
+        | BatchJob => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

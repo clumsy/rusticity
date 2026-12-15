@@ -1222,3 +1222,29 @@ async fn bucket_finder_reads_each_bucket_region_and_never_makes_one_up() {
         None
     );
 }
+
+#[test]
+fn finder_batch_job_queue_and_job_arns_open_by_name_and_id() {
+    let queue = "arn:aws:batch:us-east-2:123456789012:job-queue/work";
+    let resource = Resource::from_arn(queue).unwrap();
+    assert_eq!(resource.kind, ResourceKind::BatchJobQueue);
+    assert_eq!(
+        (resource.id.as_str(), resource.name.as_str()),
+        ("work", "work")
+    );
+    assert_eq!(resource.arn, queue);
+    let job = "arn:aws:batch:us-east-2:123456789012:job/1a2b-3c";
+    let resource = Resource::from_arn(job).unwrap();
+    assert_eq!(resource.kind, ResourceKind::BatchJob);
+    assert_eq!(resource.id, "1a2b-3c");
+    assert!(
+        Resource::from_arn("arn:aws:batch:us-east-2:123456789012:job-definition/run:3")
+            .is_none_or(|r| r.kind == ResourceKind::Reference)
+    );
+    assert_eq!(
+        Resource::from_index("batch:job-queue", queue, "us-east-2")
+            .unwrap()
+            .id,
+        "work"
+    );
+}

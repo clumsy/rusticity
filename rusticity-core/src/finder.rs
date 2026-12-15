@@ -104,6 +104,10 @@ pub enum ResourceKind {
     CodeConnection,
     /// A CodeCommit repository, by name.
     CodeCommitRepository,
+    /// A Batch job queue, by name.
+    BatchJobQueue,
+    /// A Batch job, by ID: its page opens in its queue.
+    BatchJob,
     /// A CodeDeploy application, by name.
     CodeDeployApplication,
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
@@ -149,7 +153,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 40] = [
+    pub const LINKED: [Self; 42] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -190,6 +194,8 @@ impl ResourceKind {
         Self::CodeArtifactRepository,
         Self::Execution,
         Self::CodeConnection,
+        Self::BatchJobQueue,
+        Self::BatchJob,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -238,6 +244,7 @@ impl ResourceKind {
             Self::Pipeline => "codepipeline",
             Self::CodeCommitRepository => "codecommit",
             Self::CodeConnection => "codeconnections",
+            Self::BatchJobQueue | Self::BatchJob => "batch",
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
@@ -299,6 +306,8 @@ impl ResourceKind {
             Self::Pipeline => "Pipeline",
             Self::CodeCommitRepository => "CodeCommit repository",
             Self::CodeConnection => "CodeConnections connection",
+            Self::BatchJobQueue => "Batch job queue",
+            Self::BatchJob => "Batch job",
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
@@ -369,6 +378,8 @@ impl ResourceKind {
             Self::Pipeline => "codepipeline:pipeline",
             Self::CodeCommitRepository => "codecommit:repository",
             Self::CodeConnection => "codeconnections:connection,codestar-connections:connection",
+            Self::BatchJobQueue => "batch:job-queue",
+            Self::BatchJob => "batch:job",
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",

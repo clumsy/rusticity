@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::BatchJobQueues
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -229,6 +228,8 @@ pub fn selected(app: &App) -> Option<Resource> {
             |p| (&p.name, &p.name, &p.arn),
             region,
         ),
+        // The entered job, else the entered queue, else the selected row.
+        Service::BatchJobQueues => crate::batch::resource(app, region),
         // The entered connection, else the selected row: by ARN.
         Service::CodeConnectionsConnections => vpc_row(
             ResourceKind::CodeConnection,

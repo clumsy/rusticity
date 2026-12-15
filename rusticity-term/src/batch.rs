@@ -521,6 +521,39 @@ fn job_scope(app: &App) -> Option<ReadScope> {
     Some(ReadScope::from_app(app, format!("batch:job:{id}")))
 }
 
+/// The job `id` of the entered queue.
+fn open_job_by_id(app: &mut App, id: String) {
+    let scope = ReadScope::from_app(app, format!("batch:job:{id}"));
+    if let Some(view) = app.batch_state.view.as_mut() {
+        view.job = Some(JobView::new(id, scope));
+    }
+    app.update_current_tab_breadcrumb();
+}
+
+/// The resource Related resources, bookmarks and history name: the entered
+/// job, else the entered queue, else the selected row.
+pub(crate) fn resource(app: &App, region: &str) -> Option<rusticity_core::finder::Resource> {
+    use rusticity_core::finder::{Resource, ResourceKind};
+    if let Some(job) = job_of(app) {
+        let detail = job.read.detail();
+        return Some(Resource {
+            kind: ResourceKind::BatchJob,
+            id: job.id.clone(),
+            name: detail.map_or_else(|| job.id.clone(), |d| d.job.name.clone()),
+            arn: detail.map(|d| d.job.arn.clone()).unwrap_or_default(),
+            region: region.to_string(),
+        });
+    }
+    let queue = page::selected::<Tables>(app)?;
+    (!queue.name.is_empty()).then(|| Resource {
+        kind: ResourceKind::BatchJobQueue,
+        id: queue.name.clone(),
+        name: queue.name.clone(),
+        arn: queue.arn.clone(),
+        region: region.to_string(),
+    })
+}
+
 /// Enter on Jobs: the highlighted job.
 fn open_job(app: &mut App) -> bool {
     let Some(view) = app.batch_state.view.as_ref() else {
@@ -636,7 +669,14 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
 
 /// Drive the read of the level on screen; called for the owning tab only.
 pub async fn poll(app: &mut App) -> bool {
-    let changed = Box::pin(page::poll::<Tables>(app)).await;
+    let mut changed = Box::pin(page::poll::<Tables>(app)).await;
+    // An opened queue takes the job an ARN named.
+    if app.batch_state.view.is_some() && job_of(app).is_none() {
+        if let Some(id) = app.batch_open_job.take() {
+            open_job_by_id(app, id);
+            changed = true;
+        }
+    }
     let Some(scope) = job_scope(app) else {
         return changed;
     };

@@ -9,6 +9,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::batch::TimeLimitAction;
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const ENV_A: &str = "arn:aws:batch:us-east-2:999999999999:compute-environment/spot";
 const ENV_B: &str = "arn:aws:batch:us-east-2:999999999999:compute-environment/ondemand";
@@ -396,4 +397,126 @@ async fn each_tab_names_its_own_read_in_the_cli() {
     assert!(line(&app).starts_with("aws batch list-jobs "));
     press(&mut app, KeyCode::Tab);
     assert!(line(&app).starts_with("aws batch describe-job-queues "));
+}
+
+const WORK_ARN: &str = "arn:aws:batch:us-east-2:999999999999:job-queue/work";
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn queues_and_jobs_are_bookmarkable_targets_of_event_history() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, name) in [(&list, "idle"), (&page, "work")] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        let found = (
+            selected.kind,
+            selected.id.as_str(),
+            selected.region.as_str(),
+        );
+        assert_eq!(found, (ResourceKind::BatchJobQueue, name, "us-east-2"));
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names[0], name);
+        assert!(names[1].ends_with(&format!("/{name}")), "{names:?}");
+        assert_eq!(region, "us-east-2");
+    }
+    let mut app = page;
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Enter);
+    let selected = crate::finder::related::selected(&app).unwrap();
+    assert_eq!(selected.kind, ResourceKind::BatchJob);
+    assert_eq!(selected.id, "j2");
+    assert!(crate::bookmarks::available(&app));
+}
+
+#[tokio::test]
+async fn a_queue_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(WORK_ARN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::BatchJobQueue, "work")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::BatchJobQueues);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.batch_state.pending.as_deref(), Some("work"));
+    let scope = scope(&app);
+    let state = &mut app.batch_state;
+    let what = "Batch job queues read";
+    state
+        .drive(&scope, what, async { Ok(vec![idle(), work()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.batch_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.name, "work");
+    assert_eq!(app.batch_state.list.rows.items.len(), 1, "only its row");
+    assert_eq!(app.breadcrumbs(), "Batch > Job queues > work");
+}
+
+#[tokio::test]
+async fn a_job_arn_names_the_job_its_queue_opens_next() {
+    let target = Resource::from_arn("arn:aws:batch:us-east-2:999999999999:job/1a2b").unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::BatchJob, "1a2b")
+    );
+    let mut app = entered(Ok(detail())).await;
+    app.batch_open_job = Some("j2".into());
+    assert!(Box::pin(poll(&mut app)).await);
+    assert!(app.batch_open_job.is_none());
+    assert_eq!(app.breadcrumbs(), "Batch > Job queues > work > j2");
+}
+
+#[test]
+fn a_queue_or_job_found_by_its_arn_copies_its_describe() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(WORK_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws batch describe-job-queues ")
+            && line.contains(r#""jobQueues":["work"]"#),
+        "{line}"
+    );
+    let job = "arn:aws:batch:us-east-2:999999999999:job/1a2b";
+    app.resource_finder.rows = vec![Resource::from_arn(job).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws batch describe-jobs ") && line.contains(r#""jobs":["1a2b"]"#),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_queue_and_the_job_use() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, name) in [(list, "idle"), (page, "work")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, name, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
 }

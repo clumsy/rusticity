@@ -644,11 +644,27 @@ fn elasticache_caches(app: &App) -> Target {
             "elasticache list-tags-for-resource",
             json!({ "ResourceName": source.arn }),
         ),
-        (Tab::Nodes, true) => (
+        (Tab::Backups, group) => (
+            "elasticache describe-snapshots",
+            if group {
+                json!({ "ReplicationGroupId": source.name })
+            } else {
+                json!({ "CacheClusterId": source.name })
+            },
+        ),
+        (Tab::ServiceUpdates, group) => (
+            "elasticache describe-update-actions",
+            if group {
+                json!({ "ReplicationGroupIds": [source.name] })
+            } else {
+                json!({ "CacheClusterIds": [source.name] })
+            },
+        ),
+        (Tab::Nodes | Tab::Logs, true) => (
             "elasticache describe-replication-groups",
             json!({ "ReplicationGroupId": source.name }),
         ),
-        (Tab::Nodes, false) => (
+        (Tab::Nodes | Tab::Logs, false) => (
             "elasticache describe-cache-clusters",
             json!({ "CacheClusterId": source.name, "ShowCacheNodeInfo": true }),
         ),

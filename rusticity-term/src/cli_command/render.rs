@@ -193,6 +193,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "autoscaling describe-lifecycle-hooks",
     "elasticache describe-cache-clusters",
     "elasticache describe-replication-groups",
+    "elasticache describe-snapshots",
+    "elasticache describe-update-actions",
     "elasticache list-tags-for-resource",
     "wafv2 list-web-acls",
     "wafv2 get-web-acl",

@@ -37,7 +37,15 @@ fn groups() -> String {
 <TransitEncryptionEnabled>true</TransitEncryptionEnabled><AtRestEncryptionEnabled>true</AtRestEncryptionEnabled>\
 <KmsKeyId>arn:aws:kms:us-east-2:123456789012:key/k1</KmsKeyId><ARN>{GROUP_ARN}</ARN>\
 <ReplicationGroupCreateTime>2023-11-14T22:13:20Z</ReplicationGroupCreateTime>\
-<ClusterMode>disabled</ClusterMode><Engine>valkey</Engine></ReplicationGroup>"
+<ClusterMode>disabled</ClusterMode><Engine>valkey</Engine>\
+<DataTiering>disabled</DataTiering><AutoMinorVersionUpgrade>true</AutoMinorVersionUpgrade>\
+<NetworkType>dual_stack</NetworkType><IpDiscovery>ipv4</IpDiscovery><TransitEncryptionMode>preferred</TransitEncryptionMode>\
+<UserGroupIds><member>ug-1</member></UserGroupIds><SnapshotRetentionLimit>7</SnapshotRetentionLimit><SnapshotWindow>03:00-04:00</SnapshotWindow>\
+<GlobalReplicationGroupInfo><GlobalReplicationGroupId>gds</GlobalReplicationGroupId><GlobalReplicationGroupMemberRole>primary</GlobalReplicationGroupMemberRole></GlobalReplicationGroupInfo>\
+<LogDeliveryConfigurations><LogDeliveryConfiguration><LogType>slow-log</LogType><DestinationType>cloudwatch-logs</DestinationType>\
+<DestinationDetails><CloudWatchLogsDetails><LogGroup>/cache/slow</LogGroup></CloudWatchLogsDetails></DestinationDetails>\
+<LogFormat>json</LogFormat><Status>active</Status></LogDeliveryConfiguration></LogDeliveryConfigurations>\
+</ReplicationGroup>"
     );
     response(
         "DescribeReplicationGroups",
@@ -52,7 +60,12 @@ fn clusters(page: u8) -> String {
         format!(
             "<CacheCluster><CacheClusterId>{id}</CacheClusterId><CacheNodeType>cache.t4g.small</CacheNodeType>\
 <Engine>valkey</Engine><EngineVersion>8.0.1</EngineVersion><CacheClusterStatus>{status}</CacheClusterStatus>\
-<NumCacheNodes>1</NumCacheNodes><ReplicationGroupId>web</ReplicationGroupId></CacheCluster>"
+<NumCacheNodes>1</NumCacheNodes><ReplicationGroupId>web</ReplicationGroupId>\
+<CacheClusterCreateTime>2023-11-14T22:14:20Z</CacheClusterCreateTime>\
+<PreferredMaintenanceWindow>sun:05:00-sun:06:00</PreferredMaintenanceWindow>\
+<NotificationConfiguration><TopicArn>arn:aws:sns:us-east-2:123456789012:cache</TopicArn><TopicStatus>active</TopicStatus></NotificationConfiguration>\
+<CacheSubnetGroupName>private</CacheSubnetGroupName>\
+<SecurityGroups><member><SecurityGroupId>sg-1</SecurityGroupId><Status>active</Status></member></SecurityGroups></CacheCluster>"
         )
     };
     let node = |id: &str, zone: &str| {
@@ -103,6 +116,29 @@ fn tags() -> String {
     )
 }
 
+fn snapshots() -> String {
+    response(
+        "DescribeSnapshots",
+        "<Snapshots><Snapshot><SnapshotName>web-daily</SnapshotName><SnapshotStatus>available</SnapshotStatus>\
+<SnapshotSource>automated</SnapshotSource><NumNodeGroups>1</NumNodeGroups><NodeSnapshots>\
+<NodeSnapshot><CacheNodeId>0001</CacheNodeId><SnapshotCreateTime>2023-11-15T03:00:10Z</SnapshotCreateTime></NodeSnapshot>\
+<NodeSnapshot><CacheNodeId>0002</CacheNodeId><SnapshotCreateTime>2023-11-15T03:00:05Z</SnapshotCreateTime></NodeSnapshot>\
+</NodeSnapshots></Snapshot></Snapshots>",
+    )
+}
+
+fn update_actions() -> String {
+    response(
+        "DescribeUpdateActions",
+        "<UpdateActions><UpdateAction><ReplicationGroupId>web</ReplicationGroupId>\
+<ServiceUpdateName>elasticache-20231101-001</ServiceUpdateName><ServiceUpdateType>security-update</ServiceUpdateType>\
+<ServiceUpdateSeverity>important</ServiceUpdateSeverity><UpdateActionStatus>not-applied</UpdateActionStatus>\
+<ServiceUpdateReleaseDate>2023-11-01T00:00:00Z</ServiceUpdateReleaseDate>\
+<ServiceUpdateRecommendedApplyByDate>2023-12-01T00:00:00Z</ServiceUpdateRecommendedApplyByDate>\
+<NodesUpdated>0/2</NodesUpdated></UpdateAction></UpdateActions>",
+    )
+}
+
 fn denied(action: &str) -> String {
     format!(
         "<ErrorResponse {NS}><Error><Type>Sender</Type><Code>AccessDenied</Code>\
@@ -122,6 +158,8 @@ fn answer(body: &str) -> (u16, String) {
         "DescribeCacheClusters" if body.contains("Marker=m2") => (200, clusters(2)),
         "DescribeCacheClusters" => (200, clusters(1)),
         "ListTagsForResource" => (200, tags()),
+        "DescribeSnapshots" => (200, snapshots()),
+        "DescribeUpdateActions" => (200, update_actions()),
         other => (400, denied(other)),
     }
 }
@@ -174,6 +212,8 @@ fn expected_web() -> Cache {
                 zone: "us-east-2a".into(),
                 status: "available".into(),
                 endpoint: "web-001.abc.0001.use2.cache.amazonaws.com:6379".into(),
+                node_type: "cache.t4g.small".into(),
+                created: "2023-11-14 22:14:20 (UTC)".into(),
             },
             CacheNode {
                 name: "web-002".into(),
@@ -182,6 +222,8 @@ fn expected_web() -> Cache {
                 zone: "us-east-2b".into(),
                 status: "modifying".into(),
                 endpoint: String::new(),
+                node_type: "cache.t4g.small".into(),
+                created: "2023-11-14 22:14:20 (UTC)".into(),
             },
         ],
         cluster_mode: "disabled".into(),
@@ -193,6 +235,28 @@ fn expected_web() -> Cache {
         endpoint: "web.abc.ng.0001.use2.cache.amazonaws.com:6379".into(),
         created: "2023-11-14 22:13:20 (UTC)".into(),
         kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
+        data_tiering: "disabled".into(),
+        global_datastore: "gds".into(),
+        global_datastore_role: "primary".into(),
+        network_type: "dual_stack".into(),
+        ip_discovery: "ipv4".into(),
+        transit_encryption_mode: "preferred".into(),
+        user_groups: vec!["ug-1".into()],
+        subnet_group: "private".into(),
+        security_groups: vec!["sg-1".into()],
+        maintenance_window: "sun:05:00-sun:06:00".into(),
+        auto_minor_version_upgrade: Some(true),
+        sns_topic: "arn:aws:sns:us-east-2:123456789012:cache".into(),
+        backup_retention: Some(7),
+        backup_window: "03:00-04:00".into(),
+        logs: vec![crate::elasticache::LogDelivery {
+            log_type: "slow-log".into(),
+            format: "json".into(),
+            destination_type: "cloudwatch-logs".into(),
+            destination: "/cache/slow".into(),
+            status: "active".into(),
+        }],
+        ..Default::default()
     }
 }
 
@@ -221,6 +285,7 @@ async fn caches_are_the_replication_groups_and_the_clusters_outside_one() {
             zone: "us-east-2b".into(),
             status: "available".into(),
             endpoint: "sessions.0002.use2.cache.amazonaws.com:11211".into(),
+            node_type: "cache.t4g.micro".into(),
             ..Default::default()
         }
     );
@@ -255,12 +320,47 @@ async fn a_cache_page_reads_the_cache_again_and_its_tags() {
     assert_eq!(detail.cache, expected_web());
     let tags = vec![("app".into(), "site".into()), ("team".into(), "web".into())];
     assert_eq!(detail.tags, Ok(tags), "by key");
+    assert_eq!(
+        detail.backups,
+        Ok(vec![crate::elasticache::Backup {
+            name: "web-daily".into(),
+            status: "available".into(),
+            source: "automated".into(),
+            created: "2023-11-15 03:00:05 (UTC)".into(),
+            shards: Some(1),
+        }]),
+        "the earliest node snapshot"
+    );
+    assert_eq!(
+        detail.service_updates,
+        Ok(vec![crate::elasticache::ServiceUpdate {
+            name: "elasticache-20231101-001".into(),
+            status: "not-applied".into(),
+            kind: "security-update".into(),
+            severity: "important".into(),
+            released: "2023-11-01 00:00:00 (UTC)".into(),
+            apply_by: "2023-12-01 00:00:00 (UTC)".into(),
+            nodes_updated: "0/2".into(),
+        }])
+    );
     let seen = seen.lock().unwrap().clone();
     let groups = seen
         .iter()
         .find(|b| action(b) == "DescribeReplicationGroups");
     assert!(
         groups.unwrap().contains("ReplicationGroupId=web"),
+        "{seen:?}"
+    );
+    let snapshots = seen.iter().find(|b| action(b) == "DescribeSnapshots");
+    assert!(
+        snapshots.unwrap().contains("ReplicationGroupId=web"),
+        "{seen:?}"
+    );
+    let updates = seen.iter().find(|b| action(b) == "DescribeUpdateActions");
+    assert!(
+        updates
+            .unwrap()
+            .contains("ReplicationGroupIds.member.1=web"),
         "{seen:?}"
     );
     let tags = seen.iter().find(|b| action(b) == "ListTagsForResource");
@@ -275,6 +375,10 @@ async fn a_cache_page_reads_the_cache_again_and_its_tags() {
     assert_eq!(detail.cache.nodes.len(), 2, "the rest of the page stays");
     let error = detail.tags.unwrap_err();
     assert!(error.contains("ListTagsForResource"), "{error}");
+    let error = detail.backups.unwrap_err();
+    assert!(error.contains("DescribeSnapshots"), "{error}");
+    let error = detail.service_updates.unwrap_err();
+    assert!(error.contains("DescribeUpdateActions"), "{error}");
     let seen = seen.lock().unwrap().clone();
     assert!(seen[0].contains("CacheClusterId=sessions"), "{seen:?}");
 }

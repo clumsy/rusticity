@@ -20,7 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    elasticache::{CacheDetail, CacheNode},
+    elasticache::{Backup, CacheDetail, CacheNode, LogDelivery, ServiceUpdate},
     AwsConfig, Cache, ElastiCacheClient,
 };
 
@@ -37,6 +37,16 @@ pub(crate) const COLUMNS: Spec<Cache> = &[
         crate::ui::words::capitalize(&c.cluster_mode)
     }),
     ("Multi-AZ", |c| crate::ui::words::capitalize(&c.multi_az)),
+    ("Automatic failover", |c| {
+        crate::ui::words::capitalize(&c.automatic_failover)
+    }),
+    ("Data tiering", |c| {
+        crate::ui::words::capitalize(&c.data_tiering)
+    }),
+    ("Global datastore", |c| c.global_datastore.clone()),
+    ("Global datastore role", |c| {
+        crate::ui::words::capitalize(&c.global_datastore_role)
+    }),
     ("Description", |c| c.description.clone()),
     ("ARN", |c| c.arn.clone()),
     ("Endpoint", |c| c.endpoint.clone()),
@@ -70,7 +80,60 @@ pub(crate) const NODE_COLUMNS: Spec<CacheNode> = &[
     ("Status", |n| crate::ui::words::spaced(&n.status)),
     ("Availability Zone", |n| n.zone.clone()),
     ("Endpoint", |n| n.endpoint.clone()),
+    ("Node type", |n| n.node_type.clone()),
+    ("Created on", |n| n.created.clone()),
 ];
+
+pub(crate) const LOG_COLUMNS: Spec<LogDelivery> = &[
+    ("Log type", |l| log_type(&l.log_type)),
+    ("Log format", |l| crate::ui::words::capitalize(&l.format)),
+    ("Destination type", |l| {
+        destination_type(&l.destination_type)
+    }),
+    ("Destination", |l| l.destination.clone()),
+    ("Status", |l| crate::ui::words::capitalize(&l.status)),
+];
+
+pub(crate) const BACKUP_COLUMNS: Spec<Backup> = &[
+    ("Name", |b| b.name.clone()),
+    ("Status", |b| crate::ui::words::capitalize(&b.status)),
+    ("Source", |b| crate::ui::words::capitalize(&b.source)),
+    ("Creation time", |b| b.created.clone()),
+    ("Shards", |b| crate::ui::number::count(b.shards)),
+];
+
+pub(crate) const UPDATE_COLUMNS: Spec<ServiceUpdate> = &[
+    ("Service update name", |u| u.name.clone()),
+    ("Status", |u| crate::ui::words::spaced(&u.status)),
+    ("Type", |u| crate::ui::words::spaced(&u.kind)),
+    ("Severity", |u| crate::ui::words::capitalize(&u.severity)),
+    ("Release date", |u| u.released.clone()),
+    ("Recommended apply by date", |u| u.apply_by.clone()),
+    ("Nodes updated", |u| u.nodes_updated.clone()),
+];
+
+/// `slow-log` -> `Slow log`.
+fn log_type(raw: &str) -> String {
+    crate::ui::words::spaced(raw)
+}
+
+/// `cloudwatch-logs` -> `CloudWatch Logs`.
+fn destination_type(raw: &str) -> String {
+    match raw {
+        "cloudwatch-logs" => "CloudWatch Logs".into(),
+        "kinesis-firehose" => "Kinesis Data Firehose".into(),
+        other => crate::ui::words::spaced(other),
+    }
+}
+
+/// `ipv4` -> `IPv4`, `dual_stack` -> `Dual stack`.
+fn ip_version(raw: &str) -> String {
+    match raw {
+        "ipv4" => "IPv4".into(),
+        "ipv6" => "IPv6".into(),
+        other => crate::ui::words::spaced(other),
+    }
+}
 
 /// The console name of an engine.
 fn engine(raw: &str) -> &str {
@@ -112,21 +175,33 @@ pub(crate) const STATES: crate::ui::palette::Palette = crate::ui::palette::Palet
 pub enum Tab {
     #[default]
     Nodes,
+    Logs,
+    Backups,
+    ServiceUpdates,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Nodes, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Nodes,
+        Self::Logs,
+        Self::Backups,
+        Self::ServiceUpdates,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Nodes", "Tags"];
+    const NAMES: &'static [&'static str] = &["Nodes", "Logs", "Backups", "Service updates", "Tags"];
 }
 
 /// The tables of an entered cache.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) nodes: Table<CacheNode>,
+    pub(crate) logs: Table<LogDelivery>,
+    pub(crate) backups: Table<Backup>,
+    pub(crate) updates: Table<ServiceUpdate>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -220,24 +295,36 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             nodes: Table::new(NODE_COLUMNS),
+            logs: Table::new(LOG_COLUMNS),
+            backups: Table::new(BACKUP_COLUMNS),
+            updates: Table::new(UPDATE_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
         self.nodes.clear();
+        self.logs.clear();
+        self.backups.clear();
+        self.updates.clear();
         self.tags.clear();
     }
 
-    /// A failed tags read fills no rows: its error shows instead.
+    /// A failed read fills no rows: its error shows instead.
     fn fill(&mut self, d: &CacheDetail) {
         self.nodes.rows.items = d.cache.nodes.clone().into();
+        self.logs.rows.items = d.cache.logs.clone().into();
+        self.backups.rows.items = d.backups.clone().unwrap_or_default().into();
+        self.updates.rows.items = d.service_updates.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Nodes => nodes,
+        Tab::Logs => logs,
+        Tab::Backups => backups,
+        Tab::ServiceUpdates => updates,
         Tab::Tags => tags,
     });
 
@@ -248,7 +335,9 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a CacheDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Tags => d.tags.as_ref().err().map(String::as_str),
-            Tab::Nodes => None,
+            Tab::Backups => d.backups.as_ref().err().map(String::as_str),
+            Tab::ServiceUpdates => d.service_updates.as_ref().err().map(String::as_str),
+            Tab::Nodes | Tab::Logs => None,
         }
     }
 
@@ -282,6 +371,48 @@ impl page::Page for Tables {
                 };
                 let table = &self.nodes;
                 tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Logs => {
+                let texts = Texts {
+                    title: "Logs",
+                    placeholder: "Filter logs",
+                    no_items: "No log delivery is configured for this cache.",
+                };
+                tab_table(frame, app, &self.logs, texts, status, error, section, area)
+            }
+            Tab::Backups => {
+                let texts = Texts {
+                    title: "Backups",
+                    placeholder: "Filter backups",
+                    no_items: "This cache has no backups.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.backups,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
+            }
+            Tab::ServiceUpdates => {
+                let texts = Texts {
+                    title: "Service updates",
+                    placeholder: "Filter service updates",
+                    no_items: "No service updates apply to this cache.",
+                };
+                tab_table(
+                    frame,
+                    app,
+                    &self.updates,
+                    texts,
+                    status,
+                    error,
+                    section,
+                    area,
+                )
             }
             Tab::Tags => {
                 let texts = Texts {
@@ -326,7 +457,26 @@ pub(crate) fn fields(
             "Automatic failover",
             f(|c| crate::ui::words::capitalize(&c.automatic_failover)),
         ),
+        (
+            "Data tiering",
+            f(|c| crate::ui::words::capitalize(&c.data_tiering)),
+        ),
         ("Endpoint", f(|c| c.endpoint.clone())),
+        ("Reader endpoint", f(|c| c.reader_endpoint.clone())),
+        (
+            "Global datastore",
+            f(
+                |c| match (&*c.global_datastore, &*c.global_datastore_role) {
+                    (id, "") => id.to_string(),
+                    (id, role) => format!("{id} ({})", crate::ui::words::capitalize(role)),
+                },
+            ),
+        ),
+        ("Outpost ARN", f(|c| c.outpost_arns.join(", "))),
+        ("Network type", f(|c| ip_version(&c.network_type))),
+        ("IP discovery", f(|c| ip_version(&c.ip_discovery))),
+        ("Subnet group", f(|c| c.subnet_group.clone())),
+        ("Security groups", f(|c| c.security_groups.join(", "))),
         (
             "Encryption in transit",
             f(|c| crate::ui::flag::yes_no(c.transit_encryption)),
@@ -335,7 +485,27 @@ pub(crate) fn fields(
             "Encryption at rest",
             f(|c| crate::ui::flag::yes_no(c.at_rest_encryption)),
         ),
+        (
+            "Transit encryption mode",
+            f(|c| crate::ui::words::capitalize(&c.transit_encryption_mode)),
+        ),
         ("KMS key", f(|c| c.kms_key.clone())),
+        ("User group IDs", f(|c| c.user_groups.join(", "))),
+        ("Maintenance window", f(|c| c.maintenance_window.clone())),
+        (
+            "Auto upgrade minor versions",
+            f(|c| crate::ui::flag::enabled(c.auto_minor_version_upgrade)),
+        ),
+        ("Topic for SNS notification", f(|c| c.sns_topic.clone())),
+        (
+            "Backup retention period",
+            f(|c| match c.backup_retention {
+                Some(0) => "Disabled".into(),
+                Some(days) => format!("{days} day(s)"),
+                None => String::new(),
+            }),
+        ),
+        ("Backup window", f(|c| c.backup_window.clone())),
         ("Date created", f(|c| c.created.clone())),
     ]
 }

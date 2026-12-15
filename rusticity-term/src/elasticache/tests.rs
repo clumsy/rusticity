@@ -9,6 +9,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::elasticache::{Backup, LogDelivery};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB: &str = "arn:aws:elasticache:us-east-2:123456789012:replicationgroup:web";
@@ -21,6 +22,8 @@ fn node(name: &str, role: &str, zone: &str) -> CacheNode {
         zone: zone.into(),
         status: "available".into(),
         endpoint: format!("{name}.abc.use2.cache.amazonaws.com:6379"),
+        node_type: "cache.t4g.small".into(),
+        created: "2026-12-01 10:00:00 (UTC)".into(),
     }
 }
 
@@ -157,6 +160,8 @@ fn caches_show_the_console_columns_by_name() {
         ("Cluster mode", &web, "Disabled"),
         ("Cluster mode", &sessions, "-"),
         ("Multi-AZ", &web, "Enabled"),
+        ("Automatic failover", &web, "Enabled"),
+        ("Data tiering", &web, "-"),
         ("Encryption in transit", &web, "Yes"),
         ("Encryption at rest", &sessions, "No"),
     ] {
@@ -226,9 +231,39 @@ fn detail() -> CacheDetail {
                 node("web-003", "replica", "us-east-2c"),
             ],
             kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
+            data_tiering: "disabled".into(),
+            reader_endpoint: "web-ro.abc.use2.cache.amazonaws.com:6379".into(),
+            global_datastore: "gds".into(),
+            global_datastore_role: "primary".into(),
+            network_type: "dual_stack".into(),
+            ip_discovery: "ipv4".into(),
+            subnet_group: "private".into(),
+            security_groups: vec!["sg-1".into(), "sg-2".into()],
+            transit_encryption_mode: "preferred".into(),
+            user_groups: vec!["ug-1".into()],
+            maintenance_window: "sun:05:00-sun:06:00".into(),
+            auto_minor_version_upgrade: Some(true),
+            sns_topic: "arn:aws:sns:us-east-2:123456789012:cache".into(),
+            backup_retention: Some(7),
+            backup_window: "03:00-04:00".into(),
+            logs: vec![LogDelivery {
+                log_type: "slow-log".into(),
+                format: "json".into(),
+                destination_type: "cloudwatch-logs".into(),
+                destination: "/cache/slow".into(),
+                status: "active".into(),
+            }],
             ..web()
         },
         tags: Ok(vec![("team".into(), "web".into())]),
+        backups: Ok(vec![Backup {
+            name: "web-daily".into(),
+            status: "available".into(),
+            source: "automated".into(),
+            created: "2026-12-02 03:00:00 (UTC)".into(),
+            shards: Some(1),
+        }]),
+        service_updates: Err("ElastiCache DescribeUpdateActions: AccessDenied".into()),
     }
 }
 
@@ -262,17 +297,51 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Nodes: 3",
         "Automatic failover: Enabled",
         "KMS key: arn:aws:kms:us-east-2:123456789012:key/k1",
+        "Data tiering: Disabled",
+        "Reader endpoint: web-ro.abc.use2.cache.amazonaws.com:6379",
+        "Global datastore: gds (Primary)",
+        "Network type: Dual stack",
+        "IP discovery: IPv4",
+        "Subnet group: private",
+        "Security groups: sg-1, sg-2",
+        "Transit encryption mode: Preferred",
+        "User group IDs: ug-1",
+        "Maintenance window: sun:05:00-sun:06:00",
+        "Auto upgrade minor versions: Enabled",
+        "Backup retention period: 7 day(s)",
+        "Backup window: 03:00-04:00",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Nodes ⋮ Tags") && text.contains("Nodes (3)"),
+        text.contains("Nodes ⋮ Logs ⋮ Backups ⋮ Service updates ⋮ Tags")
+            && text.contains("Nodes (3)"),
         "{text}"
     );
     assert!(
         text.contains("web-003") && text.contains("Replica"),
         "{text}"
     );
+    assert!(text.contains("Node type") && text.contains("cache.t4g.small"));
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Slow log")
+            && text.contains("CloudWatch Logs")
+            && text.contains("/cache/slow"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("web-daily") && text.contains("Automated") && text.contains("2026-12-02"),
+        "{text}"
+    );
+    // Its own read failed, and only its table says so.
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("DescribeUpdateActions"), "{text}");
+    assert!(text.contains("Name: web"), "the page stays");
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
@@ -298,7 +367,9 @@ async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
         ..detail()
     }))
     .await;
-    press(&mut app, KeyCode::Tab);
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Tab);
+    }
     let text = screen(&app);
     assert!(text.contains("ListTagsForResource"), "{text}");
     assert!(text.contains("Engine version: 8.1.0"), "the details stay");
@@ -323,6 +394,21 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_cache() {
     assert!(
         nodes.starts_with("aws elasticache describe-replication-groups ") && nodes.contains(group),
         "{nodes}"
+    );
+    press(&mut app, KeyCode::Tab);
+    assert!(line(&app).starts_with("aws elasticache describe-replication-groups "));
+    press(&mut app, KeyCode::Tab);
+    let backups = line(&app);
+    assert!(
+        backups.starts_with("aws elasticache describe-snapshots ") && backups.contains(group),
+        "{backups}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let updates = line(&app);
+    assert!(
+        updates.starts_with("aws elasticache describe-update-actions ")
+            && updates.contains(r#""ReplicationGroupIds":["web"]"#),
+        "{updates}"
     );
     press(&mut app, KeyCode::Tab);
     let tags = line(&app);

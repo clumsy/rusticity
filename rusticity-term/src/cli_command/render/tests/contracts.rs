@@ -439,6 +439,8 @@ fn view_targets() -> Vec<Target> {
             "kinesis list-tags-for-resource" | "kinesis get-resource-policy" => json!({"ResourceARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
             "cognito-idp describe-user-pool" | "cognito-idp list-user-pool-clients" | "cognito-idp list-groups" => json!({"UserPoolId":"us-east-1_Web123"}),
             "elasticache describe-cache-clusters" => json!({"CacheClusterId":"sessions","ShowCacheNodeInfo":true}),
+            "elasticache describe-snapshots" => json!({"ReplicationGroupId":"web"}),
+            "elasticache describe-update-actions" => json!({"ReplicationGroupIds":["web"]}),
             "elasticache list-tags-for-resource" => json!({"ResourceName":"arn:aws:elasticache:us-east-1:123456789012:replicationgroup:web"}),
             "cloudfront list-tags-for-resource" => json!({"Resource":"arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5"}),
             "configservice get-resource-config-history" => json!({"resourceType":"AWS::CloudFormation::Stack","resourceId":"arn:aws:cloudformation:us-east-1:123456789012:stack/web/0a1b2c3d-4e5f-6789-abcd-ef0123456789","earlierTime":"2026-09-20T01:05:00Z"}),

@@ -28,6 +28,53 @@ pub struct CacheNode {
     pub status: String,
     /// `host:port`.
     pub endpoint: String,
+    pub node_type: String,
+    /// `2024-01-02 03:04:05 (UTC)`.
+    pub created: String,
+}
+
+/// One log delivery of a cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogDelivery {
+    /// `slow-log` or `engine-log`.
+    pub log_type: String,
+    /// `text` or `json`.
+    pub format: String,
+    /// `cloudwatch-logs` or `kinesis-firehose`.
+    pub destination_type: String,
+    /// The log group or the delivery stream.
+    pub destination: String,
+    /// `active`, `enabling`, `modifying`, `disabling` or `error`.
+    pub status: String,
+}
+
+/// A backup (snapshot) of a cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Backup {
+    pub name: String,
+    /// `available`, `creating`, ...
+    pub status: String,
+    /// `automated` or `manual`.
+    pub source: String,
+    /// The earliest node snapshot: `2024-01-02 03:04:05 (UTC)`.
+    pub created: String,
+    pub shards: Option<i32>,
+}
+
+/// A service update that applies to a cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServiceUpdate {
+    pub name: String,
+    /// The status of the update action on this cache, such as `not-applied`.
+    pub status: String,
+    /// `security-update`.
+    pub kind: String,
+    pub severity: String,
+    /// `2024-01-02 03:04:05 (UTC)`.
+    pub released: String,
+    pub apply_by: String,
+    /// `2/5`, as the API words it.
+    pub nodes_updated: String,
 }
 
 /// One cache. Enum values keep the API names (`valkey`, `enabled`); empty
@@ -58,6 +105,28 @@ pub struct Cache {
     /// `2024-01-02 03:04:05 (UTC)`.
     pub created: String,
     pub kms_key: String,
+    /// `enabled` or `disabled`; empty when the API did not say.
+    pub data_tiering: String,
+    pub global_datastore: String,
+    /// `primary` or `secondary`.
+    pub global_datastore_role: String,
+    pub reader_endpoint: String,
+    pub outpost_arns: Vec<String>,
+    /// `ipv4`, `ipv6` or `dual_stack`.
+    pub network_type: String,
+    pub ip_discovery: String,
+    /// `preferred` or `required`.
+    pub transit_encryption_mode: String,
+    pub user_groups: Vec<String>,
+    pub subnet_group: String,
+    pub security_groups: Vec<String>,
+    pub maintenance_window: String,
+    pub auto_minor_version_upgrade: Option<bool>,
+    pub sns_topic: String,
+    /// Days; 0 means automatic backups are off.
+    pub backup_retention: Option<i32>,
+    pub backup_window: String,
+    pub logs: Vec<LogDelivery>,
 }
 
 /// The page of one cache.
@@ -66,6 +135,43 @@ pub struct CacheDetail {
     pub cache: Cache,
     /// Sorted by key; the error alone when the tags read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub backups: std::result::Result<Vec<Backup>, String>,
+    pub service_updates: std::result::Result<Vec<ServiceUpdate>, String>,
+}
+
+fn log_deliveries(
+    configs: &[aws_sdk_elasticache::types::LogDeliveryConfiguration],
+) -> Vec<LogDelivery> {
+    configs
+        .iter()
+        .map(|l| {
+            let details = l.destination_details();
+            LogDelivery {
+                log_type: text(l.log_type().map(|t| t.as_str())),
+                format: text(l.log_format().map(|f| f.as_str())),
+                destination_type: text(l.destination_type().map(|t| t.as_str())),
+                destination: text(
+                    details
+                        .and_then(|d| d.cloud_watch_logs_details())
+                        .and_then(|c| c.log_group())
+                        .or(details
+                            .and_then(|d| d.kinesis_firehose_details())
+                            .and_then(|k| k.delivery_stream())),
+                ),
+                status: text(l.status().map(|s| s.as_str())),
+            }
+        })
+        .collect()
+}
+
+fn security_group_ids(c: Option<&&CacheCluster>) -> Vec<String> {
+    c.map(|c| {
+        c.security_groups()
+            .iter()
+            .filter_map(|g| g.security_group_id().map(str::to_string))
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn endpoint(e: Option<&Endpoint>) -> String {
@@ -91,7 +197,10 @@ fn group(g: &ReplicationGroup, clusters: &HashMap<String, &CacheCluster>) -> Cac
         .flat_map(|shard| {
             shard.node_group_members().iter().map(|m| {
                 let name = text(m.cache_cluster_id());
+                let member = clusters.get(name.as_str());
                 CacheNode {
+                    node_type: text(member.and_then(|c| c.cache_node_type())),
+                    created: crate::time::utc(member.and_then(|c| c.cache_cluster_create_time())),
                     status: clusters
                         .get(name.as_str())
                         .map(|c| text(c.cache_cluster_status()))
@@ -125,6 +234,33 @@ fn group(g: &ReplicationGroup, clusters: &HashMap<String, &CacheCluster>) -> Cac
         endpoint: endpoint(g.configuration_endpoint().or(primary)),
         created: crate::time::utc(g.replication_group_create_time()),
         kms_key: text(g.kms_key_id()),
+        data_tiering: text(g.data_tiering().map(|d| d.as_str())),
+        global_datastore: text(
+            g.global_replication_group_info()
+                .and_then(|i| i.global_replication_group_id()),
+        ),
+        global_datastore_role: text(
+            g.global_replication_group_info()
+                .and_then(|i| i.global_replication_group_member_role()),
+        ),
+        reader_endpoint: endpoint(g.node_groups().first().and_then(|s| s.reader_endpoint())),
+        outpost_arns: g.member_clusters_outpost_arns().to_vec(),
+        network_type: text(g.network_type().map(|n| n.as_str())),
+        ip_discovery: text(g.ip_discovery().map(|n| n.as_str())),
+        transit_encryption_mode: text(g.transit_encryption_mode().map(|n| n.as_str())),
+        user_groups: g.user_group_ids().to_vec(),
+        subnet_group: text(member.and_then(|c| c.cache_subnet_group_name())),
+        security_groups: security_group_ids(member),
+        maintenance_window: text(member.and_then(|c| c.preferred_maintenance_window())),
+        auto_minor_version_upgrade: g.auto_minor_version_upgrade(),
+        sns_topic: text(
+            member
+                .and_then(|c| c.notification_configuration())
+                .and_then(|n| n.topic_arn()),
+        ),
+        backup_retention: g.snapshot_retention_limit(),
+        backup_window: text(g.snapshot_window()),
+        logs: log_deliveries(g.log_delivery_configurations()),
     }
 }
 
@@ -147,6 +283,8 @@ fn cluster(c: &CacheCluster) -> Cache {
                 zone: text(n.customer_availability_zone()),
                 status: text(n.cache_node_status()),
                 endpoint: endpoint(n.endpoint()),
+                node_type: text(c.cache_node_type()),
+                created: crate::time::utc(n.cache_node_create_time()),
                 ..Default::default()
             })
             .collect(),
@@ -154,6 +292,22 @@ fn cluster(c: &CacheCluster) -> Cache {
         at_rest_encryption: c.at_rest_encryption_enabled(),
         endpoint: endpoint(c.configuration_endpoint()),
         created: crate::time::utc(c.cache_cluster_create_time()),
+        outpost_arns: c
+            .preferred_outpost_arn()
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
+        network_type: text(c.network_type().map(|n| n.as_str())),
+        ip_discovery: text(c.ip_discovery().map(|n| n.as_str())),
+        transit_encryption_mode: text(c.transit_encryption_mode().map(|n| n.as_str())),
+        subnet_group: text(c.cache_subnet_group_name()),
+        security_groups: security_group_ids(Some(&c)),
+        maintenance_window: text(c.preferred_maintenance_window()),
+        auto_minor_version_upgrade: c.auto_minor_version_upgrade(),
+        sns_topic: text(c.notification_configuration().and_then(|n| n.topic_arn())),
+        backup_retention: c.snapshot_retention_limit(),
+        backup_window: text(c.snapshot_window()),
+        logs: log_deliveries(c.log_delivery_configurations()),
         ..Default::default()
     }
 }
@@ -223,6 +377,82 @@ impl ElastiCacheClient {
         Ok(caches)
     }
 
+    /// The backups of the cache, every page.
+    async fn backups(&self, cache: &Cache) -> std::result::Result<Vec<Backup>, String> {
+        let request = self
+            .config
+            .elasticache_client()
+            .describe_snapshots()
+            .max_records(PAGE_SIZE);
+        let request = if cache.group {
+            request.replication_group_id(&cache.name)
+        } else {
+            request.cache_cluster_id(&cache.name)
+        };
+        let pages = section(
+            "ElastiCache DescribeSnapshots",
+            request
+                .into_paginator()
+                .send()
+                .collect::<std::result::Result<Vec<_>, _>>(),
+        )
+        .await?;
+        Ok(pages
+            .iter()
+            .flat_map(|p| p.snapshots())
+            .map(|s| Backup {
+                name: text(s.snapshot_name()),
+                status: text(s.snapshot_status()),
+                source: text(s.snapshot_source()),
+                created: crate::time::utc(
+                    s.node_snapshots()
+                        .iter()
+                        .filter_map(|n| n.snapshot_create_time())
+                        .min_by_key(|t| t.secs()),
+                ),
+                shards: s.num_node_groups(),
+            })
+            .collect())
+    }
+
+    /// The service updates that apply to the cache, every page.
+    async fn service_updates(
+        &self,
+        cache: &Cache,
+    ) -> std::result::Result<Vec<ServiceUpdate>, String> {
+        let request = self
+            .config
+            .elasticache_client()
+            .describe_update_actions()
+            .max_records(PAGE_SIZE);
+        let request = if cache.group {
+            request.replication_group_ids(&cache.name)
+        } else {
+            request.cache_cluster_ids(&cache.name)
+        };
+        let pages = section(
+            "ElastiCache DescribeUpdateActions",
+            request
+                .into_paginator()
+                .send()
+                .collect::<std::result::Result<Vec<_>, _>>(),
+        )
+        .await?;
+        Ok(pages
+            .iter()
+            .flat_map(|p| p.update_actions())
+            .map(|u| ServiceUpdate {
+                name: text(u.service_update_name()),
+                status: text(u.update_action_status().map(|s| s.as_str())),
+                kind: text(u.service_update_type().map(|t| t.as_str())),
+                severity: text(u.service_update_severity().map(|s| s.as_str())),
+                released: crate::time::utc(u.service_update_release_date()),
+                apply_by: crate::time::utc(u.service_update_recommended_apply_by_date()),
+                nodes_updated: text(u.nodes_updated()),
+            })
+            .collect())
+    }
+
     /// The page of the cache `name`: the cache, read again, and its tags at
     /// once.
     pub async fn cache_details(&self, name: &str, group: bool) -> Result<CacheDetail> {
@@ -252,10 +482,18 @@ impl ElastiCacheClient {
             .list_tags_for_resource()
             .resource_name(&cache.arn)
             .send();
-        let tags = section("ElastiCache ListTagsForResource", call)
+        let tags = section("ElastiCache ListTagsForResource", call);
+        let tags = tags
             .await
             .map(|out| crate::tags::sorted(out.tag_list().iter().map(|t| (t.key(), t.value()))));
-        Ok(CacheDetail { cache, tags })
+        let (backups, service_updates) =
+            tokio::join!(self.backups(&cache), self.service_updates(&cache));
+        Ok(CacheDetail {
+            cache,
+            tags,
+            backups,
+            service_updates,
+        })
     }
 }
 

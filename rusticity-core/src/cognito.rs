@@ -44,6 +44,41 @@ pub struct PoolGroup {
     pub last_modified: String,
 }
 
+/// What a pool's settings say, from the one DescribeUserPool read: raw API
+/// values, `None` and empty for what the API did not return.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PoolSettings {
+    pub case_sensitive: Option<bool>,
+    pub required_attributes: Vec<String>,
+    pub custom_attributes: Vec<String>,
+    /// Users may sign themselves up; unknown without the admin config.
+    pub self_sign_up: Option<bool>,
+    /// Attributes whose change waits for verification.
+    pub verify_before_update: Vec<String>,
+    pub require_uppercase: Option<bool>,
+    pub require_lowercase: Option<bool>,
+    pub require_numbers: Option<bool>,
+    pub require_symbols: Option<bool>,
+    pub temporary_password_days: Option<i32>,
+    pub password_history: Option<i32>,
+    /// Whether the pool remembers devices; `None` without the setting.
+    pub device_challenge_on_new: Option<bool>,
+    pub device_only_on_prompt: Option<bool>,
+    /// By priority: `verified_email`, `verified_phone_number`, `admin_only`.
+    pub recovery: Vec<String>,
+    /// `COGNITO_DEFAULT` or `DEVELOPER`.
+    pub email_account: String,
+    pub email_from: String,
+    pub email_reply_to: String,
+    pub email_source_arn: String,
+    pub sms_role_arn: String,
+    pub sms_external_id: String,
+    /// `AUDIT`, `ENFORCED` or `OFF`.
+    pub threat_protection: String,
+    /// Lambda triggers as (`PreSignUp`, function ARN), in API order.
+    pub lambda_triggers: Vec<(&'static str, String)>,
+}
+
 /// The page of one pool. Enum values keep the API names (`ESSENTIALS`,
 /// `OPTIONAL`); empty strings and `None` are fields the API did not return.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +100,7 @@ pub struct UserPoolDetail {
     pub domain: String,
     pub custom_domain: String,
     pub min_password_length: Option<i32>,
+    pub settings: PoolSettings,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
     /// By name; the error alone when the read failed.
@@ -105,6 +141,110 @@ fn arn(config: &AwsConfig, id: &str) -> String {
     crate::arn::regional(config, "cognito-idp", &format!("userpool/{id}"))
 }
 
+impl PoolSettings {
+    fn from_sdk(p: &UserPoolType) -> Self {
+        let password = p.policies().and_then(|p| p.password_policy());
+        let admin = p.admin_create_user_config();
+        let device = p.device_configuration();
+        let email = p.email_configuration();
+        let sms = p.sms_configuration();
+        let names = |required: bool| -> Vec<String> {
+            p.schema_attributes()
+                .iter()
+                .filter(|a| {
+                    let custom = a.name().is_some_and(|n| n.starts_with("custom:"));
+                    if required {
+                        a.required() == Some(true)
+                    } else {
+                        custom
+                    }
+                })
+                .filter_map(|a| a.name().map(str::to_string))
+                .collect()
+        };
+        let l = p.lambda_config();
+        let triggers = [
+            ("PreSignUp", l.and_then(|l| l.pre_sign_up())),
+            ("CustomMessage", l.and_then(|l| l.custom_message())),
+            ("PostConfirmation", l.and_then(|l| l.post_confirmation())),
+            ("PreAuthentication", l.and_then(|l| l.pre_authentication())),
+            (
+                "PostAuthentication",
+                l.and_then(|l| l.post_authentication()),
+            ),
+            (
+                "DefineAuthChallenge",
+                l.and_then(|l| l.define_auth_challenge()),
+            ),
+            (
+                "CreateAuthChallenge",
+                l.and_then(|l| l.create_auth_challenge()),
+            ),
+            (
+                "VerifyAuthChallengeResponse",
+                l.and_then(|l| l.verify_auth_challenge_response()),
+            ),
+            (
+                "PreTokenGeneration",
+                l.and_then(|l| l.pre_token_generation()),
+            ),
+            ("UserMigration", l.and_then(|l| l.user_migration())),
+        ];
+        Self {
+            case_sensitive: p.username_configuration().map(|u| u.case_sensitive()),
+            required_attributes: names(true),
+            custom_attributes: names(false),
+            self_sign_up: admin.map(|a| !a.allow_admin_create_user_only()),
+            verify_before_update: p
+                .user_attribute_update_settings()
+                .map(|u| {
+                    u.attributes_require_verification_before_update()
+                        .iter()
+                        .map(|a| a.as_str().to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            require_uppercase: password.map(|p| p.require_uppercase()),
+            require_lowercase: password.map(|p| p.require_lowercase()),
+            require_numbers: password.map(|p| p.require_numbers()),
+            require_symbols: password.map(|p| p.require_symbols()),
+            temporary_password_days: password.map(|p| p.temporary_password_validity_days()),
+            password_history: password.and_then(|p| p.password_history_size()),
+            device_challenge_on_new: device.map(|d| d.challenge_required_on_new_device()),
+            device_only_on_prompt: device.map(|d| d.device_only_remembered_on_user_prompt()),
+            recovery: p
+                .account_recovery_setting()
+                .map(|a| {
+                    let mut options: Vec<_> = a.recovery_mechanisms().iter().collect();
+                    options.sort_by_key(|o| o.priority());
+                    options
+                        .iter()
+                        .map(|o| o.name().as_str().to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            email_account: text(
+                email
+                    .and_then(|e| e.email_sending_account())
+                    .map(|a| a.as_str()),
+            ),
+            email_from: text(email.and_then(|e| e.from())),
+            email_reply_to: text(email.and_then(|e| e.reply_to_email_address())),
+            email_source_arn: text(email.and_then(|e| e.source_arn())),
+            sms_role_arn: text(sms.map(|s| s.sns_caller_arn())),
+            sms_external_id: text(sms.and_then(|s| s.external_id())),
+            threat_protection: text(
+                p.user_pool_add_ons()
+                    .map(|a| a.advanced_security_mode().as_str()),
+            ),
+            lambda_triggers: triggers
+                .into_iter()
+                .filter_map(|(n, a)| a.map(|a| (n, a.to_string())))
+                .collect(),
+        }
+    }
+}
+
 impl UserPoolDetail {
     fn from_sdk(p: &UserPoolType) -> Self {
         let sign_in = if p.username_attributes().is_empty() {
@@ -135,6 +275,7 @@ impl UserPoolDetail {
                 .policies()
                 .and_then(|p| p.password_policy())
                 .and_then(|p| p.minimum_length()),
+            settings: PoolSettings::from_sdk(p),
             tags: crate::tags::sorted(p.user_pool_tags().into_iter().flatten()),
             clients: Ok(Vec::new()),
             groups: Ok(Vec::new()),

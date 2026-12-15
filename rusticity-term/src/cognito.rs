@@ -20,7 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    cognito::{AppClient, PoolGroup, UserPoolDetail},
+    cognito::{AppClient, PoolGroup, PoolSettings, UserPoolDetail},
     AwsConfig, CognitoClient, UserPool,
 };
 
@@ -98,6 +98,33 @@ fn domain(id: &str, prefix: &str) -> String {
         "amazoncognito.com"
     };
     format!("https://{prefix}.auth.{region}.{suffix}")
+}
+
+/// The token signing key URL of the pool, in its Region.
+fn signing_key_url(id: &str) -> String {
+    let region = region(id);
+    if region.is_empty() {
+        return String::new();
+    }
+    let suffix = if region.starts_with("cn-") { ".cn" } else { "" };
+    format!("https://cognito-idp.{region}.amazonaws.com{suffix}/{id}/.well-known/jwks.json")
+}
+
+/// Names of API codes (`verified_email`, `PreSignUp`), joined.
+fn names(raw: &[String]) -> String {
+    raw.iter()
+        .map(|a| crate::ui::words::sentence(&a.replace('_', " ")))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What the pool does with remembered devices.
+fn devices(d: &PoolSettings) -> String {
+    match (d.device_challenge_on_new, d.device_only_on_prompt) {
+        (None, _) => "No".into(),
+        (_, Some(true)) => "User opt-in".into(),
+        _ => "Always".into(),
+    }
 }
 
 /// Console tabs, below the fixed Details.
@@ -320,8 +347,33 @@ pub(crate) fn fields(
             "Estimated number of users",
             f(|d| d.estimated_users.to_string()),
         ),
+        ("Token signing key URL", f(|d| signing_key_url(&d.pool.id))),
         ("Sign-in identifiers", f(|d| attributes(&d.sign_in))),
+        (
+            "Case sensitivity of user names",
+            f(|d| match d.settings.case_sensitive {
+                Some(true) => "Case sensitive".into(),
+                Some(false) => "Case insensitive".into(),
+                None => String::new(),
+            }),
+        ),
+        (
+            "Required attributes",
+            f(|d| d.settings.required_attributes.join(", ")),
+        ),
+        (
+            "Custom attributes",
+            f(|d| d.settings.custom_attributes.join(", ")),
+        ),
+        (
+            "Allow users to sign themselves up",
+            f(|d| crate::ui::flag::enabled(d.settings.self_sign_up)),
+        ),
         ("Verified attributes", f(|d| attributes(&d.verified))),
+        (
+            "Attribute change verification",
+            f(|d| attributes(&d.settings.verify_before_update)),
+        ),
         ("MFA enforcement", f(|d| mfa(&d.mfa))),
         (
             "Password minimum length",
@@ -329,6 +381,70 @@ pub(crate) fn fields(
                 d.min_password_length
                     .map(|n| format!("{n} characters"))
                     .unwrap_or_default()
+            }),
+        ),
+        (
+            "Password requires",
+            f(|d| {
+                let s = &d.settings;
+                [
+                    (s.require_numbers, "Numbers"),
+                    (s.require_symbols, "Special characters"),
+                    (s.require_uppercase, "Uppercase letters"),
+                    (s.require_lowercase, "Lowercase letters"),
+                ]
+                .iter()
+                .filter(|(on, _)| *on == Some(true))
+                .map(|(_, n)| *n)
+                .collect::<Vec<_>>()
+                .join(", ")
+            }),
+        ),
+        (
+            "Temporary password validity",
+            f(|d| {
+                let days = d.settings.temporary_password_days;
+                days.map(|n| format!("{n} days")).unwrap_or_default()
+            }),
+        ),
+        (
+            "Password history",
+            f(|d| crate::ui::number::count(d.settings.password_history)),
+        ),
+        ("Device tracking", f(|d| devices(&d.settings))),
+        ("Account recovery", f(|d| names(&d.settings.recovery))),
+        (
+            "Email provider",
+            f(|d| match d.settings.email_account.as_str() {
+                "COGNITO_DEFAULT" => "Send email with Cognito".into(),
+                "DEVELOPER" => "Send email with Amazon SES".into(),
+                other => other.into(),
+            }),
+        ),
+        ("FROM email address", f(|d| d.settings.email_from.clone())),
+        (
+            "REPLY-TO email address",
+            f(|d| d.settings.email_reply_to.clone()),
+        ),
+        (
+            "SES identity ARN",
+            f(|d| d.settings.email_source_arn.clone()),
+        ),
+        ("SMS role ARN", f(|d| d.settings.sms_role_arn.clone())),
+        ("SMS external ID", f(|d| d.settings.sms_external_id.clone())),
+        (
+            "Threat protection",
+            f(|d| crate::ui::words::sentence(&d.settings.threat_protection)),
+        ),
+        (
+            "Lambda triggers",
+            f(|d| {
+                let t = &d.settings.lambda_triggers;
+                let one = |(n, arn): &(&str, String)| {
+                    let function = arn.rsplit(':').next().unwrap_or(arn);
+                    format!("{}: {function}", crate::ui::words::camel(n))
+                };
+                t.iter().map(one).collect::<Vec<_>>().join(", ")
             }),
         ),
         (

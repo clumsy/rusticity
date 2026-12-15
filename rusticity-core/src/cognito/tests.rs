@@ -21,7 +21,14 @@ fn pool() -> String {
 "CreationDate":1700000000,"LastModifiedDate":1700007200,"UserPoolTier":"ESSENTIALS",
 "EstimatedNumberOfUsers":42,"MfaConfiguration":"OPTIONAL","DeletionProtection":"ACTIVE",
 "UsernameAttributes":["email"],"AutoVerifiedAttributes":["email"],"Domain":"web-login",
-"Policies":{{"PasswordPolicy":{{"MinimumLength":12}}}},
+"UsernameConfiguration":{{"CaseSensitive":false}},
+"SchemaAttributes":[{{"Name":"email","Required":true}},{{"Name":"custom:team","Required":false}}],
+"AdminCreateUserConfig":{{"AllowAdminCreateUserOnly":false}},
+"AccountRecoverySetting":{{"RecoveryMechanisms":[{{"Priority":2,"Name":"verified_phone_number"}},{{"Priority":1,"Name":"verified_email"}}]}},
+"EmailConfiguration":{{"EmailSendingAccount":"DEVELOPER","From":"no-reply@example.com"}},
+"UserPoolAddOns":{{"AdvancedSecurityMode":"AUDIT"}},
+"LambdaConfig":{{"PreSignUp":"arn:aws:lambda:us-east-2:123456789012:function:gate"}},
+"Policies":{{"PasswordPolicy":{{"MinimumLength":12,"RequireNumbers":true,"TemporaryPasswordValidityDays":7}}}},
 "UserPoolTags":{{"team":"web","app":"site"}}}}}}"#
     )
 }
@@ -148,6 +155,18 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
     assert_eq!(detail.verified, ["email"]);
     assert_eq!(detail.domain, "web-login");
     assert_eq!(detail.min_password_length, Some(12));
+    let s = &detail.settings;
+    assert_eq!(s.case_sensitive, Some(false));
+    assert_eq!(s.required_attributes, ["email"]);
+    assert_eq!(s.custom_attributes, ["custom:team"]);
+    assert_eq!(s.self_sign_up, Some(true));
+    assert_eq!(s.require_numbers, Some(true));
+    assert_eq!(s.temporary_password_days, Some(7));
+    assert_eq!(s.recovery, ["verified_email", "verified_phone_number"]);
+    assert_eq!(s.email_account, "DEVELOPER");
+    assert_eq!(s.threat_protection, "AUDIT");
+    assert_eq!(s.lambda_triggers.len(), 1);
+    assert_eq!(s.device_challenge_on_new, None);
     let tags = vec![("app".into(), "site".into()), ("team".into(), "web".into())];
     assert_eq!(detail.tags, tags, "by key");
     assert_eq!(

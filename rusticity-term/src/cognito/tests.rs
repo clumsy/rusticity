@@ -48,7 +48,7 @@ fn press(app: &mut App, key: KeyCode) {
 }
 
 fn screen(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(200, 45)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(200, 70)).unwrap();
     terminal.draw(|f| crate::ui::render(f, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -164,6 +164,28 @@ fn detail() -> UserPoolDetail {
         domain: "web-login".into(),
         custom_domain: String::new(),
         min_password_length: Some(12),
+        settings: PoolSettings {
+            case_sensitive: Some(false),
+            required_attributes: vec!["email".into()],
+            custom_attributes: vec!["custom:team".into()],
+            self_sign_up: Some(true),
+            verify_before_update: vec!["email".into()],
+            require_numbers: Some(true),
+            require_symbols: Some(false),
+            require_uppercase: Some(true),
+            temporary_password_days: Some(7),
+            device_challenge_on_new: Some(true),
+            device_only_on_prompt: Some(true),
+            recovery: vec!["verified_email".into(), "verified_phone_number".into()],
+            email_account: "DEVELOPER".into(),
+            email_from: "no-reply@example.com".into(),
+            threat_protection: "AUDIT".into(),
+            lambda_triggers: vec![(
+                "PreSignUp",
+                "arn:aws:lambda:us-east-2:123456789012:function:gate".into(),
+            )],
+            ..Default::default()
+        },
         tags: vec![("team".into(), "web".into())],
         clients: Ok(vec![
             AppClient {
@@ -231,6 +253,20 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Deletion protection: Active",
         "Domain: https://web-login.auth.us-east-2.amazoncognito.com",
         "Custom domain: -",
+        "Token signing key URL: https://cognito-idp.us-east-2.amazonaws.com/us-east-2_Web123/.well-known/jwks.json",
+        "Case sensitivity of user names: Case insensitive",
+        "Required attributes: email",
+        "Custom attributes: custom:team",
+        "Allow users to sign themselves up: Enabled",
+        "Attribute change verification: Email",
+        "Password requires: Numbers, Uppercase letters",
+        "Temporary password validity: 7 days",
+        "Device tracking: User opt-in",
+        "Account recovery: Verified email, Verified phone number",
+        "Email provider: Send email with Amazon SES",
+        "FROM email address: no-reply@example.com",
+        "Threat protection: Audit",
+        "Lambda triggers: Pre sign up: gate",
         "Last updated time: 2026-12-06 12:00:00 (UTC)",
     ] {
         assert!(text.contains(field), "{field}: {text}");

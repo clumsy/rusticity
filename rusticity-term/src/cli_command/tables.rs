@@ -554,7 +554,8 @@ fn internet_gateways(app: &App) -> Target {
 }
 
 // Endpoints table → describe-vpc-endpoints. Entered endpoint: Subnets → its
-// network interfaces once read; every other tab → the endpoint itself.
+// network interfaces once read, Notifications → its connection
+// notifications; every other tab → the endpoint itself.
 fn vpc_endpoints(app: &App) -> Target {
     use crate::vpc::endpoints::Tab;
     let Some(endpoint) = app.vpc_endpoints_state.view.as_ref() else {
@@ -566,6 +567,12 @@ fn vpc_endpoints(app: &App) -> Target {
         .map(|d| d.endpoint.network_interface_ids.clone())
         .unwrap_or_default();
     match endpoint.tab {
+        Tab::Notifications => view(
+            "ec2 describe-vpc-endpoint-connection-notifications",
+            json!({ "Filters": [{ "Name": "vpc-endpoint-id", "Values": [endpoint.source.vpc_endpoint_id] }] }),
+            None,
+            None,
+        ),
         Tab::Subnets if !interfaces.is_empty() => view(
             "ec2 describe-network-interfaces",
             json!({ "NetworkInterfaceIds": interfaces }),

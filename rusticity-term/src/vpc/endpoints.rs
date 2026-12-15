@@ -1,6 +1,6 @@
 //! VPC › Endpoints: the read-only list of VPC endpoints with the service,
 //! type and state of each, then one endpoint with its console tabs:
-//! Subnets, Security groups, Route tables, Policy and Tags. Enter opens an
+//! Subnets, Security groups, Route tables, Notifications, Policy and Tags. Enter opens an
 //! endpoint; one detail read fills every tab, see
 //! `rusticity_core::vpc::VpcEndpointDetail`. The list and page behavior is
 //! shared, see `super::page`.
@@ -18,7 +18,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    vpc::{EndpointInterface, VpcEndpoint, VpcEndpointDetail},
+    vpc::{EndpointInterface, EndpointNotification, VpcEndpoint, VpcEndpointDetail},
     AwsConfig, VpcClient,
 };
 
@@ -84,6 +84,15 @@ pub(crate) const GROUP_COLUMNS: Spec<(String, String)> = &[
 /// The Route tables tab of a gateway endpoint.
 pub(crate) const ROUTE_TABLE_COLUMNS: Spec<String> = &[("Route table ID", |id| id.clone())];
 
+/// The Notifications tab, in console order.
+pub(crate) const NOTIFICATION_COLUMNS: Spec<EndpointNotification> = &[
+    ("Notification ID", |n| n.notification_id.clone()),
+    ("SNS topic", |n| n.topic_arn.clone()),
+    ("Type", |n| n.notification_type.clone()),
+    ("Events", |n| n.events.clone()),
+    ("State", |n| n.state.clone()),
+];
+
 /// The Policy tab: the policy document, one numbered line per row.
 pub(crate) const POLICY_COLUMNS: Spec<(usize, String)> = &[("Policy", |line| line.1.clone())];
 
@@ -101,13 +110,14 @@ fn policy_lines(policy: &str) -> Vec<(usize, String)> {
 }
 
 /// Console tabs, in console order, below the fixed Details pane.
-/// Notifications and Monitoring are not read, so they are not shown.
+/// Monitoring needs CloudWatch, so it is not shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Subnets,
     SecurityGroups,
     RouteTables,
+    Notifications,
     Policy,
     Tags,
 }
@@ -117,6 +127,7 @@ impl CyclicEnum for Tab {
         Self::Subnets,
         Self::SecurityGroups,
         Self::RouteTables,
+        Self::Notifications,
         Self::Policy,
         Self::Tags,
     ];
@@ -127,6 +138,7 @@ impl Tab {
         "Subnets",
         "Security groups",
         "Route tables",
+        "Notifications",
         "Policy",
         "Tags",
     ];
@@ -142,6 +154,7 @@ pub struct Tables {
     pub(crate) subnets: Table<EndpointInterface>,
     pub(crate) groups: Table<(String, String)>,
     pub(crate) route_tables: Table<String>,
+    pub(crate) notifications: Table<EndpointNotification>,
     /// Lines in document order, by line number.
     pub(crate) policy: Table<(usize, String)>,
     pub(crate) tags: Table<TagRow>,
@@ -213,6 +226,7 @@ impl page::Page for Tables {
             subnets: Table::new(SUBNET_COLUMNS),
             groups: Table::new(GROUP_COLUMNS),
             route_tables: Table::new(ROUTE_TABLE_COLUMNS),
+            notifications: Table::new(NOTIFICATION_COLUMNS),
             policy: Table::new(POLICY_COLUMNS).sorting("Policy", |l| format!("{:08}", l.0)),
             tags: Table::new(TAG_COLUMNS),
         }
@@ -222,6 +236,7 @@ impl page::Page for Tables {
         self.subnets.clear();
         self.groups.clear();
         self.route_tables.clear();
+        self.notifications.clear();
         self.policy.clear();
         self.tags.clear();
     }
@@ -230,6 +245,7 @@ impl page::Page for Tables {
         self.subnets.rows.items = d.interfaces.clone().unwrap_or_default().into();
         self.groups.rows.items = d.endpoint.groups.clone().into();
         self.route_tables.rows.items = d.endpoint.route_table_ids.clone().into();
+        self.notifications.rows.items = d.notifications.clone().unwrap_or_default().into();
         self.policy.rows.items = policy_lines(&d.endpoint.policy).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
@@ -238,6 +254,7 @@ impl page::Page for Tables {
         Tab::Subnets => subnets,
         Tab::SecurityGroups => groups,
         Tab::RouteTables => route_tables,
+        Tab::Notifications => notifications,
         Tab::Policy => policy,
         Tab::Tags => tags,
     });
@@ -249,6 +266,7 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a VpcEndpointDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Subnets => d.interfaces.as_ref().err().map(String::as_str),
+            Tab::Notifications => d.notifications.as_ref().err().map(String::as_str),
             _ => None,
         }
     }
@@ -312,6 +330,20 @@ impl page::Page for Tables {
                     "Route tables",
                     "Filter route tables",
                     "No route tables are associated with this endpoint.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::Notifications => tab_table(
+                frame,
+                app,
+                &self.notifications,
+                texts(
+                    "Notifications",
+                    "Filter notifications",
+                    "No notifications are set up for this endpoint.",
                 ),
                 status,
                 error,

@@ -7,7 +7,9 @@ use crate::keymap::{handle_key, Action, Mode};
 use crate::preferences::bindings;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::vpc::{EndpointInterface, VpcEndpoint, VpcEndpointDetail};
+use rusticity_core::vpc::{
+    EndpointInterface, EndpointNotification, VpcEndpoint, VpcEndpointDetail,
+};
 
 fn endpoint(id: &str, name: &str, kind: &str, service: &str, state: &str) -> VpcEndpoint {
     VpcEndpoint {
@@ -201,6 +203,13 @@ fn detail() -> VpcEndpointDetail {
             ipv4_address: "10.0.1.9".into(),
             ..Default::default()
         }]),
+        notifications: Ok(vec![EndpointNotification {
+            notification_id: "vpce-nfn-1".into(),
+            topic_arn: "arn:aws:sns:us-east-2:123456789012:endpoints".into(),
+            notification_type: "Topic".into(),
+            events: "Accept, Reject".into(),
+            state: "Enabled".into(),
+        }]),
         tags: vec![("team".into(), "net".into())],
     }
 }
@@ -223,6 +232,7 @@ fn enter_opens_the_endpoint_and_shows_only_what_is_read() {
         "Subnets",
         "Security groups",
         "Route tables",
+        "Notifications",
         "Policy",
         "Tags",
     ] {
@@ -260,6 +270,18 @@ async fn every_tab_shows_its_fresh_rows() {
     press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("rtb-1"));
     press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("vpce-nfn-1") && text.contains("Accept, Reject"),
+        "{text}"
+    );
+    assert!(text.contains("arn:aws:sns:us-east-2:123456789012:endpoints"));
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.contains("describe-vpc-endpoint-connection-notifications") && line.contains("vpce-a"),
+        "{line}"
+    );
+    press(&mut app, KeyCode::Tab);
     assert_eq!(
         app.vpc_endpoints_state.view.as_ref().unwrap().tab,
         Tab::Policy
@@ -293,6 +315,16 @@ async fn denied_interfaces_fail_only_the_subnets_tab() {
     assert!(text.contains("Status message: quota exceeded"));
     press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("endpoints"));
+    let mut app = entered(Ok(VpcEndpointDetail {
+        notifications: Err("EC2 DescribeVpcEndpointConnectionNotifications: denied".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("subnet-1"), "the subnets still show");
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert!(screen(&app).contains("DescribeVpcEndpointConnectionNotifications: denied"));
 }
 
 #[tokio::test]

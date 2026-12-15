@@ -111,9 +111,22 @@ const INTERFACES: &str = "<DescribeNetworkInterfacesResponse><networkInterfaceSe
 <privateIpAddress>10.0.1.9</privateIpAddress></item>\
 </networkInterfaceSet></DescribeNetworkInterfacesResponse>";
 
+const NOTIFICATIONS: &str = "<DescribeVpcEndpointConnectionNotificationsResponse><connectionNotificationSet>\
+<item><connectionNotificationId>vpce-nfn-2</connectionNotificationId><vpcEndpointId>vpce-i</vpcEndpointId>\
+<connectionNotificationType>Topic</connectionNotificationType><connectionNotificationArn>arn:aws:sns:us-east-1:123456789012:endpoints</connectionNotificationArn>\
+<connectionEvents><item>Accept</item><item>Reject</item></connectionEvents><connectionNotificationState>Enabled</connectionNotificationState></item>\
+</connectionNotificationSet></DescribeVpcEndpointConnectionNotificationsResponse>";
+
+const NO_NOTIFICATIONS: &str = "<DescribeVpcEndpointConnectionNotificationsResponse><connectionNotificationSet/></DescribeVpcEndpointConnectionNotificationsResponse>";
+
 #[tokio::test]
 async fn an_endpoint_page_reads_the_endpoint_and_its_interfaces() {
     let detail = client(|body| {
+        if body.contains("Action=DescribeVpcEndpointConnectionNotifications&") {
+            assert!(body.contains("Filter.1.Name=vpc-endpoint-id"), "{body}");
+            assert!(body.contains("Filter.1.Value.1=vpce-i"), "{body}");
+            return (200, NOTIFICATIONS);
+        }
         if body.contains("Action=DescribeVpcEndpoints&") {
             assert!(body.contains("VpcEndpointId.1=vpce-i"), "{body}");
             (200, INTERFACE)
@@ -141,6 +154,12 @@ async fn an_endpoint_page_reads_the_endpoint_and_its_interfaces() {
     assert_eq!(e.groups, [("sg-1".to_string(), "endpoints".to_string())]);
     assert_eq!(e.policy, "{\"Statement\":[]}");
     assert_eq!(detail.tags, [("Name".to_string(), "ssm".to_string())]);
+    let n = &detail.notifications.as_ref().unwrap()[0];
+    assert_eq!(n.notification_id, "vpce-nfn-2");
+    assert_eq!(n.topic_arn, "arn:aws:sns:us-east-1:123456789012:endpoints");
+    assert_eq!(n.notification_type, "Topic");
+    assert_eq!(n.events, "Accept, Reject");
+    assert_eq!(n.state, "Enabled");
     let rows: Vec<_> = detail
         .interfaces
         .unwrap()
@@ -194,7 +213,14 @@ async fn denied_interfaces_fail_only_the_subnets_and_a_gateway_reads_none() {
         .unwrap_err()
         .contains("DescribeNetworkInterfaces"));
     assert_eq!(detail.endpoint.vpc_id, "vpc-a");
+    assert!(detail
+        .notifications
+        .unwrap_err()
+        .contains("DescribeVpcEndpointConnectionNotifications"));
     let gateway = client(|body| {
+        if body.contains("Action=DescribeVpcEndpointConnectionNotifications&") {
+            return (200, NO_NOTIFICATIONS);
+        }
         assert!(body.contains("Action=DescribeVpcEndpoints&"), "{body}");
         (200, PAGE_2)
     })
@@ -202,6 +228,7 @@ async fn denied_interfaces_fail_only_the_subnets_and_a_gateway_reads_none() {
     .await
     .unwrap();
     assert_eq!(gateway.interfaces, Ok(Vec::new()));
+    assert_eq!(gateway.notifications, Ok(Vec::new()));
     let gone = client(|_| (200, PAGE_2))
         .vpc_endpoint_details("vpce-gone")
         .await

@@ -16,7 +16,7 @@ mod route_table;
 mod security_group;
 mod subnet;
 pub use elastic_ip::{ElasticIp, ElasticIpDetail};
-pub use endpoint::{EndpointInterface, VpcEndpoint, VpcEndpointDetail};
+pub use endpoint::{EndpointInterface, EndpointNotification, VpcEndpoint, VpcEndpointDetail};
 pub use flow_log::FlowLog;
 pub use gateways::{InternetGateway, InternetGatewayDetail, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};

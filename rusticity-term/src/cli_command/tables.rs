@@ -1002,7 +1002,7 @@ fn glue_jobs(app: &App) -> Target {
 }
 
 // Workgroups table → list-work-groups. Entered workgroup: Recent queries →
-// its query IDs; Tags → its tags. Never a query's text, a result or a run.
+// its query IDs; Saved queries → their IDs; Tags → its tags. Never a query's text, a result or a run.
 fn athena_workgroups(app: &App) -> Target {
     use crate::athena::Tab;
     let Some(workgroup) = app.athena_state.view.as_ref() else {
@@ -1012,6 +1012,10 @@ fn athena_workgroups(app: &App) -> Target {
     let (operation, input) = match workgroup.tab {
         Tab::Queries => (
             "athena list-query-executions",
+            json!({ "WorkGroup": source.name }),
+        ),
+        Tab::Saved => (
+            "athena list-named-queries",
             json!({ "WorkGroup": source.name }),
         ),
         Tab::Tags => (

@@ -9,7 +9,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::athena::WorkgroupSettings;
+use rusticity_core::athena::{SavedQuery, WorkgroupSettings};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 const PRIMARY: &str = "arn:aws:athena:us-east-2:123456789012:workgroup/primary";
@@ -207,6 +207,12 @@ fn detail() -> WorkgroupDetail {
             cloudwatch_logs: Some(true),
             ..Default::default()
         },
+        saved: Ok(vec![SavedQuery {
+            id: "n1".into(),
+            name: "daily-report".into(),
+            description: "Daily".into(),
+            database: "sales".into(),
+        }]),
         queries: Ok(vec![
             run("q-old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
             run("q-new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
@@ -257,7 +263,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Recent queries ⋮ Tags") && text.contains("Recent queries (2)"),
+        text.contains("Recent queries ⋮ Saved queries ⋮ Tags")
+            && text.contains("Recent queries (2)"),
         "{text}"
     );
     let view = app.athena_state.view.as_ref().unwrap();
@@ -297,6 +304,12 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
+    assert!(
+        text.contains("Saved queries (1)") && text.contains("daily-report") && text.contains("n1"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
 }
 
@@ -322,6 +335,7 @@ async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     assert!(text.contains("Encryption: SSE-KMS"), "the details stay");
     assert!(text.contains("Recent queries: -"), "{text}");
     press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("Tags (1)"));
 
     let denied = "AccessDenied: athena:GetWorkGroup";
@@ -343,6 +357,7 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_workgroup() {
             "list-query-executions",
             r#""WorkGroup":"primary""#.to_string(),
         ),
+        ("list-named-queries", r#""WorkGroup":"primary""#.to_string()),
         (
             "list-tags-for-resource",
             format!(r#""ResourceARN":"{PRIMARY}""#),

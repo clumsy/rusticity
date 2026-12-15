@@ -437,7 +437,7 @@ fn view_targets() -> Vec<Target> {
             "opensearch describe-domain"
             | "opensearch list-packages-for-domain"
             | "opensearch list-vpc-endpoints-for-domain" => json!({"DomainName":"logs"}),
-            "athena get-work-group" | "athena list-query-executions" => json!({"WorkGroup":"primary"}),
+            "athena get-work-group" | "athena list-query-executions" | "athena list-named-queries" => json!({"WorkGroup":"primary"}),
             "glue get-job" | "glue get-job-runs" => json!({"JobName":"nightly-etl"}),
             "redshift describe-logging-status" | "redshift describe-cluster-snapshots" => json!({"ClusterIdentifier":"warehouse"}),
             "redshift describe-data-shares-for-producer" => json!({"ProducerArn":"arn:aws:redshift:us-east-1:123456789012:namespace:ns-1"}),

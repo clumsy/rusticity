@@ -258,6 +258,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "athena list-work-groups",
     "athena get-work-group",
     "athena list-query-executions",
+    "athena list-named-queries",
     "athena batch-get-query-execution",
     "athena list-tags-for-resource",
     "opensearch list-domain-names",

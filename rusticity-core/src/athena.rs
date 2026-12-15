@@ -60,6 +60,15 @@ pub struct QueryRun {
     pub result_reused: Option<bool>,
 }
 
+/// One saved query of a workgroup. Its text is never kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedQuery {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub database: String,
+}
+
 /// The settings of one workgroup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkgroupSettings {
@@ -95,6 +104,8 @@ pub struct WorkgroupDetail {
     pub settings: WorkgroupSettings,
     /// Latest first; the error alone when a read failed.
     pub queries: std::result::Result<Vec<QueryRun>, String>,
+    /// By name; the error alone when a read failed.
+    pub saved: std::result::Result<Vec<SavedQuery>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -217,6 +228,44 @@ impl AthenaClient {
         Ok(runs)
     }
 
+    /// Its saved queries by name: ListNamedQueries, then BatchGetNamedQuery
+    /// for their names. The query text is dropped on arrival.
+    async fn saved_queries(&self, name: &str) -> std::result::Result<Vec<SavedQuery>, String> {
+        let client = self.config.athena_client();
+        let what = "Athena ListNamedQueries";
+        let ids: Vec<String> = every_page(what, PAGES, String::from, |token| {
+            let call = client
+                .list_named_queries()
+                .work_group(name)
+                .max_results(PAGE_SIZE)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                let ids = page.named_query_ids().to_vec();
+                Ok((ids, page.next_token().map(str::to_string)))
+            }
+        })
+        .await?;
+        let mut saved = Vec::new();
+        // BatchGetNamedQuery takes 50 IDs at most.
+        for chunk in ids.chunks(50) {
+            let call = client
+                .batch_get_named_query()
+                .set_named_query_ids(Some(chunk.to_vec()))
+                .send();
+            let out = section("Athena BatchGetNamedQuery", call).await?;
+            saved.extend(out.named_queries().iter().map(|q| SavedQuery {
+                id: text(q.named_query_id()),
+                name: q.name().to_string(),
+                description: text(q.description()),
+                database: q.database().to_string(),
+            }));
+        }
+        saved.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        Ok(saved)
+    }
+
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         if arn.is_empty() {
             return Err("Athena ListTagsForResource: the account is unknown".into());
@@ -313,13 +362,18 @@ impl AthenaClient {
     /// and its tags at once.
     pub async fn workgroup_details(&self, name: &str) -> Result<WorkgroupDetail> {
         let arn = self.arn(name);
-        let (read, queries, tags) =
-            tokio::join!(self.workgroup(name), self.queries(name), self.tags(&arn));
+        let (read, queries, saved, tags) = tokio::join!(
+            self.workgroup(name),
+            self.queries(name),
+            self.saved_queries(name),
+            self.tags(&arn)
+        );
         let (workgroup, settings) = read?;
         Ok(WorkgroupDetail {
             workgroup,
             settings,
             queries,
+            saved,
             tags,
         })
     }

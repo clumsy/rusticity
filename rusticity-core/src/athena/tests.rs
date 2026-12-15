@@ -67,6 +67,13 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
             r#"{"QueryExecutionIds":["q-old","q-new"],"NextToken":"more"}"#.into(),
         ),
         "BatchGetQueryExecution" => (200, executions()),
+        "ListNamedQueries" => (200, r#"{"NamedQueryIds":["n2","n1"]}"#.into()),
+        "BatchGetNamedQuery" => (
+            200,
+            r#"{"NamedQueries":[{"NamedQueryId":"n2","Name":"b-report","Database":"sales","QueryString":"SELECT secret"},
+ {"NamedQueryId":"n1","Name":"a-daily","Description":"Daily","Database":"ops","QueryString":"SELECT 1"}]}"#
+                .into(),
+        ),
         "ListTagsForResource" => (
             200,
             r#"{"Tags":[{"Key":"team","Value":"bi"},{"Key":"app","Value":"shop"}]}"#.into(),
@@ -97,6 +104,8 @@ fn client(respond: Respond) -> (AthenaClient, Arc<Mutex<Vec<String>>>) {
             ("GET", p) if p.starts_with("/workgroups/") => "GetWorkGroup",
             ("GET", "/query-executions") => "ListQueryExecutions",
             ("POST", "/batch-get-query-executions") => "BatchGetQueryExecution",
+            ("GET", p) if p.contains("named") => "ListNamedQueries",
+            ("POST", p) if p.contains("named") => "BatchGetNamedQuery",
             ("GET", p) if p.starts_with("/tags/") => "ListTagsForResource",
             _ => "",
         }
@@ -217,6 +226,26 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
         !format!("{detail:?}").contains("secret"),
         "never a query's text or error"
     );
+    let saved: Vec<_> = detail
+        .saved
+        .clone()
+        .unwrap()
+        .into_iter()
+        .map(|q| (q.id, q.name, q.description, q.database))
+        .collect();
+    assert_eq!(
+        saved,
+        [
+            ("n1".into(), "a-daily".into(), "Daily".into(), "ops".into()),
+            (
+                "n2".into(),
+                "b-report".into(),
+                String::new(),
+                "sales".into()
+            ),
+        ],
+        "by name"
+    );
     let tags = vec![("app".into(), "shop".into()), ("team".into(), "bi".into())];
     assert_eq!(detail.tags, Ok(tags));
     let seen = seen.lock().unwrap().clone();
@@ -240,10 +269,14 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
 #[tokio::test]
 async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
     let (athena, seen) = client(|operation, body| match operation {
-        "ListQueryExecutions" | "ListTagsForResource" => denied(operation),
+        "ListQueryExecutions" | "ListTagsForResource" | "ListNamedQueries" => denied(operation),
         _ => answer(operation, body),
     });
     let detail = athena.workgroup_details("primary").await.unwrap();
+    assert!(detail
+        .saved
+        .unwrap_err()
+        .starts_with("Athena ListNamedQueries"));
     assert_eq!(
         detail.settings.output_location, "s3://athena-results/primary/",
         "the rest stays"

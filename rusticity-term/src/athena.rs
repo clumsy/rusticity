@@ -21,7 +21,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    athena::{QueryRun, Workgroup, WorkgroupDetail},
+    athena::{QueryRun, SavedQuery, Workgroup, WorkgroupDetail},
     AthenaClient, AwsConfig,
 };
 
@@ -89,6 +89,14 @@ const QUERIES_SHOWN: &[&str] = &[
     "Data scanned",
 ];
 
+/// The Saved queries columns. The query text is never read.
+pub(crate) const SAVED_COLUMNS: Spec<SavedQuery> = &[
+    ("Name", |q| q.name.clone()),
+    ("Description", |q| q.description.clone()),
+    ("Database", |q| q.database.clone()),
+    ("Query ID", |q| q.id.clone()),
+];
+
 /// Enabled and Succeeded green; Queued and Running yellow; the rest red.
 pub(crate) const STATES: Palette = Palette {
     good: &["Enabled", "Succeeded"],
@@ -112,21 +120,23 @@ fn encryption(option: &str) -> String {
 pub enum Tab {
     #[default]
     Queries,
+    Saved,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Queries, Self::Tags];
+    const ALL: &'static [Self] = &[Self::Queries, Self::Saved, Self::Tags];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Recent queries", "Tags"];
+    const NAMES: &'static [&'static str] = &["Recent queries", "Saved queries", "Tags"];
 }
 
 /// The tables of an entered workgroup.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) queries: Table<QueryRun>,
+    pub(crate) saved: Table<SavedQuery>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -225,24 +235,28 @@ impl page::Page for Tables {
                     "Submitted",
                     crate::common::SortDirection::Desc,
                 )),
+            saved: Table::new(SAVED_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
         self.queries.clear();
+        self.saved.clear();
         self.tags.clear();
     }
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &WorkgroupDetail) {
         self.queries.rows.items = d.queries.clone().unwrap_or_default().into();
+        self.saved.rows.items = d.saved.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Queries => queries,
+        Tab::Saved => saved,
         Tab::Tags => tags,
     });
 
@@ -253,6 +267,7 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a WorkgroupDetail) -> Option<&'a str> {
         let error = match self.tab {
             Tab::Queries => d.queries.as_ref().err(),
+            Tab::Saved => d.saved.as_ref().err(),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
@@ -287,6 +302,15 @@ impl page::Page for Tables {
                     no_items: "No queries ran in this workgroup.",
                 };
                 let table = &self.queries;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Saved => {
+                let texts = Texts {
+                    title: "Saved queries",
+                    placeholder: "Filter saved queries",
+                    no_items: "No saved queries in this workgroup.",
+                };
+                let table = &self.saved;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

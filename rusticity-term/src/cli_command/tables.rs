@@ -1009,6 +1009,14 @@ fn opensearch_domains(app: &App) -> Target {
     };
     let (operation, input) = match domain.tab {
         Tab::Tags => ("opensearch list-tags", json!({ "ARN": domain.source.arn })),
+        Tab::Packages => (
+            "opensearch list-packages-for-domain",
+            json!({ "DomainName": domain.source.name }),
+        ),
+        Tab::Endpoints => (
+            "opensearch list-vpc-endpoints-for-domain",
+            json!({ "DomainName": domain.source.name }),
+        ),
         Tab::Cluster | Tab::Logs => (
             "opensearch describe-domain",
             json!({ "DomainName": domain.source.name }),

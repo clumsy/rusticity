@@ -264,6 +264,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "opensearch describe-domain",
     "opensearch describe-domains",
     "opensearch list-tags",
+    "opensearch list-packages-for-domain",
+    "opensearch list-vpc-endpoints-for-domain",
     "firehose list-delivery-streams",
     "firehose describe-delivery-stream",
     "firehose list-tags-for-delivery-stream",

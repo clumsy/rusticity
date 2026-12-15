@@ -48,7 +48,14 @@ fn denied(operation: &str) -> (u16, String) {
 }
 
 fn answer(method: &str, uri: &str, body: &str) -> (u16, String) {
-    if uri.contains("/2021-01-01/domain") && method == "GET" && !uri.contains("/opensearch/") {
+    if uri.contains("/domain/logs/packages") {
+        let list = r#"{"DomainPackageDetailsList":[{"PackageID":"F1","PackageName":"synonyms","PackageType":"TXT-DICTIONARY","DomainPackageStatus":"ACTIVE","PackageVersion":"v2","ReferencePath":"/app/packages/F1"}]}"#;
+        (200, list.into())
+    } else if uri.contains("/2021-01-01/opensearch/domain/logs/vpcEndpoints") {
+        let list = r#"{"VpcEndpointSummaryList":[{"VpcEndpointId":"aos-1","VpcEndpointOwner":"123456789012","Status":"ACTIVE"}],"NextToken":""}"#;
+        (200, list.into())
+    } else if uri.contains("/2021-01-01/domain") && method == "GET" && !uri.contains("/opensearch/")
+    {
         let names = r#"{"DomainNames":[{"DomainName":"search","EngineType":"Elasticsearch"},{"DomainName":"logs","EngineType":"OpenSearch"}]}"#;
         (200, names.into())
     } else if uri.contains("/opensearch/domain-info") {
@@ -256,6 +263,12 @@ async fn a_page_reads_its_domain_and_tags() {
         ("team".into(), "search".into()),
     ];
     assert_eq!(detail.tags, Ok(tags));
+    let packages = detail.packages.unwrap();
+    assert_eq!(
+        (packages[0].name.as_str(), packages[0].status.as_str()),
+        ("synonyms", "ACTIVE")
+    );
+    assert_eq!(detail.vpc_endpoints.unwrap()[0].id, "aos-1");
     let seen = seen.lock().unwrap().clone();
     assert!(
         seen.iter().any(|c| c.contains("/opensearch/domain/logs")),

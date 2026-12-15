@@ -1,15 +1,19 @@
 //! Read-only Amazon OpenSearch Service domains, as the console Domains list
 //! and domain page show them: ListDomainNames, then DescribeDomains five
 //! names at a time; a domain page reads its domain again (DescribeDomain)
-//! with its tags (ListTags), which fail on their own. No index, document or
+//! with its packages (ListPackagesForDomain), VPC endpoints
+//! (ListVpcEndpointsForDomain) and tags (ListTags), which fail on their own. No index, document or
 //! access policy is ever read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
+use crate::pagination::every_page;
 use crate::text::text;
 use anyhow::{anyhow, Result};
 use aws_sdk_opensearch::types::{DomainStatus, LogType};
 use futures::stream::{self, StreamExt, TryStreamExt};
 
+/// The pages read before a list stops.
+const PAGES: usize = 100;
 /// The most domains one DescribeDomains call describes.
 const BATCH: usize = 5;
 /// The DescribeDomains calls in flight at once.
@@ -31,6 +35,30 @@ pub struct DomainLog {
     pub kind: String,
     pub enabled: Option<bool>,
     pub log_group_arn: String,
+}
+
+/// One package associated with a domain.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DomainPackage {
+    pub name: String,
+    pub id: String,
+    /// `TXT-DICTIONARY`, `ZIP-PLUGIN`, `PACKAGE-LICENSE`, ...
+    pub kind: String,
+    /// `ACTIVE`, `ASSOCIATING`, `DISSOCIATING`, ...
+    pub status: String,
+    pub version: String,
+    /// The path the files are under on the nodes.
+    pub reference_path: String,
+    pub updated: String,
+}
+
+/// One VPC endpoint of a domain.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DomainVpcEndpoint {
+    pub id: String,
+    pub owner: String,
+    /// `CREATING`, `ACTIVE`, `DELETING`, ...
+    pub status: String,
 }
 
 /// One domain. Empty strings and `None` are fields the API did not return.
@@ -102,6 +130,10 @@ pub struct Domain {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainDetail {
     pub domain: Domain,
+    /// By name; the error alone when the read failed.
+    pub packages: std::result::Result<Vec<DomainPackage>, String>,
+    /// By ID; the error alone when the read failed.
+    pub vpc_endpoints: std::result::Result<Vec<DomainVpcEndpoint>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -354,12 +386,89 @@ impl OpenSearchClient {
         ))
     }
 
-    /// The page of the domain `name` at `arn`: the domain, read again, and
-    /// its tags at once.
+    /// The packages associated with the domain `name`.
+    async fn packages(&self, name: &str) -> std::result::Result<Vec<DomainPackage>, String> {
+        let client = self.config.opensearch_client();
+        let what = "OpenSearch ListPackagesForDomain";
+        let mut rows: Vec<DomainPackage> = every_page(what, PAGES, String::from, |token| {
+            let call = client
+                .list_packages_for_domain()
+                .domain_name(name)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                let rows = page
+                    .domain_package_details_list()
+                    .iter()
+                    .map(|p| DomainPackage {
+                        name: text(p.package_name()),
+                        id: text(p.package_id()),
+                        kind: text(p.package_type().map(|t| t.as_str())),
+                        status: text(p.domain_package_status().map(|s| s.as_str())),
+                        version: text(p.package_version()),
+                        reference_path: text(p.reference_path()),
+                        updated: crate::time::utc(p.last_updated()),
+                    })
+                    .collect();
+                Ok((rows, page.next_token().map(str::to_string)))
+            }
+        })
+        .await?;
+        rows.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(rows)
+    }
+
+    /// The VPC endpoints of the domain `name`.
+    async fn vpc_endpoints(
+        &self,
+        name: &str,
+    ) -> std::result::Result<Vec<DomainVpcEndpoint>, String> {
+        let client = self.config.opensearch_client();
+        let what = "OpenSearch ListVpcEndpointsForDomain";
+        let mut rows: Vec<DomainVpcEndpoint> = every_page(what, PAGES, String::from, |token| {
+            let call = client
+                .list_vpc_endpoints_for_domain()
+                .domain_name(name)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                let rows = page
+                    .vpc_endpoint_summary_list()
+                    .iter()
+                    .map(|e| DomainVpcEndpoint {
+                        id: text(e.vpc_endpoint_id()),
+                        owner: text(e.vpc_endpoint_owner()),
+                        status: text(e.status().map(|s| s.as_str())),
+                    })
+                    .collect();
+                Ok((
+                    rows,
+                    Some(page.next_token())
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_string),
+                ))
+            }
+        })
+        .await?;
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(rows)
+    }
+
+    /// The page of the domain `name` at `arn`: the domain, read again, with
+    /// its packages, VPC endpoints and tags at once.
     pub async fn domain_details(&self, name: &str, arn: &str) -> Result<DomainDetail> {
-        let (domain, tags) = tokio::join!(self.domain(name), self.tags(arn));
+        let (domain, packages, vpc_endpoints, tags) = tokio::join!(
+            self.domain(name),
+            self.packages(name),
+            self.vpc_endpoints(name),
+            self.tags(arn)
+        );
         Ok(DomainDetail {
             domain: domain?,
+            packages,
+            vpc_endpoints,
             tags,
         })
     }

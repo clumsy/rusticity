@@ -237,6 +237,18 @@ fn detail() -> DomainDetail {
             off_peak_window: "02:30 UTC".into(),
             ..logs()
         },
+        packages: Ok(vec![DomainPackage {
+            name: "synonyms".into(),
+            id: "F1".into(),
+            kind: "TXT-DICTIONARY".into(),
+            status: "ACTIVE".into(),
+            ..Default::default()
+        }]),
+        vpc_endpoints: Ok(vec![DomainVpcEndpoint {
+            id: "aos-1".into(),
+            owner: "123456789012".into(),
+            status: "ACTIVE".into(),
+        }]),
         tags: Ok(vec![("team".into(), "search".into())]),
     }
 }
@@ -284,7 +296,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Cluster configuration ⋮ Logs ⋮ Tags")
+        text.contains("Cluster configuration ⋮ Logs ⋮ Packages ⋮ VPC endpoints ⋮ Tags")
             && text.contains("Cluster configuration (2)"),
         "{text}"
     );
@@ -304,6 +316,18 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
+    assert!(
+        text.contains("Packages (1)") && text.contains("synonyms") && text.contains("Active"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("VPC endpoints (1)") && text.contains("aos-1"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
 }
 
@@ -317,14 +341,29 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 }
 
 #[tokio::test]
+async fn failed_packages_leave_the_other_tabs() {
+    let mut app = entered(Ok(DomainDetail {
+        packages: Err("OpenSearch ListPackagesForDomain: AccessDenied".into()),
+        ..detail()
+    }))
+    .await;
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("ListPackagesForDomain"), "{text}");
+    assert!(text.contains("Domain status: Active"), "the details stay");
+}
+
+#[tokio::test]
 async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(DomainDetail {
         tags: Err("OpenSearch ListTags: AccessDenied".into()),
         ..detail()
     }))
     .await;
-    press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Tab);
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Tab);
+    }
     let text = screen(&app);
     assert!(text.contains("OpenSearch ListTags"), "{text}");
     assert!(text.contains("Domain status: Active"), "the details stay");
@@ -347,6 +386,8 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_domain() {
     for (operation, input) in [
         ("describe-domain", r#""DomainName":"logs""#),
         ("describe-domain", r#""DomainName":"logs""#),
+        ("list-packages-for-domain", r#""DomainName":"logs""#),
+        ("list-vpc-endpoints-for-domain", r#""DomainName":"logs""#),
         ("list-tags", r#""ARN":"arn:aws:es:"#),
     ] {
         let text = line(&app);

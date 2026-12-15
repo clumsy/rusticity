@@ -431,7 +431,9 @@ fn view_targets() -> Vec<Target> {
             "wafv2 list-tags-for-resource" => json!({"ResourceARN":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/api-acl/a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"}),
             "cloudfront list-distributions-by-web-acl-id" => json!({"WebACLId":"arn:aws:wafv2:us-east-1:123456789012:global/webacl/site-acl/a1b2c3d4-5678-90ab-cdef-EXAMPLE22222"}),
             "firehose describe-delivery-stream" | "firehose list-tags-for-delivery-stream" => json!({"DeliveryStreamName":"orders-to-s3"}),
-            "opensearch describe-domain" => json!({"DomainName":"logs"}),
+            "opensearch describe-domain"
+            | "opensearch list-packages-for-domain"
+            | "opensearch list-vpc-endpoints-for-domain" => json!({"DomainName":"logs"}),
             "athena get-work-group" | "athena list-query-executions" => json!({"WorkGroup":"primary"}),
             "glue get-job" | "glue get-job-runs" => json!({"JobName":"nightly-etl"}),
             "redshift describe-logging-status" | "redshift describe-cluster-snapshots" => json!({"ClusterIdentifier":"warehouse"}),

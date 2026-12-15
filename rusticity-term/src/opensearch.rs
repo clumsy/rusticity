@@ -1,7 +1,8 @@
 //! OpenSearch › Domains: the Amazon OpenSearch Service domains of the
 //! Region on the shared spec table, then one domain with its Details and its
-//! Cluster configuration, Logs and Tags tabs. Enter opens a domain; one read
-//! fills the page, its tags failing on their own, see
+//! Cluster configuration, Logs, Packages, VPC endpoints and Tags tabs. Enter
+//! opens a domain; one read fills the page, its packages, VPC endpoints and
+//! tags failing on their own, see
 //! `rusticity_core::opensearch::DomainDetail`. No index, document or access
 //! policy is ever read. The list and page behavior is shared, see
 //! `crate::vpc::page`.
@@ -21,7 +22,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    opensearch::{Domain, DomainDetail, DomainLog, Nodes},
+    opensearch::{Domain, DomainDetail, DomainLog, DomainPackage, DomainVpcEndpoint, Nodes},
     AwsConfig, OpenSearchClient,
 };
 
@@ -61,6 +62,24 @@ pub(crate) const LOG_COLUMNS: Spec<DomainLog> = &[
     ("Log type", |l| l.kind.clone()),
     ("Status", |l| flag::enabled(l.enabled)),
     ("CloudWatch Logs log group", |l| l.log_group_arn.clone()),
+];
+
+/// The Packages columns.
+pub(crate) const PACKAGE_COLUMNS: Spec<DomainPackage> = &[
+    ("Package name", |p| p.name.clone()),
+    ("Package ID", |p| p.id.clone()),
+    ("Package type", |p| words::sentence(&p.kind)),
+    ("Association status", |p| words::sentence(&p.status)),
+    ("Package version", |p| p.version.clone()),
+    ("Reference path", |p| p.reference_path.clone()),
+    ("Last updated", |p| p.updated.clone()),
+];
+
+/// The VPC endpoints columns.
+pub(crate) const ENDPOINT_COLUMNS: Spec<DomainVpcEndpoint> = &[
+    ("Endpoint ID", |e| e.id.clone()),
+    ("Status", |e| words::sentence(&e.status)),
+    ("Owner", |e| e.owner.clone()),
 ];
 
 /// Active green; changing yellow; isolated red.
@@ -107,15 +126,29 @@ pub enum Tab {
     #[default]
     Cluster,
     Logs,
+    Packages,
+    Endpoints,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Cluster, Self::Logs, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Cluster,
+        Self::Logs,
+        Self::Packages,
+        Self::Endpoints,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Cluster configuration", "Logs", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Cluster configuration",
+        "Logs",
+        "Packages",
+        "VPC endpoints",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered domain.
@@ -123,6 +156,8 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) nodes: Table<Nodes>,
     pub(crate) logs: Table<DomainLog>,
+    pub(crate) packages: Table<DomainPackage>,
+    pub(crate) endpoints: Table<DomainVpcEndpoint>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -206,6 +241,8 @@ impl page::Page for Tables {
             tab: Tab::default(),
             nodes: Table::new(NODE_COLUMNS),
             logs: Table::new(LOG_COLUMNS),
+            packages: Table::new(PACKAGE_COLUMNS),
+            endpoints: Table::new(ENDPOINT_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -213,6 +250,8 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.nodes.clear();
         self.logs.clear();
+        self.packages.clear();
+        self.endpoints.clear();
         self.tags.clear();
     }
 
@@ -220,6 +259,8 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &DomainDetail) {
         self.nodes.rows.items = d.domain.nodes.clone().into();
         self.logs.rows.items = d.domain.logs.clone().into();
+        self.packages.rows.items = d.packages.clone().unwrap_or_default().into();
+        self.endpoints.rows.items = d.vpc_endpoints.clone().unwrap_or_default().into();
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
@@ -227,6 +268,8 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Cluster => nodes,
         Tab::Logs => logs,
+        Tab::Packages => packages,
+        Tab::Endpoints => endpoints,
         Tab::Tags => tags,
     });
 
@@ -236,6 +279,8 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a DomainDetail) -> Option<&'a str> {
         match self.tab {
+            Tab::Packages => d.packages.as_ref().err().map(String::as_str),
+            Tab::Endpoints => d.vpc_endpoints.as_ref().err().map(String::as_str),
             Tab::Tags => d.tags.as_ref().err().map(String::as_str),
             Tab::Cluster | Tab::Logs => None,
         }
@@ -279,6 +324,24 @@ impl page::Page for Tables {
                     no_items: "This domain publishes no logs.",
                 };
                 let table = &self.logs;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Packages => {
+                let texts = Texts {
+                    title: "Packages",
+                    placeholder: "Filter packages",
+                    no_items: "No packages are associated with this domain.",
+                };
+                let table = &self.packages;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Endpoints => {
+                let texts = Texts {
+                    title: "VPC endpoints",
+                    placeholder: "Filter VPC endpoints",
+                    no_items: "This domain has no VPC endpoints.",
+                };
+                let table = &self.endpoints;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

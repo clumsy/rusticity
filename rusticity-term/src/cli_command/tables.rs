@@ -99,6 +99,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
         Service::MskClusters => Ok(Some(msk_clusters(app))),
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
+        Service::IamPolicies => Ok(Some(iam_policies(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
@@ -1348,6 +1349,34 @@ fn codedeploy_applications(app: &App) -> Target {
         Tab::Tags => (
             "deploy list-tags-for-resource",
             json!({ "ResourceArn": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
+}
+
+// Policies table → list-policies of every scope. Entered policy:
+// Permissions → its default version; Entities attached → its entities;
+// Tags → its tags; Policy versions → its versions. Never an attach,
+// detach or edit.
+fn iam_policies(app: &App) -> Target {
+    use crate::iam::policies::Tab;
+    let Some(policy) = app.iam_policies_state.view.as_ref() else {
+        return view("iam list-policies", json!({ "Scope": "All" }), None, None);
+    };
+    let source = &policy.source;
+    let (operation, input) = match policy.tab {
+        Tab::Permissions => (
+            "iam get-policy-version",
+            json!({ "PolicyArn": source.arn, "VersionId": source.default_version }),
+        ),
+        Tab::Entities => (
+            "iam list-entities-for-policy",
+            json!({ "PolicyArn": source.arn }),
+        ),
+        Tab::Tags => ("iam list-policy-tags", json!({ "PolicyArn": source.arn })),
+        Tab::Versions => (
+            "iam list-policy-versions",
+            json!({ "PolicyArn": source.arn }),
         ),
     };
     view(operation, input, None, None)

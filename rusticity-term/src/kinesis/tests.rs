@@ -84,7 +84,7 @@ fn the_list_follows_iam_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
-    assert_eq!(at("Kinesis › Data streams"), at("IAM › User Groups") + 1);
+    assert_eq!(at("Kinesis › Data streams"), at("IAM › Policies") + 1);
     assert_eq!(Service::KinesisDataStreams.name(), "Kinesis › Data streams");
 
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));

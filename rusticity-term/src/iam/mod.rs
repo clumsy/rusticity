@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod inventory;
 pub(crate) mod page;
+pub mod policies;
 pub(crate) mod rows;
 
 use crate::common::t;

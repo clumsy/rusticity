@@ -105,6 +105,7 @@ where
 }
 
 pub mod page;
+pub mod policies;
 
 pub struct IamClient {
     config: AwsConfig,

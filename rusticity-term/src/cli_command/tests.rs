@@ -394,6 +394,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::IamUsers, "iam", "list-users"),
         (Service::IamRoles, "iam", "list-roles"),
         (Service::IamUserGroups, "iam", "list-groups"),
+        (Service::IamPolicies, "iam", "list-policies"),
     ];
     for (service, cli_service, operation) in cases {
         let mut app = app(service);

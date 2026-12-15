@@ -78,6 +78,7 @@ fn loaded(app: &mut App) {
     crate::codecommit::mark_loaded(app);
     crate::msk::mark_loaded(app);
     crate::batch::mark_loaded(app);
+    crate::iam::policies::mark_loaded(app);
     crate::organizations::mark_loaded(app);
     crate::hyperpod::mark_loaded(app);
     crate::sagemaker::mark_loaded(app);

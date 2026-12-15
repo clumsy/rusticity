@@ -63,6 +63,7 @@ enum Source {
     CodeCommitRepositories,
     MskClusters,
     BatchJobQueues,
+    IamPolicies,
     OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
@@ -267,6 +268,7 @@ impl Source {
             Service::CodeCommitRepositories => Self::CodeCommitRepositories,
             Service::MskClusters => Self::MskClusters,
             Service::BatchJobQueues => Self::BatchJobQueues,
+            Service::IamPolicies => Self::IamPolicies,
             Service::OrganizationsAccounts => Self::OrganizationsAccounts,
             Service::HyperPodClusters => Self::HyperPodClusters,
             Service::SageMakerEndpoints => Self::SageMakerEndpoints,
@@ -508,6 +510,7 @@ impl Source {
             | Self::CodeCommitRepositories
             | Self::MskClusters
             | Self::BatchJobQueues
+            | Self::IamPolicies
             | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
@@ -668,6 +671,7 @@ impl Source {
             Self::CodeCommitRepositories => crate::codecommit::table(app).page_size(),
             Self::MskClusters => crate::msk::table(app).page_size(),
             Self::BatchJobQueues => crate::batch::table(app).page_size(),
+            Self::IamPolicies => crate::iam::policies::table(app).page_size(),
             Self::OrganizationsAccounts => crate::organizations::table(app).page_size(),
             Self::HyperPodClusters => crate::hyperpod::table(app).page_size(),
             Self::SageMakerEndpoints => crate::sagemaker::table(app).page_size(),
@@ -778,6 +782,7 @@ impl Source {
             | Self::CodeCommitRepositories
             | Self::MskClusters
             | Self::BatchJobQueues
+            | Self::IamPolicies
             | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
@@ -882,6 +887,7 @@ impl Source {
             | Self::CodeCommitRepositories
             | Self::MskClusters
             | Self::BatchJobQueues
+            | Self::IamPolicies
             | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
@@ -941,6 +947,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::CodeCommitRepositories => Some(crate::codecommit::table(app)),
         Source::MskClusters => Some(crate::msk::table(app)),
         Source::BatchJobQueues => Some(crate::batch::table(app)),
+        Source::IamPolicies => Some(crate::iam::policies::table(app)),
         Source::OrganizationsAccounts => Some(crate::organizations::table(app)),
         Source::HyperPodClusters => Some(crate::hyperpod::table(app)),
         Source::SageMakerEndpoints => Some(crate::sagemaker::table(app)),
@@ -994,6 +1001,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::CodeCommitRepositories => Some(crate::codecommit::table_mut(app)),
         Source::MskClusters => Some(crate::msk::table_mut(app)),
         Source::BatchJobQueues => Some(crate::batch::table_mut(app)),
+        Source::IamPolicies => Some(crate::iam::policies::table_mut(app)),
         Source::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),
         Source::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),
         Source::SageMakerEndpoints => Some(crate::sagemaker::table_mut(app)),

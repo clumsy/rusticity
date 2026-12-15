@@ -410,6 +410,9 @@ fn view_targets() -> Vec<Target> {
             "iam list-groups-for-user" | "iam list-user-tags" => json!({"UserName":"user"}),
             "iam list-role-tags" => json!({"RoleName":"role"}),
             "iam get-group" => json!({"GroupName":"group"}),
+            "iam list-policies" => json!({"Scope":"All"}),
+            "iam get-policy-version" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy","VersionId":"v1"}),
+            "iam list-entities-for-policy" | "iam list-policy-tags" | "iam list-policy-versions" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy"}),
             "apigateway get-resources"
             | "apigateway get-stages"
             | "apigateway get-deployments"

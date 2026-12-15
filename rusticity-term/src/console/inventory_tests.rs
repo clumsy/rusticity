@@ -166,6 +166,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         // no region query. Groups is the exception — it is a regional route.
         Service::IamUsers => "https://console.aws.amazon.com/iam/home#/users".to_string(),
         Service::IamRoles => "https://console.aws.amazon.com/iam/home#/roles".to_string(),
+        Service::IamPolicies => "https://console.aws.amazon.com/iam/home#/policies".to_string(),
         Service::IamUserGroups => format!(
             "https://{region}.console.aws.amazon.com/iam/home?region={region}#/groups"
         ),
@@ -283,6 +284,7 @@ impl App {
             Service::CodeCommitRepositories => self.codecommit_state.list.rows.selected = selected,
             Service::MskClusters => self.msk_state.list.rows.selected = selected,
             Service::BatchJobQueues => self.batch_state.list.rows.selected = selected,
+            Service::IamPolicies => self.iam_policies_state.list.rows.selected = selected,
             Service::OrganizationsAccounts => {
                 self.organizations_state.list.rows.selected = selected
             }
@@ -674,6 +676,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::CodeCommitRepositories,
         Service::MskClusters,
         Service::BatchJobQueues,
+        Service::IamPolicies,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,
@@ -803,6 +806,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::CodeCommitRepositories,
         Service::MskClusters,
         Service::BatchJobQueues,
+        Service::IamPolicies,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

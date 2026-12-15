@@ -6,14 +6,14 @@ use crate::spec_table::{Spec, Table};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Setting {
     pub section: &'static str,
-    pub field: &'static str,
+    pub field: String,
     pub value: String,
 }
 
 /// The columns of a settings tab.
 pub(crate) const SETTING_COLUMNS: Spec<Setting> = &[
     ("Section", |s| s.section.to_string()),
-    ("Field", |s| s.field.to_string()),
+    ("Field", |s| s.field.clone()),
     ("Value", |s| s.value.clone()),
 ];
 
@@ -23,7 +23,7 @@ pub(crate) fn section(section: &'static str, fields: Vec<(&'static str, String)>
         .into_iter()
         .map(|(field, value)| Setting {
             section,
-            field,
+            field: field.to_string(),
             value,
         })
         .collect()
@@ -48,6 +48,34 @@ pub(crate) fn fill(table: &mut Table<Setting>, rows: Vec<Setting>) {
         .filter(|id| *id != "Section" || sections.len() > 1)
         .collect();
     table.rows.items = rows.into();
+}
+
+/// The columns of a settings table drawn by a page that keeps its own rows:
+/// each row of type `T` reads as the `Setting` `of` makes of it. The Section
+/// column shows only when `sections` is true.
+pub(crate) fn columns<T: 'static>(
+    of: fn(&T) -> Setting,
+    sections: bool,
+) -> Vec<Box<dyn crate::ui::table::Column<T>>> {
+    SETTING_COLUMNS
+        .iter()
+        .filter(|(id, ..)| *id != "Section" || sections)
+        .map(|(id, cell)| {
+            let cell = *cell;
+            Box::new(crate::ui::table::OwnedColumn::new(
+                id,
+                id,
+                u16::MAX,
+                true,
+                move |row: &T| {
+                    (
+                        crate::spec_table::value(&cell(&of(row))),
+                        Default::default(),
+                    )
+                },
+            )) as Box<dyn crate::ui::table::Column<T>>
+        })
+        .collect()
 }
 
 /// Whether a table with these column ids is a settings table.
@@ -76,6 +104,22 @@ mod tests {
         fill(&mut t, rows);
         assert_eq!(t.visible, ["Section", "Field", "Value"]);
         assert_eq!(t.rows.items.len(), 2);
+    }
+
+    #[test]
+    fn columns_read_rows_through_the_given_reader() {
+        let columns = columns::<(&str, &str)>(
+            |r| Setting {
+                section: "S",
+                field: r.0.into(),
+                value: r.1.into(),
+            },
+            false,
+        );
+        let names: Vec<_> = columns.iter().map(|c| c.name().to_string()).collect();
+        assert_eq!(names, ["Field", "Value"]);
+        assert_eq!(columns[1].render(&("a", "")).0, "-");
+        assert_eq!(columns[0].render(&("a", "b")).0, "a");
     }
 
     #[test]

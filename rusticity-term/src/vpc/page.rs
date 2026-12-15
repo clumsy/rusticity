@@ -688,9 +688,7 @@ fn tab_counts<P: Page>(detail: &P::Detail) -> Vec<Option<usize>> {
         let (_, at) = probe.tabs();
         // A table of settings, one field per row, has no count worth showing.
         let headers = probe.table().columns().0;
-        let settings = crate::ui::settings::is_settings(&headers)
-            || headers.contains(&"Value")
-                && headers.iter().any(|h| matches!(*h, "Setting" | "Field"));
+        let settings = crate::ui::settings::is_settings(&headers);
         if probe.tables().is_none() && probe.section_error(detail).is_none() && !settings {
             counts[at] = Some(probe.table().len());
         }

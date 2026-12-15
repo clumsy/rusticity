@@ -60,7 +60,7 @@ impl RepoTab {
     pub(crate) fn columns(self) -> &'static [(&'static str, u16)] {
         match self {
             Self::Images => &[],
-            Self::Details => &[("Field", 30), ("Value", 80)],
+            Self::Details => &[],
             Self::Permissions => &[
                 ("Sid", 24),
                 ("Effect", 9),
@@ -339,6 +339,22 @@ impl Column<Row> for Field {
     }
 }
 
+/// A Details row as a line of the shared settings table.
+fn detail_setting(row: &Row) -> ui::settings::Setting {
+    let read = |name: &str| {
+        row.0
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default()
+    };
+    ui::settings::Setting {
+        section: "Details",
+        field: read("Field"),
+        value: read("Value"),
+    }
+}
+
 /// The ribbon of the repository page: one line.
 pub fn ribbon(frame: &mut Frame, app: &App, area: Rect) {
     let tabs: Vec<(&str, RepoTab)> = RepoTab::ALL.iter().map(|t| (t.name(), *t)).collect();
@@ -360,11 +376,14 @@ pub fn render(frame: &mut Frame, app: &App, mut area: Rect) {
         );
         area = parts[1];
     }
-    let columns: Vec<Box<dyn Column<Row>>> = tab
-        .columns()
-        .iter()
-        .map(|(name, width)| Box::new(Field(name, *width)) as Box<dyn Column<Row>>)
-        .collect();
+    let columns: Vec<Box<dyn Column<Row>>> = if tab == RepoTab::Details {
+        ui::settings::columns(detail_setting, false)
+    } else {
+        tab.columns()
+            .iter()
+            .map(|(name, width)| Box::new(Field(name, *width)) as Box<dyn Column<Row>>)
+            .collect()
+    };
     let rows: Vec<&Row> = section.table.items.iter().collect();
     let prepared = section.table.prepare_view(rows, TableWindow::SelectedPage);
     let empty = prepared.items.is_empty();

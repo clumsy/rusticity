@@ -15,7 +15,11 @@ use crate::{
         TagRow, TAG_COLUMNS,
     },
     spec_table::{Keys, Spec, Table, Texts},
-    ui::{flag, number, palette::Palette},
+    ui::{
+        flag, number,
+        palette::Palette,
+        settings::{section, Setting},
+    },
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -59,30 +63,26 @@ pub(crate) const FIREWALL_MANAGER_COLUMNS: Spec<FirewallManagerGroup> = &[
 pub(crate) const BODY_COLUMNS: Spec<(String, String)> =
     &[("Name", |b| b.0.clone()), ("Content type", |b| b.1.clone())];
 
-/// The Logging and metrics columns: one row per setting.
-pub(crate) const LOGGING_COLUMNS: Spec<(String, String)> =
-    &[("Setting", |l| l.0.clone()), ("Value", |l| l.1.clone())];
-
 /// The Logging and metrics rows: nothing when the web ACL does not log.
-fn logging_rows(logging: &WafLogging) -> Vec<(String, String)> {
-    let mut rows: Vec<_> = logging
+fn logging_rows(logging: &WafLogging) -> Vec<Setting> {
+    let mut fields: Vec<_> = logging
         .destinations
         .iter()
-        .map(|d| ("Logging destination".to_string(), d.clone()))
+        .map(|d| ("Logging destination", d.clone()))
         .collect();
     if !logging.destinations.is_empty() {
-        rows.push((
-            "Redacted fields".into(),
+        fields.push((
+            "Redacted fields",
             match logging.redacted_fields.join(", ") {
                 none if none.is_empty() => "-".into(),
                 some => some,
             },
         ));
         if !logging.filtering.is_empty() {
-            rows.push(("Filtered logging".into(), logging.filtering.clone()));
+            fields.push(("Filtered logging", logging.filtering.clone()));
         }
     }
-    rows
+    section("Logging and metrics", fields)
 }
 
 /// The Associated resources columns: what each ARN names.
@@ -157,7 +157,7 @@ pub struct Tables {
     pub(crate) resources: Table<String>,
     pub(crate) firewall_manager: Table<FirewallManagerGroup>,
     pub(crate) bodies: Table<(String, String)>,
-    pub(crate) logging: Table<(String, String)>,
+    pub(crate) logging: Table<Setting>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -258,7 +258,7 @@ impl page::Page for Tables {
             resources: Table::new(RESOURCE_COLUMNS),
             firewall_manager: Table::new(FIREWALL_MANAGER_COLUMNS),
             bodies: Table::new(BODY_COLUMNS),
-            logging: Table::new(LOGGING_COLUMNS),
+            logging: crate::ui::settings::table(),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -279,7 +279,7 @@ impl page::Page for Tables {
         self.firewall_manager.rows.items = d.firewall_manager_groups.clone().into();
         self.bodies.rows.items = d.custom_response_bodies.clone().into();
         let logging = d.logging.as_ref().map(logging_rows).unwrap_or_default();
-        self.logging.rows.items = logging.into();
+        crate::ui::settings::fill(&mut self.logging, logging);
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }

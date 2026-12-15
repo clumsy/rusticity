@@ -97,6 +97,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
         Service::CodeArtifactRepositories => Ok(Some(codeartifact_repositories(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
+        Service::MskClusters => Ok(Some(msk_clusters(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
@@ -1167,6 +1168,30 @@ fn codeartifact_repositories(app: &App) -> Target {
         Tab::Tags => (
             "codeartifact list-tags-for-resource",
             json!({ "resourceArn": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
+}
+
+// Clusters table → list-clusters-v2. Entered cluster: Brokers → its
+// nodes, Bootstrap servers → its bootstrap brokers, Operations → its
+// operations, Tags → its tags. Never a topic, message or secret read.
+fn msk_clusters(app: &App) -> Target {
+    use crate::msk::Tab;
+    let Some(cluster) = app.msk_state.view.as_ref() else {
+        return view("kafka list-clusters-v2", json!({}), None, None);
+    };
+    let arn = &cluster.source.arn;
+    let (operation, input) = match cluster.tab {
+        Tab::Brokers => ("kafka list-nodes", json!({ "ClusterArn": arn })),
+        Tab::Bootstrap => ("kafka get-bootstrap-brokers", json!({ "ClusterArn": arn })),
+        Tab::Operations => (
+            "kafka list-cluster-operations-v2",
+            json!({ "ClusterArn": arn }),
+        ),
+        Tab::Tags => (
+            "kafka list-tags-for-resource",
+            json!({ "ResourceArn": arn }),
         ),
     };
     view(operation, input, None, None)

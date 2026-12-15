@@ -240,6 +240,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.codecommit_state.list.rows.selected,
         ),
         (
+            Service::MskClusters,
+            |a| fill(&mut a.msk_state.list.rows),
+            |a| a.msk_state.list.rows.selected,
+        ),
+        (
             Service::OrganizationsAccounts,
             |a| fill(&mut a.organizations_state.list.rows),
             |a| a.organizations_state.list.rows.selected,

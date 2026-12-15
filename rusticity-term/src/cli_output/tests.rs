@@ -293,6 +293,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::CodeArtifactRepositories,
         Service::CodeDeployApplications,
         Service::CodeCommitRepositories,
+        Service::MskClusters,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

@@ -51,6 +51,7 @@ pub mod kms;
 pub mod lambda;
 pub(crate) mod list_read;
 mod more;
+pub mod msk;
 pub mod opensearch;
 pub mod organizations;
 pub mod picker;

@@ -163,6 +163,7 @@ pub struct App {
     pub codeartifact_state: crate::codeartifact::State,
     pub codedeploy_state: crate::codedeploy::State,
     pub codecommit_state: crate::codecommit::State,
+    pub msk_state: crate::msk::State,
     pub organizations_state: crate::organizations::State,
     pub hyperpod_state: crate::hyperpod::State,
     pub sagemaker_state: crate::sagemaker::State,
@@ -445,6 +446,7 @@ pub enum Service {
     CodeArtifactRepositories,
     CodeDeployApplications,
     CodeCommitRepositories,
+    MskClusters,
     OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
@@ -516,6 +518,7 @@ impl Service {
             Service::CodeArtifactRepositories => "CodeArtifact › Repositories",
             Service::CodeDeployApplications => "CodeDeploy › Applications",
             Service::CodeCommitRepositories => "CodeCommit › Repositories",
+            Service::MskClusters => "MSK › Clusters",
             Service::OrganizationsAccounts => "Organizations › AWS accounts",
             Service::HyperPodClusters => "SageMaker › HyperPod clusters",
             Service::SageMakerEndpoints => "SageMaker › Endpoints",
@@ -788,6 +791,7 @@ impl App {
             codeartifact_state: Default::default(),
             codedeploy_state: Default::default(),
             codecommit_state: Default::default(),
+            msk_state: Default::default(),
             organizations_state: Default::default(),
             hyperpod_state: Default::default(),
             sagemaker_state: Default::default(),
@@ -1147,6 +1151,7 @@ impl App {
             || crate::codeartifact::handle_action(self, &action)
             || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
+            || crate::msk::handle_action(self, &action)
             || crate::cw::filters::handle_action(self, &action)
             || crate::cw::alarm_tabs::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
@@ -3113,6 +3118,7 @@ impl App {
             }
             Service::CodeDeployApplications => parts.extend(crate::codedeploy::breadcrumb(self)),
             Service::CodeCommitRepositories => parts.extend(crate::codecommit::breadcrumb(self)),
+            Service::MskClusters => parts.extend(crate::msk::breadcrumb(self)),
             Service::OrganizationsAccounts => parts.extend(crate::organizations::breadcrumb(self)),
             Service::HyperPodClusters => parts.extend(crate::hyperpod::breadcrumb(self)),
             Service::SageMakerEndpoints => parts.extend(crate::sagemaker::breadcrumb(self)),
@@ -3252,6 +3258,7 @@ impl App {
             Service::CodeArtifactRepositories => crate::codeartifact::console_url(self),
             Service::CodeDeployApplications => crate::codedeploy::console_url(self),
             Service::CodeCommitRepositories => crate::codecommit::console_url(self),
+            Service::MskClusters => crate::msk::console_url(self),
             Service::OrganizationsAccounts => crate::organizations::console_url(self),
             Service::HyperPodClusters => crate::hyperpod::console_url(self),
             Service::SageMakerEndpoints => crate::sagemaker::console_url(self),
@@ -4378,6 +4385,7 @@ impl App {
                     "CodeArtifact › Repositories" => Service::CodeArtifactRepositories,
                     "CodeDeploy › Applications" => Service::CodeDeployApplications,
                     "CodeCommit › Repositories" => Service::CodeCommitRepositories,
+                    "MSK › Clusters" => Service::MskClusters,
                     "Organizations › AWS accounts" => Service::OrganizationsAccounts,
                     "SageMaker › HyperPod clusters" => Service::HyperPodClusters,
                     "SageMaker › Endpoints" => Service::SageMakerEndpoints,
@@ -5466,6 +5474,7 @@ impl ServicePickerState {
                 "DynamoDB › Tables",
                 "Lambda › Functions",
                 "Lambda › Applications",
+                "MSK › Clusters",
                 "OpenSearch › Domains",
                 "Organizations › AWS accounts",
                 "RDS › Databases",
@@ -5531,6 +5540,7 @@ fn session_service(name: &str) -> Option<Service> {
         "CodeArtifactRepositories" => Some(Service::CodeArtifactRepositories),
         "CodeDeployApplications" => Some(Service::CodeDeployApplications),
         "CodeCommitRepositories" => Some(Service::CodeCommitRepositories),
+        "MskClusters" => Some(Service::MskClusters),
         "OrganizationsAccounts" => Some(Service::OrganizationsAccounts),
         "HyperPodClusters" => Some(Service::HyperPodClusters),
         "SageMakerEndpoints" => Some(Service::SageMakerEndpoints),

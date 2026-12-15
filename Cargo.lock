@@ -1013,6 +1013,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-kafka"
+version = "1.142.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1794a00819f6ef3ffe3ba17ff162d299b93ca0f633214bbd04f216b91178f9c"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-kinesis"
 version = "1.137.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4210,6 +4233,7 @@ dependencies = [
  "aws-sdk-fsx",
  "aws-sdk-glue",
  "aws-sdk-iam",
+ "aws-sdk-kafka",
  "aws-sdk-kinesis",
  "aws-sdk-kms",
  "aws-sdk-lambda",

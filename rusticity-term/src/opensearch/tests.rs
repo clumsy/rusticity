@@ -86,11 +86,11 @@ fn cell(column: &str, domain: &Domain) -> String {
 }
 
 #[test]
-fn the_list_follows_lambda_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_msk_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
-    assert_eq!(at("OpenSearch › Domains"), at("Lambda › Applications") + 1);
+    assert_eq!(at("OpenSearch › Domains"), at("MSK › Clusters") + 1);
     assert_eq!(Service::OpenSearchDomains.name(), "OpenSearch › Domains");
 
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));

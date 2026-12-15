@@ -416,6 +416,10 @@ impl AwsConfig {
         aws_sdk_organizations::Client::from_conf(config)
     }
 
+    pub fn kafka_client(&self) -> aws_sdk_kafka::Client {
+        aws_sdk_kafka::Client::new(&self.sdk_config)
+    }
+
     pub fn codecommit_client(&self) -> aws_sdk_codecommit::Client {
         aws_sdk_codecommit::Client::new(&self.sdk_config)
     }

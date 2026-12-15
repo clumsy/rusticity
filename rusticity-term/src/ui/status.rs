@@ -199,7 +199,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::CodeCommitRepositories if app.codecommit_state.view.is_some() => {
             "repository details"
         }
+        Service::MskClusters if app.msk_state.view.is_some() => "cluster details",
         Service::CodeCommitRepositories => "repositories",
+        Service::MskClusters => "clusters",
         Service::OrganizationsAccounts if app.organizations_state.view.is_some() => {
             "account details"
         }
@@ -545,6 +547,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::codeartifact::detail_active(app)
             || crate::codedeploy::detail_active(app)
             || crate::codecommit::detail_active(app)
+            || crate::msk::detail_active(app)
             || crate::organizations::detail_active(app)
             || crate::hyperpod::detail_active(app)
             || crate::sagemaker::detail_active(app)
@@ -672,6 +675,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::CodeArtifactRepositories
                 | Service::CodeDeployApplications
                 | Service::CodeCommitRepositories
+                | Service::MskClusters
                 | Service::OrganizationsAccounts
                 | Service::HyperPodClusters
                 | Service::SageMakerEndpoints

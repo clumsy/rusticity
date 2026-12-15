@@ -44,6 +44,7 @@ aws-sdk-eventbridge = { workspace = true }
 aws-sdk-firehose = { workspace = true }
 aws-sdk-fsx = { workspace = true }
 aws-sdk-glue = { workspace = true }
+aws-sdk-kafka = { workspace = true }
 aws-sdk-kinesis = { workspace = true }
 aws-sdk-kms = { workspace = true }
 aws-sdk-lambda = { workspace = true }

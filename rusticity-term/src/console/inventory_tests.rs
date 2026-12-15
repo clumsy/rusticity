@@ -183,6 +183,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::FirehoseStreams => format!("https://{region}.console.aws.amazon.com/firehose/home?region={region}#/streams"),
         Service::HyperPodClusters => format!("https://{region}.console.aws.amazon.com/sagemaker/home?region={region}#/cluster-management"),
         Service::CodeCommitRepositories => format!("https://{region}.console.aws.amazon.com/codesuite/codecommit/repositories?region={region}"),
+        Service::MskClusters => format!("https://{region}.console.aws.amazon.com/msk/home?region={region}#/clusters"),
         Service::CodeDeployApplications => format!("https://{region}.console.aws.amazon.com/codesuite/codedeploy/applications?region={region}"),
         Service::CodeArtifactRepositories => format!("https://{region}.console.aws.amazon.com/codesuite/codeartifact/repositories?region={region}"),
         Service::CodeConnectionsConnections => format!("https://{region}.console.aws.amazon.com/codesuite/settings/connections?region={region}"),
@@ -277,6 +278,7 @@ impl App {
             }
             Service::CodeDeployApplications => self.codedeploy_state.list.rows.selected = selected,
             Service::CodeCommitRepositories => self.codecommit_state.list.rows.selected = selected,
+            Service::MskClusters => self.msk_state.list.rows.selected = selected,
             Service::OrganizationsAccounts => {
                 self.organizations_state.list.rows.selected = selected
             }
@@ -664,6 +666,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::CodeArtifactRepositories,
         Service::CodeDeployApplications,
         Service::CodeCommitRepositories,
+        Service::MskClusters,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,
@@ -789,6 +792,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::CodeArtifactRepositories,
         Service::CodeDeployApplications,
         Service::CodeCommitRepositories,
+        Service::MskClusters,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

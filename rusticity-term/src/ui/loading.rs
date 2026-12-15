@@ -48,9 +48,9 @@ pub(crate) fn render(
     true
 }
 
-/// The title of a table with no fresh rows: its count, such as `(14)` or
-/// `(50+)`, becomes `(_)` and the rest stays as it is, so the title keeps its
-/// shape while the table reads again. A title with no count is kept.
+/// The title of a table with no fresh rows: its count, such as `(14)`,
+/// `(50+)` or `(3/50)`, becomes `(_)` and the rest stays as it is, so the
+/// title keeps its shape while the table reads again. A title with no count is kept.
 pub(crate) fn unread_title(title: &str) -> String {
     let Some(open) = title.rfind('(') else {
         return title.to_string();
@@ -59,7 +59,14 @@ pub(crate) fn unread_title(title: &str) -> String {
         return title.to_string();
     };
     let count = &title[open + 1..open + len];
+    // `(14)`, `(50+)`, or `(3/50+)` while a filter hides rows.
     let digits = count.trim_end_matches('+');
+    let digits = match digits.split_once('/') {
+        Some((shown, read)) if !shown.is_empty() && shown.chars().all(|c| c.is_ascii_digit()) => {
+            read
+        }
+        _ => digits,
+    };
     if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
         return title.to_string();
     }
@@ -122,6 +129,8 @@ mod tests {
         for (title, unread) in [
             ("─ Clusters (0) ─", "─ Clusters (_) ─"),
             ("Resources (2+)", "Resources (_)"),
+            ("Resources (2/9+)", "Resources (_)"),
+            ("─ Clusters (0/3) ─", "─ Clusters (_) ─"),
             // Titles that differ from the loading label keep their words.
             (
                 "─ Private repositories (14) ─",
@@ -137,6 +146,7 @@ mod tests {
             ),
             ("Empty ()", "Empty ()"),
             ("Open (", "Open ("),
+            ("Split (a/3)", "Split (a/3)"),
         ] {
             assert_eq!(unread_title(title), unread, "{title}");
         }

@@ -111,7 +111,7 @@ fn a_term_keeps_rows_whose_column_holds_it_and_marks_only_that_column() {
 
     app.ecs_state.list.rows.filter = "Capacity provider strategy:spot".into();
     let screen = draw(&app);
-    assert!(lines(&screen).iter().any(|l| l.contains("Clusters (2)")));
+    assert!(lines(&screen).iter().any(|l| l.contains("Clusters (2/3)")));
     // `spot-batch` is not the selected row. Its name holds `spot` and is
     // not marked; its strategy marks it.
     assert_eq!(marks(&screen, "spot-batch", "spot-batch", 0), [false; 10]);

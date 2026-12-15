@@ -513,6 +513,18 @@ pub(crate) fn value(text: &str) -> String {
     }
 }
 
+/// A table title with its count: `Functions (120)`, or `Functions (3/120)`
+/// (rows shown / rows read) while a filter hides rows; `+` when more pages
+/// remain (`(25+)`, `(3/25+)`).
+pub(crate) fn count_title(name: &str, shown: usize, read: usize, more: bool) -> String {
+    let more = if more { "+" } else { "" };
+    if shown < read {
+        format!("{name} ({shown}/{read}{more})")
+    } else {
+        format!("{name} ({read}{more})")
+    }
+}
+
 /// Texts of one table: its title, filter placeholder and empty-result line.
 pub(crate) struct Texts<'a> {
     pub(crate) title: &'a str,
@@ -604,11 +616,11 @@ pub(crate) fn render<T: 'static>(
             columns: &columns,
             sort_column: &sort_header.0,
             sort_direction: sort_header.1,
-            title: ui::format_title(&format!(
-                "{} ({}{})",
+            title: ui::format_title(&count_title(
                 texts.title,
                 prepared.total_items,
-                if table.partial || more { "+" } else { "" }
+                table.len(),
+                table.partial || more,
             )),
             area: parts[1],
             get_expanded_content: Some(Box::new(move |row: &T| {
@@ -668,6 +680,25 @@ pub(crate) fn render<T: 'static>(
         parts[0],
         after,
     );
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::count_title;
+
+    #[test]
+    fn a_filtered_title_shows_the_rows_kept_of_the_rows_read() {
+        assert_eq!(count_title("Functions", 3, 120, false), "Functions (3/120)");
+        assert_eq!(count_title("Functions", 3, 25, true), "Functions (3/25+)");
+        assert_eq!(count_title("Functions", 0, 7, false), "Functions (0/7)");
+    }
+
+    #[test]
+    fn an_unfiltered_title_shows_the_rows_read() {
+        assert_eq!(count_title("Functions", 120, 120, false), "Functions (120)");
+        assert_eq!(count_title("Functions", 25, 25, true), "Functions (25+)");
+        assert_eq!(count_title("Functions", 0, 0, false), "Functions (0)");
+    }
 }
 
 #[cfg(test)]

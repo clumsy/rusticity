@@ -371,7 +371,7 @@ async fn filter_narrows_only_the_rules_table() {
     }
     press(&mut app, KeyCode::Enter);
     let text = screen(&app);
-    assert!(text.contains("Rules (1)") && !text.contains("hourly"));
+    assert!(text.contains("Rules (1/2)") && !text.contains("hourly"));
     assert!(app.eventbridge_state.buses.rows.filter.is_empty());
 }
 

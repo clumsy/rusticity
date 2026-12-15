@@ -4,7 +4,8 @@ use super::{GroupUser, IamUser, LastAccessedService, Policy, SecurityCredential,
 use crate::common::format_optional_timestamp;
 use chrono::{DateTime, Utc};
 use rusticity_core::iam::page::{
-    Credential, CredentialRead, Member, Membership, PolicySource, ServiceAccess, UserSummary,
+    Credential, CredentialRead, Member, Membership, PolicySource, RoleSummary, ServiceAccess,
+    UserSummary,
 };
 use rusticity_core::iam::{AccessKey, GroupFacts, PolicyFacts, UserCredentials};
 
@@ -246,6 +247,73 @@ pub(crate) fn user_summary(read: &Result<UserSummary, String>) -> Vec<(&'static 
             Err(_) => UNAVAILABLE.into(),
         },
     )]
+}
+
+/// The Details fields of a role that GetRole and the instance profiles add
+/// to its list row.
+pub(crate) fn role_summary(
+    read: &Result<RoleSummary, String>,
+    profiles: &Result<Vec<String>, String>,
+) -> Vec<(&'static str, String)> {
+    let last_activity = match read {
+        Ok(RoleSummary {
+            last_used: Some(used),
+            last_used_region,
+            ..
+        }) if !last_used_region.is_empty() => {
+            format!(
+                "{} ({last_used_region})",
+                crate::common::format_timestamp(used)
+            )
+        }
+        Ok(summary) => format_optional_timestamp(summary.last_used),
+        Err(_) => UNAVAILABLE.into(),
+    };
+    let profile = match profiles {
+        Ok(arns) if arns.is_empty() => "-".into(),
+        Ok(arns) => arns.join(", "),
+        Err(_) => UNAVAILABLE.into(),
+    };
+    let permissions_boundary = match read {
+        Ok(summary) => boundary(&summary.boundary),
+        Err(_) => UNAVAILABLE.into(),
+    };
+    vec![
+        ("Last activity", last_activity),
+        ("Instance profile ARN", profile),
+        ("Permissions boundary", permissions_boundary),
+    ]
+}
+
+/// The console link that switches to a role, from its ARN; `-` when the ARN
+/// is not one.
+pub(crate) fn switch_role_link(arn: &str) -> String {
+    let mut parts = arn.splitn(6, ':');
+    let (Some("arn"), Some(partition), _, _, Some(account), Some(resource)) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return "-".into();
+    };
+    let host = match partition {
+        "aws" => "signin.aws.amazon.com",
+        "aws-cn" => "signin.amazonaws.cn",
+        "aws-us-gov" => "signin.amazonaws-us-gov.com",
+        _ => return "-".into(),
+    };
+    // `role/path/name`: the console link takes the name alone.
+    let name = resource.rsplit('/').next().unwrap_or_default();
+    if account.is_empty() || name.is_empty() {
+        return "-".into();
+    }
+    format!(
+        "https://{host}/switchrole?roleName={}&account={account}",
+        urlencoding::encode(name)
+    )
 }
 
 /// The ARN of a permissions boundary, `-` without one.

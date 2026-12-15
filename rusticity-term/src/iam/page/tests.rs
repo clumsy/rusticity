@@ -12,7 +12,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::iam::page::{
-    Credential, CredentialRead, Member, Membership, ServiceAccess, UserSummary,
+    Credential, CredentialRead, Member, Membership, RoleSummary, ServiceAccess, UserSummary,
 };
 use rusticity_core::iam::PolicyFacts;
 
@@ -120,6 +120,17 @@ fn role_tabs() -> Tabs {
             policy_row(&admin, &inline("AWSRegionAdd")),
         ])),
         trust: Some(Ok(DOCUMENT.into())),
+        summary: Some(rows::role_summary(
+            &Ok(RoleSummary {
+                trust: Ok(DOCUMENT.into()),
+                last_used: Some(at("2026-03-04")),
+                last_used_region: "eu-west-1".into(),
+                boundary: String::new(),
+            }),
+            &Ok(vec![format!(
+                "arn:aws:iam::{ACCOUNT}:instance-profile/Admin"
+            )]),
+        )),
         tags: Some(Err("AccessDenied: iam:ListRoleTags".into())),
         ..Default::default()
     }
@@ -369,6 +380,14 @@ async fn each_role_tab_shows_its_own_read_or_its_own_error() {
         assert!(text.contains(cell), "{cell}: {text}");
     }
     assert_eq!(policy_names(&app), ["AdministratorAccess", "AWSRegionAdd"]);
+    for field in [
+        "Last activity: 2026-03-04 00:00:00 (UTC) (eu-west-1)",
+        "Instance profile ARN: arn:aws:iam::123456789012:instance-profile/Admin",
+        "Permissions boundary: -",
+        "Link to switch roles: https://signin.aws.amazon.com/switchrole?roleName=Admin&account=123456789012",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
 
     press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("2012-10-17"));

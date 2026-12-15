@@ -287,33 +287,6 @@ impl IamClient {
             .map_err(|e| format!("Failed to format policy JSON: {}", e))
     }
 
-    pub async fn get_role(&self, role_name: &str) -> Result<String, String> {
-        let client = self.config.iam_client();
-
-        let response = client
-            .get_role()
-            .role_name(role_name)
-            .send()
-            .await
-            .map_err(sdk_error)?;
-
-        let assume_role_policy = response
-            .role()
-            .and_then(|r| r.assume_role_policy_document())
-            .ok_or_else(|| "No assume role policy document found".to_string())?;
-
-        // URL decode and pretty print JSON
-        let decoded = percent_encoding::percent_decode_str(assume_role_policy)
-            .decode_utf8()
-            .map_err(|e| format!("Failed to decode policy: {}", e))?;
-
-        let json: serde_json::Value = serde_json::from_str(&decoded)
-            .map_err(|e| format!("Failed to parse policy JSON: {}", e))?;
-
-        serde_json::to_string_pretty(&json)
-            .map_err(|e| format!("Failed to format policy JSON: {}", e))
-    }
-
     pub async fn list_role_tags(&self, role_name: &str) -> Result<Vec<(String, String)>, String> {
         let client = self.config.iam_client();
 

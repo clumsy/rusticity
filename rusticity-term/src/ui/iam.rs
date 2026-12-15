@@ -797,7 +797,7 @@ pub fn render_role_detail(frame: &mut Frame, app: &App, area: Rect) {
 
     // Calculate summary height
     let summary_height = if app.iam_state.current_role.is_some() {
-        block_height_for(5) // 5 fields
+        block_height_for(5 + crate::iam::page::summary_fields(app).len() + 1) // 5 fields, the page read's, the link
     } else {
         0
     };
@@ -823,18 +823,30 @@ pub fn render_role_detail(frame: &mut Frame, app: &App, area: Rect) {
             let formatted_duration =
                 crate::ui::duration::seconds(role.max_session_duration.map(i64::from));
 
-            render_summary(
-                frame,
-                chunks[0],
-                " Summary ",
-                &[
-                    ("ARN: ", role.arn.clone()),
-                    ("Trusted entities: ", role.trusted_entities.clone()),
-                    ("Max session duration: ", formatted_duration),
-                    ("Created: ", role.creation_time.clone()),
-                    ("Description: ", role.description.clone()),
-                ],
+            let mut fields = vec![
+                ("ARN: ".to_string(), role.arn.clone()),
+                (
+                    "Trusted entities: ".to_string(),
+                    role.trusted_entities.clone(),
+                ),
+                ("Max session duration: ".to_string(), formatted_duration),
+                ("Created: ".to_string(), role.creation_time.clone()),
+                ("Description: ".to_string(), role.description.clone()),
+            ];
+            fields.extend(
+                crate::iam::page::summary_fields(app)
+                    .into_iter()
+                    .map(|(label, value)| (format!("{label}: "), value)),
             );
+            fields.push((
+                "Link to switch roles: ".to_string(),
+                crate::iam::rows::switch_role_link(&role.arn),
+            ));
+            let fields: Vec<(&str, String)> = fields
+                .iter()
+                .map(|(l, v)| (l.as_str(), v.clone()))
+                .collect();
+            render_summary(frame, chunks[0], " Summary ", &fields);
         }
     }
 

@@ -509,14 +509,16 @@ async fn read_tabs(client: IamClient, entity: Entity) -> Tabs {
             }
         }
         Entity::Role(name) => {
-            let (permissions, trust, tags) = tokio::join!(
+            let (permissions, summary, profiles, tags) = tokio::join!(
                 client.role_policies(name),
-                client.get_role(name),
+                client.role_summary(name),
+                client.instance_profiles_of_role(name),
                 client.list_role_tags(name),
             );
             Tabs {
                 permissions: Some(policies(permissions)),
-                trust: Some(trust),
+                trust: Some(summary.clone().and_then(|read| read.trust)),
+                summary: Some(rows::role_summary(&summary, &profiles)),
                 tags: Some(tags),
                 ..Default::default()
             }

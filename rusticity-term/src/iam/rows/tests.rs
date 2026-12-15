@@ -217,3 +217,17 @@ fn a_managed_policy_row_shows_get_policy_or_unavailable() {
         assert_eq!(value, UNAVAILABLE);
     }
 }
+
+#[test]
+fn a_role_links_to_its_switch_role_page_by_partition() {
+    assert_eq!(
+        switch_role_link("arn:aws:iam::123456789012:role/ops/Admin+x"),
+        "https://signin.aws.amazon.com/switchrole?roleName=Admin%2Bx&account=123456789012"
+    );
+    assert_eq!(
+        switch_role_link("arn:aws-cn:iam::123456789012:role/Admin"),
+        "https://signin.amazonaws.cn/switchrole?roleName=Admin&account=123456789012"
+    );
+    assert_eq!(switch_role_link(""), "-");
+    assert_eq!(switch_role_link("arn:other:iam::1:role/x"), "-");
+}

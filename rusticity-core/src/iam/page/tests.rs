@@ -367,3 +367,30 @@ async fn security_credentials_list_metadata_and_keep_a_failed_kind_apart() {
     assert_eq!(summary.boundary, "arn:aws:iam::123456789012:policy/Bound");
     assert_eq!(summary.signed_in, at(2024, 6, 1));
 }
+
+#[tokio::test]
+async fn a_role_summary_reads_last_use_boundary_and_instance_profiles() {
+    use super::super::tests::at;
+    let (client, _) = client(|action, body| {
+        match action {
+        "GetRole" => ok(
+            action,
+            &format!("<Role><Path>/</Path><RoleName>ops</RoleName><RoleId>AROA</RoleId><Arn>arn:aws:iam::123456789012:role/ops</Arn><CreateDate>{DATE}</CreateDate><AssumeRolePolicyDocument>%7B%22Version%22%3A%222012-10-17%22%7D</AssumeRolePolicyDocument><PermissionsBoundary><PermissionsBoundaryType>Policy</PermissionsBoundaryType><PermissionsBoundaryArn>arn:aws:iam::123456789012:policy/Bound</PermissionsBoundaryArn></PermissionsBoundary><RoleLastUsed><LastUsedDate>2024-06-01T00:00:00Z</LastUsedDate><Region>us-west-2</Region></RoleLastUsed></Role>"),
+        ),
+        "ListInstanceProfilesForRole" => ok(
+            action,
+            &format!("<InstanceProfiles><member><Path>/</Path><InstanceProfileName>ops</InstanceProfileName><InstanceProfileId>AIPA</InstanceProfileId><Arn>arn:aws:iam::123456789012:instance-profile/ops</Arn><CreateDate>{DATE}</CreateDate><Roles/></member></InstanceProfiles><IsTruncated>false</IsTruncated>"),
+        ),
+        _ => panic!("unexpected {action} {body}"),
+    }
+    });
+    let summary = client.role_summary("ops").await.unwrap();
+    assert!(summary.trust.unwrap().contains("2012-10-17"));
+    assert_eq!(summary.last_used, at(2024, 6, 1));
+    assert_eq!(summary.last_used_region, "us-west-2");
+    assert_eq!(summary.boundary, "arn:aws:iam::123456789012:policy/Bound");
+    assert_eq!(
+        client.instance_profiles_of_role("ops").await.unwrap(),
+        ["arn:aws:iam::123456789012:instance-profile/ops"]
+    );
+}

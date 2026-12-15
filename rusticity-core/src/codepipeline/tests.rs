@@ -335,6 +335,136 @@ async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
     assert!(contains(&tags.1, WEB), "by the ARN GetPipeline returns");
 }
 
+fn execution_answer(operation: &str, body: &[u8]) -> (u16, Value) {
+    match operation {
+        "GetPipelineExecution" => (
+            200,
+            json!({"pipelineExecution": {
+                "pipelineName": "web", "pipelineVersion": 3, "pipelineExecutionId": "e2",
+                "status": "Failed", "statusSummary": "Build failed",
+                "trigger": {"triggerType": "Webhook", "triggerDetail": "commit 1a2b3c"},
+                "executionMode": "QUEUED", "executionType": "STANDARD",
+                "artifactRevisions": [{"name": "SourceArtifact", "revisionId": "1a2b3c",
+                                       "revisionSummary": "Fix the build\n\nLong body",
+                                       "revisionUrl": "https://github.com/acme/web/commit/1a2b3c",
+                                       "created": ts(1700010000)}],
+                "variables": [{"name": "STAGE", "resolvedValue": "hunter2"}],
+            }}),
+        ),
+        "ListActionExecutions" if contains(body, "p2") => (
+            200,
+            json!({"actionExecutionDetails": [
+                {"pipelineExecutionId": "e2", "actionExecutionId": "a1", "stageName": "Source",
+                 "actionName": "Source", "status": "Succeeded",
+                 "startTime": ts(1700010000), "lastUpdateTime": ts(1700010005),
+                 "input": {"actionTypeId": {"category": "Source", "owner": "AWS",
+                                            "provider": "CodeStarSourceConnection", "version": "1"},
+                           "configuration": {"Token": "hunter3"}},
+                 "output": {"executionResult": {"externalExecutionSummary": "Fix the build"}}},
+            ]}),
+        ),
+        "ListActionExecutions" => (
+            200,
+            json!({"nextToken": "p2", "actionExecutionDetails": [
+                {"pipelineExecutionId": "e2", "actionExecutionId": "a2", "stageName": "Build",
+                 "actionName": "Build", "status": "Failed",
+                 "startTime": ts(1700010010), "lastUpdateTime": ts(1700010135),
+                 "output": {"executionResult": {"externalExecutionUrl": "https://console.aws.amazon.com/codebuild",
+                                                "errorDetails": {"code": "JobFailed", "message": "Build failed"}}}},
+            ]}),
+        ),
+        other => denied(other),
+    }
+}
+
+#[tokio::test]
+async fn an_execution_page_reads_the_execution_and_every_action_run() {
+    let (codepipeline, seen) = client(execution_answer);
+    let detail = codepipeline.execution_details("web", "e2").await.unwrap();
+    assert_eq!(
+        (
+            detail.id.as_str(),
+            detail.status.as_str(),
+            detail.pipeline_version
+        ),
+        ("e2", "Failed", Some(3))
+    );
+    assert_eq!(detail.trigger_detail, "commit 1a2b3c");
+    assert_eq!(detail.revisions.len(), 1);
+    assert_eq!(
+        detail.revisions[0].summary, "Fix the build",
+        "its first line"
+    );
+    let runs = detail.actions.unwrap();
+    let rows: Vec<_> = runs
+        .iter()
+        .map(|r| {
+            (
+                r.stage.as_str(),
+                r.action.as_str(),
+                r.status.as_str(),
+                r.duration,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Source", "Source", "Succeeded", Some(5)),
+            ("Build", "Build", "Failed", Some(125)),
+        ],
+        "every page, in the order they started"
+    );
+    assert_eq!(runs[0].summary, "Fix the build");
+    assert_eq!(runs[0].provider, "CodeStarSourceConnection");
+    assert_eq!(runs[1].error, "JobFailed: Build failed");
+    let text = format!("{runs:?}{:?}", detail.revisions);
+    assert!(
+        !text.contains("hunter"),
+        "no variable or configuration value"
+    );
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(
+        operations(&seen),
+        [
+            "GetPipelineExecution",
+            "ListActionExecutions",
+            "ListActionExecutions"
+        ],
+        "never a stop, retry or approval"
+    );
+    let first = seen
+        .iter()
+        .find(|(op, _)| op == "ListActionExecutions")
+        .unwrap();
+    assert!(contains(&first.1, "e2"), "by the execution ID");
+
+    let (codepipeline, _) = client(|operation, body| match operation {
+        "ListActionExecutions" => denied(operation),
+        _ => execution_answer(operation, body),
+    });
+    let detail = codepipeline.execution_details("web", "e2").await.unwrap();
+    assert_eq!(detail.status, "Failed", "the rest stays");
+    let error = detail.actions.unwrap_err();
+    assert!(
+        error.starts_with("CodePipeline ListActionExecutions"),
+        "{error}"
+    );
+
+    let (codepipeline, _) = client(|operation, body| match operation {
+        "GetPipelineExecution" => (200, json!({})),
+        _ => execution_answer(operation, body),
+    });
+    let error = codepipeline
+        .execution_details("web", "gone")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "CodePipeline execution not found or not accessible: gone"
+    );
+}
+
 #[tokio::test]
 async fn a_failed_section_keeps_the_rest_of_the_page() {
     let (codepipeline, _) = client(|operation, body| match operation {

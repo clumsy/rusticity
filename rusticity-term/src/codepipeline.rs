@@ -2,20 +2,24 @@
 //! spec table, then one pipeline with its Details and its Stages,
 //! Executions, Triggers, Variables, Settings and Tags tabs. Enter opens a pipeline; one read fills the
 //! page, the stage state, executions and tags failing on their own, see
-//! `rusticity_core::codepipeline::PipelineDetail`. Nothing is ever started,
-//! stopped or approved. The list and page behavior is shared, see
+//! `rusticity_core::codepipeline::PipelineDetail`. Enter on an execution
+//! opens it: its details, Timeline and Source revisions, from one read with
+//! its action runs failing on their own, see
+//! `rusticity_core::codepipeline::ExecutionDetail`. Nothing is ever started,
+//! stopped, retried or approved. The list and page behavior is shared, see
 //! `crate::vpc::page`.
 use crate::{
     app::{App, Service},
-    async_read::ReadStatus,
+    async_read::{ReadScope, ReadStatus},
     codebuild::{section, Setting, SETTING_COLUMNS},
     common::CyclicEnum,
     console::{component, ConsoleUrl},
     elb::{
         keys,
-        view::{fresh, tab_table},
-        TagRow, TAG_COLUMNS,
+        view::{frame_detail, fresh, summary, tab_table},
+        DetailRead, TagRow, TAG_COLUMNS,
     },
+    keymap::{Action, Mode},
     spec_table::{Keys, Spec, Table, Texts},
     ui::words,
     vpc::{list, page},
@@ -23,7 +27,8 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     codepipeline::{
-        PipelineAction, PipelineDetail, PipelineExecution, PipelineTrigger, PipelineVariable,
+        ActionRun, ExecutionDetail, ExecutionRevision, PipelineAction, PipelineDetail,
+        PipelineExecution, PipelineTrigger, PipelineVariable,
     },
     AwsConfig, CodePipelineClient, Pipeline,
 };
@@ -248,9 +253,116 @@ impl Tab {
     ];
 }
 
+/// The Timeline columns of an execution: one row per action run.
+pub(crate) const RUN_COLUMNS: Spec<ActionRun> = &[
+    ("Stage", |r| r.stage.clone()),
+    ("Action", |r| r.action.clone()),
+    ("Status", |r| status(&r.status)),
+    ("Started", |r| r.started.clone()),
+    ("Duration", |r| crate::ui::duration::seconds(r.duration)),
+    ("Summary", |r| r.summary.clone()),
+    ("Provider", |r| r.provider.clone()),
+    ("Last updated", |r| r.updated.clone()),
+    ("Error details", |r| r.error.clone()),
+    ("External execution URL", |r| r.external_url.clone()),
+    ("Action execution ID", |r| r.id.clone()),
+];
+
+/// The Timeline columns shown until Preferences changes them.
+const RUNS_SHOWN: &[&str] = &[
+    "Stage", "Action", "Status", "Started", "Duration", "Summary",
+];
+
+/// The Source revisions columns of an execution.
+pub(crate) const REVISION_COLUMNS: Spec<ExecutionRevision> = &[
+    ("Artifact", |r| r.artifact.clone()),
+    ("Revision ID", |r| r.revision_id.clone()),
+    ("Summary", |r| r.summary.clone()),
+    ("Created", |r| r.created.clone()),
+    ("Revision URL", |r| r.url.clone()),
+];
+
+/// The tabs of an execution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExecutionTab {
+    #[default]
+    Timeline,
+    Revisions,
+}
+
+impl CyclicEnum for ExecutionTab {
+    const ALL: &'static [Self] = &[Self::Timeline, Self::Revisions];
+}
+
+impl ExecutionTab {
+    const NAMES: &'static [&'static str] = &["Timeline", "Source revisions"];
+}
+
+/// The entered execution of the entered pipeline: its own read and tables.
+pub struct ExecutionView {
+    pub id: String,
+    pub(crate) read: DetailRead<ExecutionDetail>,
+    pub tab: ExecutionTab,
+    pub(crate) runs: Table<ActionRun>,
+    pub(crate) revisions: Table<ExecutionRevision>,
+}
+
+impl ExecutionView {
+    fn new(id: String, scope: ReadScope) -> Self {
+        Self {
+            id,
+            read: DetailRead::requested(scope),
+            tab: ExecutionTab::default(),
+            // In the order they started.
+            runs: Table::new(RUN_COLUMNS)
+                .sorting("Stage", |_| String::new())
+                .sorting("Duration", |r| crate::ui::duration::sort_key(r.duration))
+                .showing(RUNS_SHOWN),
+            revisions: Table::new(REVISION_COLUMNS),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.runs.clear();
+        self.revisions.clear();
+    }
+
+    fn fill(&mut self) {
+        let Some(d) = self.read.detail() else {
+            return;
+        };
+        self.runs.rows.items = d.actions.clone().unwrap_or_default().into();
+        self.revisions.rows.items = d.revisions.clone().into();
+    }
+
+    fn table(&self) -> &dyn crate::spec_table::AnyTable {
+        match self.tab {
+            ExecutionTab::Timeline => &self.runs,
+            ExecutionTab::Revisions => &self.revisions,
+        }
+    }
+
+    fn table_mut(&mut self) -> &mut dyn crate::spec_table::AnyTable {
+        match self.tab {
+            ExecutionTab::Timeline => &mut self.runs,
+            ExecutionTab::Revisions => &mut self.revisions,
+        }
+    }
+
+    fn input(&mut self, keys: Keys<'_>, action: &Action) -> bool {
+        use crate::spec_table::input;
+        match self.tab {
+            ExecutionTab::Timeline => input(&mut self.runs, keys, action),
+            ExecutionTab::Revisions => input(&mut self.revisions, keys, action),
+        }
+    }
+}
+
 /// The tables of an entered pipeline.
 pub struct Tables {
     pub tab: Tab,
+    /// The execution entered from Executions.
+    pub execution: Option<ExecutionView>,
     pub(crate) actions: Table<PipelineAction>,
     pub(crate) executions: Table<PipelineExecution>,
     pub(crate) triggers: Table<PipelineTrigger>,
@@ -341,6 +453,7 @@ impl page::Page for Tables {
     fn new() -> Self {
         Self {
             tab: Tab::default(),
+            execution: None,
             // In stage and run order, as the console draws the pipeline.
             actions: Table::new(ACTION_COLUMNS)
                 .sorting("Stage", |a| {
@@ -486,7 +599,326 @@ impl page::Page for Tables {
     }
 }
 
-crate::vpc::page::surface!(Tables, scope, handle_action);
+/// Tests: the read scope of the list.
+#[cfg(test)]
+pub(crate) fn scope(app: &App) -> ReadScope {
+    page::scope::<Tables>(app)
+}
+
+pub fn active(app: &App) -> bool {
+    page::active::<Tables>(app)
+}
+
+/// True on an entered pipeline or execution.
+pub(crate) fn detail_active(app: &App) -> bool {
+    page::detail_active::<Tables>(app)
+}
+
+/// Input-handler safe: clears the rows at once and queues the read.
+pub fn request(app: &mut App) {
+    page::request::<Tables>(app)
+}
+
+/// Tests: the rows in the table count as a fresh list read.
+#[cfg(test)]
+pub(crate) fn mark_loaded(app: &mut App) {
+    page::mark_loaded::<Tables>(app)
+}
+
+/// Tests: the ARN `y` copies, the entered page, else the selected row.
+#[cfg(test)]
+pub(crate) fn selected_arn(app: &App) -> Option<String> {
+    page::selected_arn::<Tables>(app)
+}
+
+/// The entered execution.
+fn execution_of(app: &App) -> Option<&ExecutionView> {
+    app.codepipeline_state.view.as_ref()?.execution.as_ref()
+}
+
+fn execution_of_mut(app: &mut App) -> Option<&mut ExecutionView> {
+    app.codepipeline_state.view.as_mut()?.execution.as_mut()
+}
+
+fn execution_scope(app: &App) -> Option<ReadScope> {
+    let id = &execution_of(app)?.id;
+    let name = &app.codepipeline_state.view.as_ref()?.source.name;
+    let key = format!("codepipeline:execution:{name}:{id}");
+    Some(ReadScope::from_app(app, key))
+}
+
+/// Enter on Executions: the highlighted execution.
+fn open_execution(app: &mut App) -> bool {
+    let Some(view) = app.codepipeline_state.view.as_ref() else {
+        return false;
+    };
+    let rows = view.executions.filtered();
+    let selected = view.executions.rows.selected;
+    let Some(id) = rows.get(selected).map(|e| e.id.clone()) else {
+        return true;
+    };
+    if id.is_empty() {
+        return true;
+    }
+    let key = format!("codepipeline:execution:{}:{id}", view.source.name);
+    let scope = ReadScope::from_app(app, key);
+    if let Some(view) = app.codepipeline_state.view.as_mut() {
+        view.execution = Some(ExecutionView::new(id, scope));
+    }
+    app.update_current_tab_breadcrumb();
+    true
+}
+
+fn close_execution(app: &mut App) {
+    if let Some(view) = app.codepipeline_state.view.as_mut() {
+        view.execution = None;
+    }
+    app.update_current_tab_breadcrumb();
+}
+
+fn refresh_execution(app: &mut App) {
+    let Some(scope) = execution_scope(app) else {
+        return;
+    };
+    let execution = execution_of_mut(app).unwrap();
+    if execution.read.matches_scope(&scope) {
+        execution.clear();
+        execution.read.request(scope);
+    } else {
+        close_execution(app);
+    }
+}
+
+/// The keys of the entered execution: Esc back to the pipeline, `r` reads
+/// it again and Tab moves between its tabs.
+fn execution_action(app: &mut App, action: &Action) -> bool {
+    if app.mode == Mode::ErrorModal {
+        if crate::elb::retry_from_error(app, action) {
+            refresh_execution(app);
+            return true;
+        }
+        return false;
+    }
+    if app.mode == Mode::Normal {
+        match action {
+            Action::Refresh => {
+                refresh_execution(app);
+                return true;
+            }
+            Action::GoBack => {
+                let execution = execution_of_mut(app).unwrap();
+                if execution.read.is_busy() {
+                    execution.read.cancel();
+                    execution.clear();
+                } else {
+                    close_execution(app);
+                }
+                return true;
+            }
+            _ if crate::elb::global(action) => return false,
+            Action::NextDetailTab | Action::PrevDetailTab => {
+                let execution = execution_of_mut(app).unwrap();
+                execution.tab = execution.tab.step(*action == Action::NextDetailTab);
+                return true;
+            }
+            Action::Yank => {
+                let arn = app
+                    .codepipeline_state
+                    .view
+                    .as_ref()
+                    .map(|v| v.source.arn.clone())
+                    .unwrap_or_default();
+                if !arn.is_empty() {
+                    app.clipboard.request_text(&arn);
+                }
+                return true;
+            }
+            Action::OpenColumnSelector => return false,
+            _ => {}
+        }
+    }
+    let (state, keys) = keys!(app, codepipeline_state, None);
+    let execution = state
+        .view
+        .as_mut()
+        .and_then(|v| v.execution.as_mut())
+        .unwrap();
+    execution.input(keys, action)
+}
+
+pub fn handle_action(app: &mut App, action: &Action) -> bool {
+    if !active(app) {
+        return false;
+    }
+    let keyed = matches!(
+        app.mode,
+        Mode::Normal | Mode::FilterInput | Mode::ErrorModal
+    );
+    if keyed && execution_of(app).is_some() {
+        return execution_action(app, action);
+    }
+    let on_executions = app
+        .codepipeline_state
+        .view
+        .as_ref()
+        .is_some_and(|v| v.tab == Tab::Executions);
+    if app.mode == Mode::Normal && *action == Action::Select && on_executions {
+        return open_execution(app);
+    }
+    page::handle_action::<Tables>(app, action)
+}
+
+/// Drive the read of the level on screen; called for the owning tab only.
+pub async fn poll(app: &mut App) -> bool {
+    let changed = Box::pin(page::poll::<Tables>(app)).await;
+    let Some(scope) = execution_scope(app) else {
+        return changed;
+    };
+    let config = app.aws.config.clone();
+    let name = app
+        .codepipeline_state
+        .view
+        .as_ref()
+        .map(|v| v.source.name.clone())
+        .unwrap_or_default();
+    let execution = execution_of_mut(app).unwrap();
+    if !execution.read.matches_scope(&scope) {
+        // AWS context or owner moved: drop the execution with no late repaint.
+        close_execution(app);
+        return true;
+    }
+    let id = execution.id.clone();
+    // Boxed: an SDK read future can take tens of KiB.
+    let read = Box::pin(async move {
+        CodePipelineClient::new(config)
+            .execution_details(&name, &id)
+            .await
+    });
+    let (moved, arrived) = execution
+        .read
+        .drive(
+            &scope,
+            "CodePipeline execution read failed",
+            || async move { read.await.map(Box::new).map_err(|e| format!("{e:#}")) },
+        )
+        .await;
+    if arrived {
+        execution.clear();
+        execution.fill();
+    }
+    changed | moved
+}
+
+pub fn breadcrumb(app: &App) -> Vec<String> {
+    let mut parts = page::breadcrumb::<Tables>(app);
+    if let Some(execution) = execution_of(app) {
+        parts.push(execution.id.clone());
+    }
+    parts
+}
+
+/// The console page of the level on screen.
+pub fn console_url(app: &App) -> String {
+    let region = &app.aws.config.region;
+    let view = app.codepipeline_state.view.as_ref();
+    let (Some(view), Some(execution)) = (view, execution_of(app)) else {
+        return page::console_url::<Tables>(app);
+    };
+    let path = format!(
+        "/codesuite/codepipeline/pipelines/{}/executions/{}/timeline",
+        component(&view.source.name),
+        component(&execution.id)
+    );
+    ConsoleUrl::regional(region, &path)
+        .query("region", region)
+        .finish()
+}
+
+/// The table on screen, for preferences and sort.
+pub(crate) fn table(app: &App) -> &dyn crate::spec_table::AnyTable {
+    match execution_of(app) {
+        Some(execution) => execution.table(),
+        None => page::table::<Tables>(app),
+    }
+}
+
+pub(crate) fn table_mut(app: &mut App) -> &mut dyn crate::spec_table::AnyTable {
+    if execution_of(app).is_some() {
+        return execution_of_mut(app).unwrap().table_mut();
+    }
+    page::table_mut::<Tables>(app)
+}
+
+pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    match execution_of(app) {
+        Some(execution) => render_execution(frame, app, execution, area),
+        None => page::render::<Tables>(frame, app, area),
+    }
+}
+
+/// The execution: its details pane, the tab ribbon, then the table of its
+/// tab.
+fn render_execution(frame: &mut Frame, app: &App, execution: &ExecutionView, area: Rect) {
+    let status = execution.read.status();
+    let header = summary("Execution details", execution_fields(execution, status));
+    let tabs: Vec<(&str, usize)> = ExecutionTab::NAMES
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (*n, i))
+        .collect();
+    let body = frame_detail(frame, header, &tabs, execution.tab as usize, area);
+    let error = execution.read.error();
+    match execution.tab {
+        ExecutionTab::Timeline => {
+            let texts = Texts {
+                title: "Timeline",
+                placeholder: "Filter action runs",
+                no_items: "No action has run in this execution yet.",
+            };
+            let section = execution
+                .read
+                .detail()
+                .and_then(|d| d.actions.as_ref().err())
+                .map(String::as_str);
+            let table = &execution.runs;
+            tab_table(frame, app, table, texts, status, error, section, body)
+        }
+        ExecutionTab::Revisions => {
+            let texts = Texts {
+                title: "Source revisions",
+                placeholder: "Filter revisions",
+                no_items: "This execution ran no source revision.",
+            };
+            let table = &execution.revisions;
+            tab_table(frame, app, table, texts, status, error, None, body)
+        }
+    }
+}
+
+/// The execution details pane. The ID comes from the entered row; every
+/// other field only from the fresh read.
+pub(crate) fn execution_fields(
+    execution: &ExecutionView,
+    status: ReadStatus,
+) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    let detail = execution.read.detail();
+    let f = |read: fn(&ExecutionDetail) -> String| fresh(status, detail, |d| value(&read(d)));
+    vec![
+        ("Execution ID", value(&execution.id)),
+        ("Status", f(|d| self::status(&d.status))),
+        ("Status summary", f(|d| d.status_summary.clone())),
+        ("Trigger", f(|d| d.trigger.clone())),
+        ("Trigger detail", f(|d| d.trigger_detail.clone())),
+        ("Execution mode", f(|d| words::sentence(&d.execution_mode))),
+        ("Execution type", f(|d| words::sentence(&d.execution_type))),
+        ("Rollback target", f(|d| d.rollback_target.clone())),
+        (
+            "Pipeline version",
+            f(|d| crate::ui::number::count(d.pipeline_version)),
+        ),
+    ]
+}
 
 /// The Details pane. The name comes from the entered row; every other
 /// field only from the fresh read.

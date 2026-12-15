@@ -965,14 +965,32 @@ fn codebuild_projects(app: &App) -> Target {
 
 // Pipelines table → list-pipelines. Entered pipeline: Stages → its stage
 // state, Executions → its latest executions, Triggers, Variables and
-// Settings → the pipeline itself, Tags → its tags; never a start, stop or
-// approval.
+// Settings → the pipeline itself, Tags → its tags. Entered execution:
+// Timeline → its action runs, Source revisions → the execution itself.
+// Never a start, stop, retry or approval.
 fn codepipeline_pipelines(app: &App) -> Target {
     use crate::codepipeline::Tab;
     let Some(pipeline) = app.codepipeline_state.view.as_ref() else {
         return view("codepipeline list-pipelines", json!({}), None, None);
     };
     let source = &pipeline.source;
+    if let Some(execution) = &pipeline.execution {
+        use crate::codepipeline::ExecutionTab;
+        let (operation, input) = match execution.tab {
+            ExecutionTab::Timeline => (
+                "codepipeline list-action-executions",
+                json!({
+                    "pipelineName": source.name,
+                    "filter": { "pipelineExecutionId": execution.id },
+                }),
+            ),
+            ExecutionTab::Revisions => (
+                "codepipeline get-pipeline-execution",
+                json!({ "pipelineName": source.name, "pipelineExecutionId": execution.id }),
+            ),
+        };
+        return view(operation, input, None, None);
+    }
     let (operation, input) = match pipeline.tab {
         Tab::Stages => (
             "codepipeline get-pipeline-state",

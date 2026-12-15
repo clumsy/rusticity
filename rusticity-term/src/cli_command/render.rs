@@ -242,6 +242,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "codepipeline get-pipeline-state",
     "codepipeline list-pipeline-executions",
     "codepipeline list-tags-for-resource",
+    "codepipeline get-pipeline-execution",
+    "codepipeline list-action-executions",
     "kinesis list-streams",
     "kinesis describe-stream-summary",
     "kinesis list-shards",

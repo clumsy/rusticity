@@ -431,6 +431,8 @@ fn view_targets() -> Vec<Target> {
             "codebuild list-builds-for-project" => json!({"projectName":"web-build","sortOrder":"DESCENDING"}),
             "codebuild batch-get-builds" => json!({"ids":["web-build:1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"]}),
             "codepipeline list-pipeline-executions" => json!({"pipelineName":"web","maxResults":25}),
+            "codepipeline get-pipeline-execution" => json!({"pipelineName":"web","pipelineExecutionId":"a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"}),
+            "codepipeline list-action-executions" => json!({"pipelineName":"web","filter":{"pipelineExecutionId":"a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"}}),
             "codepipeline list-tags-for-resource" => json!({"resourceArn":"arn:aws:codepipeline:us-east-1:123456789012:web"}),
             "kinesis describe-stream-summary" | "kinesis list-shards" | "kinesis list-stream-consumers" => json!({"StreamARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
             "kinesis list-tags-for-resource" | "kinesis get-resource-policy" => json!({"ResourceARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),

@@ -345,6 +345,137 @@ async fn the_details_and_tabs_show_the_fresh_read_in_pipeline_order() {
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
 }
 
+fn execution_detail() -> ExecutionDetail {
+    ExecutionDetail {
+        id: "e2".into(),
+        status: "Failed".into(),
+        status_summary: "Build failed".into(),
+        pipeline_version: Some(4),
+        trigger: "Webhook".into(),
+        trigger_detail: String::new(),
+        execution_mode: "QUEUED".into(),
+        execution_type: "STANDARD".into(),
+        rollback_target: String::new(),
+        revisions: vec![ExecutionRevision {
+            artifact: "SourceArtifact".into(),
+            revision_id: "1a2b3c".into(),
+            summary: "Fix the build".into(),
+            ..Default::default()
+        }],
+        actions: Ok(vec![
+            ActionRun {
+                stage: "Source".into(),
+                action: "Source".into(),
+                status: "Succeeded".into(),
+                started: "2026-12-03 10:00:00 (UTC)".into(),
+                duration: Some(5),
+                summary: "Fix the build".into(),
+                ..Default::default()
+            },
+            ActionRun {
+                stage: "Build".into(),
+                action: "Build".into(),
+                status: "Failed".into(),
+                started: "2026-12-03 10:00:10 (UTC)".into(),
+                duration: Some(125),
+                error: "JobFailed: Build failed".into(),
+                ..Default::default()
+            },
+        ]),
+    }
+}
+
+/// The newest execution of `web` entered from Executions, its read
+/// finished with `result`.
+async fn executed(result: Result<ExecutionDetail, String>) -> Box<App> {
+    let mut app = Box::pin(entered(Ok(detail()))).await;
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Enter);
+    let scope = crate::async_read::ReadScope::from_app(&app, "codepipeline:execution:web:e2");
+    let execution = execution_of_mut(&mut app).expect("Enter opens the execution");
+    let what = "CodePipeline execution read failed";
+    let read = || async move { result.map(Box::new) };
+    let (started, _) = execution.read.drive(&scope, what, read).await;
+    assert!(started);
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(Box::pin(poll(&mut app)).await);
+    app
+}
+
+#[tokio::test]
+async fn enter_on_an_execution_opens_its_timeline_and_revisions() {
+    let mut app = executed(Ok(execution_detail())).await;
+    assert_eq!(app.breadcrumbs(), "CodePipeline > Pipelines > web > e2");
+    let text = screen(&app);
+    for field in [
+        "Execution ID: e2",
+        "Status: Failed",
+        "Status summary: Build failed",
+        "Pipeline version: 4",
+        "Timeline ⋮ Source revisions",
+        "Timeline (2)",
+        "2m 5s",
+        "Fix the build",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
+    let execution = execution_of(&app).unwrap();
+    let order: Vec<_> = execution
+        .runs
+        .filtered()
+        .iter()
+        .map(|r| r.stage.clone())
+        .collect();
+    assert_eq!(order, ["Source", "Build"], "in the order they started");
+    let url = "https://us-east-2.console.aws.amazon.com/codesuite/codepipeline/pipelines/web/executions/e2/timeline?region=us-east-2";
+    assert_eq!(app.get_console_url(), url);
+    let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
+    let text = line(&app);
+    assert!(
+        text.starts_with("aws codepipeline list-action-executions ")
+            && text.contains(r#""pipelineExecutionId":"e2""#),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Source revisions (1)") && text.contains("SourceArtifact"),
+        "{text}"
+    );
+    let text = line(&app);
+    assert!(
+        text.starts_with("aws codepipeline get-pipeline-execution "),
+        "{text}"
+    );
+
+    press(&mut app, KeyCode::Esc);
+    assert!(
+        execution_of(&app).is_none(),
+        "Esc goes back to the pipeline"
+    );
+    assert_eq!(app.breadcrumbs(), "CodePipeline > Pipelines > web");
+    assert!(screen(&app).contains("Latest executions (2)"));
+}
+
+#[tokio::test]
+async fn failed_action_runs_leave_the_execution_and_a_failed_read_fails_it() {
+    let app = executed(Ok(ExecutionDetail {
+        actions: Err("CodePipeline ListActionExecutions: AccessDenied".into()),
+        ..execution_detail()
+    }))
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("ListActionExecutions"), "{text}");
+    assert!(text.contains("Status: Failed"), "the details stay");
+
+    let app = executed(Err("AccessDenied: codepipeline:GetPipelineExecution".into())).await;
+    let text = screen(&app);
+    assert!(
+        text.contains("Execution ID: e2") && text.contains("Status: unavailable"),
+        "{text}"
+    );
+}
+
 #[tokio::test]
 async fn a_page_shows_only_the_name_until_its_read_is_in() {
     let mut app = app();

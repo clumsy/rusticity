@@ -2,8 +2,10 @@
 //! pipeline page show them: ListPipelines, every page, for the list; then
 //! GetPipeline for one pipeline, with its stage state (GetPipelineState),
 //! its latest executions (one ListPipelineExecutions page) and its tags
-//! (ListTagsForResource), each failing on its own. Nothing is ever started,
-//! stopped or approved, and no action configuration is read out.
+//! (ListTagsForResource), each failing on its own; then one execution of it
+//! (GetPipelineExecution) with its action runs (ListActionExecutions, every
+//! page), which fail on their own. Nothing is ever started, stopped, retried
+//! or approved, and no action configuration or variable value is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
 use crate::text::text;
@@ -141,6 +143,55 @@ pub struct PipelineTrigger {
     pub file_paths_exclude: Vec<String>,
 }
 
+/// One source revision an execution ran.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecutionRevision {
+    /// The artifact, such as `SourceArtifact`.
+    pub artifact: String,
+    pub revision_id: String,
+    /// Its first line, such as a commit message.
+    pub summary: String,
+    pub url: String,
+    pub created: String,
+}
+
+/// One action run of an execution.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActionRun {
+    pub stage: String,
+    pub action: String,
+    /// `InProgress`, `Succeeded`, `Failed`, `Abandoned`.
+    pub status: String,
+    pub started: String,
+    pub updated: String,
+    /// Seconds from start to its last update.
+    pub duration: Option<i64>,
+    /// The external execution summary, such as a commit message.
+    pub summary: String,
+    pub provider: String,
+    pub external_url: String,
+    /// `{code}: {message}` when it failed.
+    pub error: String,
+    pub id: String,
+}
+
+/// The page of one execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutionDetail {
+    pub id: String,
+    pub status: String,
+    pub status_summary: String,
+    pub pipeline_version: Option<i32>,
+    pub trigger: String,
+    pub trigger_detail: String,
+    pub execution_mode: String,
+    pub execution_type: String,
+    pub rollback_target: String,
+    pub revisions: Vec<ExecutionRevision>,
+    /// By start time; the error alone when the read failed.
+    pub actions: std::result::Result<Vec<ActionRun>, String>,
+}
+
 /// The page of one pipeline. Enum values keep the API names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelineDetail {
@@ -214,10 +265,7 @@ impl PipelineExecution {
             source_revisions,
             started: crate::time::utc(e.start_time()),
             updated: crate::time::utc(e.last_update_time()),
-            duration: match (e.start_time(), e.last_update_time()) {
-                (Some(start), Some(end)) => Some(end.secs() - start.secs()),
-                _ => None,
-            },
+            duration: seconds(e.start_time(), e.last_update_time()),
             trigger_detail: text(e.trigger().and_then(|t| t.trigger_detail())),
             execution_mode: text(e.execution_mode().map(|m| m.as_str())),
             execution_type: text(e.execution_type().map(|t| t.as_str())),
@@ -282,6 +330,28 @@ fn triggers(
         }
     }
     rows
+}
+
+/// `{code}: {message}`, or the one returned.
+fn error_text(e: &aws_sdk_codepipeline::types::ErrorDetails) -> String {
+    match (
+        e.code().unwrap_or_default(),
+        e.message().unwrap_or_default(),
+    ) {
+        ("", message) => message.to_string(),
+        (code, "") => code.to_string(),
+        (code, message) => format!("{code}: {message}"),
+    }
+}
+
+fn seconds(
+    start: Option<&aws_smithy_types::DateTime>,
+    end: Option<&aws_smithy_types::DateTime>,
+) -> Option<i64> {
+    match (start, end) {
+        (Some(start), Some(end)) => Some(end.secs() - start.secs()),
+        _ => None,
+    }
 }
 
 pub struct CodePipelineClient {
@@ -361,6 +431,115 @@ impl CodePipelineClient {
         ))
     }
 
+    async fn action_runs(
+        &self,
+        name: &str,
+        id: &str,
+    ) -> std::result::Result<Vec<ActionRun>, String> {
+        let filter = aws_sdk_codepipeline::types::ActionExecutionFilter::builder()
+            .pipeline_execution_id(id)
+            .build();
+        let pages = self
+            .config
+            .codepipeline_client()
+            .list_action_executions()
+            .pipeline_name(name)
+            .filter(filter)
+            .max_results(PAGE_SIZE)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("CodePipeline ListActionExecutions", pages).await?;
+        let mut runs: Vec<(i64, ActionRun)> = pages
+            .iter()
+            .flat_map(|page| page.action_execution_details())
+            .map(|a| {
+                let result = a.output().and_then(|o| o.execution_result());
+                let run = ActionRun {
+                    stage: text(a.stage_name()),
+                    action: text(a.action_name()),
+                    status: text(a.status().map(|s| s.as_str())),
+                    started: crate::time::utc(a.start_time()),
+                    updated: crate::time::utc(a.last_update_time()),
+                    duration: seconds(a.start_time(), a.last_update_time()),
+                    summary: text(result.and_then(|r| r.external_execution_summary())),
+                    provider: text(
+                        a.input()
+                            .and_then(|i| i.action_type_id())
+                            .map(|t| t.provider()),
+                    ),
+                    external_url: text(result.and_then(|r| r.external_execution_url())),
+                    error: result
+                        .and_then(|r| r.error_details())
+                        .map(error_text)
+                        .unwrap_or_default(),
+                    id: text(a.action_execution_id()),
+                };
+                (a.start_time().map_or(i64::MAX, |t| t.secs()), run)
+            })
+            .collect();
+        // In the order they started, as the console timeline lists them.
+        runs.sort_by_key(|(start, _)| *start);
+        Ok(runs.into_iter().map(|(_, run)| run).collect())
+    }
+
+    /// The page of the execution `id` of the pipeline `name`: the
+    /// execution and its action runs at once.
+    pub async fn execution_details(&self, name: &str, id: &str) -> Result<ExecutionDetail> {
+        let call = self
+            .config
+            .codepipeline_client()
+            .get_pipeline_execution()
+            .pipeline_name(name)
+            .pipeline_execution_id(id)
+            .send();
+        let (out, actions) = tokio::join!(
+            bounded("CodePipeline GetPipelineExecution", call),
+            self.action_runs(name, id)
+        );
+        let out = out?;
+        let e = out
+            .pipeline_execution()
+            .filter(|e| e.pipeline_execution_id().is_some_and(|i| !i.is_empty()))
+            .ok_or_else(|| anyhow!("CodePipeline execution not found or not accessible: {id}"))?;
+        Ok(ExecutionDetail {
+            id: text(e.pipeline_execution_id()),
+            status: text(e.status().map(|s| s.as_str())),
+            status_summary: text(e.status_summary()),
+            pipeline_version: e.pipeline_version(),
+            trigger: text(
+                e.trigger()
+                    .and_then(|t| t.trigger_type())
+                    .map(|t| t.as_str()),
+            ),
+            trigger_detail: text(e.trigger().and_then(|t| t.trigger_detail())),
+            execution_mode: text(e.execution_mode().map(|m| m.as_str())),
+            execution_type: text(e.execution_type().map(|t| t.as_str())),
+            rollback_target: text(
+                e.rollback_metadata()
+                    .and_then(|r| r.rollback_target_pipeline_execution_id()),
+            ),
+            revisions: e
+                .artifact_revisions()
+                .iter()
+                .map(|r| ExecutionRevision {
+                    artifact: text(r.name()),
+                    revision_id: text(r.revision_id()),
+                    summary: r
+                        .revision_summary()
+                        .unwrap_or_default()
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .to_string(),
+                    url: text(r.revision_url()),
+                    created: crate::time::utc(r.created()),
+                })
+                .collect(),
+            actions,
+        })
+    }
+
     /// The page of the pipeline `name`: the pipeline, its stage state and
     /// latest executions at once, then its tags by the ARN it returns.
     pub async fn pipeline_details(&self, name: &str) -> Result<PipelineDetail> {
@@ -413,16 +592,7 @@ impl CodePipelineClient {
                             .find(|a| a.action_name() == Some(action.name()))
                     });
                     let latest = action_state.and_then(|a| a.latest_execution());
-                    let error = latest.and_then(|l| l.error_details()).map(|e| {
-                        match (
-                            e.code().unwrap_or_default(),
-                            e.message().unwrap_or_default(),
-                        ) {
-                            ("", message) => message.to_string(),
-                            (code, "") => code.to_string(),
-                            (code, message) => format!("{code}: {message}"),
-                        }
-                    });
+                    let error = latest.and_then(|l| l.error_details()).map(error_text);
                     let kind = action.action_type_id();
                     actions.push(PipelineAction {
                         stage: stage.name().to_string(),

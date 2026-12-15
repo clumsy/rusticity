@@ -19,8 +19,9 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::ebs::VolumeHealth;
 use rusticity_core::{
-    ebs::{VolumeAttachment, VolumeDetail},
+    ebs::{VolumeAction, VolumeAttachment, VolumeDetail, VolumeEvent},
     AwsConfig, EbsClient, Volume,
 };
 
@@ -87,6 +88,29 @@ pub(crate) const ATTACHMENT_COLUMNS: Spec<VolumeAttachment> = &[
     ("Delete on termination", |a| {
         flag::yes_no(a.delete_on_termination)
     }),
+    ("Associated resource", |a| a.associated_resource.clone()),
+    ("Instance owning service", |a| a.owning_service.clone()),
+    ("EBS card index", |a| {
+        crate::ui::number::count(a.ebs_card_index)
+    }),
+    ("TRIM state", |a| words::sentence(&a.trim_state)),
+];
+
+/// The Events columns: the scheduled events of the volume.
+pub(crate) const EVENT_COLUMNS: Spec<VolumeEvent> = &[
+    ("Event type", |e| words::spaced(&e.kind)),
+    ("Event ID", |e| e.id.clone()),
+    ("Description", |e| e.description.clone()),
+    ("Not before", |e| e.not_before.clone()),
+    ("Not after", |e| e.not_after.clone()),
+];
+
+/// The Actions columns: what AWS asks of the owner.
+pub(crate) const ACTION_COLUMNS: Spec<VolumeAction> = &[
+    ("Code", |a| words::spaced(&a.code)),
+    ("Description", |a| a.description.clone()),
+    ("Event type", |a| words::spaced(&a.event_type)),
+    ("Event ID", |a| a.event_id.clone()),
 ];
 
 /// The Status checks columns: each check by name.
@@ -176,15 +200,24 @@ pub enum Tab {
     #[default]
     Attachments,
     Checks,
+    Events,
+    Actions,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Attachments, Self::Checks, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Attachments,
+        Self::Checks,
+        Self::Events,
+        Self::Actions,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Attachments", "Status checks", "Tags"];
+    const NAMES: &'static [&'static str] =
+        &["Attachments", "Status checks", "Events", "Actions", "Tags"];
 }
 
 /// The tables of an entered volume.
@@ -192,6 +225,8 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) attachments: Table<VolumeAttachment>,
     pub(crate) checks: Table<(String, String)>,
+    pub(crate) events: Table<VolumeEvent>,
+    pub(crate) actions: Table<VolumeAction>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -283,6 +318,8 @@ impl page::Page for Tables {
             tab: Tab::default(),
             attachments: Table::new(ATTACHMENT_COLUMNS),
             checks: Table::new(CHECK_COLUMNS),
+            events: Table::new(EVENT_COLUMNS),
+            actions: Table::new(ACTION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -290,6 +327,8 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.attachments.clear();
         self.checks.clear();
+        self.events.clear();
+        self.actions.clear();
         self.tags.clear();
     }
 
@@ -298,12 +337,18 @@ impl page::Page for Tables {
         self.attachments.rows.items = d.volume.attachments.clone().into();
         let checks = d.health.as_ref().map(|h| h.checks.clone());
         self.checks.rows.items = checks.unwrap_or_default().into();
+        let events = d.health.as_ref().map(|h| h.events.clone());
+        self.events.rows.items = events.unwrap_or_default().into();
+        let actions = d.health.as_ref().map(|h| h.actions.clone());
+        self.actions.rows.items = actions.unwrap_or_default().into();
         self.tags.rows.items = crate::elb::tag_rows(&d.volume.tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Attachments => attachments,
         Tab::Checks => checks,
+        Tab::Events => events,
+        Tab::Actions => actions,
         Tab::Tags => tags,
     });
 
@@ -313,7 +358,7 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a VolumeDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Checks => d.health.as_ref().err().map(String::as_str),
+            Tab::Checks | Tab::Events | Tab::Actions => d.health.as_ref().err().map(String::as_str),
             Tab::Attachments | Tab::Tags => None,
         }
     }
@@ -358,6 +403,24 @@ impl page::Page for Tables {
                 let table = &self.checks;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
+            Tab::Events => {
+                let texts = Texts {
+                    title: "Events",
+                    placeholder: "Filter events",
+                    no_items: "No scheduled events for this volume.",
+                };
+                let table = &self.events;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Actions => {
+                let texts = Texts {
+                    title: "Actions",
+                    placeholder: "Filter actions",
+                    no_items: "No actions are needed for this volume.",
+                };
+                let table = &self.actions;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
             Tab::Tags => {
                 let texts = Texts {
                     title: "Tags",
@@ -386,33 +449,93 @@ pub(crate) fn fields(
         ("Volume ID", value(&source.id)),
         ("Name", value(&source.name)),
         ("ARN", f(|d| d.volume.arn.clone())),
-        ("Type", f(|d| d.volume.volume_type.clone())),
         ("Size", f(|d| gib(d.volume.size))),
+        ("Type", f(|d| d.volume.volume_type.clone())),
+        (
+            "Volume status",
+            f(|d| health(d, |h| words::sentence(&h.status))),
+        ),
+        ("Volume state", f(|d| state(&d.volume.state))),
         ("IOPS", f(|d| crate::ui::number::count(d.volume.iops))),
         (
             "Throughput",
             f(|d| crate::ui::number::unit(d.volume.throughput, "MiB/s")),
         ),
-        ("Volume state", f(|d| state(&d.volume.state))),
+        ("Encryption", f(|d| encryption(d.volume.encrypted))),
         (
-            "Volume status",
+            "KMS key ID",
             f(|d| {
-                d.health
-                    .as_ref()
-                    .map(|h| words::sentence(&h.status))
+                d.volume
+                    .kms_key
+                    .rsplit('/')
+                    .next()
                     .unwrap_or_default()
+                    .to_string()
             }),
         ),
+        ("KMS key alias", f(|d| d.volume.kms_alias.clone())),
+        (
+            "KMS key ARN",
+            f(|d| {
+                let key = &d.volume.kms_key;
+                if key.starts_with("arn:") {
+                    key.clone()
+                } else {
+                    String::new()
+                }
+            }),
+        ),
+        ("Snapshot ID", f(|d| d.volume.snapshot.clone())),
+        ("Source volume ID", f(|d| d.volume.source_volume.clone())),
         ("Availability Zone", f(|d| d.volume.zone.clone())),
         ("Created", f(|d| d.volume.created.clone())),
-        ("Encryption", f(|d| encryption(d.volume.encrypted))),
-        ("KMS key ID", f(|d| d.volume.kms_key.clone())),
-        ("Snapshot ID", f(|d| d.volume.snapshot.clone())),
         (
             "Multi-Attach enabled",
             f(|d| flag::yes_no(d.volume.multi_attach)),
         ),
+        (
+            "Fast snapshot restored",
+            f(|d| flag::yes_no(d.volume.fast_restored)),
+        ),
+        ("Attached resources", f(|d| attached(&d.volume))),
+        ("Outposts ARN", f(|d| d.volume.outpost_arn.clone())),
+        ("Owner ID", f(|d| d.volume.owner.clone())),
+        (
+            "Configuration",
+            f(|d| configuration(&d.volume.configuration)),
+        ),
+        (
+            "Standby Availability Zone",
+            f(|d| d.volume.standby_zones.join(", ")),
+        ),
+        (
+            "Replication data state",
+            f(|d| health(d, |h| words::sentence(&h.replication))),
+        ),
+        (
+            "Failover readiness",
+            f(|d| health(d, |h| words::sentence(&h.failover))),
+        ),
+        (
+            "TRIM On Attach",
+            f(|d| words::sentence(&d.volume.trim_on_attach)),
+        ),
+        ("Managed", f(|d| flag::yes_no(d.volume.managed))),
+        ("Operator", f(|d| d.volume.operator.clone())),
+        (
+            "Initialization state",
+            f(|d| health(d, |h| initialization(h.initialized))),
+        ),
+        (
+            "Volume initialization rate",
+            f(|d| crate::ui::number::unit(d.volume.initialization_rate, "MiB/s")),
+        ),
     ]
+}
+
+/// A field of the volume's health, empty when its read failed.
+fn health(d: &VolumeDetail, read: fn(&VolumeHealth) -> String) -> String {
+    d.health.as_ref().map(read).unwrap_or_default()
 }
 
 #[cfg(test)]

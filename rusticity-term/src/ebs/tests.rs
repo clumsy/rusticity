@@ -9,7 +9,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::ebs::VolumeHealth;
+use rusticity_core::ebs::{VolumeAction, VolumeEvent, VolumeHealth};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 const DATA: &str = "arn:aws:ec2:us-east-2:123456789012:volume/vol-0data";
@@ -39,6 +39,10 @@ fn data() -> Volume {
             state: "attached".into(),
             attached: "2026-12-01 11:00:00 (UTC)".into(),
             delete_on_termination: Some(false),
+            associated_resource: "arn:aws:ecs:x".into(),
+            owning_service: "ecs.amazonaws.com".into(),
+            ebs_card_index: Some(1),
+            trim_state: "trimmed".into(),
         }],
         tags: vec![
             ("Name".into(), "data".into()),
@@ -300,6 +304,9 @@ fn detail() -> VolumeDetail {
             kms_key: "arn:aws:kms:us-east-2:123456789012:key/k1".into(),
             snapshot: "snap-0base".into(),
             multi_attach: Some(false),
+            source_volume: "vol-0orig".into(),
+            kms_alias: "ebs-data".into(),
+            initialization_rate: Some(200),
             ..data()
         },
         health: Ok(VolumeHealth {
@@ -308,6 +315,22 @@ fn detail() -> VolumeDetail {
                 ("io-enabled".into(), "passed".into()),
                 ("io-performance".into(), "not-applicable".into()),
             ],
+            initialized: Some(45),
+            replication: "in-sync".into(),
+            failover: "ready".into(),
+            events: vec![VolumeEvent {
+                kind: "potential-data-inconsistency".into(),
+                id: "evol-1".into(),
+                description: "Check the data".into(),
+                not_before: "2026-12-01 10:00:00 (UTC)".into(),
+                not_after: "2026-12-02 10:00:00 (UTC)".into(),
+            }],
+            actions: vec![VolumeAction {
+                code: "enable-volume-io".into(),
+                description: "Enable I/O".into(),
+                event_type: "io-enabled".into(),
+                event_id: "evol-1".into(),
+            }],
         }),
     }
 }
@@ -341,14 +364,23 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Volume state: In-use",
         "Volume status: Ok",
         "Encryption: Encrypted",
-        "KMS key ID: arn:aws:kms:us-east-2:123456789012:key/k1",
+        "KMS key ID: k1",
+        "KMS key ARN: arn:aws:kms:us-east-2:123456789012:key/k1",
+        "Source volume ID: vol-0orig",
+        "Replication data state: In sync",
+        "Failover readiness: Ready",
+        "Initialization state: Initializing (45%)",
+        "Volume initialization rate: 200 MiB/s",
+        "KMS key alias: ebs-data",
+        "Attached resources: i-0web (/dev/xvdf): attached",
         "Snapshot ID: snap-0base",
         "Multi-Attach enabled: No",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Attachments ⋮ Status checks ⋮ Tags") && text.contains("Attachments (1)"),
+        text.contains("Attachments ⋮ Status checks ⋮ Events ⋮ Actions ⋮ Tags")
+            && text.contains("Attachments (1)"),
         "{text}"
     );
     assert!(text.contains("/dev/xvdf"), "{text}");
@@ -359,6 +391,18 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "{text}"
     );
     assert!(text.contains("Not applicable"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Events (1)") && text.contains("Potential data inconsistency"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Actions (1)") && text.contains("Enable volume io"),
+        "{text}"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (2)") && text.contains("team"), "{text}");
@@ -407,6 +451,8 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_volume() {
     let line = |app: &App| crate::cli_command::invocation(app).unwrap().display;
     for operation in [
         "describe-volumes",
+        "describe-volume-status",
+        "describe-volume-status",
         "describe-volume-status",
         "describe-volumes",
     ] {

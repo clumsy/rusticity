@@ -713,8 +713,8 @@ fn cloudfront_distributions(app: &App) -> Target {
     }
 }
 
-// Volumes table → describe-volumes. Entered volume: Status checks → its
-// status; else the volume itself.
+// Volumes table → describe-volumes. Entered volume: Status checks, Events
+// and Actions → its status; else the volume itself.
 fn ebs_volumes(app: &App) -> Target {
     use crate::ebs::Tab;
     let Some(volume) = app.ebs_state.view.as_ref() else {
@@ -722,7 +722,7 @@ fn ebs_volumes(app: &App) -> Target {
     };
     let ids = json!({ "VolumeIds": [volume.source.id] });
     let operation = match volume.tab {
-        Tab::Checks => "ec2 describe-volume-status",
+        Tab::Checks | Tab::Events | Tab::Actions => "ec2 describe-volume-status",
         Tab::Attachments | Tab::Tags => "ec2 describe-volumes",
     };
     view(operation, ids, None, None)

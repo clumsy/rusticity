@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::ebs::{Volume, VolumeAttachment, VolumeHealth};
+use crate::ebs::{Volume, VolumeAction, VolumeAttachment, VolumeEvent, VolumeHealth};
 use crate::EbsClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -13,14 +13,15 @@ fn volumes(body: &str) -> String {
     let data = "<item><volumeId>vol-0data</volumeId><size>100</size><snapshotId>snap-0base</snapshotId>\
 <availabilityZone>us-east-2a</availabilityZone><status>in-use</status><createTime>2023-11-14T22:13:20.000Z</createTime>\
 <attachmentSet><item><volumeId>vol-0data</volumeId><instanceId>i-0web</instanceId><device>/dev/xvdf</device>\
-<status>attached</status><attachTime>2023-11-14T23:13:20.000Z</attachTime><deleteOnTermination>false</deleteOnTermination></item></attachmentSet>\
+<status>attached</status><attachTime>2023-11-14T23:13:20.000Z</attachTime><deleteOnTermination>false</deleteOnTermination><associatedResource>arn:aws:ecs:x</associatedResource>\
+<instanceOwningService>ecs.amazonaws.com</instanceOwningService><ebsCardIndex>1</ebsCardIndex><trimState>trimmed</trimState></item></attachmentSet>\
 <tagSet><item><key>team</key><value>web</value></item><item><key>Name</key><value>data</value></item></tagSet>\
 <volumeType>gp3</volumeType><iops>3000</iops><throughput>125</throughput><encrypted>true</encrypted>\
 <kmsKeyId>arn:aws:kms:us-east-2:123456789012:key/k1</kmsKeyId><multiAttachEnabled>false</multiAttachEnabled>\
 <ownerId>123456789012</ownerId><sourceVolumeId>vol-0orig</sourceVolumeId><fastRestored>true</fastRestored>\
 <multiAvailabilityZoneConfiguration><configurationType>multi-az-1</configurationType><standbyAvailabilityZoneSet>\
 <item><availabilityZone>us-east-2c</availabilityZone></item></standbyAvailabilityZoneSet></multiAvailabilityZoneConfiguration>\
-<trimOnAttach>enabled</trimOnAttach><operator><managed>true</managed><principal>eks.amazonaws.com</principal></operator></item>";
+<trimOnAttach>enabled</trimOnAttach><volumeInitializationRate>200</volumeInitializationRate><operator><managed>true</managed><principal>eks.amazonaws.com</principal></operator></item>";
     let spare = "<item><volumeId>vol-0spare</volumeId><size>8</size><availabilityZone>us-east-2b</availabilityZone>\
 <status>available</status><createTime>2023-11-15T22:13:20.000Z</createTime><attachmentSet/>\
 <volumeType>gp2</volumeType><iops>100</iops><encrypted>false</encrypted></item>";
@@ -40,7 +41,10 @@ fn status() -> String {
         "<DescribeVolumeStatusResponse {NS}><volumeStatusSet><item><volumeId>vol-0data</volumeId>\
 <availabilityZone>us-east-2a</availabilityZone><volumeStatus><status>ok</status><details>\
 <item><name>io-enabled</name><status>passed</status></item><item><name>io-performance</name><status>not-applicable</status></item>\
-</details></volumeStatus><initializationStatusDetails><initializationType>default</initializationType><progress>45</progress>\
+</details></volumeStatus><eventsSet><item><eventType>potential-data-inconsistency</eventType><eventId>evol-1</eventId>\
+<description>Check the data</description><notBefore>2023-11-14T22:13:20.000Z</notBefore><notAfter>2023-11-15T22:13:20.000Z</notAfter></item></eventsSet>\
+<actionsSet><item><code>enable-volume-io</code><description>Enable I/O</description><eventType>io-enabled</eventType><eventId>evol-1</eventId></item></actionsSet>\
+<initializationStatusDetails><initializationType>default</initializationType><progress>45</progress>\
 </initializationStatusDetails><multiAvailabilityZoneStatusDetails><replicationDataState>in-sync</replicationDataState>\
 <failoverReadiness>ready</failoverReadiness></multiAvailabilityZoneStatusDetails></item></volumeStatusSet></DescribeVolumeStatusResponse>"
     )
@@ -130,6 +134,10 @@ fn expected_data() -> Volume {
             state: "attached".into(),
             attached: "2023-11-14 23:13:20 (UTC)".into(),
             delete_on_termination: Some(false),
+            associated_resource: "arn:aws:ecs:x".into(),
+            owning_service: "ecs.amazonaws.com".into(),
+            ebs_card_index: Some(1),
+            trim_state: "trimmed".into(),
         }],
         tags: vec![
             ("Name".into(), "data".into()),
@@ -143,6 +151,7 @@ fn expected_data() -> Volume {
         fast_restored: Some(true),
         managed: Some(true),
         operator: "eks.amazonaws.com".into(),
+        initialization_rate: Some(200),
         ..Default::default()
     }
 }
@@ -201,7 +210,11 @@ async fn a_failed_status_or_alias_read_leaves_only_its_columns_empty() {
 async fn a_volume_page_reads_the_volume_again_and_its_health() {
     let (ebs, seen) = client(answer);
     let detail = ebs.volume_details("vol-0data").await.unwrap();
-    assert_eq!(detail.volume, expected_data());
+    let page = Volume {
+        kms_alias: "ebs-data".into(),
+        ..expected_data()
+    };
+    assert_eq!(detail.volume, page, "with its key alias");
     assert_eq!(
         detail.health,
         Ok(VolumeHealth {
@@ -210,6 +223,22 @@ async fn a_volume_page_reads_the_volume_again_and_its_health() {
                 ("io-enabled".into(), "passed".into()),
                 ("io-performance".into(), "not-applicable".into()),
             ],
+            initialized: Some(45),
+            replication: "in-sync".into(),
+            failover: "ready".into(),
+            events: vec![VolumeEvent {
+                kind: "potential-data-inconsistency".into(),
+                id: "evol-1".into(),
+                description: "Check the data".into(),
+                not_before: "2023-11-14 22:13:20 (UTC)".into(),
+                not_after: "2023-11-15 22:13:20 (UTC)".into(),
+            }],
+            actions: vec![VolumeAction {
+                code: "enable-volume-io".into(),
+                description: "Enable I/O".into(),
+                event_type: "io-enabled".into(),
+                event_id: "evol-1".into(),
+            }],
         })
     );
     let seen = seen.lock().unwrap().clone();
@@ -217,11 +246,13 @@ async fn a_volume_page_reads_the_volume_again_and_its_health() {
     actions.sort();
     assert_eq!(
         actions,
-        ["DescribeVolumeStatus", "DescribeVolumes"],
+        ["DescribeVolumeStatus", "DescribeVolumes", "ListAliases"],
         "read-only"
     );
     assert!(
-        seen.iter().all(|b| b.contains("VolumeId.1=vol-0data")),
+        seen.iter()
+            .filter(|b| !b.starts_with("Action=ListAliases"))
+            .all(|b| b.contains("VolumeId.1=vol-0data")),
         "{seen:?}"
     );
 }

@@ -26,6 +26,13 @@ pub struct VolumeAttachment {
     pub state: String,
     pub attached: String,
     pub delete_on_termination: Option<bool>,
+    /// The resource it is attached to when that is not an instance.
+    pub associated_resource: String,
+    /// The service that owns the instance, such as `ecs`.
+    pub owning_service: String,
+    pub ebs_card_index: Option<i32>,
+    /// `trimmed`, `unsupported`, ...
+    pub trim_state: String,
 }
 
 /// One volume. Enum values keep the API names (`gp3`, `in-use`); empty
@@ -78,8 +85,10 @@ pub struct Volume {
     pub replication: String,
     /// The list only: `ready`, `not-ready` or `insufficient-data`.
     pub failover: String,
-    /// The list only: the alias of its KMS key, without `alias/`.
+    /// The alias of its KMS key, without `alias/`.
     pub kms_alias: String,
+    /// MiB/s, of its initialization.
+    pub initialization_rate: Option<i32>,
 }
 
 /// The health of a volume, as its Status checks show it.
@@ -89,6 +98,33 @@ pub struct VolumeHealth {
     pub status: String,
     /// Each check by name: `io-enabled` `passed`, ...
     pub checks: Vec<(String, String)>,
+    /// How far it is initialized, 0 to 100.
+    pub initialized: Option<i64>,
+    /// `in-sync`, `catching-up`, `out-of-sync`, ...
+    pub replication: String,
+    /// `ready`, `not-ready` or `insufficient-data`.
+    pub failover: String,
+    pub events: Vec<VolumeEvent>,
+    pub actions: Vec<VolumeAction>,
+}
+
+/// A scheduled event of a volume.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VolumeEvent {
+    pub kind: String,
+    pub id: String,
+    pub description: String,
+    pub not_before: String,
+    pub not_after: String,
+}
+
+/// An action AWS asks of a volume's owner.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VolumeAction {
+    pub code: String,
+    pub description: String,
+    pub event_type: String,
+    pub event_id: String,
 }
 
 /// The page of one volume.
@@ -136,6 +172,10 @@ impl Volume {
                     state: text(a.state().map(|s| s.as_str())),
                     attached: crate::time::utc(a.attach_time()),
                     delete_on_termination: a.delete_on_termination(),
+                    associated_resource: text(a.associated_resource()),
+                    owning_service: text(a.instance_owning_service()),
+                    ebs_card_index: a.ebs_card_index(),
+                    trim_state: text(a.trim_state().map(|t| t.as_str())),
                 })
                 .collect(),
             tags,
@@ -158,6 +198,7 @@ impl Volume {
             fast_restored: v.fast_restored(),
             managed: v.operator().and_then(|o| o.managed()),
             operator: text(v.operator().and_then(|o| o.principal())),
+            initialization_rate: v.volume_initialization_rate(),
             id,
             ..Default::default()
         }
@@ -263,6 +304,26 @@ impl EbsClient {
             .collect()
     }
 
+    /// The alias of the key `key` (an ID or ARN), one KMS ListAliases call;
+    /// empty when it has none or the read fails.
+    async fn alias(&self, key: &str) -> String {
+        let key = key.rsplit('/').next().unwrap_or_default();
+        if key.is_empty() {
+            return String::new();
+        }
+        let call = self.config.kms_client().list_aliases().key_id(key).send();
+        let out = section("KMS ListAliases", call).await;
+        out.ok()
+            .and_then(|o| {
+                o.aliases()
+                    .iter()
+                    .filter(|a| a.target_key_id() == Some(key))
+                    .find_map(|a| a.alias_name())
+                    .map(|n| n.trim_start_matches("alias/").to_string())
+            })
+            .unwrap_or_default()
+    }
+
     async fn health(&self, id: &str) -> std::result::Result<VolumeHealth, String> {
         let call = self
             .config
@@ -276,7 +337,43 @@ impl EbsClient {
             .iter()
             .find(|s| s.volume_id() == Some(id))
             .and_then(|s| s.volume_status());
+        let item = out
+            .volume_statuses()
+            .iter()
+            .find(|s| s.volume_id() == Some(id));
+        let az = item.and_then(|s| s.multi_availability_zone_status_details());
         Ok(VolumeHealth {
+            initialized: item
+                .and_then(|s| s.initialization_status_details())
+                .and_then(|d| d.progress()),
+            replication: text(
+                az.and_then(|d| d.replication_data_state())
+                    .map(|r| r.as_str()),
+            ),
+            failover: text(az.and_then(|d| d.failover_readiness()).map(|r| r.as_str())),
+            events: item
+                .map(|s| s.events())
+                .unwrap_or_default()
+                .iter()
+                .map(|e| VolumeEvent {
+                    kind: text(e.event_type()),
+                    id: text(e.event_id()),
+                    description: text(e.description()),
+                    not_before: crate::time::utc(e.not_before()),
+                    not_after: crate::time::utc(e.not_after()),
+                })
+                .collect(),
+            actions: item
+                .map(|s| s.actions())
+                .unwrap_or_default()
+                .iter()
+                .map(|a| VolumeAction {
+                    code: text(a.code()),
+                    description: text(a.description()),
+                    event_type: text(a.event_type()),
+                    event_id: text(a.event_id()),
+                })
+                .collect(),
             status: text(info.and_then(|i| i.status()).map(|s| s.as_str())),
             checks: info
                 .map(|i| i.details())
@@ -308,10 +405,9 @@ impl EbsClient {
     /// at once.
     pub async fn volume_details(&self, id: &str) -> Result<VolumeDetail> {
         let (volume, health) = tokio::join!(self.volume(id), self.health(id));
-        Ok(VolumeDetail {
-            volume: volume?,
-            health,
-        })
+        let mut volume = volume?;
+        volume.kms_alias = self.alias(&volume.kms_key).await;
+        Ok(VolumeDetail { volume, health })
     }
 }
 

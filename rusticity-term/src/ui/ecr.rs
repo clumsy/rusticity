@@ -282,6 +282,7 @@ mod prepared_image_tests {
                 size_bytes: 0,
                 uri: String::new(),
                 last_pull_time: String::new(),
+                ..Default::default()
             })
             .collect();
         app.ecr_state.images.selected = 12;
@@ -319,6 +320,7 @@ mod image_filter_tests {
             size_bytes: 0,
             uri: String::new(),
             last_pull_time: String::new(),
+            ..Default::default()
         }
     }
 

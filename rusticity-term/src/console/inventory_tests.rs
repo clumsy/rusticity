@@ -79,6 +79,7 @@ fn ecr_row(name: &str) -> crate::ecr::repo::Repository {
         created_at: String::new(),
         tag_immutability: String::new(),
         encryption_type: String::new(),
+        ..Default::default()
     }
 }
 

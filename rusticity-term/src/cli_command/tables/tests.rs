@@ -583,6 +583,7 @@ fn ecr_image(tag: &str, digest: &str) -> crate::ecr::image::Image {
         pushed_at: String::new(),
         last_pull_time: String::new(),
         size_bytes: 0,
+        ..Default::default()
     }
 }
 

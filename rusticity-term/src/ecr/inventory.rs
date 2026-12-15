@@ -38,6 +38,8 @@ pub(crate) async fn fetch(
         .into_iter()
         .map(|r| super::repo::Repository {
             name: r.name,
+            arn: r.arn,
+            scan_on_push: r.scan_on_push,
             uri: r.uri,
             created_at: r.created_at,
             tag_immutability: r.tag_immutability,
@@ -134,6 +136,7 @@ mod tests {
                     created_at: String::new(),
                     tag_immutability: String::new(),
                     encryption_type: String::new(),
+                    ..Default::default()
                 });
         }
         app
@@ -206,6 +209,7 @@ mod tests {
                 created_at: String::new(),
                 tag_immutability: String::new(),
                 encryption_type: String::new(),
+                ..Default::default()
             });
         let scope = scope(&app);
         let config = app.aws.config.clone();

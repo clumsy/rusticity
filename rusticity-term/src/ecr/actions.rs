@@ -297,6 +297,7 @@ mod console_tests {
             size_bytes: 0,
             uri: String::new(),
             last_pull_time: String::new(),
+            ..Default::default()
         });
         app
     }

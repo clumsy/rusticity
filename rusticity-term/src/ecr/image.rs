@@ -13,13 +13,16 @@ pub fn init(i18n: &mut HashMap<String, String>) {
         Column::Uri,
         Column::Digest,
         Column::LastPullTime,
+        Column::ScanStatus,
+        Column::Vulnerabilities,
+        Column::Status,
     ] {
         i18n.entry(col.id().to_string())
             .or_insert_with(|| col.default_name().to_string());
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Image {
     pub tag: String,
     pub artifact_type: String,
@@ -28,6 +31,9 @@ pub struct Image {
     pub uri: String,
     pub digest: String,
     pub last_pull_time: String,
+    pub scan_status: String,
+    pub vulnerabilities: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,6 +45,9 @@ pub enum Column {
     Uri,
     Digest,
     LastPullTime,
+    ScanStatus,
+    Vulnerabilities,
+    Status,
 }
 
 impl Column {
@@ -50,6 +59,10 @@ impl Column {
     const ID_DIGEST: &'static str = "column.ecr.image.digest";
     const ID_LAST_PULL_TIME: &'static str = "column.ecr.image.last_pull_time";
 
+    const ID_SCAN_STATUS: &'static str = "column.ecr.image.scan_status";
+    const ID_VULNERABILITIES: &'static str = "column.ecr.image.vulnerabilities";
+    const ID_STATUS: &'static str = "column.ecr.image.status";
+
     pub const fn id(&self) -> &'static str {
         match self {
             Column::Tag => Self::ID_TAG,
@@ -59,6 +72,9 @@ impl Column {
             Column::Uri => Self::ID_URI,
             Column::Digest => Self::ID_DIGEST,
             Column::LastPullTime => Self::ID_LAST_PULL_TIME,
+            Column::ScanStatus => Self::ID_SCAN_STATUS,
+            Column::Vulnerabilities => Self::ID_VULNERABILITIES,
+            Column::Status => Self::ID_STATUS,
         }
     }
 
@@ -71,10 +87,13 @@ impl Column {
             Column::Uri => "Image URI",
             Column::Digest => "Digest",
             Column::LastPullTime => "Last recorded pull time",
+            Column::ScanStatus => "Scan status",
+            Column::Vulnerabilities => "Vulnerabilities",
+            Column::Status => "Image status",
         }
     }
 
-    pub const fn all() -> [Column; 7] {
+    pub const fn all() -> [Column; 10] {
         [
             Column::Tag,
             Column::ArtifactType,
@@ -83,11 +102,19 @@ impl Column {
             Column::Uri,
             Column::Digest,
             Column::LastPullTime,
+            Column::ScanStatus,
+            Column::Vulnerabilities,
+            Column::Status,
         ]
     }
 
     pub fn ids() -> Vec<ColumnId> {
         Self::all().iter().map(|c| c.id()).collect()
+    }
+
+    /// The columns shown until Preferences changes them, as the console shows.
+    pub fn shown() -> Vec<ColumnId> {
+        Self::ids().into_iter().take(7).collect()
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -99,6 +126,9 @@ impl Column {
             Self::ID_URI => Some(Column::Uri),
             Self::ID_DIGEST => Some(Column::Digest),
             Self::ID_LAST_PULL_TIME => Some(Column::LastPullTime),
+            Self::ID_SCAN_STATUS => Some(Column::ScanStatus),
+            Self::ID_VULNERABILITIES => Some(Column::Vulnerabilities),
+            Self::ID_STATUS => Some(Column::Status),
             _ => None,
         }
     }
@@ -123,6 +153,9 @@ impl TableColumn<Image> for Column {
             Column::Uri => 50,
             Column::Digest => 20,
             Column::LastPullTime => UTC_TIMESTAMP_WIDTH as usize,
+            Column::ScanStatus => 14,
+            Column::Vulnerabilities => 30,
+            Column::Status => 12,
         }) as u16
     }
 
@@ -135,6 +168,9 @@ impl TableColumn<Image> for Column {
             Column::Uri => item.uri.clone(),
             Column::Digest => item.digest.clone(),
             Column::LastPullTime => format_iso_timestamp(&item.last_pull_time),
+            Column::ScanStatus => crate::ui::words::sentence(&item.scan_status),
+            Column::Vulnerabilities => item.vulnerabilities.clone(),
+            Column::Status => crate::ui::words::sentence(&item.status),
         };
         (text, Style::default())
     }
@@ -143,6 +179,21 @@ impl TableColumn<Image> for Column {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_console_columns_show_first_and_the_rest_wait_in_preferences() {
+        assert_eq!(Column::shown().len(), 7);
+        assert_eq!(Column::ids().len(), 10);
+        let row = Image {
+            scan_status: "COMPLETE".into(),
+            vulnerabilities: "Critical: 1".into(),
+            status: "ACTIVE".into(),
+            ..Default::default()
+        };
+        assert_eq!(Column::ScanStatus.render(&row).0, "Complete");
+        assert_eq!(Column::Vulnerabilities.render(&row).0, "Critical: 1");
+        assert_eq!(Column::Status.render(&row).0, "Active");
+    }
 
     #[test]
     fn test_column_ids_have_correct_prefix() {

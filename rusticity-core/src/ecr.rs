@@ -3,16 +3,19 @@ pub mod scan;
 use crate::config::AwsConfig;
 use anyhow::Result;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct EcrRepository {
     pub name: String,
+    pub arn: String,
+    /// Private repositories only; `None` when not returned.
+    pub scan_on_push: Option<bool>,
     pub uri: String,
     pub created_at: String,
     pub tag_immutability: String,
     pub encryption_type: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct EcrImage {
     pub tag: String,
     pub artifact_type: String,
@@ -21,6 +24,49 @@ pub struct EcrImage {
     pub uri: String,
     pub digest: String,
     pub last_pull_time: String,
+    /// `Complete`, `Failed`, ... Empty when the image was never scanned.
+    pub scan_status: String,
+    /// Findings by severity, most severe first: `Critical: 1, High: 2`.
+    pub vulnerabilities: String,
+    /// `Active` or `Archived`, as returned.
+    pub status: String,
+}
+
+/// `Critical: 1, High: 2`, most severe first; empty without findings.
+fn severity_counts(summary: Option<&aws_sdk_ecr::types::ImageScanFindingsSummary>) -> String {
+    let counts = summary.and_then(|s| s.finding_severity_counts());
+    let Some(counts) = counts else {
+        return String::new();
+    };
+    let mut counts: Vec<(&str, i32)> = counts.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    let rank = |name: &str| {
+        [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "INFORMATIONAL",
+            "UNDEFINED",
+        ]
+        .iter()
+        .position(|s| *s == name)
+        .unwrap_or(usize::MAX)
+    };
+    counts.sort_by_key(|(name, _)| (rank(name), name.to_string()));
+    counts
+        .iter()
+        .map(|(name, n)| {
+            let name = name.to_lowercase();
+            let mut chars = name.chars();
+            let first: String = chars
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .collect();
+            format!("{first}{}: {n}", chars.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub struct EcrClient {
@@ -50,6 +96,8 @@ impl EcrClient {
                 for repo in repos {
                     repositories.push(EcrRepository {
                         name: repo.repository_name.unwrap_or_default(),
+                        arn: repo.repository_arn.unwrap_or_default(),
+                        scan_on_push: repo.image_scanning_configuration.map(|c| c.scan_on_push),
                         uri: repo.repository_uri.unwrap_or_default(),
                         created_at: repo
                             .created_at
@@ -103,6 +151,8 @@ impl EcrClient {
                 for repo in repos {
                     repositories.push(EcrRepository {
                         name: repo.repository_name.unwrap_or_default(),
+                        arn: repo.repository_arn.unwrap_or_default(),
+                        scan_on_push: None,
                         uri: repo.repository_uri.unwrap_or_default(),
                         created_at: repo
                             .created_at
@@ -146,6 +196,19 @@ impl EcrClient {
 
             if let Some(image_details) = response.image_details {
                 for image in image_details {
+                    let scan_status = image
+                        .image_scan_status
+                        .as_ref()
+                        .and_then(|s| s.status())
+                        .map(|s| s.as_str().to_string())
+                        .unwrap_or_default();
+                    let vulnerabilities =
+                        severity_counts(image.image_scan_findings_summary.as_ref());
+                    let status = image
+                        .image_status
+                        .as_ref()
+                        .map(|s| s.as_str().to_string())
+                        .unwrap_or_default();
                     let tags = image.image_tags.unwrap_or_default();
                     let tag = tags
                         .first()
@@ -176,6 +239,9 @@ impl EcrClient {
                                     .unwrap_or_default()
                             })
                             .unwrap_or_default(),
+                        scan_status,
+                        vulnerabilities,
+                        status,
                     });
                 }
             }
@@ -192,6 +258,21 @@ impl EcrClient {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn findings_read_most_severe_first_and_none_is_empty() {
+        use aws_sdk_ecr::types::{FindingSeverity, ImageScanFindingsSummary};
+        let summary = ImageScanFindingsSummary::builder()
+            .finding_severity_counts(FindingSeverity::Low, 4)
+            .finding_severity_counts(FindingSeverity::Critical, 1)
+            .finding_severity_counts(FindingSeverity::High, 2)
+            .build();
+        assert_eq!(
+            super::severity_counts(Some(&summary)),
+            "Critical: 1, High: 2, Low: 4"
+        );
+        assert_eq!(super::severity_counts(None), "");
+    }
+
     #[test]
     fn test_ecr_image_uri_format() {
         let repository_uri = "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-repo";

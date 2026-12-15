@@ -885,9 +885,9 @@ impl App {
             .map(|c| c.id())
             .collect(),
             ec2_column_ids: Ec2Column::ids(),
-            ecr_repo_visible_column_ids: EcrColumn::ids(),
+            ecr_repo_visible_column_ids: EcrColumn::shown(),
             ecr_repo_column_ids: EcrColumn::ids(),
-            ecr_image_visible_column_ids: EcrImageColumn::ids(),
+            ecr_image_visible_column_ids: EcrImageColumn::shown(),
             ecr_image_column_ids: EcrImageColumn::ids(),
             efs_visible_column_ids: EfsColumn::default_visible_ids(),
             efs_column_ids: EfsColumn::ids(),
@@ -5006,6 +5006,9 @@ impl App {
                         uri: i.uri,
                         digest: i.digest,
                         last_pull_time: i.last_pull_time,
+                        scan_status: i.scan_status,
+                        vulnerabilities: i.vulnerabilities,
+                        status: i.status,
                     })
                     .collect();
 
@@ -9747,6 +9750,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
             EcrRepository {
                 name: "repo2".to_string(),
@@ -9754,6 +9758,7 @@ mod region_latency_tests {
                 created_at: "2023-01-02".to_string(),
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -9777,6 +9782,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
             EcrRepository {
                 name: "other-service".to_string(),
@@ -9784,6 +9790,7 @@ mod region_latency_tests {
                 created_at: "2023-01-02".to_string(),
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -9824,6 +9831,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
             EcrRepository {
                 name: "repo2".to_string(),
@@ -9831,6 +9839,7 @@ mod region_latency_tests {
                 created_at: "2023-01-02".to_string(),
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
+                ..Default::default()
             },
             EcrRepository {
                 name: "repo3".to_string(),
@@ -9838,6 +9847,7 @@ mod region_latency_tests {
                 created_at: "2023-01-03".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -9876,6 +9886,7 @@ mod region_latency_tests {
                 size_bytes: 1000,
                 uri: "uri1".to_string(),
                 last_pull_time: "".to_string(),
+                ..Default::default()
             },
             EcrImage {
                 tag: "v2.0.0".to_string(),
@@ -9885,6 +9896,7 @@ mod region_latency_tests {
                 size_bytes: 2000,
                 uri: "uri2".to_string(),
                 last_pull_time: "".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -10072,6 +10084,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10095,6 +10108,7 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -10150,6 +10164,7 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -10172,6 +10187,7 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         }]
         .into();
         app.ecr_state.repositories.selected = 0;
@@ -10198,6 +10214,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
         app.ecr_state.repositories.selected = 0;
@@ -10219,6 +10236,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
         app.ecr_state.repositories.selected = 15;
@@ -10243,6 +10261,7 @@ mod region_latency_tests {
                 uri: format!("uri{}", i),
                 digest: format!("sha256:{}", i),
                 last_pull_time: String::new(),
+                ..Default::default()
             })
             .collect();
         app.ecr_state.images.selected = 0;
@@ -10266,6 +10285,7 @@ mod region_latency_tests {
             uri: "uri".to_string(),
             digest: "sha256:abc".to_string(),
             last_pull_time: String::new(),
+            ..Default::default()
         }]
         .into();
 
@@ -10304,6 +10324,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10360,6 +10381,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10522,6 +10544,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10593,6 +10616,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10720,6 +10744,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10796,6 +10821,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
             EcrRepository {
                 name: "prod-repo".to_string(),
@@ -10803,6 +10829,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -10835,6 +10862,7 @@ mod region_latency_tests {
             created_at: "2023-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -10868,6 +10896,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10908,6 +10937,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -10950,6 +10980,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -11006,6 +11037,7 @@ mod region_latency_tests {
                 created_at: "2023-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -11814,6 +11846,7 @@ mod region_latency_tests {
             created_at: "2024-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         };
 
         // Verify placeholder account ID is used

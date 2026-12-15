@@ -3934,6 +3934,7 @@ mod tests {
             created_at: "2024-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         };
 
         let formatted = match repo.encryption_type.as_ref() {
@@ -3953,6 +3954,7 @@ mod tests {
             created_at: "2024-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "KMS".to_string(),
+            ..Default::default()
         };
 
         let formatted = match repo.encryption_type.as_ref() {
@@ -3975,6 +3977,7 @@ mod tests {
             created_at: "2024-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -3997,6 +4000,7 @@ mod tests {
             uri: "123456789012.dkr.ecr.us-east-1.amazonaws.com/test-repo:v1.0.0".to_string(),
             digest: "sha256:abc123".to_string(),
             last_pull_time: "2024-01-02".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -4030,6 +4034,7 @@ mod tests {
                 created_at: "2024-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -4851,6 +4856,7 @@ mod tests {
                 created_at: "2024-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             })
             .collect();
 
@@ -4881,6 +4887,7 @@ mod tests {
                 created_at: "2024-01-01".to_string(),
                 tag_immutability: "MUTABLE".to_string(),
                 encryption_type: "AES256".to_string(),
+                ..Default::default()
             },
             crate::ecr::repo::Repository {
                 name: "repo2".to_string(),
@@ -4888,6 +4895,7 @@ mod tests {
                 created_at: "2024-01-02".to_string(),
                 tag_immutability: "IMMUTABLE".to_string(),
                 encryption_type: "KMS".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -4913,6 +4921,7 @@ mod tests {
             created_at: "2024-01-01".to_string(),
             tag_immutability: "MUTABLE".to_string(),
             encryption_type: "AES256".to_string(),
+            ..Default::default()
         };
 
         // Collapsed state should show ►

@@ -21,6 +21,7 @@ fn app() -> App {
             size_bytes: 473640150,
             uri: String::new(),
             last_pull_time: "2026-09-09T23:21:00Z".into(),
+            ..Default::default()
         })
         .collect();
     app

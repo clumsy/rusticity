@@ -20,7 +20,10 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    cognito::{AppClient, PoolGroup, PoolSettings, UserPoolDetail},
+    cognito::{
+        AppClient, IdentityProvider, MfaMethod, PoolGroup, PoolSettings, ResourceServer,
+        UserPoolDetail,
+    },
     AwsConfig, CognitoClient, UserPool,
 };
 
@@ -55,6 +58,27 @@ pub(crate) const GROUP_COLUMNS: Spec<PoolGroup> = &[
     ("IAM role ARN", |g| g.role_arn.clone()),
     ("Created time", |g| g.created.clone()),
     ("Last updated time", |g| g.last_modified.clone()),
+];
+
+/// The Identity providers columns; no client secret or provider detail.
+pub(crate) const PROVIDER_COLUMNS: Spec<IdentityProvider> = &[
+    ("Provider name", |p| p.name.clone()),
+    ("Provider type", |p| p.provider_type.clone()),
+    ("Created time", |p| p.created.clone()),
+    ("Last updated time", |p| p.last_modified.clone()),
+];
+
+/// The Resource servers columns.
+pub(crate) const RESOURCE_SERVER_COLUMNS: Spec<ResourceServer> = &[
+    ("Resource server name", |r| r.name.clone()),
+    ("Resource server identifier", |r| r.identifier.clone()),
+    ("Custom scopes", |r| r.scopes.join(", ")),
+];
+
+/// The MFA methods columns.
+pub(crate) const MFA_COLUMNS: Spec<MfaMethod> = &[
+    ("MFA method", |m| m.name.to_string()),
+    ("Status", |m| crate::ui::flag::enabled(Some(m.enabled))),
 ];
 
 /// The console name of an MFA setting.
@@ -133,15 +157,32 @@ pub enum Tab {
     #[default]
     AppClients,
     Groups,
+    IdentityProviders,
+    ResourceServers,
+    Mfa,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::AppClients, Self::Groups, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::AppClients,
+        Self::Groups,
+        Self::IdentityProviders,
+        Self::ResourceServers,
+        Self::Mfa,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["App clients", "Groups", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "App clients",
+        "Groups",
+        "Identity providers",
+        "Resource servers",
+        "MFA",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered pool.
@@ -149,6 +190,9 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) clients: Table<AppClient>,
     pub(crate) groups: Table<PoolGroup>,
+    pub(crate) providers: Table<IdentityProvider>,
+    pub(crate) resource_servers: Table<ResourceServer>,
+    pub(crate) mfa: Table<MfaMethod>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -238,6 +282,9 @@ impl page::Page for Tables {
             groups: Table::new(GROUP_COLUMNS)
                 // 10 comes after 9.
                 .sorting("Precedence", |g| crate::ui::number::sort_key(g.precedence)),
+            providers: Table::new(PROVIDER_COLUMNS),
+            resource_servers: Table::new(RESOURCE_SERVER_COLUMNS),
+            mfa: Table::new(MFA_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -245,6 +292,9 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.clients.clear();
         self.groups.clear();
+        self.providers.clear();
+        self.resource_servers.clear();
+        self.mfa.clear();
         self.tags.clear();
     }
 
@@ -253,12 +303,18 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &UserPoolDetail) {
         self.clients.rows.items = d.clients.clone().unwrap_or_default().into();
         self.groups.rows.items = d.groups.clone().unwrap_or_default().into();
+        self.providers.rows.items = d.identity_providers.clone().unwrap_or_default().into();
+        self.resource_servers.rows.items = d.resource_servers.clone().unwrap_or_default().into();
+        self.mfa.rows.items = d.mfa_methods.clone().unwrap_or_default().into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::AppClients => clients,
         Tab::Groups => groups,
+        Tab::IdentityProviders => providers,
+        Tab::ResourceServers => resource_servers,
+        Tab::Mfa => mfa,
         Tab::Tags => tags,
     });
 
@@ -270,6 +326,9 @@ impl page::Page for Tables {
         match self.tab {
             Tab::AppClients => d.clients.as_ref().err().map(String::as_str),
             Tab::Groups => d.groups.as_ref().err().map(String::as_str),
+            Tab::IdentityProviders => d.identity_providers.as_ref().err().map(String::as_str),
+            Tab::ResourceServers => d.resource_servers.as_ref().err().map(String::as_str),
+            Tab::Mfa => d.mfa_methods.as_ref().err().map(String::as_str),
             Tab::Tags => None,
         }
     }
@@ -312,6 +371,33 @@ impl page::Page for Tables {
                     no_items: "This user pool has no groups.",
                 };
                 let table = &self.groups;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::IdentityProviders => {
+                let texts = Texts {
+                    title: "Identity providers",
+                    placeholder: "Filter identity providers",
+                    no_items: "This user pool has no identity providers.",
+                };
+                let table = &self.providers;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::ResourceServers => {
+                let texts = Texts {
+                    title: "Resource servers",
+                    placeholder: "Filter resource servers",
+                    no_items: "This user pool has no resource servers.",
+                };
+                let table = &self.resource_servers;
+                tab_table(frame, app, table, texts, status, error, section, area)
+            }
+            Tab::Mfa => {
+                let texts = Texts {
+                    title: "MFA",
+                    placeholder: "Filter MFA methods",
+                    no_items: "No MFA methods are available.",
+                };
+                let table = &self.mfa;
                 tab_table(frame, app, table, texts, status, error, section, area)
             }
             Tab::Tags => {

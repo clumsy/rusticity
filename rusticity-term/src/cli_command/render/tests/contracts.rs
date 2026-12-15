@@ -416,6 +416,7 @@ fn view_targets() -> Vec<Target> {
             "route53 list-tags-for-resource" => json!({"ResourceType":"hostedzone","ResourceId":"Z0123456789ABCDEFGHIJ"}),
             "cloudfront get-distribution" => json!({"Id":"EDFDVBD632BHDS5"}),
             "cloudfront list-invalidations" => json!({"DistributionId":"EDFDVBD632BHDS5"}),
+            "cognito-idp list-resource-servers" => json!({"UserPoolId":"us-east-1_Web123","MaxResults":60}),
             "cognito-idp list-user-pools" => json!({"MaxResults":60}),
             "autoscaling describe-lifecycle-hooks"
             | "autoscaling describe-warm-pool"
@@ -476,7 +477,7 @@ fn view_targets() -> Vec<Target> {
             "codepipeline list-tags-for-resource" => json!({"resourceArn":"arn:aws:codepipeline:us-east-1:123456789012:web"}),
             "kinesis describe-stream-summary" | "kinesis list-shards" | "kinesis list-stream-consumers" => json!({"StreamARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
             "kinesis list-tags-for-resource" | "kinesis get-resource-policy" => json!({"ResourceARN":"arn:aws:kinesis:us-east-1:123456789012:stream/orders"}),
-            "cognito-idp describe-user-pool" | "cognito-idp list-user-pool-clients" | "cognito-idp list-groups" => json!({"UserPoolId":"us-east-1_Web123"}),
+            "cognito-idp describe-user-pool" | "cognito-idp list-user-pool-clients" | "cognito-idp list-groups" | "cognito-idp list-identity-providers" | "cognito-idp get-user-pool-mfa-config" => json!({"UserPoolId":"us-east-1_Web123"}),
             "elasticache describe-cache-clusters" => json!({"CacheClusterId":"sessions","ShowCacheNodeInfo":true}),
             "elasticache describe-cache-subnet-groups" => json!({"CacheSubnetGroupName":"private"}),
             "elasticache describe-snapshots" => json!({"ReplicationGroupId":"web"}),

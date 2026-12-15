@@ -1,7 +1,8 @@
 //! Read-only Amazon Cognito user pools, as the console User pools list and
 //! user pool page show them: ListUserPools, every page, for the list; then
-//! DescribeUserPool for one pool, with its app clients (ListUserPoolClients)
-//! and groups (ListGroups), each failing on its own. No user, client secret
+//! DescribeUserPool for one pool, with its app clients (ListUserPoolClients),
+//! groups (ListGroups), identity providers, resource servers and MFA methods
+//! (GetUserPoolMfaConfig), each failing on its own. No user, client secret
 //! or token is ever read.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
@@ -42,6 +43,32 @@ pub struct PoolGroup {
     pub role_arn: String,
     pub created: String,
     pub last_modified: String,
+}
+
+/// One identity provider of a pool.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IdentityProvider {
+    pub name: String,
+    /// `SAML`, `Facebook`, `Google`, `LoginWithAmazon`, `SignInWithApple`, `OIDC`.
+    pub provider_type: String,
+    pub created: String,
+    pub last_modified: String,
+}
+
+/// One resource server of a pool.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResourceServer {
+    pub name: String,
+    pub identifier: String,
+    /// Custom scope names.
+    pub scopes: Vec<String>,
+}
+
+/// One MFA method and whether the pool has it set up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MfaMethod {
+    pub name: &'static str,
+    pub enabled: bool,
 }
 
 /// What a pool's settings say, from the one DescribeUserPool read: raw API
@@ -107,6 +134,12 @@ pub struct UserPoolDetail {
     pub clients: std::result::Result<Vec<AppClient>, String>,
     /// By precedence, then name; the error alone when the read failed.
     pub groups: std::result::Result<Vec<PoolGroup>, String>,
+    /// By name; the error alone when the read failed.
+    pub identity_providers: std::result::Result<Vec<IdentityProvider>, String>,
+    /// By identifier; the error alone when the read failed.
+    pub resource_servers: std::result::Result<Vec<ResourceServer>, String>,
+    /// GetUserPoolMfaConfig; the error alone when the read failed.
+    pub mfa_methods: std::result::Result<Vec<MfaMethod>, String>,
 }
 
 impl UserPool {
@@ -279,6 +312,9 @@ impl UserPoolDetail {
             tags: crate::tags::sorted(p.user_pool_tags().into_iter().flatten()),
             clients: Ok(Vec::new()),
             groups: Ok(Vec::new()),
+            identity_providers: Ok(Vec::new()),
+            resource_servers: Ok(Vec::new()),
+            mfa_methods: Ok(Vec::new()),
         }
     }
 }
@@ -366,8 +402,90 @@ impl CognitoClient {
         Ok(groups)
     }
 
-    /// The page of the pool `id`: the pool, its app clients and its groups
-    /// at once.
+    async fn identity_providers(
+        &self,
+        id: &str,
+    ) -> std::result::Result<Vec<IdentityProvider>, String> {
+        let pages = self
+            .config
+            .cognito_client()
+            .list_identity_providers()
+            .user_pool_id(id)
+            .max_results(PAGE_SIZE)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("Cognito ListIdentityProviders", pages).await?;
+        let mut rows: Vec<IdentityProvider> = pages
+            .iter()
+            .flat_map(|page| page.providers())
+            .map(|p| IdentityProvider {
+                name: text(p.provider_name()),
+                provider_type: text(p.provider_type().map(|t| t.as_str())),
+                created: crate::time::utc(p.creation_date()),
+                last_modified: crate::time::utc(p.last_modified_date()),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(rows)
+    }
+
+    async fn resource_servers(&self, id: &str) -> std::result::Result<Vec<ResourceServer>, String> {
+        let pages = self
+            .config
+            .cognito_client()
+            .list_resource_servers()
+            .user_pool_id(id)
+            .max_results(PAGE_SIZE)
+            .into_paginator()
+            .send()
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let pages = section("Cognito ListResourceServers", pages).await?;
+        let mut rows: Vec<ResourceServer> = pages
+            .iter()
+            .flat_map(|page| page.resource_servers())
+            .map(|r| ResourceServer {
+                name: text(r.name()),
+                identifier: text(r.identifier()),
+                scopes: r
+                    .scopes()
+                    .iter()
+                    .map(|s| s.scope_name().to_string())
+                    .collect(),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.identifier.cmp(&b.identifier));
+        Ok(rows)
+    }
+
+    async fn mfa_methods(&self, id: &str) -> std::result::Result<Vec<MfaMethod>, String> {
+        let call = self
+            .config
+            .cognito_client()
+            .get_user_pool_mfa_config()
+            .user_pool_id(id)
+            .send();
+        let out = section("Cognito GetUserPoolMfaConfig", call).await?;
+        Ok(vec![
+            MfaMethod {
+                name: "SMS message",
+                enabled: out.sms_mfa_configuration().is_some(),
+            },
+            MfaMethod {
+                name: "Authenticator apps",
+                enabled: out
+                    .software_token_mfa_configuration()
+                    .is_some_and(|s| s.enabled()),
+            },
+            MfaMethod {
+                name: "Email message",
+                enabled: out.email_mfa_configuration().is_some(),
+            },
+        ])
+    }
+
+    /// The page of the pool `id`: the pool and its app clients, groups,
+    /// identity providers, resource servers and MFA methods at once.
     pub async fn user_pool_details(&self, id: &str) -> Result<UserPoolDetail> {
         let call = self
             .config
@@ -375,10 +493,13 @@ impl CognitoClient {
             .describe_user_pool()
             .user_pool_id(id)
             .send();
-        let (pool, clients, groups) = tokio::join!(
+        let (pool, clients, groups, identity_providers, resource_servers, mfa_methods) = tokio::join!(
             bounded("Cognito DescribeUserPool", call),
             self.clients(id),
-            self.groups(id)
+            self.groups(id),
+            self.identity_providers(id),
+            self.resource_servers(id),
+            self.mfa_methods(id)
         );
         let pool = pool?;
         let pool = pool
@@ -387,6 +508,9 @@ impl CognitoClient {
         Ok(UserPoolDetail {
             clients,
             groups,
+            identity_providers,
+            resource_servers,
+            mfa_methods,
             ..UserPoolDetail::from_sdk(pool)
         })
     }

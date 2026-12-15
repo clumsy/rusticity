@@ -1,4 +1,4 @@
-use crate::cognito::{AppClient, PoolGroup, UserPool};
+use crate::cognito::{AppClient, IdentityProvider, MfaMethod, PoolGroup, ResourceServer, UserPool};
 use crate::config::AwsConfig;
 use crate::CognitoClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -62,6 +62,18 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
         "DescribeUserPool" => (200, pool()),
         "ListUserPoolClients" => (200, clients(body)),
         "ListGroups" => (200, groups()),
+        "ListIdentityProviders" => (
+            200,
+            r#"{"Providers":[{"ProviderName":"Google","ProviderType":"Google","CreationDate":1700000000,"LastModifiedDate":1700003600},{"ProviderName":"Corp","ProviderType":"SAML","CreationDate":1700000000,"LastModifiedDate":1700000000}]}"#.into(),
+        ),
+        "ListResourceServers" => (
+            200,
+            r#"{"ResourceServers":[{"UserPoolId":"us-east-2_Web123","Identifier":"https://api","Name":"api","Scopes":[{"ScopeName":"read","ScopeDescription":"r"},{"ScopeName":"write","ScopeDescription":"w"}]}]}"#.into(),
+        ),
+        "GetUserPoolMfaConfig" => (
+            200,
+            r#"{"MfaConfiguration":"OPTIONAL","SoftwareTokenMfaConfiguration":{"Enabled":true},"SmsMfaConfiguration":{"SmsAuthenticationMessage":"{####}"}}"#.into(),
+        ),
         other => (400, denied(other)),
     }
 }
@@ -155,6 +167,41 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
     assert_eq!(detail.verified, ["email"]);
     assert_eq!(detail.domain, "web-login");
     assert_eq!(detail.min_password_length, Some(12));
+    let providers = detail.identity_providers.as_ref().unwrap();
+    assert_eq!(
+        providers
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Corp", "Google"]
+    );
+    assert_eq!(providers[0].provider_type, "SAML");
+    assert_eq!(
+        detail.resource_servers.as_ref().unwrap(),
+        &[ResourceServer {
+            name: "api".into(),
+            identifier: "https://api".into(),
+            scopes: vec!["read".into(), "write".into()],
+        }]
+    );
+    assert_eq!(
+        detail.mfa_methods.as_ref().unwrap(),
+        &[
+            MfaMethod {
+                name: "SMS message",
+                enabled: true
+            },
+            MfaMethod {
+                name: "Authenticator apps",
+                enabled: true
+            },
+            MfaMethod {
+                name: "Email message",
+                enabled: false
+            },
+        ]
+    );
+    let _ = IdentityProvider::default();
     let s = &detail.settings;
     assert_eq!(s.case_sensitive, Some(false));
     assert_eq!(s.required_attributes, ["email"]);
@@ -207,7 +254,10 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
         operations,
         [
             "DescribeUserPool",
+            "GetUserPoolMfaConfig",
             "ListGroups",
+            "ListIdentityProviders",
+            "ListResourceServers",
             "ListUserPoolClients",
             "ListUserPoolClients"
         ],

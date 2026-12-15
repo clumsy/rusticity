@@ -1264,7 +1264,8 @@ fn kinesis_data_streams(app: &App) -> Target {
 }
 
 // User pools table → list-user-pools. Entered pool: App clients → its
-// clients (never a secret), Groups → its groups, Tags → the pool itself.
+// clients (never a secret), Groups → its groups, Identity providers,
+// Resource servers and MFA → their own reads, Tags → the pool itself.
 fn cognito_user_pools(app: &App) -> Target {
     use crate::cognito::Tab;
     let Some(pool) = app.cognito_state.view.as_ref() else {
@@ -1278,6 +1279,18 @@ fn cognito_user_pools(app: &App) -> Target {
             json!({ "UserPoolId": id }),
         ),
         Tab::Groups => ("cognito-idp list-groups", json!({ "UserPoolId": id })),
+        Tab::IdentityProviders => (
+            "cognito-idp list-identity-providers",
+            json!({ "UserPoolId": id }),
+        ),
+        Tab::ResourceServers => (
+            "cognito-idp list-resource-servers",
+            json!({ "UserPoolId": id, "MaxResults": 60 }),
+        ),
+        Tab::Mfa => (
+            "cognito-idp get-user-pool-mfa-config",
+            json!({ "UserPoolId": id }),
+        ),
         Tab::Tags => (
             "cognito-idp describe-user-pool",
             json!({ "UserPoolId": id }),

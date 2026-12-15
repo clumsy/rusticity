@@ -215,6 +215,26 @@ fn detail() -> UserPoolDetail {
                 ..Default::default()
             },
         ]),
+        identity_providers: Ok(vec![IdentityProvider {
+            name: "Google".into(),
+            provider_type: "Google".into(),
+            ..Default::default()
+        }]),
+        resource_servers: Ok(vec![ResourceServer {
+            name: "api".into(),
+            identifier: "https://api".into(),
+            scopes: vec!["read".into(), "write".into()],
+        }]),
+        mfa_methods: Ok(vec![
+            MfaMethod {
+                name: "SMS message",
+                enabled: true,
+            },
+            MfaMethod {
+                name: "Email message",
+                enabled: false,
+            },
+        ]),
     }
 }
 
@@ -272,7 +292,8 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("App clients ⋮ Groups ⋮ Tags") && text.contains("App clients (2)"),
+        text.contains("App clients ⋮ Groups ⋮ Identity providers ⋮ Resource servers ⋮ MFA ⋮ Tags")
+            && text.contains("App clients (2)"),
         "{text}"
     );
     assert!(text.contains("web-app") && text.contains("2abc"), "{text}");
@@ -285,6 +306,24 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     let groups = &app.cognito_state.view.as_ref().unwrap().groups;
     let order: Vec<_> = groups.filtered().iter().map(|g| g.name.clone()).collect();
     assert_eq!(order, ["admins", "editors", "readers"], "by name");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Identity providers (1)") && text.contains("Google"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Resource servers (1)") && text.contains("read, write"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("MFA (2)") && text.contains("SMS message") && text.contains("Disabled"),
+        "{text}"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
@@ -353,6 +392,9 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_pool() {
     for operation in [
         "list-user-pool-clients",
         "list-groups",
+        "list-identity-providers",
+        "list-resource-servers",
+        "get-user-pool-mfa-config",
         "describe-user-pool",
     ] {
         let text = line(&app);

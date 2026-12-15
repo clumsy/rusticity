@@ -97,8 +97,8 @@ impl View {
         let Some(detail) = self.read.detail() else {
             return;
         };
-        let input = rusticity_core::pretty_definition(&detail.input);
-        let output = rusticity_core::pretty_definition(&detail.output);
+        let input = crate::ui::document::text(&detail.input);
+        let output = crate::ui::document::text(&detail.output);
         let events = detail.events.clone().unwrap_or_default();
         self.input = input;
         self.output = output;

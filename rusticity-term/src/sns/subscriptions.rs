@@ -487,6 +487,19 @@ pub async fn poll(app: &mut App) -> bool {
 }
 
 /// Drive the read of the topic attributes and tags.
+/// The topic's policies as the shared document view shows them, so the
+/// viewer searches and copies the text on screen.
+fn documents_shown(mut detail: TopicDetail) -> TopicDetail {
+    if let Ok(attributes) = &mut detail.attributes {
+        attributes.policy = crate::ui::document::text(&attributes.policy);
+        attributes.delivery_policy = crate::ui::document::text(&attributes.delivery_policy);
+    }
+    if let Ok(policy) = &mut detail.data_protection {
+        *policy = crate::ui::document::text(policy);
+    }
+    detail
+}
+
 async fn poll_detail(app: &mut App, topic: &SnsTopic) -> bool {
     let scope = detail_scope(app, topic);
     let config = app.aws.config.clone();
@@ -506,7 +519,9 @@ async fn poll_detail(app: &mut App, topic: &SnsTopic) -> bool {
         .drive(&scope, "SNS topic read failed", move || async move {
             let read = SnsClient::new(config);
             match tokio::time::timeout(DETAIL_TIMEOUT, read.topic_details(&arn)).await {
-                Ok(detail) => detail.map(Box::new).map_err(|e| format!("{e:#}")),
+                Ok(detail) => detail
+                    .map(|detail| Box::new(documents_shown(detail)))
+                    .map_err(|e| format!("{e:#}")),
                 Err(_) => Err(format!(
                     "SNS topic read timed out after {}s",
                     DETAIL_TIMEOUT.as_secs()

@@ -776,23 +776,7 @@ fn apply_detail(view: &mut View, detail: KmsKeyDetail) {
     match detail.policy {
         Ok(policy) => {
             view.policy_error = None;
-            // Pretty print valid JSON; retain readable text if AWS returns a
-            // non-JSON document. Strip terminal controls but preserve newlines.
-            let text = serde_json::from_str::<serde_json::Value>(&policy)
-                .ok()
-                .and_then(|value| serde_json::to_string_pretty(&value).ok())
-                .unwrap_or(policy);
-            view.policy = Some(
-                text.chars()
-                    .map(|c| {
-                        if c.is_control() && c != '\n' && c != '\t' {
-                            ' '
-                        } else {
-                            c
-                        }
-                    })
-                    .collect(),
-            );
+            view.policy = Some(crate::ui::document::text(&policy));
         }
         Err(error) => {
             view.policy_error = Some(error);

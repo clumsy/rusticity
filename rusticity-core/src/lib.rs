@@ -37,6 +37,7 @@ pub mod fsx;
 pub mod glue;
 pub mod guardduty;
 pub mod iam;
+pub mod json;
 pub mod kinesis;
 pub mod kms;
 pub mod lambda;

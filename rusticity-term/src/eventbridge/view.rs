@@ -1,10 +1,7 @@
 //! Rendering for the event bus and rule tables and the rule detail page.
 use super::*;
 use crate::ui::{self, Summary};
-use ratatui::{
-    prelude::*,
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
-};
+use ratatui::prelude::*;
 
 pub(crate) fn clean(value: &str) -> String {
     value
@@ -175,15 +172,6 @@ fn summary<'a>(title: &'a str, fields: Vec<(&'static str, String)>) -> Summary<'
     ui::field::summary(title, fields, |_, text| state_style(text).fg)
 }
 
-/// The pattern as the console shows it: pretty JSON, or the raw text when it
-/// does not parse.
-pub(crate) fn pattern_lines(pattern: &str) -> Vec<String> {
-    let text = serde_json::from_str::<serde_json::Value>(pattern)
-        .and_then(|v| serde_json::to_string_pretty(&v))
-        .unwrap_or_else(|_| pattern.to_string());
-    clean(&text).lines().map(str::to_string).collect()
-}
-
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let state = &app.eventbridge_state;
     match &state.bus {
@@ -263,25 +251,11 @@ fn render_bus(frame: &mut Frame, app: &App, bus: &BusView, area: Rect) {
                 return;
             }
             let lines = if bus.bus.policy.is_empty() {
-                vec!["This event bus has no resource policy.".to_string()]
+                vec![Line::from("This event bus has no resource policy.")]
             } else {
-                pattern_lines(&bus.bus.policy)
+                ui::document::lines(&bus.bus.policy)
             };
-            let block = Block::default()
-                .title(ui::format_title("Resource policy"))
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded);
-            let visible: Vec<Line> = lines
-                .into_iter()
-                .skip(bus.policy_scroll)
-                .map(Line::from)
-                .collect();
-            frame.render_widget(
-                Paragraph::new(visible)
-                    .block(block)
-                    .wrap(Wrap { trim: false }),
-                body,
-            );
+            ui::document::render(frame, body, "Resource policy", &lines, bus.policy_scroll);
         }
     }
 }
@@ -345,29 +319,18 @@ fn render_rule(frame: &mut Frame, app: &App, rule: &RuleView, area: Rect) {
             let (title, lines) = if scheduled {
                 (
                     "Event schedule",
-                    vec![format!(
+                    vec![Line::from(format!(
                         "Schedule expression: {}",
                         value(&detail.rule.schedule_expression)
-                    )],
+                    ))],
                 )
             } else {
-                ("Event pattern", pattern_lines(&detail.rule.event_pattern))
+                (
+                    "Event pattern",
+                    ui::document::lines(&detail.rule.event_pattern),
+                )
             };
-            let block = Block::default()
-                .title(ui::format_title(title))
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded);
-            let visible: Vec<Line> = lines
-                .into_iter()
-                .skip(rule.pattern_scroll)
-                .map(Line::from)
-                .collect();
-            frame.render_widget(
-                Paragraph::new(visible)
-                    .block(block)
-                    .wrap(Wrap { trim: false }),
-                body,
-            );
+            ui::document::render(frame, body, title, &lines, rule.pattern_scroll);
         }
         Tab::Monitoring => {
             if ui::loading::render(frame, body, status, "rule", rule.error()) {

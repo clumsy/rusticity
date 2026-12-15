@@ -159,7 +159,7 @@ impl Tables {
             crate::elb::tag_rows(detail.tags.as_deref().unwrap_or_default()).into();
         self.aliases.rows.items = detail.aliases.clone().unwrap_or_default().into();
         self.versions.rows.items = detail.versions.clone().unwrap_or_default().into();
-        self.definition = rusticity_core::pretty_definition(&detail.definition);
+        self.definition = crate::ui::document::text(&detail.definition);
         self.states.rows.items = rusticity_core::definition_states(&detail.definition).into();
     }
 

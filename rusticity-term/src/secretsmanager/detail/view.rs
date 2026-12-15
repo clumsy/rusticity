@@ -88,12 +88,7 @@ pub(crate) fn policy_lines(policy: Option<&Result<String, String>>) -> Vec<Line<
         Some(Ok(text)) if text.is_empty() => {
             vec![Line::from("No resource policy is attached to this secret.")]
         }
-        Some(Ok(text)) => {
-            let pretty = serde_json::from_str::<serde_json::Value>(text)
-                .and_then(|json| serde_json::to_string_pretty(&json))
-                .unwrap_or_else(|_| text.clone());
-            pretty.lines().map(|line| Line::from(clean(line))).collect()
-        }
+        Some(Ok(text)) => crate::ui::document::lines(text),
     }
 }
 

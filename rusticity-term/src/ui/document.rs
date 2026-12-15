@@ -6,13 +6,12 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-/// The document as shown: indented when it parses as JSON, as returned
-/// otherwise. Control characters other than line breaks are blanked.
+/// The document as shown: indented when it parses as JSON, the members of
+/// each object in the order written, as returned otherwise. Control
+/// characters other than line breaks are blanked.
 pub(crate) fn text(raw: &str) -> String {
-    let text = serde_json::from_str::<serde_json::Value>(raw)
-        .and_then(|value| serde_json::to_string_pretty(&value))
-        .unwrap_or_else(|_| raw.to_string());
-    text.chars()
+    rusticity_core::json::pretty(raw)
+        .chars()
         .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
         .collect()
 }
@@ -51,13 +50,13 @@ mod tests {
     }
 
     #[test]
-    fn json_is_indented() {
+    fn json_is_indented_in_the_order_written() {
         assert_eq!(
             plain(&lines(r#"{"Version":"2012-10-17","Statement":[]}"#)),
             [
                 "{",
-                r#"  "Statement": [],"#,
-                r#"  "Version": "2012-10-17""#,
+                r#"  "Version": "2012-10-17","#,
+                r#"  "Statement": []"#,
                 "}"
             ]
         );

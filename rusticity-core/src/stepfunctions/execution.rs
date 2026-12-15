@@ -2,8 +2,9 @@
 //! Output; `GetExecutionHistory`, every page, fills the Events table and
 //! fails on its own. Read-only: an execution is never started, stopped or
 //! redriven here.
-use super::{definition::Json, StepFunctionsClient};
+use super::StepFunctionsClient;
 use crate::call::{bounded, section};
+use crate::json::Json;
 use crate::pagination::{Pagination, StopReason};
 use anyhow::{bail, Result};
 use aws_sdk_sfn::types::HistoryEvent;

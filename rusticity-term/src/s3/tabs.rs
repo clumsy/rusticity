@@ -152,15 +152,7 @@ pub(crate) fn permissions_lines(p: &BucketProperties, width: u16) -> Vec<Line<'s
         &perms.policy,
         |policy| match policy {
             None => vec![Line::from("No policy to display.")],
-            Some(text) => {
-                let pretty = serde_json::from_str::<serde_json::Value>(text)
-                    .and_then(|json| serde_json::to_string_pretty(&json))
-                    .unwrap_or_else(|_| text.clone());
-                pretty
-                    .lines()
-                    .map(|line| Line::from(crate::elb::clean(line)))
-                    .collect()
-            }
+            Some(text) => crate::ui::document::lines(text),
         },
     );
     section(

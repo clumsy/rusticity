@@ -461,12 +461,6 @@ fn target_types_follow_the_arn_service() {
 }
 
 #[test]
-fn invalid_patterns_are_shown_as_written() {
-    assert_eq!(view::pattern_lines("not json"), ["not json"]);
-    assert_eq!(view::pattern_lines(r#"{"a":1}"#), ["{", r#"  "a": 1"#, "}"]);
-}
-
-#[test]
 fn bus_columns_follow_the_console() {
     let names: Vec<_> = BUS_COLUMNS.iter().map(|(name, ..)| *name).collect();
     assert_eq!(

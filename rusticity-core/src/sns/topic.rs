@@ -102,12 +102,9 @@ impl Default for TopicDetail {
     }
 }
 
-/// `document` indented, or as it is when it is not JSON.
+/// `document` indented in the order written, or as it is when it is not JSON.
 fn pretty(document: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(document)
-        .ok()
-        .and_then(|json| serde_json::to_string_pretty(&json).ok())
-        .unwrap_or_else(|| document.to_string())
+    crate::json::pretty(document)
 }
 
 impl SnsClient {

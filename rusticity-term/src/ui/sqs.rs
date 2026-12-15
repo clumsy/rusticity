@@ -342,14 +342,6 @@ pub async fn load_sqs_queues(app: &mut App, prefix: &str) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// A JSON document indented for reading; anything else as it came.
-fn pretty_json(text: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(text)
-        .ok()
-        .and_then(|value| serde_json::to_string_pretty(&value).ok())
-        .unwrap_or_else(|| text.to_string())
-}
-
 /// Map the core queue list onto table rows; shared by the in-line and the
 /// tab-owned background read.
 pub(crate) fn queue_rows(queues: Vec<rusticity_core::sqs::SqsQueue>) -> Vec<Queue> {
@@ -378,7 +370,7 @@ pub(crate) fn queue_rows(queues: Vec<rusticity_core::sqs::SqsQueue>) -> Vec<Queu
             redrive_allow_policy: q.redrive_allow_policy,
             redrive_policy: q.redrive_policy,
             kms_data_key_reuse_period: q.kms_data_key_reuse_period,
-            policy: pretty_json(&q.policy),
+            policy: crate::ui::document::text(&q.policy),
         })
         .collect()
 }
@@ -1529,11 +1521,11 @@ mod tests {
     #[test]
     fn test_policy_is_indented_for_reading() {
         assert_eq!(
-            pretty_json(r#"{"Version":"2012-10-17"}"#),
+            crate::ui::document::text(r#"{"Version":"2012-10-17"}"#),
             "{\n  \"Version\": \"2012-10-17\"\n}"
         );
-        assert_eq!(pretty_json(""), "");
-        assert_eq!(pretty_json("not json"), "not json");
+        assert_eq!(crate::ui::document::text(""), "");
+        assert_eq!(crate::ui::document::text("not json"), "not json");
     }
 
     #[test]

@@ -33,6 +33,13 @@ fn warehouse() -> String {
 <IamRoles><ClusterIamRole><IamRoleArn>{ROLE}</IamRoleArn><ApplyStatus>in-sync</ApplyStatus></ClusterIamRole></IamRoles>\
 <DefaultIamRoleArn>{ROLE}</DefaultIamRoleArn><MultiAZ>Disabled</MultiAZ>\
 <TotalStorageCapacityInMegaBytes>4194304</TotalStorageCapacityInMegaBytes>\
+<ClusterNamespaceArn>arn:aws:redshift:us-east-2:123456789012:namespace:ns-uuid-1</ClusterNamespaceArn>\
+<ModifyStatus>modifying</ModifyStatus><PendingModifiedValues><NodeType>ra3.4xlarge</NodeType><NumberOfNodes>4</NumberOfNodes></PendingModifiedValues>\
+<PendingActions><member>resize</member></PendingActions><ClusterRevisionNumber>1234</ClusterRevisionNumber><AllowVersionUpgrade>true</AllowVersionUpgrade>\
+<MaintenanceTrackName>current</MaintenanceTrackName><IpAddressType>dualstack</IpAddressType>\
+<ClusterParameterGroups><ClusterParameterGroup><ParameterGroupName>default.redshift-1.0</ParameterGroupName><ParameterApplyStatus>in-sync</ParameterApplyStatus></ClusterParameterGroup></ClusterParameterGroups>\
+<ElasticIpStatus><ElasticIp>52.1.2.3</ElasticIp><Status>active</Status></ElasticIpStatus>\
+<ClusterSnapshotCopyStatus><DestinationRegion>us-west-2</DestinationRegion></ClusterSnapshotCopyStatus>\
 <MasterPasswordSecretArn>arn:aws:secretsmanager:us-east-2:123456789012:secret:redshift!warehouse-admin-AbCdEf</MasterPasswordSecretArn>\
 </Cluster>"
     )
@@ -58,7 +65,7 @@ fn logging() -> String {
     response(
         "DescribeLoggingStatus",
         "<LoggingEnabled>true</LoggingEnabled><BucketName>dw-audit</BucketName><S3KeyPrefix>warehouse/</S3KeyPrefix>\
-<LogDestinationType>s3</LogDestinationType><LogExports></LogExports>",
+<LogDestinationType>s3</LogDestinationType><LogExports></LogExports><LastSuccessfulDeliveryTime>2023-11-14T22:13:20Z</LastSuccessfulDeliveryTime>",
     )
 }
 
@@ -145,6 +152,20 @@ async fn clusters_are_every_page_by_identifier() {
     assert_eq!(warehouse.storage_mb, Some(4194304));
     assert_eq!(warehouse.snapshot_retention, Some(7));
     assert_eq!(warehouse.created, "2023-11-14 22:13:20 (UTC)");
+    assert_eq!(warehouse.namespace, "ns-uuid-1");
+    assert_eq!(warehouse.modify_status, "modifying");
+    assert_eq!(warehouse.pending_values, "Node type: ra3.4xlarge, Nodes: 4");
+    assert_eq!(warehouse.pending_actions, ["resize"]);
+    assert_eq!(warehouse.revision, "1234");
+    assert_eq!(warehouse.allow_version_upgrade, Some(true));
+    assert_eq!(warehouse.maintenance_track, "current");
+    assert_eq!(warehouse.ip_address_type, "dualstack");
+    assert_eq!(
+        warehouse.parameter_groups,
+        ["default.redshift-1.0 (in-sync)"]
+    );
+    assert_eq!(warehouse.elastic_ip, "52.1.2.3 (active)");
+    assert_eq!(warehouse.snapshot_copy_region, "us-west-2");
     assert!(warehouse
         .password_secret
         .contains(":secret:redshift!warehouse"));
@@ -190,6 +211,8 @@ async fn a_page_reads_its_cluster_and_audit_logging() {
             bucket: "dw-audit".into(),
             prefix: "warehouse/".into(),
             exports: vec![],
+            last_delivery: "2023-11-14 22:13:20 (UTC)".into(),
+            ..Default::default()
         })
     );
     let seen = seen.lock().unwrap().clone();

@@ -395,6 +395,87 @@ pub(crate) fn fields(
         ("Maintenance window", f(|c| c.maintenance_window.clone())),
         ("Admin password secret", f(|c| c.password_secret.clone())),
         ("Created", f(|c| c.created.clone())),
+        ("Cluster namespace", f(|c| c.namespace.clone())),
+        ("Modify status", f(|c| words::sentence(&c.modify_status))),
+        ("Pending modified values", f(|c| c.pending_values.clone())),
+        ("Pending actions", f(|c| c.pending_actions.join(", "))),
+        ("Cluster revision number", f(|c| c.revision.clone())),
+        (
+            "Allow version upgrade",
+            f(|c| flag::yes_no(c.allow_version_upgrade)),
+        ),
+        ("Maintenance track", f(|c| c.maintenance_track.clone())),
+        ("Next maintenance window", f(|c| c.next_maintenance.clone())),
+        (
+            "Secondary Availability Zone",
+            f(|c| c.secondary_zone.clone()),
+        ),
+        ("Elastic IP", f(|c| c.elastic_ip.clone())),
+        (
+            "IP address type",
+            f(|c| words::sentence(&c.ip_address_type)),
+        ),
+        (
+            "Availability Zone relocation",
+            f(|c| words::sentence(&c.zone_relocation)),
+        ),
+        ("Parameter group", f(|c| c.parameter_groups.join(", "))),
+        (
+            "Manual snapshot retention",
+            f(|c| number::unit(c.manual_snapshot_retention, "days")),
+        ),
+        ("Snapshot schedule", f(|c| c.snapshot_schedule.clone())),
+        ("Next snapshot", f(|c| c.next_snapshot.clone())),
+        (
+            "Cross-Region snapshot copy",
+            f(|c| c.snapshot_copy_region.clone()),
+        ),
+        ("Default IAM role", f(|c| c.default_role.clone())),
+        (
+            "Lakehouse registration",
+            f(|c| words::sentence(&c.lakehouse)),
+        ),
+        ("Catalog ARN", f(|c| c.catalog_arn.clone())),
+        (
+            "Extra compute for automatic optimization",
+            f(|c| words::sentence(&c.extra_compute)),
+        ),
+        ("Custom domain name", f(|c| c.custom_domain.clone())),
+        (
+            "Custom domain certificate",
+            f(|c| c.custom_domain_certificate.clone()),
+        ),
+        (
+            "Custom domain certificate expiry",
+            f(|c| c.custom_domain_expiry.clone()),
+        ),
+        (
+            "Admin password secret KMS key",
+            f(|c| c.password_secret_kms_key.clone()),
+        ),
+        ("Restore status", f(|c| words::sentence(&c.restore_status))),
+        (
+            "Last audit log delivery",
+            fresh(status, detail, |d| {
+                value(d.logging.as_ref().map_or("", |l| &l.last_delivery))
+            }),
+        ),
+        (
+            "Last audit log failure",
+            fresh(status, detail, |d| {
+                let failure = d
+                    .logging
+                    .as_ref()
+                    .ok()
+                    .map(|l| match l.last_failure.as_str() {
+                        "" => String::new(),
+                        when => format!("{when} {}", l.last_failure_message)
+                            .trim()
+                            .to_string(),
+                    });
+                value(&failure.unwrap_or_default())
+            }),
+        ),
     ]
 }
 

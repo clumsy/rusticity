@@ -195,6 +195,7 @@ fn each_audit_log_says_where_it_goes() {
         bucket: "dw-audit".into(),
         prefix: "warehouse/".into(),
         exports: vec![],
+        ..Default::default()
     };
     let rows = log_rows(&s3);
     assert!(rows
@@ -254,6 +255,11 @@ fn detail() -> RedshiftClusterDetail {
                 },
             ],
             tags: vec![("team".into(), "data".into())],
+            namespace: "ns-uuid-1".into(),
+            modify_status: "modifying".into(),
+            pending_values: "Nodes: 4".into(),
+            allow_version_upgrade: Some(true),
+            parameter_groups: vec!["default.redshift-1.0 (in-sync)".into()],
             ..warehouse()
         },
         logging: Ok(AuditLogging {
@@ -262,6 +268,8 @@ fn detail() -> RedshiftClusterDetail {
             bucket: "dw-audit".into(),
             prefix: "warehouse/".into(),
             exports: vec![],
+            last_delivery: "2024-01-02 03:04:05 (UTC)".into(),
+            ..Default::default()
         }),
     }
 }
@@ -298,6 +306,12 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Encrypted: Yes",
         "Enhanced VPC routing: Enabled",
         "Snapshot retention: 7 days",
+        "Cluster namespace: ns-uuid-1",
+        "Modify status: Modifying",
+        "Pending modified values: Nodes: 4",
+        "Allow version upgrade: Yes",
+        "Parameter group: default.redshift-1.0 (in-sync)",
+        "Last audit log delivery: 2024-01-02 03:04:05 (UTC)",
         "Admin password secret: -",
     ] {
         assert!(text.contains(field), "{field}: {text}");

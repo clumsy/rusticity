@@ -71,6 +71,40 @@ pub struct RedshiftCluster {
     /// The Secrets Manager secret that holds the admin password, by ARN.
     pub password_secret: String,
     pub created: String,
+    /// The namespace ID: the last part of its ARN.
+    pub namespace: String,
+    pub modify_status: String,
+    /// `Node type: ra3.xlplus, Nodes: 4`; what a pending change sets.
+    pub pending_values: String,
+    pub pending_actions: Vec<String>,
+    pub revision: String,
+    pub allow_version_upgrade: Option<bool>,
+    pub maintenance_track: String,
+    /// The next maintenance window's start.
+    pub next_maintenance: String,
+    pub secondary_zone: String,
+    /// `52.1.2.3 (active)`.
+    pub elastic_ip: String,
+    /// `ipv4` or `dualstack`.
+    pub ip_address_type: String,
+    /// `enabled` or `disabled`.
+    pub zone_relocation: String,
+    /// `default.redshift-1.0 (in-sync)` per parameter group.
+    pub parameter_groups: Vec<String>,
+    pub manual_snapshot_retention: Option<i32>,
+    pub snapshot_schedule: String,
+    pub next_snapshot: String,
+    /// The Region snapshots are copied to.
+    pub snapshot_copy_region: String,
+    pub default_role: String,
+    pub lakehouse: String,
+    pub catalog_arn: String,
+    pub extra_compute: String,
+    pub custom_domain: String,
+    pub custom_domain_certificate: String,
+    pub custom_domain_expiry: String,
+    pub password_secret_kms_key: String,
+    pub restore_status: String,
     pub roles: Vec<RedshiftRole>,
     pub cluster_nodes: Vec<RedshiftNode>,
     /// Sorted by key.
@@ -87,6 +121,10 @@ pub struct AuditLogging {
     pub prefix: String,
     /// The [`LOG_TYPES`] it exports to CloudWatch Logs.
     pub exports: Vec<String>,
+    /// When the last log reached its destination.
+    pub last_delivery: String,
+    pub last_failure: String,
+    pub last_failure_message: String,
 }
 
 /// The page of one cluster.
@@ -101,6 +139,35 @@ impl RedshiftCluster {
     fn from_sdk(c: &Cluster, arn: String) -> Self {
         let endpoint = c.endpoint();
         let default_role = c.default_iam_role_arn().unwrap_or_default();
+        let pending = c.pending_modified_values().map(|p| {
+            [
+                ("Node type", p.node_type().map(str::to_string)),
+                ("Nodes", p.number_of_nodes().map(|n| n.to_string())),
+                ("Cluster type", p.cluster_type().map(str::to_string)),
+                ("Cluster version", p.cluster_version().map(str::to_string)),
+                (
+                    "Snapshot retention",
+                    p.automated_snapshot_retention_period()
+                        .map(|n| format!("{n} days")),
+                ),
+                (
+                    "Publicly accessible",
+                    p.publicly_accessible().map(|b| b.to_string()),
+                ),
+                (
+                    "Enhanced VPC routing",
+                    p.enhanced_vpc_routing().map(|b| b.to_string()),
+                ),
+                (
+                    "Maintenance track",
+                    p.maintenance_track_name().map(str::to_string),
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(label, v)| Some(format!("{label}: {}", v?)))
+            .collect::<Vec<_>>()
+            .join(", ")
+        });
         Self {
             id: text(c.cluster_identifier()),
             arn,
@@ -136,6 +203,56 @@ impl RedshiftCluster {
             maintenance_window: text(c.preferred_maintenance_window()),
             password_secret: text(c.master_password_secret_arn()),
             created: utc(c.cluster_create_time()),
+            namespace: c
+                .cluster_namespace_arn()
+                .and_then(|a| a.rsplit(':').next())
+                .unwrap_or_default()
+                .to_string(),
+            modify_status: text(c.modify_status()),
+            pending_values: pending.unwrap_or_default(),
+            pending_actions: c.pending_actions().to_vec(),
+            revision: text(c.cluster_revision_number()),
+            allow_version_upgrade: c.allow_version_upgrade(),
+            maintenance_track: text(c.maintenance_track_name()),
+            next_maintenance: utc(c.next_maintenance_window_start_time()),
+            secondary_zone: text(c.multi_az_secondary().and_then(|s| s.availability_zone())),
+            elastic_ip: match c.elastic_ip_status() {
+                Some(e) => match (e.elastic_ip(), e.status()) {
+                    (Some(ip), Some(status)) => format!("{ip} ({status})"),
+                    (Some(ip), None) => ip.into(),
+                    _ => String::new(),
+                },
+                None => String::new(),
+            },
+            ip_address_type: text(c.ip_address_type()),
+            zone_relocation: text(c.availability_zone_relocation_status()),
+            parameter_groups: c
+                .cluster_parameter_groups()
+                .iter()
+                .filter_map(|g| {
+                    let name = g.parameter_group_name()?;
+                    Some(match g.parameter_apply_status() {
+                        Some(status) => format!("{name} ({status})"),
+                        None => name.into(),
+                    })
+                })
+                .collect(),
+            manual_snapshot_retention: c.manual_snapshot_retention_period(),
+            snapshot_schedule: text(c.snapshot_schedule_identifier()),
+            next_snapshot: utc(c.expected_next_snapshot_schedule_time()),
+            snapshot_copy_region: text(
+                c.cluster_snapshot_copy_status()
+                    .and_then(|s| s.destination_region()),
+            ),
+            default_role: text(c.default_iam_role_arn()),
+            lakehouse: text(c.lakehouse_registration_status()),
+            catalog_arn: text(c.catalog_arn()),
+            extra_compute: text(c.extra_compute_for_automatic_optimization()),
+            custom_domain: text(c.custom_domain_name()),
+            custom_domain_certificate: text(c.custom_domain_certificate_arn()),
+            custom_domain_expiry: utc(c.custom_domain_certificate_expiry_date()),
+            password_secret_kms_key: text(c.master_password_secret_kms_key_id()),
+            restore_status: text(c.restore_status().and_then(|r| r.status())),
             roles: c
                 .iam_roles()
                 .iter()
@@ -235,6 +352,9 @@ impl RedshiftClient {
             bucket: text(out.bucket_name()),
             prefix: text(out.s3_key_prefix()),
             exports: out.log_exports().to_vec(),
+            last_delivery: utc(out.last_successful_delivery_time()),
+            last_failure: utc(out.last_failure_time()),
+            last_failure_message: text(out.last_failure_message()),
         })
     }
 

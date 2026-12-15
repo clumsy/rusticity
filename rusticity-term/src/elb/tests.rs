@@ -98,10 +98,16 @@ fn lb_detail() -> LoadBalancerDetail {
             vpc_id: "vpc-1".into(),
             ip_address_type: "ipv4".into(),
             hosted_zone: "Z35SXDOTRQ7X7K".into(),
+            state_reason: "Provisioning".into(),
+            customer_owned_ipv4_pool: "ipv4pool-coip-1".into(),
+            enforce_inbound_rules_on_private_link: "on".into(),
+            ipv6_source_nat_prefix: "off".into(),
             dns_name: "web-1.us-east-2.elb.amazonaws.com".into(),
             zones: vec![ZoneMapping {
                 zone: "us-east-2a".into(),
                 subnet_id: "subnet-a".into(),
+                allocation_ids: vec!["eipalloc-1".into()],
+                outpost_id: "op-1".into(),
                 ..Default::default()
             }],
             ..lb("web", LB, "application")
@@ -112,6 +118,7 @@ fn lb_detail() -> LoadBalancerDetail {
             port: Some(80),
             default_action: "Forward to target group: web-tg (100%)".into(),
             rules: Some(2),
+            alpn_policy: vec!["HTTP2Only".into()],
             ..Default::default()
         }]),
         resource_map: Ok(vec![ResourceRoute {
@@ -383,16 +390,21 @@ async fn every_load_balancer_tab_renders_its_data() {
     let mut app = entered_lb().await;
     let text = screen(&app);
     assert!(text.contains("Listeners (1)") && text.contains("Forward to target group: web-tg"));
-    assert!(text.contains("2 rules"));
+    assert!(text.contains("2 rules") && text.contains("HTTP2Only"));
+    assert!(text.contains("State reason: Provisioning"), "{text}");
+    assert!(text.contains("Customer-owned IPv4 pool: ipv4pool-coip-1"));
     goto_lb(&mut app, Tab::NetworkMapping);
     let text = screen(&app);
     assert!(text.contains("Network mapping") && text.contains("Mappings (1)"));
-    assert!(text.contains("subnet-a"));
+    assert!(text.contains("subnet-a") && text.contains("eipalloc-1") && text.contains("op-1"));
+    assert!(text.contains("Enable prefix for IPv6 source NAT: Off"));
     goto_lb(&mut app, Tab::ResourceMap);
     let text = screen(&app);
     assert!(text.contains("Resource map (1)") && text.contains("web-tg"));
     goto_lb(&mut app, Tab::Security);
-    assert!(screen(&app).contains("web ingress"));
+    let text = screen(&app);
+    assert!(text.contains("web ingress"));
+    assert!(text.contains("Enforce inbound rules on PrivateLink traffic: On"));
     goto_lb(&mut app, Tab::Monitoring);
     assert!(screen(&app).contains("RequestCount (Count)"));
     goto_lb(&mut app, Tab::Attributes);
@@ -516,8 +528,8 @@ async fn preferences_route_to_the_tab_table_and_panes_are_read_only() {
     use load_balancers::Tab;
     let mut app = entered_lb().await;
     for (tab, count) in [
-        (Tab::Listeners, 8),
-        (Tab::NetworkMapping, 5),
+        (Tab::Listeners, 9),
+        (Tab::NetworkMapping, 8),
         (Tab::ResourceMap, 6),
         (Tab::Security, 3),
         (Tab::Monitoring, 0),
@@ -868,4 +880,25 @@ async fn target_groups_are_bookmarkable_targets_of_event_history_and_config() {
         let recorded = crate::config_timeline::available(&app);
         assert!(recorded, "Config records them");
     }
+}
+
+#[test]
+fn the_list_opens_on_the_console_columns_and_keeps_the_rest_for_preferences() {
+    let app = app(Service::Ec2LoadBalancers);
+    let text = screen(&app);
+    assert!(
+        text.contains("Date created") && !text.contains("Scheme"),
+        "{text}"
+    );
+    let all: Vec<_> = load_balancers::LIST_COLUMNS.iter().map(|c| c.0).collect();
+    assert_eq!(
+        &all[7..],
+        [
+            "Scheme",
+            "IP address type",
+            "Security groups",
+            "Hosted zone",
+            "ARN"
+        ]
+    );
 }

@@ -30,7 +30,13 @@ fn lb_xml(arn: &str) -> String {
               <Scheme>internet-facing</Scheme><VpcId>vpc-1</VpcId>
               <State><Code>active</Code></State>
               <SecurityGroups><member>sg-1</member></SecurityGroups>
-              <AvailabilityZones><member><ZoneName>us-east-2a</ZoneName><SubnetId>subnet-a</SubnetId></member></AvailabilityZones>
+              <CustomerOwnedIpv4Pool>ipv4pool-coip-1</CustomerOwnedIpv4Pool>
+              <EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic>on</EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic>
+              <EnablePrefixForIpv6SourceNat>off</EnablePrefixForIpv6SourceNat>
+              <AvailabilityZones><member><ZoneName>us-east-2a</ZoneName><SubnetId>subnet-a</SubnetId><OutpostId>op-1</OutpostId>
+                <SourceNatIpv6Prefixes><member>64:ff9b::/96</member></SourceNatIpv6Prefixes>
+                <LoadBalancerAddresses><member><IpAddress>3.3.3.3</IpAddress><AllocationId>eipalloc-1</AllocationId></member></LoadBalancerAddresses>
+              </member></AvailabilityZones>
             </member></LoadBalancers>"#
         ),
     )
@@ -58,6 +64,7 @@ fn listeners_xml() -> String {
             r#"<Listeners><member>
               <ListenerArn>{LISTENER}</ListenerArn><LoadBalancerArn>{LB}</LoadBalancerArn>
               <Protocol>HTTP</Protocol><Port>80</Port>
+              <AlpnPolicy><member>HTTP2Only</member></AlpnPolicy>
               <DefaultActions><member><Type>forward</Type><TargetGroupArn>{TG}</TargetGroupArn></member></DefaultActions>
             </member></Listeners>"#
         ),
@@ -155,6 +162,13 @@ async fn load_balancer_detail_reads_one_by_arn_and_builds_listeners_and_routes()
         .unwrap();
     assert_eq!(d.load_balancer.name, "web");
     assert_eq!(d.load_balancer.zones[0].subnet_id, "subnet-a");
+    let lb = &d.load_balancer;
+    assert_eq!(lb.zones[0].allocation_ids, ["eipalloc-1"]);
+    assert_eq!(lb.zones[0].outpost_id, "op-1");
+    assert_eq!(lb.zones[0].source_nat_ipv6_prefixes, ["64:ff9b::/96"]);
+    assert_eq!(lb.customer_owned_ipv4_pool, "ipv4pool-coip-1");
+    assert_eq!(lb.enforce_inbound_rules_on_private_link, "on");
+    assert_eq!(lb.ipv6_source_nat_prefix, "off");
     let listeners = d.listeners.unwrap();
     assert_eq!(listeners.len(), 1);
     assert_eq!(
@@ -162,6 +176,7 @@ async fn load_balancer_detail_reads_one_by_arn_and_builds_listeners_and_routes()
         "Forward to target group: web-tg (100%)"
     );
     assert_eq!(listeners[0].rules, Some(2));
+    assert_eq!(listeners[0].alpn_policy, ["HTTP2Only"]);
     let routes = d.resource_map.unwrap();
     assert_eq!(routes.len(), 1, "the fixed response rule forwards nowhere");
     let r = &routes[0];

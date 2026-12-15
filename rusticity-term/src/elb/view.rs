@@ -44,7 +44,7 @@ pub(crate) fn load_balancer_fields(
     status: ReadStatus,
 ) -> Vec<(&'static str, String)> {
     let f = |read: fn(&LoadBalancer) -> String| fresh(status, detail, |d| read(&d.load_balancer));
-    vec![
+    let mut fields = vec![
         (
             "Load balancer type",
             f(|l| value(&lb_type_name(&l.lb_type))),
@@ -74,7 +74,22 @@ pub(crate) fn load_balancer_fields(
         ),
         ("Load balancer ARN", value(&source.arn)),
         ("DNS name", f(|l| value(&l.dns_name))),
-    ]
+    ];
+    // Only a pool or a reason that exists is worth a row.
+    if let Some(d) = detail.filter(|_| matches!(status, ReadStatus::Ready { .. })) {
+        let l = &d.load_balancer;
+        if !l.state_reason.is_empty() {
+            fields.insert(2, ("State reason", value(&l.state_reason)));
+        }
+        if !l.customer_owned_ipv4_pool.is_empty() {
+            let pool = (
+                "Customer-owned IPv4 pool",
+                value(&l.customer_owned_ipv4_pool),
+            );
+            fields.insert(fields.len() - 1, pool);
+        }
+    }
+    fields
 }
 
 /// The target group Details pane, in console order. Target counts come from
@@ -177,7 +192,25 @@ pub(crate) fn network_fields(l: &LoadBalancer) -> Vec<(&'static str, String)> {
     vec![
         ("VPC", value(&l.vpc_id)),
         ("IP address type", value(&ip_type_name(&l.ip_address_type))),
+        (
+            "Enable prefix for IPv6 source NAT",
+            value(&crate::ui::words::capitalize(&l.ipv6_source_nat_prefix)),
+        ),
     ]
+}
+
+/// The Security tab pane above the groups; empty unless the load balancer
+/// reports the setting (Network Load Balancer).
+pub(crate) fn security_fields(l: &LoadBalancer) -> Vec<(&'static str, String)> {
+    if l.enforce_inbound_rules_on_private_link.is_empty() {
+        return Vec::new();
+    }
+    vec![(
+        "Enforce inbound rules on PrivateLink traffic",
+        value(&crate::ui::words::capitalize(
+            &l.enforce_inbound_rules_on_private_link,
+        )),
+    )]
 }
 
 /// Console chart title: `RequestCount (Count)`.
@@ -324,20 +357,38 @@ pub fn render_load_balancers(frame: &mut Frame, app: &App, area: Rect) {
             section,
             body,
         ),
-        lbs::Tab::Security => tab_table(
-            frame,
-            app,
-            &view.groups,
-            texts(
-                "Security groups",
-                "Filter security groups",
-                "No security groups are associated with this load balancer.",
-            ),
-            status,
-            error,
-            section,
-            body,
-        ),
+        lbs::Tab::Security => {
+            let fields = detail.map(|d| security_fields(&d.load_balancer));
+            let pane = fields
+                .filter(|f| !f.is_empty())
+                .map(|f| summary("Security", f));
+            let table_area = match pane {
+                Some(pane) => {
+                    let parts = Layout::vertical([
+                        Constraint::Length(pane.height(body.width)),
+                        Constraint::Min(0),
+                    ])
+                    .split(body);
+                    pane.render(frame, parts[0]);
+                    parts[1]
+                }
+                None => body,
+            };
+            tab_table(
+                frame,
+                app,
+                &view.groups,
+                texts(
+                    "Security groups",
+                    "Filter security groups",
+                    "No security groups are associated with this load balancer.",
+                ),
+                status,
+                error,
+                section,
+                table_area,
+            )
+        }
         lbs::Tab::Tags => tab_table(
             frame,
             app,

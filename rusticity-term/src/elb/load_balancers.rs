@@ -29,6 +29,24 @@ pub(crate) const LIST_COLUMNS: Spec<LoadBalancer> = &[
     }),
     ("Type", |l| l.lb_type.clone()),
     ("Date created", |l| super::timestamp(&l.created_time)),
+    ("Scheme", |l| super::scheme_name(&l.scheme)),
+    ("IP address type", |l| {
+        super::ip_type_name(&l.ip_address_type)
+    }),
+    ("Security groups", |l| l.security_groups.join(", ")),
+    ("Hosted zone", |l| l.hosted_zone.clone()),
+    ("ARN", |l| l.arn.clone()),
+];
+
+/// The columns the console list opens on; the rest are in Preferences.
+const SHOWN: &[&str] = &[
+    "Name",
+    "DNS name",
+    "State",
+    "VPC ID",
+    "Availability Zones",
+    "Type",
+    "Date created",
 ];
 
 pub(crate) const LISTENER_COLUMNS: Spec<Listener> = &[
@@ -50,6 +68,7 @@ pub(crate) const LISTENER_COLUMNS: Spec<Listener> = &[
             .unwrap_or_default()
             .to_string()
     }),
+    ("ALPN policy", |l| l.alpn_policy.join(", ")),
     ("mTLS", |l| crate::ui::words::spaced(&l.mtls_mode)),
     ("Trust store", |l| {
         rusticity_core::elb::name_from_arn(&l.trust_store_arn)
@@ -62,6 +81,11 @@ pub(crate) const MAPPING_COLUMNS: Spec<ZoneMapping> = &[
     ("IPv4 address", |z| z.ipv4.join(", ")),
     ("Private IPv4 address", |z| z.private_ipv4.join(", ")),
     ("IPv6 address", |z| z.ipv6.join(", ")),
+    ("Elastic IP allocation ID", |z| z.allocation_ids.join(", ")),
+    ("Outpost ID", |z| z.outpost_id.clone()),
+    ("Source NAT IPv6 prefix", |z| {
+        z.source_nat_ipv6_prefixes.join(", ")
+    }),
 ];
 
 fn count(n: Option<usize>) -> String {
@@ -227,7 +251,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            list: Table::new(LIST_COLUMNS),
+            list: Table::new(LIST_COLUMNS).showing(SHOWN),
             inventory: ListRead::default(),
             view: None,
             pending: None,

@@ -30,6 +30,10 @@ pub struct ZoneMapping {
     pub ipv4: Vec<String>,
     pub private_ipv4: Vec<String>,
     pub ipv6: Vec<String>,
+    /// Elastic IP allocation IDs of the addresses.
+    pub allocation_ids: Vec<String>,
+    pub outpost_id: String,
+    pub source_nat_ipv6_prefixes: Vec<String>,
 }
 
 /// One load balancer; raw API values, named by the view.
@@ -53,6 +57,11 @@ pub struct LoadBalancer {
     pub created_time: String,
     pub security_groups: Vec<String>,
     pub hosted_zone: String,
+    pub customer_owned_ipv4_pool: String,
+    /// `on` or `off` (Network Load Balancer); empty when not reported.
+    pub enforce_inbound_rules_on_private_link: String,
+    /// `on` or `off`; empty when not reported.
+    pub ipv6_source_nat_prefix: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -99,6 +108,7 @@ pub struct Listener {
     /// `off`, `passthrough` or `verify`; empty when not reported.
     pub mtls_mode: String,
     pub trust_store_arn: String,
+    pub alpn_policy: Vec<String>,
 }
 
 /// One route on the Resource map: listener, rule, target group and the
@@ -326,6 +336,9 @@ pub(crate) fn load_balancer(lb: &SdkLoadBalancer) -> LoadBalancer {
                     ipv4: pick(|a| a.ip_address()),
                     private_ipv4: pick(|a| a.private_ipv4_address()),
                     ipv6: pick(|a| a.ipv6_address()),
+                    allocation_ids: pick(|a| a.allocation_id()),
+                    outpost_id: text(z.outpost_id()),
+                    source_nat_ipv6_prefixes: z.source_nat_ipv6_prefixes().to_vec(),
                 }
             })
             .collect(),
@@ -336,6 +349,11 @@ pub(crate) fn load_balancer(lb: &SdkLoadBalancer) -> LoadBalancer {
         created_time: iso(lb.created_time()),
         security_groups: lb.security_groups().to_vec(),
         hosted_zone: text(lb.canonical_hosted_zone_id()),
+        customer_owned_ipv4_pool: text(lb.customer_owned_ipv4_pool()),
+        enforce_inbound_rules_on_private_link: text(
+            lb.enforce_security_group_inbound_rules_on_private_link_traffic(),
+        ),
+        ipv6_source_nat_prefix: text(lb.enable_prefix_for_ipv6_source_nat().map(|e| e.as_str())),
     }
 }
 
@@ -466,6 +484,7 @@ pub(crate) fn listener(l: &SdkListener, names: &dyn Fn(&str) -> String) -> Liste
         default_certificate: text(l.certificates().first().and_then(|c| c.certificate_arn())),
         mtls_mode: text(l.mutual_authentication().and_then(|m| m.mode())),
         trust_store_arn: text(l.mutual_authentication().and_then(|m| m.trust_store_arn())),
+        alpn_policy: l.alpn_policy().to_vec(),
     }
 }
 

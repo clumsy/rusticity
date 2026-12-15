@@ -8,12 +8,14 @@ use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_s3::operation::list_bucket_intelligent_tiering_configurations::ListBucketIntelligentTieringConfigurationsError;
 pub use management::{InventoryConfig, LifecycleRule, Management, ReplicationRule};
 pub use metadata::{Metadata, MetadataTable};
+pub use metrics::{AnalyticsConfig, Metrics, RequestMetricsConfig};
 pub(crate) use permissions::grantee;
 pub use permissions::{AclGrant, CorsRule, Permissions, PublicAccess};
 use std::time::Duration;
 
 mod management;
 mod metadata;
+mod metrics;
 mod permissions;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -113,6 +115,7 @@ pub struct BucketProperties {
     pub website: Part<Option<Website>>,
     pub permissions: Permissions,
     pub management: Management,
+    pub metrics: Metrics,
     /// `None` when the bucket has no S3 Metadata configuration.
     pub metadata: Part<Option<Metadata>>,
 }
@@ -382,6 +385,7 @@ impl S3Client {
             website,
             permissions,
             management,
+            metrics,
             metadata,
         ) = tokio::join!(
             tags,
@@ -396,6 +400,7 @@ impl S3Client {
             website,
             permissions::read(&client, bucket),
             management::read(&client, bucket),
+            metrics::read(&client, bucket),
             metadata::read(&client, bucket)
         );
         Ok(BucketProperties {
@@ -416,6 +421,7 @@ impl S3Client {
             website,
             permissions,
             management,
+            metrics,
             metadata,
         })
     }

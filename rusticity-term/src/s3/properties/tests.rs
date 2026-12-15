@@ -3,9 +3,9 @@ use crate::app::Tab;
 use crate::tab_runtime::{self, TabId};
 use rusticity_core::s3::{
     properties::{
-        AclGrant, CorsRule, LifecycleRule, Management, Metadata, MetadataTable, NotificationRule,
-        Notifications, ObjectLock, Permissions, PublicAccess, ReplicationRule, TieringConfig,
-        Versioning, Website,
+        AclGrant, AnalyticsConfig, CorsRule, LifecycleRule, Management, Metadata, MetadataTable,
+        Metrics, NotificationRule, Notifications, ObjectLock, Permissions, PublicAccess,
+        ReplicationRule, TieringConfig, Versioning, Website,
     },
     BucketEncryption,
 };
@@ -69,6 +69,7 @@ fn read() -> BucketProperties {
                 restrict_public_buckets: true,
             })),
             policy: Ok(Some(r#"{"Version":"2012-10-17"}"#.into())),
+            policy_status: Ok(Some(true)),
             ownership: Ok(Some("BucketOwnerEnforced".into())),
             acl: Ok(vec![
                 AclGrant {
@@ -86,6 +87,14 @@ fn read() -> BucketProperties {
                 max_age: Some(3000),
                 ..Default::default()
             }]),
+        },
+        metrics: Metrics {
+            analytics: Ok(vec![AnalyticsConfig {
+                name: "all".into(),
+                scope: "Entire bucket".into(),
+                export: "s3://reports/analysis".into(),
+            }]),
+            request_metrics: Err("AccessDenied: no metrics".into()),
         },
         management: Management {
             lifecycle: Ok(vec![LifecycleRule {
@@ -358,6 +367,7 @@ async fn permissions_management_and_metadata_show_the_same_read() {
     let text = screen(&app);
     for shown in [
         "Block all public access: On",
+        "Policy status: Public",
         "Object Ownership: Bucket owner enforced",
         "\"Version\": \"2012-10-17\"",
         "Grantee",
@@ -365,6 +375,17 @@ async fn permissions_management_and_metadata_show_the_same_read() {
         "Everyone (public access)         List",
         "Allowed origins: *",
         "Max age (seconds): 3000",
+    ] {
+        assert!(text.contains(shown), "missing {shown:?} in\n{text}");
+    }
+    app.handle_action(Action::NextDetailTab);
+    assert_eq!(app.s3_state.object_tab, ObjectTab::Metrics);
+    let text = screen(&app);
+    for shown in [
+        "Storage Class Analysis",
+        "all   Entire bucket  s3://reports/analysis",
+        "Unavailable: AccessDenied: no metrics",
+        "not shown",
     ] {
         assert!(text.contains(shown), "missing {shown:?} in\n{text}");
     }
@@ -381,9 +402,9 @@ async fn permissions_management_and_metadata_show_the_same_read() {
     ] {
         assert!(text.contains(shown), "missing {shown:?} in\n{text}");
     }
-    app.handle_action(Action::PrevDetailTab);
-    app.handle_action(Action::PrevDetailTab);
-    app.handle_action(Action::PrevDetailTab);
+    for _ in 0..4 {
+        app.handle_action(Action::PrevDetailTab);
+    }
     assert_eq!(app.s3_state.object_tab, ObjectTab::Metadata);
     let text = screen(&app);
     assert!(

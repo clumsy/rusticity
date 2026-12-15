@@ -165,6 +165,22 @@ pub(crate) fn permissions_lines(p: &BucketProperties, width: u16) -> Vec<Line<'s
     );
     section(
         &mut lines,
+        "Bucket policy status",
+        width,
+        &perms.policy_status,
+        |status| {
+            vec![labeled_field(
+                "Policy status",
+                match status {
+                    Some(true) => "Public",
+                    Some(false) => "Not public",
+                    None => "No bucket policy",
+                },
+            )]
+        },
+    );
+    section(
+        &mut lines,
         "Object Ownership",
         width,
         &perms.ownership,
@@ -232,6 +248,52 @@ pub(crate) fn permissions_lines(p: &BucketProperties, width: u16) -> Vec<Line<'s
                 ));
             }
             rows
+        },
+    );
+    lines.pop();
+    lines
+}
+
+pub(crate) fn metrics_lines(p: &BucketProperties, width: u16) -> Vec<Line<'static>> {
+    let m = &p.metrics;
+    let mut lines = vec![Line::from(
+        "Total bucket size and object counts come from Amazon CloudWatch and are not shown.",
+    )];
+    lines.push(Line::from(""));
+    section(
+        &mut lines,
+        "Storage Class Analysis",
+        width,
+        &m.analytics,
+        |configs| {
+            if configs.is_empty() {
+                return vec![Line::from("No Storage Class Analysis configurations.")];
+            }
+            grid(
+                &["Name", "Filters", "Export"],
+                configs
+                    .iter()
+                    .map(|c| vec![c.name.clone(), c.scope.clone(), c.export.clone()])
+                    .collect(),
+            )
+        },
+    );
+    section(
+        &mut lines,
+        "Request metrics filters",
+        width,
+        &m.request_metrics,
+        |configs| {
+            if configs.is_empty() {
+                return vec![Line::from("No request metrics filters.")];
+            }
+            grid(
+                &["Filter name", "Scope"],
+                configs
+                    .iter()
+                    .map(|c| vec![c.name.clone(), c.scope.clone()])
+                    .collect(),
+            )
         },
     );
     lines.pop();

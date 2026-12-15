@@ -38,6 +38,8 @@ pub struct Permissions {
     pub public_access: Part<Option<PublicAccess>>,
     /// The policy document as the API returns it; `None` without a policy.
     pub policy: Part<Option<String>>,
+    /// Whether the policy makes the bucket public; `None` without a policy.
+    pub policy_status: Part<Option<bool>>,
     /// `BucketOwnerEnforced`, `BucketOwnerPreferred` or `ObjectWriter`.
     pub ownership: Part<Option<String>>,
     pub acl: Part<Vec<AclGrant>>,
@@ -83,6 +85,12 @@ pub(super) async fn read(client: &Client, bucket: &str) -> Permissions {
         client.get_bucket_policy().bucket(bucket).send(),
         |out| out.policy().map(str::to_string),
     );
+    let policy_status = part(
+        &["NoSuchBucketPolicy"],
+        || None,
+        client.get_bucket_policy_status().bucket(bucket).send(),
+        |out| out.policy_status().and_then(|s| s.is_public()),
+    );
     let ownership = part(
         &["OwnershipControlsNotFoundError"],
         || None,
@@ -127,11 +135,12 @@ pub(super) async fn read(client: &Client, bucket: &str) -> Permissions {
                 .collect()
         },
     );
-    let (public_access, policy, ownership, acl, cors) =
-        tokio::join!(public_access, policy, ownership, acl, cors);
+    let (public_access, policy, policy_status, ownership, acl, cors) =
+        tokio::join!(public_access, policy, policy_status, ownership, acl, cors);
     Permissions {
         public_access,
         policy,
+        policy_status,
         ownership,
         acl,
         cors,

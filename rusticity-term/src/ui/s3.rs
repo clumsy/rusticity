@@ -180,6 +180,7 @@ pub enum ObjectTab {
     Metadata,
     Properties,
     Permissions,
+    Metrics,
     Management,
 }
 
@@ -189,6 +190,7 @@ impl CyclicEnum for ObjectTab {
         Self::Metadata,
         Self::Properties,
         Self::Permissions,
+        Self::Metrics,
         Self::Management,
     ];
 }
@@ -200,6 +202,7 @@ impl ObjectTab {
             ObjectTab::Metadata => "Metadata",
             ObjectTab::Properties => "Properties",
             ObjectTab::Permissions => "Permissions",
+            ObjectTab::Metrics => "Metrics",
             ObjectTab::Management => "Management",
         }
     }
@@ -1349,6 +1352,7 @@ fn bucket_tab_lines(app: &App, tab: ObjectTab, width: u16) -> Option<Vec<Line<'s
     let p = crate::s3::properties::properties(&app.s3_state)?;
     match tab {
         ObjectTab::Permissions => Some(crate::s3::tabs::permissions_lines(p, width)),
+        ObjectTab::Metrics => Some(crate::s3::tabs::metrics_lines(p, width)),
         ObjectTab::Management => Some(crate::s3::tabs::management_lines(p, width)),
         ObjectTab::Metadata => Some(crate::s3::tabs::metadata_lines(p, width)),
         _ => bucket_properties_lines(app, width),

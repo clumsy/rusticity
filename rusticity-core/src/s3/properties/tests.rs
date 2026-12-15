@@ -59,6 +59,7 @@ async fn every_section_comes_from_its_read() {
         q if q.starts_with("versioning") => (200, "<VersioningConfiguration><Status>Enabled</Status><MfaDelete>Disabled</MfaDelete></VersioningConfiguration>"),
         q if q.starts_with("intelligent-tiering") => (200, "<ListBucketIntelligentTieringConfigurationsOutput><IsTruncated>false</IsTruncated><IntelligentTieringConfiguration><Id>archive</Id><Status>Enabled</Status><Filter><Prefix>logs/</Prefix></Filter><Tiering><Days>90</Days><AccessTier>ARCHIVE_ACCESS</AccessTier></Tiering><Tiering><Days>180</Days><AccessTier>DEEP_ARCHIVE_ACCESS</AccessTier></Tiering></IntelligentTieringConfiguration></ListBucketIntelligentTieringConfigurationsOutput>"),
         q if q.starts_with("publicAccessBlock") => (200, "<PublicAccessBlockConfiguration><BlockPublicAcls>true</BlockPublicAcls><IgnorePublicAcls>true</IgnorePublicAcls><BlockPublicPolicy>false</BlockPublicPolicy><RestrictPublicBuckets>false</RestrictPublicBuckets></PublicAccessBlockConfiguration>"),
+        q if q.starts_with("policyStatus") => (200, "<PolicyStatus><IsPublic>true</IsPublic></PolicyStatus>"),
         q if q.starts_with("policy") => (200, "{\"Version\":\"2012-10-17\",\"Statement\":[]}"),
         q if q.starts_with("ownershipControls") => (200, "<OwnershipControls><Rule><ObjectOwnership>BucketOwnerEnforced</ObjectOwnership></Rule></OwnershipControls>"),
         q if q.starts_with("acl") => (200, "<AccessControlPolicy><Owner><ID>own</ID></Owner><AccessControlList><Grant><Grantee xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"CanonicalUser\"><ID>own</ID></Grantee><Permission>FULL_CONTROL</Permission></Grant><Grant><Grantee xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Group\"><URI>http://acs.amazonaws.com/groups/global/AllUsers</URI></Grantee><Permission>READ</Permission></Grant></AccessControlList></AccessControlPolicy>"),
@@ -66,6 +67,8 @@ async fn every_section_comes_from_its_read() {
         q if q.starts_with("lifecycle") => (200, "<LifecycleConfiguration><Rule><ID>expire</ID><Status>Enabled</Status><Filter><Prefix>tmp/</Prefix></Filter><Transition><Days>30</Days><StorageClass>GLACIER</StorageClass></Transition><Expiration><Days>365</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>7</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>3</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>"),
         q if q.starts_with("replication") => (200, "<ReplicationConfiguration><Role>r</Role><Rule><ID>copy</ID><Priority>1</Priority><Status>Enabled</Status><Filter></Filter><Destination><Bucket>arn:aws:s3:::backup</Bucket><StorageClass>STANDARD_IA</StorageClass><ReplicationTime><Status>Enabled</Status><Time><Minutes>15</Minutes></Time></ReplicationTime></Destination><SourceSelectionCriteria><ReplicaModifications><Status>Enabled</Status></ReplicaModifications></SourceSelectionCriteria></Rule></ReplicationConfiguration>"),
         q if q.starts_with("inventory") => (200, "<ListInventoryConfigurationsResult><InventoryConfiguration><Id>daily</Id><IsEnabled>true</IsEnabled><Destination><S3BucketDestination><Bucket>arn:aws:s3:::reports</Bucket><Format>CSV</Format><Prefix>inv</Prefix></S3BucketDestination></Destination><Schedule><Frequency>Daily</Frequency></Schedule><IncludedObjectVersions>All</IncludedObjectVersions></InventoryConfiguration><IsTruncated>false</IsTruncated></ListInventoryConfigurationsResult>"),
+        q if q.starts_with("analytics") => (200, "<ListBucketAnalyticsConfigurationResult><IsTruncated>false</IsTruncated><AnalyticsConfiguration><Id>all</Id><Filter><Prefix>logs/</Prefix></Filter><StorageClassAnalysis><DataExport><OutputSchemaVersion>V_1</OutputSchemaVersion><Destination><S3BucketDestination><Format>CSV</Format><Bucket>arn:aws:s3:::reports</Bucket><Prefix>an</Prefix></S3BucketDestination></Destination></DataExport></StorageClassAnalysis></AnalyticsConfiguration></ListBucketAnalyticsConfigurationResult>"),
+        q if q.starts_with("metrics") => (200, "<ListMetricsConfigurationsResult><IsTruncated>false</IsTruncated><MetricsConfiguration><Id>EntireBucket</Id></MetricsConfiguration></ListMetricsConfigurationsResult>"),
         q if q.starts_with("metadataConfiguration") => (200, "<GetBucketMetadataConfigurationResult><MetadataConfigurationResult><DestinationResult><TableBucketArn>arn:aws:s3tables:us-east-1:123456789012:bucket/aws-s3</TableBucketArn><TableBucketType>aws</TableBucketType></DestinationResult><JournalTableConfigurationResult><TableStatus>ACTIVE</TableStatus><TableName>journal</TableName><RecordExpiration><Expiration>ENABLED</Expiration><Days>30</Days></RecordExpiration></JournalTableConfigurationResult></MetadataConfigurationResult></GetBucketMetadataConfigurationResult>"),
         q => panic!("unexpected {q}"),
     })
@@ -176,6 +179,17 @@ async fn every_section_comes_from_its_read() {
         (daily.frequency.as_str(), daily.format.as_str()),
         ("Daily", "CSV")
     );
+    assert_eq!(p.permissions.policy_status, Ok(Some(true)));
+    let analytics = &p.metrics.analytics.unwrap()[0];
+    assert_eq!(
+        (analytics.scope.as_str(), analytics.export.as_str()),
+        ("Prefix: logs/", "s3://reports/an")
+    );
+    let requests = &p.metrics.request_metrics.unwrap()[0];
+    assert_eq!(
+        (requests.name.as_str(), requests.scope.as_str()),
+        ("EntireBucket", "Entire bucket")
+    );
     let metadata = p.metadata.unwrap().unwrap();
     assert_eq!(metadata.tables[0].name, "journal");
     assert_eq!(metadata.tables[0].expires_after_days, Some(30));
@@ -203,6 +217,7 @@ async fn a_configuration_the_bucket_lacks_reads_as_off() {
         q if q.starts_with("versioning") => (200, "<VersioningConfiguration></VersioningConfiguration>"),
         q if q.starts_with("intelligent-tiering") => (200, "<ListBucketIntelligentTieringConfigurationsOutput><IsTruncated>false</IsTruncated></ListBucketIntelligentTieringConfigurationsOutput>"),
         q if q.starts_with("publicAccessBlock") => (404, error("Public")),
+        q if q.starts_with("policyStatus") => (404, error("Policy")),
         q if q.starts_with("policy") => (404, error("Policy")),
         q if q.starts_with("ownershipControls") => (404, error("Ownership")),
         q if q.starts_with("acl") => (200, "<AccessControlPolicy><AccessControlList></AccessControlList></AccessControlPolicy>"),
@@ -210,6 +225,8 @@ async fn a_configuration_the_bucket_lacks_reads_as_off() {
         q if q.starts_with("lifecycle") => (404, error("Lifecycle")),
         q if q.starts_with("replication") => (404, error("Replication")),
         q if q.starts_with("inventory") => (200, "<ListInventoryConfigurationsResult><IsTruncated>false</IsTruncated></ListInventoryConfigurationsResult>"),
+        q if q.starts_with("analytics") => (200, "<ListBucketAnalyticsConfigurationResult><IsTruncated>false</IsTruncated></ListBucketAnalyticsConfigurationResult>"),
+        q if q.starts_with("metrics") => (200, "<ListMetricsConfigurationsResult><IsTruncated>false</IsTruncated></ListMetricsConfigurationsResult>"),
         q if q.starts_with("metadataConfiguration") => (404, error("Metadata")),
         q => panic!("unexpected {q}"),
     })
@@ -226,6 +243,9 @@ async fn a_configuration_the_bucket_lacks_reads_as_off() {
     assert_eq!(p.tiering, Ok(vec![]));
     assert_eq!(p.permissions.public_access, Ok(None));
     assert_eq!(p.permissions.policy, Ok(None));
+    assert_eq!(p.permissions.policy_status, Ok(None));
+    assert_eq!(p.metrics.analytics, Ok(vec![]));
+    assert_eq!(p.metrics.request_metrics, Ok(vec![]));
     assert_eq!(p.permissions.ownership, Ok(None));
     assert_eq!(p.permissions.acl, Ok(vec![]));
     assert_eq!(p.permissions.cors, Ok(vec![]));

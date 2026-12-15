@@ -253,6 +253,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "cognito-idp list-groups",
     "cloudfront list-distributions",
     "cloudfront get-distribution",
+    "cloudfront list-invalidations",
     "cloudfront list-tags-for-resource",
     "acm list-certificates",
     "acm describe-certificate",

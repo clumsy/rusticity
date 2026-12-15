@@ -24,7 +24,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
-    cloudfront::{Behavior, DistributionDetail, ErrorPage, Origin},
+    cloudfront::{Behavior, DistributionDetail, ErrorPage, Invalidation, Origin, OriginGroup},
     finder::Resource,
     AwsConfig, CloudFrontClient, Distribution,
 };
@@ -47,6 +47,11 @@ pub(crate) const COLUMNS: Spec<Distribution> = &[
     ("Staging", |d| {
         crate::ui::flag::yes_no((!d.id.is_empty()).then_some(d.staging))
     }),
+    ("Security policy", |d| d.security_policy.clone()),
+    ("Connection mode", |d| {
+        crate::ui::words::sentence(&d.connection_mode)
+    }),
+    ("Anycast IP list", |d| d.anycast_ip_list_id.clone()),
 ];
 
 /// The columns shown until Preferences changes them, as the console shows.
@@ -69,6 +74,25 @@ pub(crate) const ORIGIN_COLUMNS: Spec<Origin> = &[
     ("Origin access", |o| o.access_control.clone()),
     ("Origin Shield region", |o| o.shield_region.clone()),
     ("Protocol", |o| protocol(&o.protocol)),
+    ("HTTP port", |o| crate::ui::number::count(o.http_port)),
+    ("HTTPS port", |o| crate::ui::number::count(o.https_port)),
+    ("Origin SSL protocols", |o| o.ssl_protocols.join(", ")),
+    ("Origin response timeout (seconds)", |o| {
+        crate::ui::number::count(o.read_timeout)
+    }),
+    ("Origin keep-alive timeout (seconds)", |o| {
+        crate::ui::number::count(o.keepalive_timeout)
+    }),
+    ("Connection attempts", |o| {
+        crate::ui::number::count(o.connection_attempts)
+    }),
+    ("Connection timeout (seconds)", |o| {
+        crate::ui::number::count(o.connection_timeout)
+    }),
+    ("Response completion timeout (seconds)", |o| {
+        crate::ui::number::count(o.response_completion_timeout)
+    }),
+    ("VPC origin ID", |o| o.vpc_origin_id.clone()),
     ("Opens in", |o| {
         let view = origin_target(o, "aws").map(|r| service(r.kind).name().to_string());
         view.unwrap_or_default()
@@ -103,6 +127,27 @@ pub(crate) const BEHAVIOR_COLUMNS: Spec<Behavior> = &[
     ("Response headers policy ID", |b| {
         b.response_headers_policy.clone()
     }),
+    ("Allowed HTTP methods", |b| b.allowed_methods.join(", ")),
+    ("Compress objects automatically", |b| {
+        crate::ui::flag::yes_no(b.compress)
+    }),
+    ("Smooth streaming", |b| {
+        crate::ui::flag::yes_no(b.smooth_streaming)
+    }),
+    ("Function associations", |b| {
+        b.function_associations.join(", ")
+    }),
+    ("Lambda@Edge associations", |b| {
+        b.lambda_associations.join(", ")
+    }),
+    ("Trusted key groups", |b| b.trusted_key_groups.join(", ")),
+    ("Field-level encryption ID", |b| {
+        b.field_level_encryption_id.clone()
+    }),
+    ("Real-time log configuration", |b| {
+        b.realtime_log_config.clone()
+    }),
+    ("gRPC", |b| crate::ui::flag::enabled(b.grpc)),
 ];
 
 /// The Error pages columns, in console order.
@@ -113,6 +158,30 @@ pub(crate) const ERROR_COLUMNS: Spec<ErrorPage> = &[
     ("Error caching minimum TTL (seconds)", |e| {
         crate::ui::number::count(e.min_ttl)
     }),
+];
+
+/// The Origin groups columns.
+pub(crate) const ORIGIN_GROUP_COLUMNS: Spec<OriginGroup> = &[
+    ("Group name", |g| g.name.clone()),
+    ("Origins", |g| g.members.join(", ")),
+    ("Failover status codes", |g| {
+        g.failover_codes
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }),
+    ("Selection criteria", |g| {
+        crate::ui::words::sentence(&g.selection_criteria)
+    }),
+];
+
+/// The Invalidations columns, in console order. The object paths need a
+/// read per invalidation and are not shown.
+pub(crate) const INVALIDATION_COLUMNS: Spec<Invalidation> = &[
+    ("ID", |i| i.id.clone()),
+    ("Status", |i| crate::ui::words::camel(&i.status)),
+    ("Date created", |i| i.created.clone()),
 ];
 
 /// Whether it takes requests; nothing for a row not read.
@@ -186,25 +255,43 @@ const STATES: crate::ui::palette::Palette = crate::ui::palette::Palette {
 pub enum Tab {
     #[default]
     Origins,
+    OriginGroups,
     Behaviors,
     ErrorPages,
+    Invalidations,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::Origins, Self::Behaviors, Self::ErrorPages, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::Origins,
+        Self::OriginGroups,
+        Self::Behaviors,
+        Self::ErrorPages,
+        Self::Invalidations,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Origins", "Behaviors", "Error pages", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Origins",
+        "Origin groups",
+        "Behaviors",
+        "Error pages",
+        "Invalidations",
+        "Tags",
+    ];
 }
 
 /// The tables of an entered distribution.
 pub struct Tables {
     pub tab: Tab,
     pub(crate) origins: Table<Origin>,
+    pub(crate) origin_groups: Table<OriginGroup>,
     pub(crate) behaviors: Table<Behavior>,
     pub(crate) error_pages: Table<ErrorPage>,
+    pub(crate) invalidations: Table<Invalidation>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -288,34 +375,47 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             origins: Table::new(ORIGIN_COLUMNS),
+            origin_groups: Table::new(ORIGIN_GROUP_COLUMNS),
             // Precedence 10 comes after 9.
             behaviors: Table::new(BEHAVIOR_COLUMNS).sorting("Precedence", |b| {
                 crate::ui::number::sort_key(Some(b.precedence as i64))
             }),
             error_pages: Table::new(ERROR_COLUMNS),
+            invalidations: Table::new(INVALIDATION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
 
     fn clear(&mut self) {
         self.origins.clear();
+        self.origin_groups.clear();
         self.behaviors.clear();
         self.error_pages.clear();
+        self.invalidations.clear();
         self.tags.clear();
     }
 
     /// A failed tags read fills no rows: its error shows instead.
     fn fill(&mut self, d: &DistributionDetail) {
         self.origins.rows.items = d.origins.clone().into();
+        self.origin_groups.rows.items = d.origin_groups.clone().into();
         self.behaviors.rows.items = d.behaviors.clone().into();
         self.error_pages.rows.items = d.error_pages.clone().into();
+        self.invalidations.rows.items = d
+            .invalidations
+            .as_deref()
+            .unwrap_or_default()
+            .to_vec()
+            .into();
         self.tags.rows.items = crate::elb::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::Origins => origins,
+        Tab::OriginGroups => origin_groups,
         Tab::Behaviors => behaviors,
         Tab::ErrorPages => error_pages,
+        Tab::Invalidations => invalidations,
         Tab::Tags => tags,
     });
 
@@ -326,6 +426,7 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a DistributionDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Tags => d.tags.as_ref().err().map(String::as_str),
+            Tab::Invalidations => d.invalidations.as_ref().err().map(String::as_str),
             _ => None,
         }
     }
@@ -371,6 +472,20 @@ impl page::Page for Tables {
                 section,
                 area,
             ),
+            Tab::OriginGroups => tab_table(
+                frame,
+                app,
+                &self.origin_groups,
+                texts(
+                    "Origin groups",
+                    "Filter origin groups",
+                    "This distribution has no origin groups.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
             Tab::Behaviors => tab_table(
                 frame,
                 app,
@@ -393,6 +508,20 @@ impl page::Page for Tables {
                     "Error pages",
                     "Filter error pages",
                     "No custom error responses.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::Invalidations => tab_table(
+                frame,
+                app,
+                &self.invalidations,
+                texts(
+                    "Invalidations",
+                    "Filter invalidations",
+                    "This distribution has no invalidations.",
                 ),
                 status,
                 error,
@@ -502,6 +631,7 @@ pub(crate) fn fields(
             f(|d| d.distribution.certificate.clone()),
         ),
         ("Security policy", f(|d| d.security_policy.clone())),
+        ("SSL support method", f(|d| d.ssl_support_method.clone())),
         (
             "Standard logging",
             f(|d| {
@@ -513,6 +643,10 @@ pub(crate) fn fields(
             }),
         ),
         (
+            "Include cookies (logging)",
+            f(|d| crate::ui::flag::yes_no(d.include_cookies)),
+        ),
+        (
             "IPv6",
             f(|d| on_off(d.distribution.ipv6, &d.distribution.id)),
         ),
@@ -522,7 +656,38 @@ pub(crate) fn fields(
             "Staging",
             f(|d| crate::ui::flag::yes_no(Some(d.distribution.staging))),
         ),
+        (
+            "Continuous deployment policy ID",
+            f(|d| d.continuous_deployment_policy_id.clone()),
+        ),
+        ("Geographic restrictions", f(geo_restriction)),
+        (
+            "Anycast IP list",
+            f(|d| d.distribution.anycast_ip_list_id.clone()),
+        ),
+        (
+            "Connection mode",
+            f(|d| crate::ui::words::sentence(&d.distribution.connection_mode)),
+        ),
+        (
+            "In-progress invalidations",
+            f(|d| crate::ui::number::count(Some(d.in_progress_invalidations))),
+        ),
+        ("Trusted key groups", f(|d| d.trusted_key_groups.join(", "))),
+        ("Trusted signers", f(|d| d.trusted_signers.join(", "))),
     ]
+}
+
+/// `None`, or `Allow list: US, CA` / `Block list: RU`, as the console words it.
+fn geo_restriction(d: &DistributionDetail) -> String {
+    let label = match d.geo_restriction.as_str() {
+        "" => return String::new(),
+        "none" => return "None".into(),
+        "whitelist" => "Allow list",
+        "blacklist" => "Block list",
+        other => other,
+    };
+    format!("{label}: {}", d.geo_countries.join(", "))
 }
 
 #[cfg(test)]

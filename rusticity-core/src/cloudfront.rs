@@ -41,6 +41,11 @@ pub struct Distribution {
     /// The ACM certificate ARN or IAM certificate ID; empty with the
     /// default CloudFront certificate.
     pub certificate: String,
+    /// The minimum TLS version for viewers, such as `TLSv1.2_2021`.
+    pub security_policy: String,
+    /// `connection-group` or `tenant-only`; empty when not returned.
+    pub connection_mode: String,
+    pub anycast_ip_list_id: String,
 }
 
 impl Distribution {
@@ -74,6 +79,13 @@ impl Distribution {
                 .and_then(|v| v.acm_certificate_arn().or(v.iam_certificate_id()))
                 .unwrap_or_default()
                 .into(),
+            security_policy: text(
+                viewer
+                    .and_then(|v| v.minimum_protocol_version())
+                    .map(|p| p.as_str()),
+            ),
+            connection_mode: text(d.connection_mode().map(|m| m.as_str())),
+            anycast_ip_list_id: text(d.anycast_ip_list_id()),
         }
     }
 }
@@ -95,6 +107,18 @@ pub struct Origin {
     /// `http-only`, `match-viewer` or `https-only`; empty for an S3 or VPC
     /// origin.
     pub protocol: String,
+    pub http_port: Option<i32>,
+    pub https_port: Option<i32>,
+    /// The SSL protocols CloudFront may use to the origin, such as `TLSv1.2`.
+    pub ssl_protocols: Vec<String>,
+    /// Seconds the origin may take to respond.
+    pub read_timeout: Option<i32>,
+    pub keepalive_timeout: Option<i32>,
+    pub connection_attempts: Option<i32>,
+    pub connection_timeout: Option<i32>,
+    pub response_completion_timeout: Option<i32>,
+    /// The VPC origin ID; empty for any other origin.
+    pub vpc_origin_id: String,
 }
 
 /// One cache behavior, in precedence order: the default one is last.
@@ -111,6 +135,39 @@ pub struct Behavior {
     pub cache_policy: String,
     pub origin_request_policy: String,
     pub response_headers_policy: String,
+    pub allowed_methods: Vec<String>,
+    pub compress: Option<bool>,
+    pub smooth_streaming: Option<bool>,
+    /// `viewer-request: arn`, one per CloudFront Function association.
+    pub function_associations: Vec<String>,
+    /// `origin-request: arn`, one per Lambda@Edge association.
+    pub lambda_associations: Vec<String>,
+    pub trusted_key_groups: Vec<String>,
+    pub field_level_encryption_id: String,
+    pub realtime_log_config: String,
+    pub grpc: Option<bool>,
+}
+
+/// One origin group, as the Origins tab's second table shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OriginGroup {
+    pub name: String,
+    /// The origin IDs, primary first.
+    pub members: Vec<String>,
+    /// The HTTP status codes that fail over to the next member.
+    pub failover_codes: Vec<i32>,
+    /// `default` or `media-quality-based`; empty when not returned.
+    pub selection_criteria: String,
+}
+
+/// One invalidation, newest first as the API lists them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Invalidation {
+    pub id: String,
+    /// `Completed` or `InProgress`.
+    pub status: String,
+    /// `2024-01-02 03:04:05 (UTC)`.
+    pub created: String,
 }
 
 /// One custom error response.
@@ -133,11 +190,28 @@ pub struct DistributionDetail {
     pub security_policy: String,
     /// The bucket and prefix standard logging writes to; empty when off.
     pub logging: String,
+    /// `sni-only`, `vip` or `static-ip`; empty with the default certificate.
+    pub ssl_support_method: String,
+    /// Whether standard logging includes cookies; not returned with no
+    /// logging configuration.
+    pub include_cookies: Option<bool>,
+    pub continuous_deployment_policy_id: String,
+    /// `none`, `whitelist` or `blacklist`; empty when not returned.
+    pub geo_restriction: String,
+    pub geo_countries: Vec<String>,
+    pub in_progress_invalidations: i32,
+    /// The key group IDs that can sign URLs for this distribution.
+    pub trusted_key_groups: Vec<String>,
+    /// The AWS account numbers that can sign URLs for this distribution.
+    pub trusted_signers: Vec<String>,
     pub origins: Vec<Origin>,
+    pub origin_groups: Vec<OriginGroup>,
     pub behaviors: Vec<Behavior>,
     pub error_pages: Vec<ErrorPage>,
     /// Sorted by key; the error alone when the tags read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
+    /// The first page of ListInvalidations; the error alone when it failed.
+    pub invalidations: std::result::Result<Vec<Invalidation>, String>,
 }
 
 /// Every tab read empty: a starting point for fixtures.
@@ -148,10 +222,20 @@ impl Default for DistributionDetail {
             default_root_object: String::new(),
             security_policy: String::new(),
             logging: String::new(),
+            ssl_support_method: String::new(),
+            include_cookies: None,
+            continuous_deployment_policy_id: String::new(),
+            geo_restriction: String::new(),
+            geo_countries: Vec::new(),
+            in_progress_invalidations: 0,
+            trusted_key_groups: Vec::new(),
+            trusted_signers: Vec::new(),
             origins: Vec::new(),
+            origin_groups: Vec::new(),
             behaviors: Vec::new(),
             error_pages: Vec::new(),
             tags: Ok(Vec::new()),
+            invalidations: Ok(Vec::new()),
         }
     }
 }
@@ -164,6 +248,7 @@ impl Origin {
 
     fn from_sdk(o: &aws_sdk_cloudfront::types::Origin) -> Self {
         let custom = o.custom_origin_config();
+        let vpc = o.vpc_origin_config();
         let kind = if o.vpc_origin_config().is_some() {
             "VPC"
         } else if custom.is_some() {
@@ -186,8 +271,77 @@ impl Origin {
             protocol: custom
                 .map(|c| c.origin_protocol_policy().as_str().to_string())
                 .unwrap_or_default(),
+            http_port: custom.map(|c| c.http_port()),
+            https_port: custom.map(|c| c.https_port()),
+            ssl_protocols: custom
+                .and_then(|c| c.origin_ssl_protocols())
+                .map(|p| p.items().iter().map(|p| p.as_str().to_string()).collect())
+                .unwrap_or_default(),
+            read_timeout: custom
+                .and_then(|c| c.origin_read_timeout())
+                .or(vpc.and_then(|v| v.origin_read_timeout())),
+            keepalive_timeout: custom
+                .and_then(|c| c.origin_keepalive_timeout())
+                .or(vpc.and_then(|v| v.origin_keepalive_timeout())),
+            connection_attempts: o.connection_attempts(),
+            connection_timeout: o.connection_timeout(),
+            response_completion_timeout: o.response_completion_timeout(),
+            vpc_origin_id: vpc
+                .map(|v| v.vpc_origin_id().to_string())
+                .unwrap_or_default(),
         }
     }
+}
+
+/// A behavior row from a cache behavior or the default one: the SDK types
+/// have the same getters and no common trait.
+macro_rules! behavior {
+    ($b:expr, $path:expr) => {{
+        let b = $b;
+        Behavior {
+            path_pattern: $path,
+            origin: b.target_origin_id().into(),
+            viewer_protocol: b.viewer_protocol_policy().as_str().into(),
+            cache_policy: text(b.cache_policy_id()),
+            origin_request_policy: text(b.origin_request_policy_id()),
+            response_headers_policy: text(b.response_headers_policy_id()),
+            allowed_methods: b
+                .allowed_methods()
+                .map(|m| m.items().iter().map(|m| m.as_str().to_string()).collect())
+                .unwrap_or_default(),
+            compress: b.compress(),
+            smooth_streaming: b.smooth_streaming(),
+            function_associations: b
+                .function_associations()
+                .map(|f| {
+                    f.items()
+                        .iter()
+                        .map(|f| format!("{}: {}", f.event_type().as_str(), f.function_arn()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            lambda_associations: b
+                .lambda_function_associations()
+                .map(|f| {
+                    f.items()
+                        .iter()
+                        .map(|f| {
+                            format!("{}: {}", f.event_type().as_str(), f.lambda_function_arn())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            trusted_key_groups: b
+                .trusted_key_groups()
+                .filter(|g| g.enabled())
+                .map(|g| g.items().to_vec())
+                .unwrap_or_default(),
+            field_level_encryption_id: text(b.field_level_encryption_id()),
+            realtime_log_config: text(b.realtime_log_config_arn()),
+            grpc: b.grpc_config().map(|g| g.enabled()),
+            ..Default::default()
+        }
+    }};
 }
 
 /// The behaviors in precedence order, then the default one.
@@ -197,25 +351,10 @@ fn behaviors(config: &aws_sdk_cloudfront::types::DistributionConfig) -> Vec<Beha
         .map(|b| b.items())
         .unwrap_or_default()
         .iter()
-        .map(|b| Behavior {
-            path_pattern: b.path_pattern().into(),
-            origin: b.target_origin_id().into(),
-            viewer_protocol: b.viewer_protocol_policy().as_str().into(),
-            cache_policy: text(b.cache_policy_id()),
-            origin_request_policy: text(b.origin_request_policy_id()),
-            response_headers_policy: text(b.response_headers_policy_id()),
-            ..Default::default()
-        })
+        .map(|b| behavior!(b, b.path_pattern().into()))
         .collect();
     if let Some(b) = config.default_cache_behavior() {
-        rows.push(Behavior {
-            origin: b.target_origin_id().into(),
-            viewer_protocol: b.viewer_protocol_policy().as_str().into(),
-            cache_policy: text(b.cache_policy_id()),
-            origin_request_policy: text(b.origin_request_policy_id()),
-            response_headers_policy: text(b.response_headers_policy_id()),
-            ..Default::default()
-        });
+        rows.push(behavior!(b, String::new()));
     }
     for (precedence, row) in rows.iter_mut().enumerate() {
         row.precedence = precedence;
@@ -227,6 +366,7 @@ impl DistributionDetail {
     fn from_sdk(
         d: &aws_sdk_cloudfront::types::Distribution,
         tags: std::result::Result<Vec<(String, String)>, String>,
+        invalidations: std::result::Result<Vec<Invalidation>, String>,
     ) -> Self {
         let config = d.distribution_config();
         let viewer = config.and_then(|c| c.viewer_certificate());
@@ -255,7 +395,17 @@ impl DistributionDetail {
             certificate: text(
                 viewer.and_then(|v| v.acm_certificate_arn().or(v.iam_certificate_id())),
             ),
+            security_policy: text(
+                viewer
+                    .and_then(|v| v.minimum_protocol_version())
+                    .map(|p| p.as_str()),
+            ),
+            connection_mode: text(config.and_then(|c| c.connection_mode()).map(|m| m.as_str())),
+            anycast_ip_list_id: text(config.and_then(|c| c.anycast_ip_list_id())),
         };
+        let geo = config
+            .and_then(|c| c.restrictions())
+            .and_then(|r| r.geo_restriction());
         Self {
             distribution,
             default_root_object: text(config.and_then(|c| c.default_root_object())),
@@ -269,7 +419,57 @@ impl DistributionDetail {
                 .filter(|l| l.enabled())
                 .map(|l| format!("{}/{}", l.bucket(), l.prefix()))
                 .unwrap_or_default(),
+            ssl_support_method: text(
+                viewer
+                    .and_then(|v| v.ssl_support_method())
+                    .map(|m| m.as_str()),
+            ),
+            include_cookies: config
+                .and_then(|c| c.logging())
+                .map(|l| l.include_cookies()),
+            continuous_deployment_policy_id: text(
+                config.and_then(|c| c.continuous_deployment_policy_id()),
+            ),
+            geo_restriction: text(geo.map(|g| g.restriction_type().as_str())),
+            geo_countries: geo.map(|g| g.items().to_vec()).unwrap_or_default(),
+            in_progress_invalidations: d.in_progress_invalidation_batches(),
+            trusted_key_groups: d
+                .active_trusted_key_groups()
+                .filter(|g| g.enabled())
+                .map(|g| g.items().iter().map(|g| text(g.key_group_id())).collect())
+                .unwrap_or_default(),
+            trusted_signers: d
+                .active_trusted_signers()
+                .filter(|s| s.enabled())
+                .map(|s| {
+                    s.items()
+                        .iter()
+                        .map(|s| text(s.aws_account_number()))
+                        .collect()
+                })
+                .unwrap_or_default(),
             origins,
+            origin_groups: config
+                .and_then(|c| c.origin_groups())
+                .map(|g| {
+                    g.items()
+                        .iter()
+                        .map(|g| OriginGroup {
+                            name: g.id().into(),
+                            members: g
+                                .members()
+                                .map(|m| m.items().iter().map(|m| m.origin_id().into()).collect())
+                                .unwrap_or_default(),
+                            failover_codes: g
+                                .failover_criteria()
+                                .and_then(|f| f.status_codes())
+                                .map(|c| c.items().to_vec())
+                                .unwrap_or_default(),
+                            selection_criteria: text(g.selection_criteria().map(|c| c.as_str())),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             behaviors: config.map(behaviors).unwrap_or_default(),
             error_pages: config
                 .and_then(|c| c.custom_error_responses())
@@ -286,6 +486,7 @@ impl DistributionDetail {
                 })
                 .unwrap_or_default(),
             tags,
+            invalidations,
         }
     }
 }
@@ -303,7 +504,7 @@ impl CloudFrontClient {
     /// ListTagsForResource on `arn` at once, which fails on its own.
     pub async fn distribution_details(&self, id: &str, arn: &str) -> Result<DistributionDetail> {
         let client = self.config.cloudfront_client();
-        let (got, tags) = tokio::join!(
+        let (got, tags, invalidations) = tokio::join!(
             crate::call::bounded(
                 "CloudFront GetDistribution",
                 client.get_distribution().id(id).send()
@@ -311,6 +512,12 @@ impl CloudFrontClient {
             crate::call::bounded(
                 "CloudFront ListTagsForResource",
                 client.list_tags_for_resource().resource(arn).send()
+            ),
+            // shortcut: the first page of up to 100 invalidations, newest
+            // first; page on when a distribution needs the older ones.
+            crate::call::bounded(
+                "CloudFront ListInvalidations",
+                client.list_invalidations().distribution_id(id).send()
             ),
         );
         let got = got?;
@@ -323,7 +530,27 @@ impl CloudFrontClient {
                 crate::tags::sorted(items.iter().map(|t| (t.key(), t.value())))
             })
             .map_err(|e| format!("{e:#}"));
-        Ok(DistributionDetail::from_sdk(distribution, tags))
+        let invalidations = invalidations
+            .map(|out| {
+                out.invalidation_list()
+                    .map(|list| {
+                        list.items()
+                            .iter()
+                            .map(|i| Invalidation {
+                                id: i.id().into(),
+                                status: i.status().into(),
+                                created: crate::time::utc(Some(i.create_time())),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            })
+            .map_err(|e| format!("{e:#}"));
+        Ok(DistributionDetail::from_sdk(
+            distribution,
+            tags,
+            invalidations,
+        ))
     }
 
     /// Every distribution of the account, by ID.

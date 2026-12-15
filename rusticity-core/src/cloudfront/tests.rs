@@ -1,4 +1,4 @@
-use crate::cloudfront::{Behavior, Distribution, ErrorPage, Origin};
+use crate::cloudfront::{Behavior, Distribution, ErrorPage, Invalidation, Origin, OriginGroup};
 use crate::config::AwsConfig;
 use crate::CloudFrontClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -123,6 +123,8 @@ async fn every_page_of_distributions_reads_from_the_global_endpoint_by_id() {
             staging: false,
             web_acl: "arn:aws:wafv2:us-east-1:123456789012:global/webacl/web/1".into(),
             certificate: "arn:aws:acm:us-east-1:123456789012:certificate/c1".into(),
+            security_policy: "TLSv1.2_2021".into(),
+            ..Default::default()
         }
     );
     let staging = &distributions[0];
@@ -191,13 +193,15 @@ fn distribution() -> String {
 <Origin><Id>site</Id><DomainName>site.s3.us-east-1.amazonaws.com</DomainName><OriginPath></OriginPath><CustomHeaders><Quantity>0</Quantity></CustomHeaders><S3OriginConfig><OriginAccessIdentity></OriginAccessIdentity></S3OriginConfig><OriginAccessControlId>E2OAC</OriginAccessControlId></Origin>
 <Origin><Id>api</Id><DomainName>api.example.com</DomainName><OriginPath>/v1</OriginPath><CustomHeaders><Quantity>1</Quantity><Items><OriginCustomHeader><HeaderName>X-Origin-Verify</HeaderName><HeaderValue>s3cr3t</HeaderValue></OriginCustomHeader></Items></CustomHeaders><CustomOriginConfig><HTTPPort>80</HTTPPort><HTTPSPort>443</HTTPSPort><OriginProtocolPolicy>https-only</OriginProtocolPolicy></CustomOriginConfig><OriginShield><Enabled>true</Enabled><OriginShieldRegion>us-east-2</OriginShieldRegion></OriginShield></Origin>
 </Items></Origins>
+<OriginGroups><Quantity>1</Quantity><Items><OriginGroup><Id>failover</Id><FailoverCriteria><StatusCodes><Quantity>2</Quantity><Items><StatusCode>500</StatusCode><StatusCode>502</StatusCode></Items></StatusCodes></FailoverCriteria><Members><Quantity>2</Quantity><Items><OriginGroupMember><OriginId>site</OriginId></OriginGroupMember><OriginGroupMember><OriginId>api</OriginId></OriginGroupMember></Items></Members></OriginGroup></Items></OriginGroups>
 <DefaultCacheBehavior><TargetOriginId>site</TargetOriginId><ViewerProtocolPolicy>redirect-to-https</ViewerProtocolPolicy><CachePolicyId>658327ea</CachePolicyId></DefaultCacheBehavior>
-<CacheBehaviors><Quantity>1</Quantity><Items><CacheBehavior><PathPattern>/api/*</PathPattern><TargetOriginId>api</TargetOriginId><ViewerProtocolPolicy>https-only</ViewerProtocolPolicy><CachePolicyId>4135ea2d</CachePolicyId><OriginRequestPolicyId>b689b0a8</OriginRequestPolicyId><ResponseHeadersPolicyId>67f7725c</ResponseHeadersPolicyId></CacheBehavior></Items></CacheBehaviors>
+<CacheBehaviors><Quantity>1</Quantity><Items><CacheBehavior><PathPattern>/api/*</PathPattern><TargetOriginId>api</TargetOriginId><ViewerProtocolPolicy>https-only</ViewerProtocolPolicy><CachePolicyId>4135ea2d</CachePolicyId><OriginRequestPolicyId>b689b0a8</OriginRequestPolicyId><ResponseHeadersPolicyId>67f7725c</ResponseHeadersPolicyId><Compress>true</Compress><AllowedMethods><Quantity>2</Quantity><Items><Method>GET</Method><Method>HEAD</Method></Items></AllowedMethods></CacheBehavior></Items></CacheBehaviors>
 <CustomErrorResponses><Quantity>1</Quantity><Items><CustomErrorResponse><ErrorCode>404</ErrorCode><ResponsePagePath>/404.html</ResponsePagePath><ResponseCode>404</ResponseCode><ErrorCachingMinTTL>10</ErrorCachingMinTTL></CustomErrorResponse></Items></CustomErrorResponses>
 <Comment>Web site</Comment>
 <Logging><Enabled>true</Enabled><IncludeCookies>false</IncludeCookies><Bucket>logs.s3.amazonaws.com</Bucket><Prefix>web/</Prefix></Logging>
 <PriceClass>PriceClass_100</PriceClass><Enabled>true</Enabled>
 <ViewerCertificate><ACMCertificateArn>arn:aws:acm:us-east-1:123456789012:certificate/c1</ACMCertificateArn><SSLSupportMethod>sni-only</SSLSupportMethod><MinimumProtocolVersion>TLSv1.2_2021</MinimumProtocolVersion></ViewerCertificate>
+<Restrictions><GeoRestriction><RestrictionType>whitelist</RestrictionType><Quantity>1</Quantity><Items><Location>US</Location></Items></GeoRestriction></Restrictions>
 <WebACLId></WebACLId><HttpVersion>http2and3</HttpVersion><IsIPV6Enabled>true</IsIPV6Enabled><Staging>false</Staging>
 </DistributionConfig></Distribution>"#
     )
@@ -209,8 +213,15 @@ fn tags() -> String {
     )
 }
 
+fn invalidations() -> String {
+    format!(
+        r#"<?xml version="1.0"?><InvalidationList {NS}><Marker></Marker><MaxItems>100</MaxItems><IsTruncated>false</IsTruncated><Quantity>1</Quantity><Items><InvalidationSummary><Id>I2J0</Id><CreateTime>2023-11-14T22:13:20Z</CreateTime><Status>Completed</Status></InvalidationSummary></Items></InvalidationList>"#
+    )
+}
+
 fn page_answer(path: &str, _: &str) -> (u16, String) {
     match path {
+        "/2020-05-31/distribution/E3WEB/invalidation" => (200, invalidations()),
         "/2020-05-31/distribution/E3WEB" => (200, distribution()),
         "/2020-05-31/tagging" => (200, tags()),
         _ => (403, DENIED.into()),
@@ -264,6 +275,8 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
                 kind: "Custom".into(),
                 shield_region: "us-east-2".into(),
                 protocol: "https-only".into(),
+                http_port: Some(80),
+                https_port: Some(443),
                 ..Default::default()
             },
         ]
@@ -279,6 +292,9 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
                 cache_policy: "4135ea2d".into(),
                 origin_request_policy: "b689b0a8".into(),
                 response_headers_policy: "67f7725c".into(),
+                compress: Some(true),
+                allowed_methods: vec!["GET".into(), "HEAD".into()],
+                ..Default::default()
             },
             Behavior {
                 precedence: 1,
@@ -307,23 +323,52 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
         ]),
         "by key"
     );
+    assert_eq!(
+        detail.invalidations,
+        Ok(vec![Invalidation {
+            id: "I2J0".into(),
+            status: "Completed".into(),
+            created: "2023-11-14 22:13:20 (UTC)".into(),
+        }])
+    );
+    assert_eq!(
+        detail.origin_groups,
+        [OriginGroup {
+            name: "failover".into(),
+            members: vec!["site".into(), "api".into()],
+            failover_codes: vec![500, 502],
+            selection_criteria: String::new(),
+        }]
+    );
+    assert_eq!(detail.geo_restriction, "whitelist");
+    assert_eq!(detail.geo_countries, ["US"]);
+    assert_eq!(detail.ssl_support_method, "sni-only");
+    assert_eq!(detail.include_cookies, Some(false));
+    assert_eq!(detail.in_progress_invalidations, 0);
     assert!(
         !format!("{detail:?}").contains("s3cr3t")
             && !format!("{detail:?}").contains("X-Origin-Verify"),
         "no custom header is kept"
     );
 
-    // GetDistribution by ID and the tags by ARN, from the global endpoint.
+    // GetDistribution by ID, the invalidations and the tags by ARN, from the
+    // global endpoint.
     let mut seen = seen.lock().unwrap().clone();
     seen.sort();
-    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert!(
+        seen[0].starts_with(
+            "GET cloudfront.amazonaws.com /2020-05-31/distribution/E3WEB/invalidation?"
+        ),
+        "{seen:?}"
+    );
     assert_eq!(
-        seen[0],
+        seen[1],
         "GET cloudfront.amazonaws.com /2020-05-31/distribution/E3WEB?"
     );
     assert!(
-        seen[1].starts_with("GET cloudfront.amazonaws.com /2020-05-31/tagging?")
-            && seen[1].contains(
+        seen[2].starts_with("GET cloudfront.amazonaws.com /2020-05-31/tagging?")
+            && seen[2].contains(
                 "Resource=arn%3Aaws%3Acloudfront%3A%3A123456789012%3Adistribution%2FE3WEB"
             ),
         "{seen:?}"

@@ -10,6 +10,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::cloudfront::{Invalidation, OriginGroup};
 use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::Distribution;
 
@@ -73,7 +74,7 @@ fn press_ctrl(app: &mut App, c: char) {
 }
 
 fn screen(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(200, 30)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(200, 50)).unwrap();
     terminal.draw(|f| crate::ui::render(f, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -153,6 +154,9 @@ fn distributions_show_the_console_columns_by_id() {
             "Custom SSL certificate",
             "Web ACL",
             "Staging",
+            "Security policy",
+            "Connection mode",
+            "Anycast IP list",
         ],
         "every column, the console seven first"
     );
@@ -366,6 +370,21 @@ fn detail() -> DistributionDetail {
             min_ttl: Some(10),
         }],
         tags: Ok(vec![("team".into(), "web".into())]),
+        invalidations: Ok(vec![Invalidation {
+            id: "I2J0".into(),
+            status: "InProgress".into(),
+            created: "2026-12-03 10:00:00 (UTC)".into(),
+        }]),
+        origin_groups: vec![OriginGroup {
+            name: "failover".into(),
+            members: vec!["site".into(), "api".into()],
+            failover_codes: vec![500, 503],
+            selection_criteria: "default".into(),
+        }],
+        geo_restriction: "whitelist".into(),
+        geo_countries: vec!["US".into(), "CA".into()],
+        ssl_support_method: "sni-only".into(),
+        ..Default::default()
     }
 }
 
@@ -434,11 +453,20 @@ async fn the_details_show_the_fresh_read_in_console_order() {
             "Alternate domain names",
             "Custom SSL certificate",
             "Security policy",
+            "SSL support method",
             "Standard logging",
+            "Include cookies (logging)",
             "IPv6",
             "Default root object",
             "Web ACL",
             "Staging",
+            "Continuous deployment policy ID",
+            "Geographic restrictions",
+            "Anycast IP list",
+            "Connection mode",
+            "In-progress invalidations",
+            "Trusted key groups",
+            "Trusted signers",
         ]
     );
     let text = screen(&app);
@@ -452,6 +480,8 @@ async fn the_details_show_the_fresh_read_in_console_order() {
         "Standard logging: logs.s3.amazonaws.com/web/",
         "Default root object: index.html",
         "Staging: No",
+        "SSL support method: sni-only",
+        "Geographic restrictions: Allow list: US, CA",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
@@ -475,6 +505,15 @@ async fn each_tab_shows_its_table() {
     for cell in ["E2OAC", "/v1", "Custom", "us-east-2", "HTTPS only"] {
         assert!(text.contains(cell), "{cell}: {text}");
     }
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Origin groups (1)")
+            && text.contains("failover")
+            && text.contains("site, api")
+            && text.contains("500, 503"),
+        "{text}"
+    );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
     assert!(text.contains("Behaviors (11)"), "{text}");
@@ -502,6 +541,12 @@ async fn each_tab_shows_its_table() {
     let text = screen(&app);
     assert!(
         text.contains("Error pages (1)") && text.contains("/404.html"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Invalidations (1)") && text.contains("I2J0") && text.contains("In progress"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);
@@ -572,10 +617,17 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_distribution_and_name_no_region() {
         origins.starts_with("aws cloudfront get-distribution ") && origins.contains("E2WEB"),
         "{origins}"
     );
-    for _ in 0..2 {
+    for _ in 0..3 {
         press(&mut app, KeyCode::Tab);
         assert!(line(&app).starts_with("aws cloudfront get-distribution "));
     }
+    press(&mut app, KeyCode::Tab);
+    let invalidations = line(&app);
+    assert!(
+        invalidations.starts_with("aws cloudfront list-invalidations ")
+            && invalidations.contains("E2WEB"),
+        "{invalidations}"
+    );
     press(&mut app, KeyCode::Tab);
     let tags = line(&app);
     assert!(
@@ -726,4 +778,41 @@ async fn enter_on_an_s3_origin_opens_its_bucket_and_another_expands() {
     press(&mut app, KeyCode::Tab);
     let behaviors = crate::finder::navigation::opens(&app, Some(Action::Select));
     assert!(!behaviors, "Behaviors keep Enter for their rows");
+}
+
+#[test]
+fn origin_and_behavior_columns_show_what_was_read_and_a_dash_for_the_rest() {
+    let origin = Origin {
+        http_port: Some(80),
+        ssl_protocols: vec!["TLSv1.2".into()],
+        connection_attempts: Some(3),
+        ..Default::default()
+    };
+    let read = |name: &str| {
+        let (_, read) = ORIGIN_COLUMNS.iter().find(|(id, _)| *id == name).unwrap();
+        read(&origin)
+    };
+    assert_eq!(read("HTTP port"), "80");
+    assert_eq!(read("Origin SSL protocols"), "TLSv1.2");
+    assert_eq!(read("Connection attempts"), "3");
+    assert_eq!(
+        read("HTTPS port"),
+        "",
+        "not returned reads empty, shown as -"
+    );
+
+    let behavior = Behavior {
+        compress: Some(true),
+        allowed_methods: vec!["GET".into(), "HEAD".into()],
+        function_associations: vec!["viewer-request: arn:f".into()],
+        ..Default::default()
+    };
+    let read = |name: &str| {
+        let (_, read) = BEHAVIOR_COLUMNS.iter().find(|(id, _)| *id == name).unwrap();
+        read(&behavior)
+    };
+    assert_eq!(read("Compress objects automatically"), "Yes");
+    assert_eq!(read("Allowed HTTP methods"), "GET, HEAD");
+    assert_eq!(read("Function associations"), "viewer-request: arn:f");
+    assert_eq!(read("Smooth streaming"), "");
 }

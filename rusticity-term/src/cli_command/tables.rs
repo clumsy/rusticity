@@ -618,7 +618,8 @@ fn autoscaling_groups(app: &App) -> Target {
 }
 
 // Distributions table → list-distributions. Entered distribution: Tags → its
-// tags, every other tab → the distribution itself.
+// tags, Invalidations → its invalidations, every other tab → the distribution
+// itself.
 fn cloudfront_distributions(app: &App) -> Target {
     use crate::cloudfront::Tab;
     let Some(distribution) = app.cloudfront_state.view.as_ref() else {
@@ -632,7 +633,13 @@ fn cloudfront_distributions(app: &App) -> Target {
             None,
             None,
         ),
-        Tab::Origins | Tab::Behaviors | Tab::ErrorPages => view(
+        Tab::Invalidations => view(
+            "cloudfront list-invalidations",
+            json!({ "DistributionId": source.id }),
+            None,
+            None,
+        ),
+        Tab::Origins | Tab::OriginGroups | Tab::Behaviors | Tab::ErrorPages => view(
             "cloudfront get-distribution",
             json!({ "Id": source.id }),
             None,

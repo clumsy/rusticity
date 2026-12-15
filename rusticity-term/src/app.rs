@@ -2492,6 +2492,8 @@ impl App {
                     && !self.dynamodb_state.is_metrics_loading()
                 {
                     ddb_actions::scroll_down_detail(self);
+                } else if self.current_service == Service::LambdaFunctions {
+                    crate::lambda::functions::scroll_down(self);
                 } else if self.current_service == Service::EfsFileSystems
                     && self.efs_state.current_file_system.is_some()
                     && (self.efs_state.detail_tab == crate::ui::efs::DetailTab::Monitoring

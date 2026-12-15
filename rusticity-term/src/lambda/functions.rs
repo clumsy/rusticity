@@ -151,7 +151,15 @@ pub fn scroll_up(app: &mut App) {
         && !app.lambda_state.is_metrics_loading()
     {
         app.lambda_state.monitoring_scroll = app.lambda_state.monitoring_scroll.saturating_sub(1);
+    } else if scrolls_configuration(app) {
+        app.lambda_state.config_scroll = app.lambda_state.config_scroll.saturating_sub(1);
     }
+}
+
+/// The General configuration pane of the Configuration tab scrolls.
+pub fn scrolls_configuration(app: &App) -> bool {
+    app.lambda_state.current_function.is_some()
+        && app.lambda_state.detail_tab == LambdaDetailTab::Configuration
 }
 
 pub fn scroll_down(app: &mut App) {
@@ -160,6 +168,9 @@ pub fn scroll_down(app: &mut App) {
         && !app.lambda_state.is_metrics_loading()
     {
         app.lambda_state.monitoring_scroll = (app.lambda_state.monitoring_scroll + 1).min(9);
+    } else if scrolls_configuration(app) {
+        app.lambda_state.config_scroll =
+            (app.lambda_state.config_scroll + 1).min(app.lambda_state.config_scroll_max.get());
     }
 }
 

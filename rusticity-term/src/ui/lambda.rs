@@ -50,6 +50,10 @@ pub struct State {
     pub layer_selected: usize,
     pub layer_expanded: Option<usize>,
     pub monitoring_scroll: usize,
+    /// Rows of the General configuration pane scrolled off the top, and the
+    /// most the last render could scroll.
+    pub config_scroll: usize,
+    pub config_scroll_max: std::cell::Cell<usize>,
     pub metric_data_invocations: Vec<(i64, f64)>,
     pub metric_data_duration_min: Vec<(i64, f64)>,
     pub metric_data_duration_avg: Vec<(i64, f64)>,
@@ -133,6 +137,8 @@ impl State {
             layer_selected: 0,
             layer_expanded: None,
             monitoring_scroll: 0,
+            config_scroll: 0,
+            config_scroll_max: Default::default(),
             metric_data_invocations: Vec::new(),
             metric_data_duration_min: Vec::new(),
             metric_data_duration_avg: Vec::new(),
@@ -839,9 +845,11 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
         if let Some(version_num) = &app.lambda_state.current_version {
             // Version Configuration: its configuration, then the
             // aliases that point to it.
-            let config_height = general_configuration_lines(app).map_or(3, |lines| {
-                calculate_dynamic_height(&lines, chunks[2].width.saturating_sub(4)) + 2
-            });
+            let config_height = general_configuration_lines(app)
+                .map_or(3, |lines| {
+                    calculate_dynamic_height(&lines, chunks[2].width.saturating_sub(4)) + 2
+                })
+                .min(chunks[2].height.saturating_sub(CONFIG_ROOM).max(5));
             let chunks_content = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -1179,6 +1187,7 @@ fn render_read_pane(
     area: Rect,
     title: &str,
     lines: Option<Vec<Line<'static>>>,
+    scroll: u16,
 ) {
     let block = Block::default()
         .title(format_title(title))
@@ -1188,7 +1197,7 @@ fn render_read_pane(
     frame.render_widget(block, area);
     match lines {
         Some(lines) => {
-            render_fields_with_dynamic_columns(frame, inner, lines);
+            crate::ui::render_fields_scrolled(frame, inner, lines, scroll);
         }
         None => {
             let (status, error) = crate::lambda::detail::config_status(&app.lambda_state);
@@ -1197,14 +1206,22 @@ fn render_read_pane(
     }
 }
 
+/// Rows kept for what sits under the General configuration pane.
+const CONFIG_ROOM: u16 = 8;
+
 /// The Configuration tab of a function or version.
 fn render_general_configuration(frame: &mut Frame, app: &App, area: Rect) {
     let lines = general_configuration_lines(app);
-    let height = lines.as_ref().map_or(3, |lines| {
+    let natural = lines.as_ref().map_or(3, |lines| {
         calculate_dynamic_height(lines, area.width.saturating_sub(4)) + 2
     });
+    // A long pane leaves the rows below it and scrolls (Ctrl+D / Ctrl+U).
+    let height = natural.min(area.height.saturating_sub(CONFIG_ROOM).max(5));
+    let max = usize::from(natural - height);
+    app.lambda_state.config_scroll_max.set(max);
+    let scroll = app.lambda_state.config_scroll.min(max) as u16;
     let parts = vertical([Constraint::Length(height), Constraint::Min(0)], area);
-    render_read_pane(frame, app, parts[0], "General configuration", lines);
+    render_read_pane(frame, app, parts[0], "General configuration", lines, scroll);
     if let Some(extras) =
         crate::lambda::detail::config(&app.lambda_state).and_then(|d| d.extras.as_ref())
     {

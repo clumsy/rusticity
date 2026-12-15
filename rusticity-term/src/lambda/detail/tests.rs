@@ -666,3 +666,38 @@ async fn the_function_page_shows_its_state_settings_and_extras() {
         assert!(text.contains(field), "{field}: {text}");
     }
 }
+
+#[tokio::test]
+async fn a_long_general_configuration_pane_scrolls() {
+    use ratatui::{backend::TestBackend, Terminal};
+    let mut app = entered().await;
+    tab_to(&mut app, DetailTab::Configuration);
+    let draw = |app: &App| {
+        let mut terminal = Terminal::new(TestBackend::new(60, 24)).unwrap();
+        terminal.draw(|f| crate::ui::render(f, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>()
+    };
+    assert!(draw(&app).contains("Description: Order API"));
+    assert!(
+        app.lambda_state.config_scroll_max.get() > 0,
+        "the pane overflows"
+    );
+    for _ in 0..30 {
+        app.handle_action(Action::ScrollDown);
+    }
+    assert_eq!(
+        app.lambda_state.config_scroll,
+        app.lambda_state.config_scroll_max.get()
+    );
+    assert!(!draw(&app).contains("Description: Order API"));
+    for _ in 0..30 {
+        app.handle_action(Action::ScrollUp);
+    }
+    assert!(draw(&app).contains("Description: Order API"));
+}

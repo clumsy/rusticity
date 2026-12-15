@@ -144,6 +144,7 @@ fn clear_tabs(state: &mut State) {
     clear(&mut state.alias_table);
     state.clear_metrics();
     state.layer_selected = 0;
+    state.config_scroll = 0;
     state.layer_expanded = None;
 }
 
@@ -165,6 +166,7 @@ pub(crate) fn enter(app: &mut App) {
     let scope = config_scope(app);
     let state = &mut app.lambda_state;
     state.layer_selected = 0;
+    state.config_scroll = 0;
     state.layer_expanded = None;
     state.detail.config = Some(DetailRead::requested(scope));
 }

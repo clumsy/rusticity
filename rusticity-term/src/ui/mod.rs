@@ -341,6 +341,17 @@ fn field_layout(fields: &[Line], width: u16) -> (usize, u16) {
 }
 
 pub fn render_fields_with_dynamic_columns(frame: &mut Frame, area: Rect, fields: Vec<Line>) -> u16 {
+    render_fields_scrolled(frame, area, fields, 0)
+}
+
+/// Like [`render_fields_with_dynamic_columns`], the first `scroll` rows of
+/// every column left out.
+pub fn render_fields_scrolled(
+    frame: &mut Frame,
+    area: Rect,
+    fields: Vec<Line>,
+    scroll: u16,
+) -> u16 {
     let (columns, height) = field_layout(&fields, area.width);
     if columns == 0 {
         return 0;
@@ -351,7 +362,10 @@ pub fn render_fields_with_dynamic_columns(frame: &mut Frame, area: Rect, fields:
     let mut start = 0;
     for (index, column_area) in layout.iter().enumerate() {
         let end = start + base + usize::from(index < extra);
-        frame.render_widget(Paragraph::new(fields[start..end].to_vec()), *column_area);
+        frame.render_widget(
+            Paragraph::new(fields[start..end].to_vec()).scroll((scroll, 0)),
+            *column_area,
+        );
         start = end;
     }
     height

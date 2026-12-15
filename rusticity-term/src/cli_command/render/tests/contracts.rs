@@ -360,7 +360,7 @@ fn view_targets() -> Vec<Target> {
             "elbv2 describe-target-health" | "elbv2 describe-target-group-attributes" => json!({"TargetGroupArn":"arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web-tg/73e2d6bc24d8a067"}),
             "elbv2 describe-tags" => json!({"ResourceArns":["arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"]}),
             "ec2 describe-instance-status" => json!({"InstanceIds":["i-0123456789abcdef0"],"IncludeAllInstances":true}),
-            "ec2 describe-security-group-rules" => json!({"Filters":[{"Name":"group-id","Values":["sg-0123456789abcdef0"]}]}),
+            "ec2 describe-security-group-rules" | "ec2 describe-security-group-vpc-associations" => json!({"Filters":[{"Name":"group-id","Values":["sg-0123456789abcdef0"]}]}),
             "resource-explorer-2 search" => json!({"QueryString":"-tag:none service:ec2"}),
             "resource-explorer-2 list-resources" => json!({"Filters":{"FilterString":"service:ec2 -tag:none"},"ViewArn":"arn:aws:resource-explorer-2:us-east-1:123456789012:view/team/0a1b2c3d-4e5f-6789-abcd-ef0123456789"}),
             "ec2 describe-network-interfaces" | "ec2 describe-volumes" => json!({"Filters":[{"Name":"attachment.instance-id","Values":["i-0123456789abcdef0"]}]}),

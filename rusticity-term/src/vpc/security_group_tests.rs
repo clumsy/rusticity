@@ -1,5 +1,5 @@
 //! App-level tests for one security group: the Details pane and the Inbound
-//! rules, Outbound rules and Tags tabs. The detail read is injected; no test
+//! rules, Outbound rules, VPC associations and Tags tabs. The detail read is injected; no test
 //! makes an AWS request.
 use super::security_groups::{self, Tab};
 use crate::app::{App, Service};
@@ -11,7 +11,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::{
     ec2::detail::Ec2SecurityGroupRule,
-    vpc::{SecurityGroup, SecurityGroupDetail},
+    vpc::{SecurityGroup, SecurityGroupDetail, VpcAssociation},
 };
 use std::time::Duration;
 
@@ -55,6 +55,11 @@ fn detail() -> SecurityGroupDetail {
             rule("sgr-1", "web-in", "HTTPS", "443", "0.0.0.0/0"),
         ]),
         outbound: Ok(vec![rule("sgr-3", "", "All traffic", "All", "sg-b")]),
+        vpc_associations: Ok(vec![VpcAssociation {
+            vpc_id: "vpc-shared".into(),
+            vpc_owner_id: "210987654321".into(),
+            state: "associated".into(),
+        }]),
     }
 }
 
@@ -135,12 +140,15 @@ fn enter_opens_the_group_and_shows_only_what_is_read() {
         !text.contains("web access"),
         "the list row is not the fresh read"
     );
-    for tab in ["Inbound rules", "Outbound rules", "Tags"] {
+    for tab in [
+        "Inbound rules",
+        "Outbound rules",
+        "VPC associations",
+        "Tags",
+    ] {
         assert!(text.contains(tab), "{tab}");
     }
-    for hidden in ["Sharing", "VPC associations"] {
-        assert!(!text.contains(hidden), "{hidden} is not read");
-    }
+    assert!(!text.contains("Sharing"), "Sharing is not read");
     assert!(text.contains("Loading…"));
 }
 
@@ -181,9 +189,39 @@ async fn the_fresh_read_fills_the_details_and_every_tab() {
     assert!(text.contains("All traffic") && text.contains("sg-b"));
 
     press(&mut app, KeyCode::Tab);
+    assert_eq!(view(&app).tab, Tab::VpcAssociations);
+    let text = screen(&app);
+    assert!(text.contains("VPC owner ID") && text.contains("vpc-shared"));
+    assert!(text.contains("210987654321") && text.contains("Associated"));
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.contains("describe-security-group-vpc-associations") && line.contains("sg-a"),
+        "{line}"
+    );
+
+    press(&mut app, KeyCode::Tab);
     assert_eq!(view(&app).tab, Tab::Tags);
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("payments"));
+}
+
+#[tokio::test]
+async fn denied_vpc_associations_fail_only_their_tab() {
+    let mut app = entered(Ok(SecurityGroupDetail {
+        vpc_associations: Err("UnauthorizedOperation: DescribeSecurityGroupVpcAssociations".into()),
+        ..detail()
+    }))
+    .await;
+    assert!(screen(&app).contains("Inbound rules (2)"));
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(view(&app).tab, Tab::VpcAssociations);
+    let text = screen(&app);
+    assert!(
+        text.contains("DescribeSecurityGroupVpcAssociations"),
+        "{text}"
+    );
+    assert!(!text.contains("associated with no other VPC"));
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 //! VPC › Security groups: the read-only list with inbound and outbound rule
 //! counts, then one security group with its console tabs: Inbound rules,
-//! Outbound rules and Tags. Enter opens a group; one detail read fills every
+//! Outbound rules, VPC associations and Tags. Enter opens a group; one detail read fills every
 //! tab, see `rusticity_core::vpc::SecurityGroupDetail`. The list and page
 //! behavior is shared, see `super::page`.
 use super::{list, page};
@@ -18,7 +18,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     ec2::detail::Ec2SecurityGroupRule,
-    vpc::{SecurityGroup, SecurityGroupDetail},
+    vpc::{SecurityGroup, SecurityGroupDetail, VpcAssociation},
     AwsConfig, VpcClient,
 };
 
@@ -67,22 +67,40 @@ pub(crate) const OUTBOUND_COLUMNS: Spec<Ec2SecurityGroupRule> = &[
     ("Description", |r| r.description.clone()),
 ];
 
-/// Console tabs, in console order, below the fixed Details pane. Sharing and
-/// VPC associations are not read, so they are not shown.
+/// The VPC associations tab, in console order.
+pub(crate) const ASSOCIATION_COLUMNS: Spec<VpcAssociation> = &[
+    ("VPC ID", |a| a.vpc_id.clone()),
+    ("VPC owner ID", |a| a.vpc_owner_id.clone()),
+    ("State", |a| crate::ui::words::sentence(&a.state)),
+];
+
+/// Console tabs, in console order, below the fixed Details pane. Sharing
+/// needs another service, so it is not shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     InboundRules,
     OutboundRules,
+    VpcAssociations,
     Tags,
 }
 
 impl CyclicEnum for Tab {
-    const ALL: &'static [Self] = &[Self::InboundRules, Self::OutboundRules, Self::Tags];
+    const ALL: &'static [Self] = &[
+        Self::InboundRules,
+        Self::OutboundRules,
+        Self::VpcAssociations,
+        Self::Tags,
+    ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Inbound rules", "Outbound rules", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Inbound rules",
+        "Outbound rules",
+        "VPC associations",
+        "Tags",
+    ];
 
     pub fn name(self) -> &'static str {
         Self::NAMES[self as usize]
@@ -102,6 +120,7 @@ pub struct Tables {
     pub tab: Tab,
     pub(crate) inbound: Table<Ec2SecurityGroupRule>,
     pub(crate) outbound: Table<Ec2SecurityGroupRule>,
+    pub(crate) associations: Table<VpcAssociation>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -171,6 +190,7 @@ impl page::Page for Tables {
             tab: Tab::default(),
             inbound: rules(INBOUND_COLUMNS),
             outbound: rules(OUTBOUND_COLUMNS),
+            associations: Table::new(ASSOCIATION_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -178,18 +198,21 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.inbound.clear();
         self.outbound.clear();
+        self.associations.clear();
         self.tags.clear();
     }
 
     fn fill(&mut self, d: &SecurityGroupDetail) {
         self.inbound.rows.items = d.inbound.clone().unwrap_or_default().into();
         self.outbound.rows.items = d.outbound.clone().unwrap_or_default().into();
+        self.associations.rows.items = d.vpc_associations.clone().unwrap_or_default().into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
         Tab::InboundRules => inbound,
         Tab::OutboundRules => outbound,
+        Tab::VpcAssociations => associations,
         Tab::Tags => tags,
     });
 
@@ -201,6 +224,7 @@ impl page::Page for Tables {
         match self.tab {
             Tab::InboundRules => d.inbound.as_ref().err(),
             Tab::OutboundRules => d.outbound.as_ref().err(),
+            Tab::VpcAssociations => d.vpc_associations.as_ref().err(),
             Tab::Tags => None,
         }
         .map(String::as_str)
@@ -251,6 +275,20 @@ impl page::Page for Tables {
                     "Outbound rules",
                     "Filter outbound rules",
                     "No outbound rules. This security group allows no outgoing traffic.",
+                ),
+                status,
+                error,
+                section,
+                area,
+            ),
+            Tab::VpcAssociations => tab_table(
+                frame,
+                app,
+                &self.associations,
+                texts(
+                    "VPC associations",
+                    "Filter VPC associations",
+                    "This security group is associated with no other VPC.",
                 ),
                 status,
                 error,

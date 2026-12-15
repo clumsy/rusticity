@@ -1107,6 +1107,7 @@ fn security_groups(app: &App) -> Target {
     let id = &group.source.group_id;
     let (operation, name) = match group.tab {
         Tab::InboundRules | Tab::OutboundRules => ("ec2 describe-security-group-rules", "group-id"),
+        Tab::VpcAssociations => ("ec2 describe-security-group-vpc-associations", "group-id"),
         Tab::Tags => ("ec2 describe-tags", "resource-id"),
     };
     view(

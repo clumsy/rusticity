@@ -4,6 +4,10 @@ use aws_smithy_http_client::test_util::infallible_client_fn;
 
 const DENIED: &str = "<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>denied</Message></Error></Errors></Response>";
 const GROUP: &str = "<DescribeSecurityGroupsResponse><securityGroupInfo><item><groupId>sg-a</groupId><groupName>web</groupName><groupDescription>web access</groupDescription><vpcId>vpc-a</vpcId><ownerId>123456789012</ownerId><ipPermissions><item><ipProtocol>tcp</ipProtocol><fromPort>443</fromPort><toPort>443</toPort><ipRanges><item><cidrIp>0.0.0.0/0</cidrIp></item></ipRanges></item></ipPermissions><tagSet><item><key>team</key><value>web</value></item><item><key>Name</key><value>web-sg</value></item></tagSet></item></securityGroupInfo></DescribeSecurityGroupsResponse>";
+const ASSOCIATIONS: &str = "<DescribeSecurityGroupVpcAssociationsResponse><securityGroupVpcAssociationSet>\
+<item><groupId>sg-a</groupId><vpcId>vpc-z</vpcId><vpcOwnerId>210987654321</vpcOwnerId><state>associating</state></item>\
+<item><groupId>sg-a</groupId><vpcId>vpc-b</vpcId><vpcOwnerId>123456789012</vpcOwnerId><state>associated</state></item>\
+</securityGroupVpcAssociationSet></DescribeSecurityGroupVpcAssociationsResponse>";
 const RULES: &str = "<DescribeSecurityGroupRulesResponse><securityGroupRuleSet><item><securityGroupRuleId>sgr-2</securityGroupRuleId><groupId>sg-a</groupId><isEgress>false</isEgress><ipProtocol>tcp</ipProtocol><fromPort>22</fromPort><toPort>22</toPort><cidrIpv6>::/0</cidrIpv6><description>ssh</description></item><item><securityGroupRuleId>sgr-1</securityGroupRuleId><groupId>sg-a</groupId><isEgress>false</isEgress><ipProtocol>tcp</ipProtocol><fromPort>443</fromPort><toPort>443</toPort><cidrIpv4>0.0.0.0/0</cidrIpv4><tagSet><item><key>Name</key><value>public-https</value></item></tagSet></item><item><securityGroupRuleId>sgr-3</securityGroupRuleId><groupId>sg-a</groupId><isEgress>true</isEgress><ipProtocol>-1</ipProtocol><fromPort>-1</fromPort><toPort>-1</toPort><referencedGroupInfo><groupId>sg-b</groupId></referencedGroupInfo></item><item><securityGroupRuleId>sgr-9</securityGroupRuleId><groupId>sg-other</groupId><isEgress>false</isEgress><ipProtocol>udp</ipProtocol><fromPort>53</fromPort><toPort>53</toPort><cidrIpv4>10.0.0.0/8</cidrIpv4></item></securityGroupRuleSet></DescribeSecurityGroupRulesResponse>";
 
 fn client(respond: fn(&str) -> (u16, &'static str)) -> VpcClient {
@@ -39,6 +43,10 @@ async fn the_page_reads_the_group_its_tags_and_only_its_own_rules() {
         if body.contains("Action=DescribeSecurityGroups&") {
             assert!(body.contains("GroupId.1=sg-a"), "{body}");
             (200, GROUP)
+        } else if body.contains("Action=DescribeSecurityGroupVpcAssociations&") {
+            assert!(body.contains("Filter.1.Name=group-id"), "{body}");
+            assert!(body.contains("Filter.1.Value.1=sg-a"), "{body}");
+            (200, ASSOCIATIONS)
         } else {
             assert!(
                 body.contains("Action=DescribeSecurityGroupRules&"),
@@ -95,6 +103,20 @@ async fn the_page_reads_the_group_its_tags_and_only_its_own_rules() {
         ),
         ("", "All traffic", "All", "All", "sg-b")
     );
+    let associations: Vec<_> = detail
+        .vpc_associations
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.vpc_id, a.vpc_owner_id, a.state))
+        .collect();
+    assert_eq!(
+        associations,
+        [
+            ("vpc-b".into(), "123456789012".into(), "associated".into()),
+            ("vpc-z".into(), "210987654321".into(), "associating".into()),
+        ],
+        "by VPC ID"
+    );
 }
 
 #[tokio::test]
@@ -116,6 +138,10 @@ async fn denied_rules_leave_the_group_and_its_tags_on_the_page() {
         .unwrap_err()
         .contains("UnauthorizedOperation"));
     assert!(detail.outbound.is_err());
+    assert!(detail
+        .vpc_associations
+        .unwrap_err()
+        .contains("DescribeSecurityGroupVpcAssociations"));
 }
 
 #[tokio::test]

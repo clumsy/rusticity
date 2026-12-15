@@ -22,7 +22,7 @@ pub use gateways::{InternetGateway, NatGateway, RouteTable};
 pub use nat_gateway::{NatAddress, NatGatewayDetail};
 pub use network_acl::{NetworkAcl, NetworkAclDetail};
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Propagation, Route, RouteTableDetail};
-pub use security_group::SecurityGroupDetail;
+pub use security_group::{SecurityGroupDetail, VpcAssociation};
 pub use subnet::{CidrReservation, NetworkAclRule, SubnetDetail};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

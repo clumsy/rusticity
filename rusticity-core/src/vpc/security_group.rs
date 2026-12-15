@@ -1,13 +1,37 @@
-//! One security group with its rules and tags, as its VPC console page shows
-//! it. Two read-only calls: DescribeSecurityGroups for the group and its
-//! tags, and DescribeSecurityGroupRules for its rules. Never a mutating call.
+//! One security group with its rules, VPC associations and tags, as its VPC
+//! console page shows it. Three read-only calls in parallel:
+//! DescribeSecurityGroups for the group and its tags,
+//! DescribeSecurityGroupRules for its rules and
+//! DescribeSecurityGroupVpcAssociations for the VPCs it is associated with.
+//! Never a mutating call.
 use super::{SecurityGroup, VpcClient};
 use crate::ec2::detail::{rule_row, rules, Ec2SecurityGroupRule, Section};
 use anyhow::{anyhow, Result};
+use aws_sdk_ec2::types::{Filter, SecurityGroupVpcAssociation};
 use std::time::Duration;
 
 /// Bound on each of the two reads.
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One VPC a security group is associated with, beyond its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VpcAssociation {
+    pub vpc_id: String,
+    pub vpc_owner_id: String,
+    /// `associated`, `associating` and so on, as the API names it.
+    pub state: String,
+}
+
+impl VpcAssociation {
+    fn from_sdk(association: &SecurityGroupVpcAssociation) -> Self {
+        let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+        Self {
+            vpc_id: text(association.vpc_id()),
+            vpc_owner_id: text(association.vpc_owner_id()),
+            state: text(association.state().map(|s| s.as_str())),
+        }
+    }
+}
 
 /// The page of one security group.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,11 +42,14 @@ pub struct SecurityGroupDetail {
     /// The rules, or why they are unavailable; the group itself still shows.
     pub inbound: Section<Ec2SecurityGroupRule>,
     pub outbound: Section<Ec2SecurityGroupRule>,
+    /// By VPC ID, or why they are unavailable.
+    pub vpc_associations: Section<VpcAssociation>,
 }
 
 impl VpcClient {
-    /// Read one security group, its rules and its tags. A group that is not
-    /// in this Region is an error.
+    /// Read one security group, its rules, VPC associations and tags. A
+    /// group that is not in this Region is an error; the rules or the
+    /// associations failing only marks their tabs.
     pub async fn security_group_details(&self, group_id: &str) -> Result<SecurityGroupDetail> {
         let ids = [group_id.to_string()];
         let describe = self
@@ -32,9 +59,19 @@ impl VpcClient {
             .group_ids(group_id)
             .send();
         let rules = rules(&self.config, &ids);
-        let (described, rules) = tokio::join!(
+        let associations = self
+            .config
+            .ec2_client()
+            .describe_security_group_vpc_associations()
+            .filters(Filter::builder().name("group-id").values(group_id).build())
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let (described, rules, associations) = tokio::join!(
             tokio::time::timeout(TIMEOUT, describe),
             tokio::time::timeout(TIMEOUT, rules),
+            crate::call::section("EC2 DescribeSecurityGroupVpcAssociations", associations),
         );
         let described = described
             .map_err(|_| anyhow!("Security group read timed out after {}s", TIMEOUT.as_secs()))??;
@@ -74,11 +111,17 @@ impl VpcClient {
                 (Err(error.clone()), Err(error))
             }
         };
+        let vpc_associations = associations.map(|rows| {
+            let mut rows: Vec<VpcAssociation> = rows.iter().map(VpcAssociation::from_sdk).collect();
+            rows.sort_by(|a, b| a.vpc_id.cmp(&b.vpc_id));
+            rows
+        });
         Ok(SecurityGroupDetail {
             group,
             tags,
             inbound,
             outbound,
+            vpc_associations,
         })
     }
 }

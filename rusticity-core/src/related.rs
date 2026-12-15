@@ -159,6 +159,12 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::HyperPodCluster => {
                             hyperpod_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::StateMachine => {
+                            state_machine_inner(config, source, tx.clone()).await
+                        }
+                        ResourceKind::Execution => {
+                            execution_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Fsx => fsx_filesystem_inner(config, source, tx.clone()).await,
                         ResourceKind::Database => {
                             rds_instance_inner(config, source, tx.clone()).await
@@ -284,6 +290,8 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::SesIdentity
             | ResourceKind::SageMakerEndpoint
             | ResourceKind::HyperPodCluster
+            | ResourceKind::StateMachine
+            | ResourceKind::Execution
             | ResourceKind::Vpc
             | ResourceKind::Subnet
             | ResourceKind::SecurityGroup
@@ -1448,6 +1456,67 @@ async fn hyperpod_cluster_inner(
     }
     push_arns(&tx, arns).await;
     Ok(false)
+}
+
+// ── Step Functions ─────────────────────────────────────────────────────────────
+
+/// What a state machine runs with and calls: its role, its log groups, its
+/// KMS key, then every Lambda function, SNS topic, SQS queue, DynamoDB
+/// table, ECS cluster, Glue job, nested state machine, EventBridge bus and
+/// S3 bucket its definition names. The definition is text; nothing is run.
+async fn state_machine_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let arn = if source.arn.is_empty() {
+        &source.id
+    } else {
+        &source.arn
+    };
+    let detail = crate::stepfunctions::StepFunctionsClient::new(config.clone())
+        .describe_state_machine(arn)
+        .await?;
+    let mut arns = vec![detail.role_arn.clone()];
+    arns.extend(detail.log_groups.iter().cloned());
+    arns.push(kms_key_arn(&config, &detail.kms_key));
+    arns.extend(crate::stepfunctions::definition_targets(
+        &config,
+        &detail.definition,
+    ));
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// The key a state machine encrypts with, by its ARN, ID or alias.
+fn kms_key_arn(config: &AwsConfig, key: &str) -> String {
+    match key {
+        "" => String::new(),
+        arn if arn.starts_with("arn:") => arn.to_string(),
+        alias if alias.starts_with("alias/") => crate::arn::regional(config, "kms", alias),
+        id => crate::arn::regional(config, "kms", &format!("key/{id}")),
+    }
+}
+
+/// What an execution ran: its state machine, then the Lambda functions its
+/// events called. A history that cannot be read is a partial result.
+async fn execution_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let arn = if source.arn.is_empty() {
+        &source.id
+    } else {
+        &source.arn
+    };
+    let detail = crate::stepfunctions::StepFunctionsClient::new(config)
+        .execution_detail(arn)
+        .await?;
+    let mut arns = vec![detail.state_machine_arn.clone()];
+    arns.extend(detail.functions.iter().cloned());
+    push_arns(&tx, arns).await;
+    Ok(detail.events.is_err())
 }
 
 // ── SES ────────────────────────────────────────────────────────────────────────

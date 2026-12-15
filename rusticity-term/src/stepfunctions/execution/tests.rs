@@ -316,3 +316,25 @@ fn an_execution_found_by_its_arn_copies_describe_execution() {
     }];
     assert!(crate::cli_command::invocation(&app).is_err());
 }
+
+fn press_ctrl(app: &mut App, c: char) {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    app.handle_action(crate::keymap::handle_key(key, app.mode).unwrap());
+}
+
+#[test]
+fn ctrl_l_reads_the_machine_and_functions_of_the_entered_execution() {
+    let mut app = app();
+    enter(&mut app);
+    let selected = crate::finder::related::selected(&app).unwrap();
+    assert_eq!(selected.kind, ResourceKind::Execution);
+    assert!(crate::finder::State::related_available(&app));
+    assert!(
+        screen(&app).contains("^l related"),
+        "the status bar says so"
+    );
+    press_ctrl(&mut app, 'l');
+    assert_eq!(app.mode, Mode::ResourceFinder);
+    assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+}

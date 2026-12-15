@@ -98,8 +98,19 @@ pub struct StateMachineVersion {
 }
 
 impl StepFunctionsClient {
-    /// `DescribeStateMachine` of the state machine `arn` (unqualified).
+    /// The state machine `arn` (unqualified) as the console's page shows it:
+    /// `DescribeStateMachine`, then its aliases and versions, each failing on
+    /// its own.
     pub async fn state_machine_detail(&self, arn: &str) -> Result<StateMachineDetail> {
+        let mut detail = self.describe_state_machine(arn).await?;
+        let (aliases, versions) = futures::join!(self.aliases(arn), self.versions(arn));
+        detail.aliases = aliases;
+        detail.versions = versions;
+        Ok(detail)
+    }
+
+    /// `DescribeStateMachine` alone, with no alias and no version read.
+    pub async fn describe_state_machine(&self, arn: &str) -> Result<StateMachineDetail> {
         let (region, account, _) = parse_state_machine_arn(arn)?;
         validate_scope(&self.config, region, account)?;
         let out = bounded(
@@ -113,7 +124,6 @@ impl StepFunctionsClient {
         .await?;
         let logging = out.logging_configuration();
         let encryption = out.encryption_configuration();
-        let (aliases, versions) = futures::join!(self.aliases(arn), self.versions(arn));
         Ok(StateMachineDetail {
             name: out.name().into(),
             arn: out.state_machine_arn().into(),
@@ -144,8 +154,8 @@ impl StepFunctionsClient {
                 .into(),
             revision_id: out.revision_id().unwrap_or_default().into(),
             definition: out.definition().into(),
-            aliases,
-            versions,
+            aliases: Ok(Vec::new()),
+            versions: Ok(Vec::new()),
         })
     }
 

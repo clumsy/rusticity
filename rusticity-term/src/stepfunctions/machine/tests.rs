@@ -280,3 +280,25 @@ fn the_alias_and_version_tabs_commands_read_those_lists() {
     let args = crate::cli_command::invocation(&app).unwrap().args;
     assert_eq!(&args[..2], ["stepfunctions", "list-state-machine-versions"]);
 }
+
+#[test]
+fn ctrl_l_reads_the_role_logs_key_and_calls_of_the_entered_machine() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = app();
+    seed(&mut app, detail());
+    let selected = crate::finder::related::selected(&app).unwrap();
+    assert_eq!(
+        selected.kind,
+        rusticity_core::finder::ResourceKind::StateMachine
+    );
+    assert_eq!(selected.id, ARN);
+    assert!(crate::finder::State::related_available(&app));
+    assert!(
+        screen(&app).contains("^l related"),
+        "the status bar says so"
+    );
+    let key = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL);
+    app.handle_action(crate::keymap::handle_key(key, app.mode).unwrap());
+    assert_eq!(app.mode, Mode::ResourceFinder);
+    assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+}

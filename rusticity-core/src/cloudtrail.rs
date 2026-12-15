@@ -323,8 +323,9 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         // endpoint name.
         Stack | Alarm | LogGroup | Table | User | Role | Key | Database | EksCluster
         | EcsCluster | HostedZone | Parameter | AutoScalingGroup | Cache | UserPool
-        | DataStream | Pipeline | BuildProject | DeliveryStream | WebAcl | OpenSearchDomain
-        | Workgroup | GlueJob | RedshiftCluster | SesIdentity | SageMakerEndpoint => {
+        | DataStream | Pipeline | CodeCommitRepository | BuildProject | DeliveryStream | WebAcl
+        | OpenSearchDomain | Workgroup | GlueJob | RedshiftCluster | SesIdentity
+        | SageMakerEndpoint => {
             vec![Some(resource.id.clone()), arn]
         }
         Reference => vec![arn],

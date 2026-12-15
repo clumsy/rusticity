@@ -85,8 +85,8 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
             "AWS::ElastiCache::CacheCluster",
         ],
         // Not among the resource types AWS Config records.
-        LogGroup | Fsx | Parameter | SesIdentity | SageMakerEndpoint | HyperPodCluster
-        | Reference => &[],
+        LogGroup | CodeCommitRepository | Fsx | Parameter | SesIdentity | SageMakerEndpoint
+        | HyperPodCluster | Reference => &[],
     }
 }
 

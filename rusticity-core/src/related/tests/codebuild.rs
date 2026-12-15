@@ -81,7 +81,7 @@ async fn a_project_names_its_role_key_network_logs_image_and_source() {
             (ResourceKind::SecurityGroup, "sg-0build"),
             (ResourceKind::LogGroup, "/builds/web"),
             (ResourceKind::Repository, "builder"),
-            (ResourceKind::Reference, "web"),
+            (ResourceKind::CodeCommitRepository, "web"),
         ]
     );
     assert_eq!(

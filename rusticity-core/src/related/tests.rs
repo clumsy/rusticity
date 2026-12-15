@@ -1474,6 +1474,7 @@ mod athena;
 mod autoscaling;
 mod cloudfront;
 mod codebuild;
+mod codecommit;
 mod codepipeline;
 mod cognito;
 mod ebs;

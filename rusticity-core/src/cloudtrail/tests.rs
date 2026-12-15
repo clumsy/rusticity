@@ -369,6 +369,17 @@ fn each_kind_looks_up_the_names_its_calls_take() {
                 "arn:aws:sagemaker:us-east-2:123456789012:endpoint/churn",
             ],
         ),
+        // CodeCommit calls take the repository name.
+        (
+            resource(
+                CodeCommitRepository,
+                "web",
+                "web",
+                "arn:aws:codecommit:us-east-2:123456789012:web",
+                "us-east-2",
+            ),
+            vec!["web", "arn:aws:codecommit:us-east-2:123456789012:web"],
+        ),
         // SageMaker HyperPod calls take the cluster name or ARN.
         (
             resource(

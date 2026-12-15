@@ -203,6 +203,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "wafv2 get-logging-configuration",
     "cloudfront list-distributions-by-web-acl-id",
     "codecommit list-repositories",
+    "codecommit get-repository",
     "codecommit list-branches",
     "codecommit list-pull-requests",
     "codecommit list-tags-for-resource",
@@ -531,6 +532,7 @@ fn resource_command(
         BuildProject => ("codebuild batch-get-projects", json!({"names":[id]})),
         Volume => ("ec2 describe-volumes", json!({"VolumeIds":[id]})),
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
+        CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
         DataStream => ("kinesis describe-stream-summary", json!({"StreamName":id})),
         // A cluster ARN names a cluster outside a replication group.
         Cache if resource.arn.contains(":cluster:") => (

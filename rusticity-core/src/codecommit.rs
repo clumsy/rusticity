@@ -262,6 +262,28 @@ impl CodeCommitClient {
         Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
     }
 
+    /// What the repository `name` encrypts with and notifies: its KMS key
+    /// and the destinations of its triggers, as ARNs.
+    pub async fn references(&self, name: &str) -> Result<Vec<String>> {
+        let repository = self.repository(name).await?;
+        let call = self
+            .config
+            .codecommit_client()
+            .get_repository_triggers()
+            .repository_name(name)
+            .send();
+        let out = bounded("CodeCommit GetRepositoryTriggers", call).await?;
+        let mut arns = vec![repository.kms_key_id];
+        arns.extend(
+            out.triggers()
+                .iter()
+                .map(|t| t.destination_arn().to_string()),
+        );
+        // An alias or key ID of the AWS managed key is no ARN.
+        arns.retain(|a| a.starts_with("arn:"));
+        Ok(arns)
+    }
+
     /// The page of the repository `name`: the repository, its branches,
     /// its open pull requests and its tags at once.
     pub async fn repository_details(&self, name: &str) -> Result<RepositoryDetail> {

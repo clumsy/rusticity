@@ -414,6 +414,7 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::UserPool
         | ResourceKind::DataStream
         | ResourceKind::Pipeline
+        | ResourceKind::CodeCommitRepository
         | ResourceKind::Volume
         | ResourceKind::BuildProject
         | ResourceKind::DeliveryStream

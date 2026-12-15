@@ -92,6 +92,8 @@ pub enum ResourceKind {
     SesIdentity,
     /// A SageMaker AI endpoint, by name.
     SageMakerEndpoint,
+    /// A CodeCommit repository, by name.
+    CodeCommitRepository,
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
     /// cluster ID, not the name.
     HyperPodCluster,
@@ -129,7 +131,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 32] = [
+    pub const LINKED: [Self; 33] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -162,6 +164,7 @@ impl ResourceKind {
         Self::SesIdentity,
         Self::SageMakerEndpoint,
         Self::HyperPodCluster,
+        Self::CodeCommitRepository,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -208,6 +211,7 @@ impl ResourceKind {
             Self::UserPool => "cognito-idp",
             Self::DataStream => "kinesis",
             Self::Pipeline => "codepipeline",
+            Self::CodeCommitRepository => "codecommit",
             Self::Volume => "ec2",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
@@ -264,6 +268,7 @@ impl ResourceKind {
             Self::UserPool => "User pool",
             Self::DataStream => "Data stream",
             Self::Pipeline => "Pipeline",
+            Self::CodeCommitRepository => "CodeCommit repository",
             Self::Volume => "Volume",
             Self::BuildProject => "Build project",
             Self::DeliveryStream => "Firehose stream",
@@ -326,6 +331,7 @@ impl ResourceKind {
             Self::UserPool => "cognito-idp:userpool",
             Self::DataStream => "kinesis:stream",
             Self::Pipeline => "codepipeline:pipeline",
+            Self::CodeCommitRepository => "codecommit:repository",
             Self::Volume => "ec2:volume",
             Self::BuildProject => "codebuild:project",
             Self::DeliveryStream => "firehose:deliverystream",
@@ -413,7 +419,8 @@ impl Resource {
             ResourceKind::Bucket
             | ResourceKind::Queue
             | ResourceKind::Topic
-            | ResourceKind::Pipeline => tail,
+            | ResourceKind::Pipeline
+            | ResourceKind::CodeCommitRepository => tail,
             // `replicationgroup:<name>` or `cluster:<name>`.
             ResourceKind::Database
             | ResourceKind::Function
@@ -515,6 +522,11 @@ impl Resource {
                 Some(ResourceKind::Pipeline)
             }
             "codepipeline" => None,
+            // `arn:aws:codecommit:{region}:{account}:{name}`: no type.
+            "codecommit" if !tail.contains('/') && !tail.contains(':') => {
+                Some(ResourceKind::CodeCommitRepository)
+            }
+            "codecommit" => None,
             _ => ResourceKind::resolvable().find(|kind| {
                 kind.resource_types().split(',').any(|resource_type| {
                     let Some((expected_service, resource_type)) = resource_type.split_once(':')

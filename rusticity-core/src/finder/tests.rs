@@ -446,6 +446,32 @@ fn finder_hyperpod_cluster_arns_open_by_arn() {
 }
 
 #[test]
+fn finder_codecommit_repository_arns_open_by_name() {
+    let arn = "arn:aws:codecommit:us-east-2:123456789012:web";
+    let repository = Resource::from_arn(arn).unwrap();
+    assert_eq!(repository.kind, ResourceKind::CodeCommitRepository);
+    let found = (
+        repository.id.as_str(),
+        repository.name.as_str(),
+        repository.region.as_str(),
+    );
+    assert_eq!(found, ("web", "web", "us-east-2"));
+    let indexed = Resource::from_index("codecommit:repository", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        repository,
+        "a Resource Explorer row opens the same"
+    );
+    assert_eq!(
+        Resource::from_arn("arn:aws:codecommit:us-east-2:123456789012:web/extra")
+            .unwrap()
+            .kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::CodeCommitRepository));
+}
+
+#[test]
 fn finder_ses_identity_arns_open_by_name() {
     for name in ["example.com", "ops@example.org"] {
         let arn = format!("arn:aws:ses:us-east-2:123456789012:identity/{name}");

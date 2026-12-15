@@ -229,6 +229,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::UserPool => "cognito-idp",
         ResourceKind::DataStream => "kinesis",
         ResourceKind::Pipeline => "codepipeline",
+        ResourceKind::CodeCommitRepository => "codecommit",
         ResourceKind::Volume => "ec2",
         ResourceKind::BuildProject => "codebuild",
         ResourceKind::DeliveryStream => "firehose",
@@ -292,6 +293,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::UserPool => "cognito_user_pool",
         ResourceKind::DataStream => "kinesis_data_stream",
         ResourceKind::Pipeline => "codepipeline_pipeline",
+        ResourceKind::CodeCommitRepository => "codecommit_repository",
         ResourceKind::Volume => "ebs_volume",
         ResourceKind::BuildProject => "codebuild_project",
         ResourceKind::DeliveryStream => "firehose_stream",
@@ -354,6 +356,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "cognito_user_pool" => ResourceKind::UserPool,
         "kinesis_data_stream" => ResourceKind::DataStream,
         "codepipeline_pipeline" => ResourceKind::Pipeline,
+        "codecommit_repository" => ResourceKind::CodeCommitRepository,
         "ebs_volume" => ResourceKind::Volume,
         "codebuild_project" => ResourceKind::BuildProject,
         "firehose_stream" => ResourceKind::DeliveryStream,
@@ -963,6 +966,12 @@ mod tests {
                 "arn:aws:codepipeline:us-east-2:123456789012:web",
                 "us-east-2",
             ),
+            ResourceKind::CodeCommitRepository => (
+                "web",
+                "web",
+                "arn:aws:codecommit:us-east-2:123456789012:web",
+                "us-east-2",
+            ),
             ResourceKind::Volume => (
                 "vol-0data",
                 "data",
@@ -1089,7 +1098,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 54);
+        assert_eq!(all.len(), 55);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

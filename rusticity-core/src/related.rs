@@ -123,6 +123,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                             data_stream_inner(config, source, tx.clone()).await
                         }
                         ResourceKind::Pipeline => pipeline_inner(config, source, tx.clone()).await,
+                        ResourceKind::CodeCommitRepository => {
+                            codecommit_repository_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::Volume => volume_inner(config, source, tx.clone()).await,
                         ResourceKind::BuildProject => {
                             build_project_inner(config, source, tx.clone()).await
@@ -261,6 +264,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::UserPool
             | ResourceKind::DataStream
             | ResourceKind::Pipeline
+            | ResourceKind::CodeCommitRepository
             | ResourceKind::Volume
             | ResourceKind::BuildProject
             | ResourceKind::DeliveryStream
@@ -1294,6 +1298,21 @@ async fn sagemaker_endpoint_inner(
     }
     push_arns(&tx, arns).await;
     Ok(partial)
+}
+
+/// What a CodeCommit repository encrypts with and notifies: its KMS key
+/// and the SNS topics and Lambda functions its triggers call. No file or
+/// commit is read.
+async fn codecommit_repository_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let arns = crate::CodeCommitClient::new(config)
+        .references(&source.id)
+        .await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
 }
 
 /// What a HyperPod cluster runs on and with: the EKS cluster that

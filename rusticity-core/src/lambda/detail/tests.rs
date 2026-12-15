@@ -215,3 +215,70 @@ async fn a_container_image_has_no_runtime_update_mode() {
     assert_eq!(detail.package_type, "Image");
     assert!(detail.handler.is_empty() && detail.runtime.is_empty());
 }
+
+#[tokio::test]
+async fn the_function_reads_its_settings_and_extras_never_an_environment_value() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let detail = client(move |path, _| {
+        seen.lock().unwrap().push(path.to_string());
+        if path.ends_with("/configuration") {
+            let mut c = configuration();
+            c["Layers"] = json!([]);
+            c["Role"] = json!("arn:aws:iam::123456789012:role/orders");
+            c["State"] = json!("Active");
+            c["LastUpdateStatus"] = json!("Successful");
+            c["Environment"] = json!({"Variables": {"TOKEN": "hunter2", "A": "1"}});
+            c["VpcConfig"] = json!({"VpcId": "vpc-1", "SubnetIds": ["subnet-1"], "SecurityGroupIds": ["sg-1"]});
+            c["LoggingConfig"] = json!({"LogFormat": "JSON", "LogGroup": "/aws/lambda/orders"});
+            c["TracingConfig"] = json!({"Mode": "Active"});
+            (200, c)
+        } else if path.ends_with("/concurrency") {
+            (200, json!({"ReservedConcurrentExecutions": 5}))
+        } else if path.ends_with("/event-invoke-config") {
+            (
+                200,
+                json!({"MaximumRetryAttempts": 1, "MaximumEventAgeInSeconds": 3600,
+                       "DestinationConfig": {"OnFailure": {"Destination": "arn:aws:sqs:us-east-1:123456789012:dlq"}}}),
+            )
+        } else if path.ends_with("/url") {
+            not_found()
+        } else if path.contains("event-source-mappings") {
+            (
+                200,
+                json!({"EventSourceMappings": [{"EventSourceArn": "arn:aws:sqs:us-east-1:123456789012:in", "State": "Enabled", "BatchSize": 10}]}),
+            )
+        } else if path.starts_with("/2017-03-31/tags/") {
+            (200, json!({"Tags": {}}))
+        } else {
+            (200, json!({"UpdateRuntimeOn": "Auto"}))
+        }
+    })
+    .function_details("orders", ARN, None, false)
+    .await
+    .unwrap();
+    let s = &detail.settings;
+    assert_eq!(s.state, "Active");
+    assert_eq!(s.last_update_status, "Successful");
+    assert_eq!(s.role, "arn:aws:iam::123456789012:role/orders");
+    assert_eq!(s.environment_keys, ["A", "TOKEN"]);
+    assert_eq!(s.vpc_id, "vpc-1");
+    assert_eq!(
+        (s.log_format.as_str(), s.tracing_mode.as_str()),
+        ("JSON", "Active")
+    );
+    assert!(!format!("{detail:?}").contains("hunter2"), "never a value");
+    let extras = detail.extras.unwrap();
+    assert_eq!(extras.reserved_concurrency, Ok(Some(5)));
+    let invoke = extras.async_invoke.unwrap().unwrap();
+    assert_eq!(invoke.maximum_retry_attempts, Some(1));
+    assert_eq!(invoke.maximum_event_age_seconds, Some(3600));
+    assert!(invoke.on_failure.ends_with(":dlq") && invoke.on_success.is_empty());
+    assert_eq!(extras.function_url, Ok(None));
+    let triggers = extras.triggers.unwrap();
+    assert_eq!(triggers.len(), 1);
+    assert_eq!(
+        (triggers[0].state.as_str(), triggers[0].batch_size),
+        ("Enabled", Some(10))
+    );
+}

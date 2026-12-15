@@ -256,6 +256,8 @@ pub async fn poll_resources(app: &mut App) -> bool {
                         physical_id: r.physical_id,
                         resource_type: r.resource_type,
                         last_modified: r.last_updated,
+                        status: r.status,
+                        module: r.module_info,
                     })
                     .collect()
             })

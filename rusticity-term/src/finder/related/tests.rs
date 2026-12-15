@@ -49,6 +49,7 @@ fn lambda_application_without_stack_id_returns_none() {
         description: String::new(),
         status: String::new(),
         last_modified: String::new(),
+        ..Default::default()
     }]
     .into();
     app.lambda_application_state.table.selected = 0;
@@ -927,6 +928,7 @@ fn lambda_application_with_stack_id() {
         description: String::new(),
         status: String::new(),
         last_modified: String::new(),
+        ..Default::default()
     }]
     .into();
     app.lambda_application_state.table.selected = 0;

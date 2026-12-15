@@ -591,6 +591,8 @@ pub struct Application {
     pub description: String,
     pub status: String,
     pub last_modified: String,
+    pub created: String,
+    pub updated: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1067,12 +1069,14 @@ impl table::Column<Layer> for LayerColumn {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Resource {
     pub logical_id: String,
     pub physical_id: String,
     pub resource_type: String,
     pub last_modified: String,
+    pub status: String,
+    pub module: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1081,6 +1085,8 @@ pub enum ResourceColumn {
     PhysicalId,
     Type,
     LastModified,
+    Status,
+    Module,
 }
 
 impl ResourceColumn {
@@ -1090,6 +1096,8 @@ impl ResourceColumn {
             Self::PhysicalId => "column.lambda.resource.physical_id",
             Self::Type => "column.lambda.resource.type",
             Self::LastModified => "column.lambda.resource.last_modified",
+            Self::Status => "column.lambda.resource.status",
+            Self::Module => "column.lambda.resource.module",
         }
     }
 
@@ -1099,6 +1107,8 @@ impl ResourceColumn {
             Self::PhysicalId => "Physical ID",
             Self::Type => "Type",
             Self::LastModified => "Last modified",
+            Self::Status => "Status",
+            Self::Module => "Module",
         }
     }
 
@@ -1108,6 +1118,8 @@ impl ResourceColumn {
 
     pub fn from_id(id: ColumnId) -> Option<Self> {
         match id {
+            "column.lambda.resource.status" => Some(Self::Status),
+            "column.lambda.resource.module" => Some(Self::Module),
             "column.lambda.resource.logical_id" => Some(Self::LogicalId),
             "column.lambda.resource.physical_id" => Some(Self::PhysicalId),
             "column.lambda.resource.type" => Some(Self::Type),
@@ -1116,12 +1128,14 @@ impl ResourceColumn {
         }
     }
 
-    pub fn all() -> [ResourceColumn; 4] {
+    pub fn all() -> [ResourceColumn; 6] {
         [
             Self::LogicalId,
             Self::PhysicalId,
             Self::Type,
             Self::LastModified,
+            Self::Status,
+            Self::Module,
         ]
     }
 
@@ -1137,6 +1151,8 @@ impl table::Column<Resource> for ResourceColumn {
             Self::PhysicalId => "column.lambda.resource.physical_id",
             Self::Type => "column.lambda.resource.type",
             Self::LastModified => "column.lambda.resource.last_modified",
+            Self::Status => "column.lambda.resource.status",
+            Self::Module => "column.lambda.resource.module",
         }
     }
 
@@ -1146,6 +1162,8 @@ impl table::Column<Resource> for ResourceColumn {
             Self::PhysicalId => "Physical ID",
             Self::Type => "Type",
             Self::LastModified => "Last Modified",
+            Self::Status => "Status",
+            Self::Module => "Module",
         }
     }
 
@@ -1155,6 +1173,8 @@ impl table::Column<Resource> for ResourceColumn {
             Self::PhysicalId => 40,
             Self::Type => 30,
             Self::LastModified => 27,
+            Self::Status => 22,
+            Self::Module => 24,
         }
     }
 
@@ -1164,6 +1184,8 @@ impl table::Column<Resource> for ResourceColumn {
             Self::PhysicalId => item.physical_id.clone(),
             Self::Type => item.resource_type.clone(),
             Self::LastModified => item.last_modified.clone(),
+            Self::Status => item.status.clone(),
+            Self::Module => item.module.clone(),
         };
         (text, Style::default())
     }

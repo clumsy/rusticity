@@ -150,6 +150,8 @@ impl LambdaClient {
                         arn: stack.stack_id.unwrap_or_default(),
                         description: stack.template_description.unwrap_or_default(),
                         status,
+                        created: utc(stack.creation_time.as_ref()),
+                        updated: utc(stack.last_updated_time.as_ref()),
                         last_modified: utc(stack
                             .last_updated_time
                             .or(stack.creation_time)
@@ -261,6 +263,9 @@ pub struct LambdaApplication {
     pub description: String,
     pub status: String,
     pub last_modified: String,
+    pub created: String,
+    /// Empty when the stack was never updated.
+    pub updated: String,
 }
 
 impl LambdaClient {

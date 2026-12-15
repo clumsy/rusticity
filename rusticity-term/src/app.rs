@@ -13475,6 +13475,7 @@ mod region_latency_tests {
             description: "Test application".to_string(),
             status: "CREATE_COMPLETE".to_string(),
             last_modified: "2024-01-01".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -13528,6 +13529,7 @@ mod region_latency_tests {
             description: "Test application".to_string(),
             status: "CREATE_COMPLETE".to_string(),
             last_modified: "2024-01-01".to_string(),
+            ..Default::default()
         }]
         .into();
 
@@ -20300,8 +20302,8 @@ mod lambda_version_tab_tests {
         let app = test_app();
 
         // Verify lambda resource columns are initialized correctly
-        assert_eq!(app.lambda_resource_visible_column_ids.len(), 4);
-        assert_eq!(app.lambda_resource_column_ids.len(), 4);
+        assert_eq!(app.lambda_resource_visible_column_ids.len(), 6);
+        assert_eq!(app.lambda_resource_column_ids.len(), 6);
 
         // Verify they contain the expected Lambda ResourceColumn IDs
         assert!(app
@@ -20361,6 +20363,7 @@ mod lambda_version_tab_tests {
             description: String::new(),
             status: "ACTIVE".to_string(),
             last_modified: String::new(),
+            ..Default::default()
         }]
         .into();
         app.lambda_application_state.table.selected = 0;
@@ -20395,6 +20398,7 @@ mod lambda_version_tab_tests {
                 description: String::new(),
                 status: "ACTIVE".to_string(),
                 last_modified: String::new(),
+                ..Default::default()
             })
             .collect();
         app.lambda_application_state.table.selected = 0;

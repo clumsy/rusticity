@@ -951,6 +951,27 @@ fn function_overview_lines(app: &App, func: &LambdaFunction) -> Vec<Line<'static
         labeled_field("Function ARN", func.arn.clone()),
     ];
     lines.extend(application_line(app));
+    if let Some(d) = crate::lambda::detail::config(&app.lambda_state) {
+        let settings = &d.settings;
+        if !settings.state.is_empty() {
+            lines.push(labeled_field("State", settings.state.clone()));
+        }
+        if !settings.state_reason.is_empty() {
+            lines.push(labeled_field("State reason", settings.state_reason.clone()));
+        }
+        if !settings.last_update_status.is_empty() {
+            lines.push(labeled_field(
+                "Last update status",
+                settings.last_update_status.clone(),
+            ));
+        }
+        if !settings.last_update_status_reason.is_empty() {
+            lines.push(labeled_field(
+                "Last update status reason",
+                settings.last_update_status_reason.clone(),
+            ));
+        }
+    }
     lines
 }
 
@@ -993,7 +1014,7 @@ fn or_dash(text: &str) -> String {
 fn general_configuration_lines(app: &App) -> Option<Vec<Line<'static>>> {
     let d = crate::lambda::detail::config(&app.lambda_state)?;
     let opt = |v: Option<i32>, f: fn(i32) -> String| v.map_or_else(|| "-".to_string(), f);
-    Some(vec![
+    let mut lines = vec![
         labeled_field("Description", or_dash(&d.description)),
         labeled_field("Memory", opt(d.memory_mb, format_memory_mb)),
         labeled_field(
@@ -1002,7 +1023,103 @@ fn general_configuration_lines(app: &App) -> Option<Vec<Line<'static>>> {
         ),
         labeled_field("Timeout", opt(d.timeout_seconds, format_duration_seconds)),
         labeled_field("SnapStart", or_dash(&d.snap_start)),
-    ])
+        labeled_field("Package type", or_dash(&d.package_type)),
+        labeled_field("Execution role", or_dash(&d.settings.role)),
+        labeled_field("Tenancy", or_dash(&d.settings.tenancy)),
+        labeled_field(
+            "Environment variables",
+            or_dash(&d.settings.environment_keys.join(", ")),
+        ),
+        labeled_field("VPC", or_dash(&d.settings.vpc_id)),
+        labeled_field("Subnets", or_dash(&d.settings.subnets.join(", "))),
+        labeled_field(
+            "Security groups",
+            or_dash(&d.settings.security_groups.join(", ")),
+        ),
+        labeled_field("Logging format", or_dash(&d.settings.log_format)),
+        labeled_field("Log group", or_dash(&d.settings.log_group)),
+        labeled_field(
+            "Application log level",
+            or_dash(&d.settings.application_log_level),
+        ),
+        labeled_field("System log level", or_dash(&d.settings.system_log_level)),
+        labeled_field("Active tracing", or_dash(&d.settings.tracing_mode)),
+        labeled_field("Dead-letter queue", or_dash(&d.settings.dead_letter_target)),
+        labeled_field(
+            "File systems",
+            or_dash(
+                &d.settings
+                    .file_systems
+                    .iter()
+                    .map(|(arn, path)| format!("{arn} at {path}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        ),
+    ];
+    if let Some(extras) = &d.extras {
+        lines.extend(extras_lines(extras));
+    }
+    Some(lines)
+}
+
+/// The settings only the function itself reads; a failed read says so.
+fn extras_lines(e: &rusticity_core::lambda::detail::LambdaFunctionExtras) -> Vec<Line<'static>> {
+    let unavailable = || "unavailable".to_string();
+    let number = |n: Option<i32>| n.map_or_else(|| "-".to_string(), |n| n.to_string());
+    let mut lines = vec![labeled_field(
+        "Reserved concurrency",
+        match &e.reserved_concurrency {
+            Ok(n) => number(*n),
+            Err(_) => unavailable(),
+        },
+    )];
+    match &e.async_invoke {
+        Ok(Some(a)) => {
+            lines.push(labeled_field(
+                "Maximum age of event",
+                a.maximum_event_age_seconds
+                    .map_or_else(|| "-".to_string(), format_duration_seconds),
+            ));
+            lines.push(labeled_field(
+                "Retry attempts",
+                number(a.maximum_retry_attempts),
+            ));
+            lines.push(labeled_field("On success", or_dash(&a.on_success)));
+            lines.push(labeled_field("On failure", or_dash(&a.on_failure)));
+        }
+        Ok(None) => lines.push(labeled_field("Asynchronous invocation", "-".to_string())),
+        Err(_) => lines.push(labeled_field("Asynchronous invocation", unavailable())),
+    }
+    match &e.function_url {
+        Ok(Some(u)) => {
+            lines.push(labeled_field("Function URL", u.url.clone()));
+            lines.push(labeled_field("Auth type", or_dash(&u.auth_type)));
+            lines.push(labeled_field("Invoke mode", or_dash(&u.invoke_mode)));
+        }
+        Ok(None) => lines.push(labeled_field("Function URL", "-".to_string())),
+        Err(_) => lines.push(labeled_field("Function URL", unavailable())),
+    }
+    lines.push(labeled_field(
+        "Triggers",
+        match &e.triggers {
+            Ok(t) if t.is_empty() => "-".to_string(),
+            Ok(t) => t
+                .iter()
+                .map(|t| {
+                    let state = if t.state.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", t.state)
+                    };
+                    format!("{}{state}", t.source_arn)
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            Err(_) => unavailable(),
+        },
+    ));
+    lines
 }
 
 /// A titled pane of `lines`, or the state of the read until it is fresh.
@@ -1061,6 +1178,18 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
         ));
         code_lines.push(labeled_field("AWS KMS key ARN", d.kms_key_arn.clone()));
     }
+    if !d.settings.signing_profile_version_arn.is_empty() {
+        code_lines.push(labeled_field(
+            "Signing profile version ARN",
+            d.settings.signing_profile_version_arn.clone(),
+        ));
+    }
+    if !d.settings.signing_job_arn.is_empty() {
+        code_lines.push(labeled_field(
+            "Signing job ARN",
+            d.settings.signing_job_arn.clone(),
+        ));
+    }
     let mut runtime_lines = Vec::new();
     if !d.runtime.is_empty() {
         runtime_lines.push(labeled_field("Runtime", format_runtime(&d.runtime)));
@@ -1072,6 +1201,19 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
         "Architecture",
         format_architecture(&d.architecture),
     ));
+    if d.package_type == "Image" {
+        let list = |values: &[String]| or_dash(&values.join(" "));
+        runtime_lines.push(section_header("Container image overrides", width));
+        runtime_lines.push(labeled_field(
+            "Entrypoint",
+            list(&d.settings.image_entry_point),
+        ));
+        runtime_lines.push(labeled_field("Command", list(&d.settings.image_command)));
+        runtime_lines.push(labeled_field(
+            "Working directory",
+            or_dash(&d.settings.image_working_directory),
+        ));
+    }
     match &d.runtime_update {
         Ok(None) => {}
         update => {
@@ -1442,6 +1584,8 @@ pub(crate) fn application_rows(
             description: a.description,
             status: a.status,
             last_modified: a.last_modified,
+            created: a.created,
+            updated: a.updated,
         })
         .collect()
 }
@@ -1449,18 +1593,51 @@ pub(crate) fn application_rows(
 pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
+    // The details come from the application's row of the list.
+    let state = &app.lambda_application_state;
+    let row = state
+        .current_application
+        .as_ref()
+        .and_then(|name| state.table.items.iter().find(|a| a.name == *name));
+    let details: Vec<Line> = row
+        .map(|a| {
+            vec![
+                labeled_field("Application name", a.name.clone()),
+                labeled_field("Description", or_dash(&a.description)),
+                labeled_field("Status", or_dash(&a.status)),
+                labeled_field("Stack ARN", or_dash(&a.arn)),
+                labeled_field("Created", or_dash(&a.created)),
+                labeled_field("Last updated", or_dash(&a.updated)),
+            ]
+        })
+        .unwrap_or_default();
+    let details_height = if details.is_empty() {
+        1
+    } else {
+        calculate_dynamic_height(&details, area.width.saturating_sub(4)) + 2
+    };
     let chunks = vertical(
         [
-            Constraint::Length(1), // Application name
-            Constraint::Length(1), // Tabs
-            Constraint::Min(0),    // Content
+            Constraint::Length(details_height), // Details
+            Constraint::Length(1),              // Tabs
+            Constraint::Min(0),                 // Content
         ],
         area,
     );
 
-    // Application name
-    if let Some(app_name) = &app.lambda_application_state.current_application {
-        frame.render_widget(Paragraph::new(app_name.as_str()), chunks[0]);
+    // Details; the bare name until the row is in.
+    if details.is_empty() {
+        if let Some(app_name) = &app.lambda_application_state.current_application {
+            frame.render_widget(Paragraph::new(app_name.as_str()), chunks[0]);
+        }
+    } else {
+        let block = Block::default()
+            .title(format_title("Details"))
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded);
+        let inner = block.inner(chunks[0]);
+        frame.render_widget(block, chunks[0]);
+        render_fields_with_dynamic_columns(frame, inner, details);
     }
 
     // Tabs
@@ -1529,8 +1706,13 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
             area: chunks_content[1],
             get_expanded_content: Some(Box::new(|res: &Resource| {
                 plain_expanded_content(format!(
-                    "Logical ID: {}\nPhysical ID: {}\nType: {}\nLast modified: {}",
-                    res.logical_id, res.physical_id, res.resource_type, res.last_modified
+                    "Logical ID: {}\nPhysical ID: {}\nType: {}\nStatus: {}\nModule: {}\nLast modified: {}",
+                    res.logical_id,
+                    res.physical_id,
+                    res.resource_type,
+                    res.status,
+                    res.module,
+                    res.last_modified
                 ))
             })),
             column_scroll: Some(&app.column_scroll),
@@ -2236,6 +2418,7 @@ mod prepared_application_tests {
                 physical_id: String::new(),
                 resource_type: "hidden-type".into(),
                 last_modified: String::new(),
+                ..Default::default()
             })
             .collect();
         app.lambda_application_state

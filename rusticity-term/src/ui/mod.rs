@@ -2548,6 +2548,7 @@ mod tests {
             description: "Test stack".to_string(),
             status: "UPDATE_COMPLETE".to_string(),
             last_modified: "2025-10-31 12:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let col = ApplicationColumn::Status;
@@ -2565,6 +2566,7 @@ mod tests {
             description: "Test stack".to_string(),
             status: "CREATE_COMPLETE".to_string(),
             last_modified: "2025-10-31 12:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let col = ApplicationColumn::Status;
@@ -2582,6 +2584,7 @@ mod tests {
             description: "Test stack".to_string(),
             status: "UPDATE_IN_PROGRESS".to_string(),
             last_modified: "2025-10-31 12:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let col = ApplicationColumn::Status;
@@ -2599,6 +2602,7 @@ mod tests {
             description: "Test stack".to_string(),
             status: "UPDATE_COMPLETE".to_string(),
             last_modified: "2025-10-31 12:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let col = ApplicationColumn::Status;
@@ -2616,6 +2620,7 @@ mod tests {
             description: "Test stack".to_string(),
             status: "UPDATE_FAILED".to_string(),
             last_modified: "2025-10-31 12:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let col = ApplicationColumn::Status;
@@ -2633,6 +2638,7 @@ mod tests {
             description: "Test stack".to_string(),
             status: "UPDATE_ROLLBACK_IN_PROGRESS".to_string(),
             last_modified: "2025-10-31 12:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let col = ApplicationColumn::Status;
@@ -4923,6 +4929,7 @@ mod tests {
             description: "Test application".to_string(),
             status: "UpdateComplete".to_string(),
             last_modified: "2024-01-01 00:00:00 (UTC)".to_string(),
+            ..Default::default()
         };
 
         let status_upper = app.status.to_uppercase();

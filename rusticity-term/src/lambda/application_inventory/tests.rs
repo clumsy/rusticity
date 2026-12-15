@@ -12,6 +12,7 @@ fn application(name: &str, last_modified: &str) -> Application {
         description: String::new(),
         status: "CREATE_COMPLETE".into(),
         last_modified: last_modified.into(),
+        ..Default::default()
     }
 }
 
@@ -131,6 +132,7 @@ fn resource(id: &str) -> crate::lambda::Resource {
         physical_id: format!("{id}-physical"),
         resource_type: "AWS::Lambda::Function".into(),
         last_modified: "2026-11-20 10:00:00 (UTC)".into(),
+        ..Default::default()
     }
 }
 

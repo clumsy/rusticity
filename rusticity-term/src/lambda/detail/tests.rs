@@ -84,6 +84,8 @@ fn detail() -> LambdaFunctionDetail {
         runtime_update: Ok(Some("Function update".into())),
         layers: Ok(vec![layer("shared", 3), layer("tools", 1)]),
         function_url: None,
+        settings: Default::default(),
+        extras: None,
     }
 }
 
@@ -585,4 +587,57 @@ fn version_rows_are_newest_first_and_alias_rows_by_name() {
         .map(|a| a.name)
         .collect();
     assert_eq!(order, ["beta", "prod"]);
+}
+
+#[tokio::test]
+async fn the_function_page_shows_its_state_settings_and_extras() {
+    use rusticity_core::lambda::detail::{
+        LambdaAsyncInvoke, LambdaFunctionExtras, LambdaSettings, LambdaTrigger,
+    };
+    let mut app = entering();
+    finish_config(
+        &mut app,
+        Ok(LambdaFunctionDetail {
+            settings: LambdaSettings {
+                state: "Active".into(),
+                last_update_status: "Successful".into(),
+                role: "arn:aws:iam::123456789012:role/orders".into(),
+                environment_keys: vec!["A".into(), "TOKEN".into()],
+                vpc_id: "vpc-1".into(),
+                tracing_mode: "Active".into(),
+                ..Default::default()
+            },
+            extras: Some(LambdaFunctionExtras {
+                reserved_concurrency: Ok(Some(5)),
+                async_invoke: Ok(Some(LambdaAsyncInvoke {
+                    maximum_retry_attempts: Some(1),
+                    ..Default::default()
+                })),
+                function_url: Err("denied".into()),
+                triggers: Ok(vec![LambdaTrigger {
+                    source_arn: "arn:aws:sqs:us-east-1:123456789012:in".into(),
+                    state: "Enabled".into(),
+                    batch_size: Some(10),
+                }]),
+            }),
+            ..detail()
+        }),
+    )
+    .await;
+    let text = screen(&app);
+    assert!(text.contains("State: Active"), "{text}");
+    assert!(text.contains("Last update status: Successful"), "{text}");
+    tab_to(&mut app, DetailTab::Configuration);
+    let text = screen(&app);
+    for field in [
+        "Execution role: arn:aws:iam::123456789012:role/orders",
+        "Environment variables: A, TOKEN",
+        "VPC: vpc-1",
+        "Reserved concurrency: 5",
+        "Retry attempts: 1",
+        "Function URL: unavailable",
+        "Triggers: arn:aws:sqs:us-east-1:123456789012:in (Enabled)",
+    ] {
+        assert!(text.contains(field), "{field}: {text}");
+    }
 }

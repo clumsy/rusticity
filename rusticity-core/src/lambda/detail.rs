@@ -2,8 +2,11 @@
 //! field comes from a read-only call: GetFunctionConfiguration for the
 //! configuration, ListTags for the application, GetRuntimeManagementConfig
 //! for the runtime update mode, GetLayerVersionByArn for each layer and, for
-//! an alias, GetFunctionUrlConfig. Only the configuration read is required;
-//! each other part fails on its own. Never a mutating call.
+//! an alias, GetFunctionUrlConfig. The function itself (no version, no
+//! alias) also reads its reserved concurrency, asynchronous invocation
+//! settings, function URL and triggers. Only the configuration read is
+//! required; each other part fails on its own. Never a mutating call, and
+//! never an environment variable value.
 use super::LambdaClient;
 use crate::time::utc_text;
 use anyhow::{anyhow, Result};
@@ -23,6 +26,79 @@ pub struct LambdaLayerDetail {
     pub arn: String,
     pub compatible_runtimes: Vec<String>,
     pub compatible_architectures: Vec<String>,
+}
+
+/// What GetFunctionConfiguration says besides the fields every page shows;
+/// each empty string is a field the API did not return.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaSettings {
+    /// `Active`, `Pending`, `Inactive` or `Failed`.
+    pub state: String,
+    pub state_reason: String,
+    /// `Successful`, `Failed` or `InProgress`.
+    pub last_update_status: String,
+    pub last_update_status_reason: String,
+    pub role: String,
+    /// `PER_TENANT`; empty without tenant isolation.
+    pub tenancy: String,
+    pub vpc_id: String,
+    pub subnets: Vec<String>,
+    pub security_groups: Vec<String>,
+    /// `Text` or `JSON`.
+    pub log_format: String,
+    pub log_group: String,
+    pub application_log_level: String,
+    pub system_log_level: String,
+    /// `Active` or `PassThrough`.
+    pub tracing_mode: String,
+    /// The SQS queue or SNS topic that takes failed asynchronous events.
+    pub dead_letter_target: String,
+    /// (ARN, local mount path).
+    pub file_systems: Vec<(String, String)>,
+    /// The names of the environment variables, sorted; never a value.
+    pub environment_keys: Vec<String>,
+    pub image_entry_point: Vec<String>,
+    pub image_command: Vec<String>,
+    pub image_working_directory: String,
+    pub signing_profile_version_arn: String,
+    pub signing_job_arn: String,
+}
+
+/// The asynchronous invocation settings of a function.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaAsyncInvoke {
+    pub maximum_retry_attempts: Option<i32>,
+    pub maximum_event_age_seconds: Option<i32>,
+    pub on_success: String,
+    pub on_failure: String,
+}
+
+/// A function URL.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaFunctionUrl {
+    pub url: String,
+    pub auth_type: String,
+    pub invoke_mode: String,
+}
+
+/// One event source mapping (a trigger) of a function.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LambdaTrigger {
+    pub source_arn: String,
+    pub state: String,
+    pub batch_size: Option<i32>,
+}
+
+/// The parts only the function page itself (not a version or alias) reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaFunctionExtras {
+    /// `None` when no concurrency is reserved.
+    pub reserved_concurrency: Part<Option<i32>>,
+    /// `None` when none is set.
+    pub async_invoke: Part<Option<LambdaAsyncInvoke>>,
+    pub function_url: Part<Option<LambdaFunctionUrl>>,
+    /// The first page (up to 100) of its event source mappings.
+    pub triggers: Part<Vec<LambdaTrigger>>,
 }
 
 /// The configuration of one function, version or alias. An empty string is
@@ -54,6 +130,96 @@ pub struct LambdaFunctionDetail {
     pub layers: Part<Vec<LambdaLayerDetail>>,
     /// Read for an alias only: its function URL, `None` when it has none.
     pub function_url: Option<Part<Option<String>>>,
+    pub settings: LambdaSettings,
+    /// Read for the function itself only.
+    pub extras: Option<LambdaFunctionExtras>,
+}
+
+fn settings(
+    config: &aws_sdk_lambda::operation::get_function_configuration::GetFunctionConfigurationOutput,
+) -> LambdaSettings {
+    let words = |v: Option<&str>| v.unwrap_or_default().to_string();
+    let vpc = config.vpc_config();
+    let logging = config.logging_config();
+    let image = config
+        .image_config_response()
+        .and_then(|i| i.image_config());
+    let mut environment_keys: Vec<String> = config
+        .environment()
+        .and_then(|e| e.variables())
+        .map(|v| v.keys().cloned().collect())
+        .unwrap_or_default();
+    environment_keys.sort();
+    LambdaSettings {
+        state: words(config.state().map(|s| s.as_str())),
+        state_reason: words(config.state_reason()),
+        last_update_status: words(config.last_update_status().map(|s| s.as_str())),
+        last_update_status_reason: words(config.last_update_status_reason()),
+        role: words(config.role()),
+        tenancy: words(
+            config
+                .tenancy_config()
+                .map(|t| t.tenant_isolation_mode().as_str()),
+        ),
+        vpc_id: words(vpc.and_then(|v| v.vpc_id())),
+        subnets: vpc.map(|v| v.subnet_ids().to_vec()).unwrap_or_default(),
+        security_groups: vpc
+            .map(|v| v.security_group_ids().to_vec())
+            .unwrap_or_default(),
+        log_format: words(logging.and_then(|l| l.log_format()).map(|f| f.as_str())),
+        log_group: words(logging.and_then(|l| l.log_group())),
+        application_log_level: words(
+            logging
+                .and_then(|l| l.application_log_level())
+                .map(|l| l.as_str()),
+        ),
+        system_log_level: words(
+            logging
+                .and_then(|l| l.system_log_level())
+                .map(|l| l.as_str()),
+        ),
+        tracing_mode: words(
+            config
+                .tracing_config()
+                .and_then(|t| t.mode())
+                .map(|m| m.as_str()),
+        ),
+        dead_letter_target: words(config.dead_letter_config().and_then(|d| d.target_arn())),
+        file_systems: config
+            .file_system_configs()
+            .iter()
+            .map(|f| (f.arn().to_string(), f.local_mount_path().to_string()))
+            .collect(),
+        environment_keys,
+        image_entry_point: image.map(|i| i.entry_point().to_vec()).unwrap_or_default(),
+        image_command: image.map(|i| i.command().to_vec()).unwrap_or_default(),
+        image_working_directory: words(image.and_then(|i| i.working_directory())),
+        signing_profile_version_arn: words(config.signing_profile_version_arn()),
+        signing_job_arn: words(config.signing_job_arn()),
+    }
+}
+
+/// A read that says `ResourceNotFoundException` means the setting is not
+/// there: `Ok(None)`.
+fn absent_or<T, E, R>(
+    result: Result<T, aws_sdk_lambda::error::SdkError<E, R>>,
+) -> std::result::Result<Option<T>, String>
+where
+    E: aws_sdk_lambda::error::ProvideErrorMetadata + std::error::Error + Send + Sync + 'static,
+    R: std::fmt::Debug,
+{
+    match result {
+        Ok(out) => Ok(Some(out)),
+        Err(error)
+            if error
+                .as_service_error()
+                .and_then(|e| e.code())
+                .is_some_and(|c| c == "ResourceNotFoundException") =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(message(aws_sdk_lambda::error::DisplayErrorContext(error))),
+    }
 }
 
 fn message(error: impl std::fmt::Display) -> String {
@@ -170,8 +336,14 @@ impl LambdaClient {
                 Ok(Err(error)) => Err(message(aws_sdk_lambda::error::DisplayErrorContext(error))),
             })
         };
-        let (tags, runtime_update, layers, function_url) =
-            tokio::join!(tags, runtime_update, layers, url);
+        let extras = async {
+            if alias || qualifier.is_some() {
+                return None;
+            }
+            Some(self.function_extras(name).await)
+        };
+        let (tags, runtime_update, layers, function_url, extras) =
+            tokio::join!(tags, runtime_update, layers, url, extras);
 
         Ok(LambdaFunctionDetail {
             description: config.description().unwrap_or_default().into(),
@@ -208,8 +380,102 @@ impl LambdaClient {
             runtime_update: runtime_update.map_err(|e| format!("{e:#}")),
             layers: layers.map_err(|e| format!("{e:#}")),
             function_url,
+            settings: settings(&config),
+            extras,
             runtime,
         })
+    }
+
+    /// The reserved concurrency, asynchronous invocation settings, URL and
+    /// triggers of the function itself, each failing on its own.
+    async fn function_extras(&self, name: &str) -> LambdaFunctionExtras {
+        let client = self.config.lambda_client();
+        let within = |what: &'static str| {
+            move |_| format!("{what} read timed out after {}s", TIMEOUT.as_secs())
+        };
+        let concurrency = async {
+            let read = client.get_function_concurrency().function_name(name).send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Concurrency"))?;
+            absent_or(out).map(|o| o.and_then(|o| o.reserved_concurrent_executions()))
+        };
+        let invoke = async {
+            let read = client
+                .get_function_event_invoke_config()
+                .function_name(name)
+                .send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Asynchronous invocation"))?;
+            absent_or(out).map(|o| {
+                o.map(|o| {
+                    let destination = |d: Option<&str>| d.unwrap_or_default().to_string();
+                    let config = o.destination_config();
+                    LambdaAsyncInvoke {
+                        maximum_retry_attempts: o.maximum_retry_attempts(),
+                        maximum_event_age_seconds: o.maximum_event_age_in_seconds(),
+                        on_success: destination(
+                            config
+                                .and_then(|c| c.on_success())
+                                .and_then(|d| d.destination()),
+                        ),
+                        on_failure: destination(
+                            config
+                                .and_then(|c| c.on_failure())
+                                .and_then(|d| d.destination()),
+                        ),
+                    }
+                })
+            })
+        };
+        let url = async {
+            let read = client.get_function_url_config().function_name(name).send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Function URL"))?;
+            absent_or(out).map(|o| {
+                o.map(|o| LambdaFunctionUrl {
+                    url: o.function_url().to_string(),
+                    auth_type: o.auth_type().as_str().to_string(),
+                    invoke_mode: o
+                        .invoke_mode()
+                        .map(|m| m.as_str().to_string())
+                        .unwrap_or_default(),
+                })
+            })
+        };
+        let triggers = async {
+            let read = client
+                .list_event_source_mappings()
+                .function_name(name)
+                .max_items(100)
+                .send();
+            let out = tokio::time::timeout(TIMEOUT, read)
+                .await
+                .map_err(within("Triggers"))?;
+            absent_or(out).map(|o| {
+                o.map(|o| {
+                    o.event_source_mappings()
+                        .iter()
+                        .map(|m| LambdaTrigger {
+                            source_arn: m.event_source_arn().unwrap_or_default().to_string(),
+                            state: m.state().unwrap_or_default().to_string(),
+                            batch_size: m.batch_size(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+            })
+        };
+        let (reserved_concurrency, async_invoke, function_url, triggers) =
+            tokio::join!(concurrency, invoke, url, triggers);
+        LambdaFunctionExtras {
+            reserved_concurrency,
+            async_invoke,
+            function_url,
+            triggers,
+        }
     }
 }
 

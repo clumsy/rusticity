@@ -54,6 +54,7 @@ pub(crate) const POLICY_COLUMNS: Spec<AttachedPolicy> = &[
     ("AWS managed", |p| flag::yes_no(Some(p.aws_managed))),
     ("Policy ID", |p| p.id.clone()),
     ("ARN", |p| p.arn.clone()),
+    ("Description", |p| p.description.clone()),
 ];
 
 /// Active green; pending yellow; suspended and closed red.
@@ -267,6 +268,13 @@ pub(crate) fn fields(
             f(|d| match &d.parent {
                 Ok((name, id)) if !id.is_empty() => format!("{name} ({id})"),
                 Ok(_) => String::new(),
+                Err(_) => "unavailable".into(),
+            }),
+        ),
+        (
+            "Delegated administrator for",
+            f(|d| match &d.delegated {
+                Ok(services) => services.join(", "),
                 Err(_) => "unavailable".into(),
             }),
         ),

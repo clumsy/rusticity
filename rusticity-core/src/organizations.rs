@@ -1,7 +1,8 @@
 //! Read-only AWS Organizations member accounts, as the console AWS accounts
 //! list and account page show them: ListAccounts, every page; then
 //! DescribeAccount for one, with where it sits (ListParents, then
-//! DescribeOrganizationalUnit), the policies attached to it
+//! DescribeOrganizationalUnit), the services it administers
+//! (ListDelegatedServicesForAccount), the policies attached to it
 //! (ListPoliciesForTarget, by policy type) and its tags
 //! (ListTagsForResource), each failing on its own. Only a management or
 //! delegated administrator account can read them. Nothing is ever moved,
@@ -61,6 +62,7 @@ pub struct AttachedPolicy {
     /// `SERVICE_CONTROL_POLICY`, `RESOURCE_CONTROL_POLICY`, ...
     pub kind: String,
     pub aws_managed: bool,
+    pub description: String,
 }
 
 /// The page of one account.
@@ -72,6 +74,9 @@ pub struct AccountDetail {
     pub parent: std::result::Result<(String, String), String>,
     /// The error alone when the read failed.
     pub policies: std::result::Result<Vec<AttachedPolicy>, String>,
+    /// The service principals the account is a delegated administrator
+    /// for, sorted; the error alone when the read failed.
+    pub delegated: std::result::Result<Vec<String>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -165,6 +170,7 @@ impl OrganizationsClient {
                                 arn: text(p.arn()),
                                 kind: text(p.r#type().map(|t| t.as_str())),
                                 aws_managed: p.aws_managed(),
+                                description: text(p.description()),
                             })
                             .collect();
                         Ok((rows, page.next_token().map(str::to_string)))
@@ -179,6 +185,31 @@ impl OrganizationsClient {
             }
         }
         Ok(policies)
+    }
+
+    /// The services the account `id` is a delegated administrator for.
+    async fn delegated(&self, id: &str) -> std::result::Result<Vec<String>, String> {
+        let client = self.config.organizations_client();
+        let what = "Organizations ListDelegatedServicesForAccount";
+        let mut services: Vec<String> = every_page(what, PAGES, String::from, |token| {
+            let call = client
+                .list_delegated_services_for_account()
+                .account_id(id)
+                .set_next_token(token)
+                .send();
+            async move {
+                let page = section(what, call).await?;
+                let rows = page
+                    .delegated_services()
+                    .iter()
+                    .filter_map(|s| s.service_principal().map(str::to_string))
+                    .collect();
+                Ok((rows, page.next_token().map(str::to_string)))
+            }
+        })
+        .await?;
+        services.sort();
+        Ok(services)
     }
 
     async fn tags(&self, id: &str) -> std::result::Result<Vec<(String, String)>, String> {
@@ -222,16 +253,18 @@ impl OrganizationsClient {
     /// The page of the account `id`: the account, where it sits, its
     /// policies and its tags at once.
     pub async fn account_details(&self, id: &str) -> Result<AccountDetail> {
-        let (read, parent, policies, tags) = tokio::join!(
+        let (read, parent, policies, delegated, tags) = tokio::join!(
             self.account(id),
             self.parent(id),
             self.policies(id),
+            self.delegated(id),
             self.tags(id)
         );
         Ok(AccountDetail {
             account: read?,
             parent,
             policies,
+            delegated,
             tags,
         })
     }

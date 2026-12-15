@@ -183,6 +183,7 @@ fn detail() -> AccountDetail {
                     .into(),
                 kind: "SERVICE_CONTROL_POLICY".into(),
                 aws_managed: true,
+                description: "Allows everything".into(),
             },
             AttachedPolicy {
                 id: "p-tag5678".into(),
@@ -191,8 +192,10 @@ fn detail() -> AccountDetail {
                     .into(),
                 kind: "TAG_POLICY".into(),
                 aws_managed: false,
+                description: String::new(),
             },
         ]),
+        delegated: Ok(vec!["config.amazonaws.com".into()]),
         tags: Ok(vec![("team".into(), "core".into())]),
     }
 }
@@ -234,6 +237,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Email: ops+prod@example.com",
         "Joined method: Created",
         "Parent: Workloads (ou-ab12-34cd56ef)",
+        "Delegated administrator for: config.amazonaws.com",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
@@ -242,7 +246,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "{text}"
     );
     assert!(
-        text.contains("Service control policy") && text.contains("Tag policy"),
+        text.contains("Service control policy")
+            && text.contains("Tag policy")
+            && text.contains("Allows everything"),
         "{text}"
     );
     press(&mut app, KeyCode::Tab);

@@ -33,7 +33,7 @@ fn policies(body: &str) -> (u16, String) {
         (200, format!(r#"{{"Policies":[{deny}]}}"#))
     } else if body.contains("SERVICE_CONTROL_POLICY") {
         let full = r#"{"Id":"p-FullAWSAccess","Arn":"arn:aws:organizations::aws:policy/service_control_policy/p-FullAWSAccess",
-"Name":"FullAWSAccess","Type":"SERVICE_CONTROL_POLICY","AwsManaged":true}"#;
+"Name":"FullAWSAccess","Description":"Allows access to every operation","Type":"SERVICE_CONTROL_POLICY","AwsManaged":true}"#;
         (200, format!(r#"{{"Policies":[{full}],"NextToken":"p2"}}"#))
     } else if body.contains("TAG_POLICY") {
         let tags = r#"{"Id":"p-tag5678","Arn":"arn:aws:organizations::999999999999:policy/o-abc123/tag_policy/p-tag5678",
@@ -77,6 +77,10 @@ fn answer(operation: &str, body: &str) -> (u16, String) {
             ),
         ),
         "ListPoliciesForTarget" => policies(body),
+        "ListDelegatedServicesForAccount" => (
+            200,
+            r#"{"DelegatedServices":[{"ServicePrincipal":"ssm.amazonaws.com"},{"ServicePrincipal":"config.amazonaws.com"}]}"#.into(),
+        ),
         "ListTagsForResource" => (
             200,
             r#"{"Tags":[{"Key":"team","Value":"core"},{"Key":"env","Value":"prod"}]}"#.into(),
@@ -183,6 +187,13 @@ async fn a_page_reads_where_it_sits_its_policies_of_each_type_and_its_tags() {
     let detail = organizations.account_details(PROD).await.unwrap();
     assert_eq!(detail.account.arn, PROD_ARN);
     assert_eq!(detail.parent, Ok(("Workloads".into(), OU.into())));
+    assert_eq!(
+        detail.delegated,
+        Ok(vec![
+            "config.amazonaws.com".into(),
+            "ssm.amazonaws.com".into()
+        ])
+    );
     let policies = detail.policies.unwrap();
     let names: Vec<&str> = policies.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(
@@ -198,6 +209,7 @@ async fn a_page_reads_where_it_sits_its_policies_of_each_type_and_its_tags() {
             arn: "arn:aws:organizations::aws:policy/service_control_policy/p-FullAWSAccess".into(),
             kind: "SERVICE_CONTROL_POLICY".into(),
             aws_managed: true,
+            description: "Allows access to every operation".into(),
         }
     );
     assert!(!policies[1].aws_managed);

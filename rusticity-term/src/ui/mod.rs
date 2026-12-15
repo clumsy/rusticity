@@ -4,6 +4,7 @@ pub mod apig;
 pub mod cfn;
 pub mod cloudtrail;
 pub mod cw;
+pub(crate) mod document;
 pub mod duration;
 pub mod dynamodb;
 pub mod ec2;

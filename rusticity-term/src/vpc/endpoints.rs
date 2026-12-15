@@ -96,14 +96,11 @@ pub(crate) const NOTIFICATION_COLUMNS: Spec<EndpointNotification> = &[
 /// The Policy tab: the policy document, one numbered line per row.
 pub(crate) const POLICY_COLUMNS: Spec<(usize, String)> = &[("Policy", |line| line.1.clone())];
 
-/// The policy document indented as JSON, one numbered line each; as
-/// returned when it is not JSON.
+/// The policy document as the shared document view shows it, one numbered
+/// line each: the Policy tab scrolls by moving through these rows.
 fn policy_lines(policy: &str) -> Vec<(usize, String)> {
-    let text = serde_json::from_str::<serde_json::Value>(policy)
-        .and_then(|v| serde_json::to_string_pretty(&v))
-        .unwrap_or_else(|_| policy.to_string());
-    text.lines()
-        .filter(|l| !l.is_empty())
+    crate::ui::document::text(policy)
+        .lines()
         .map(String::from)
         .enumerate()
         .collect()
@@ -155,8 +152,11 @@ pub struct Tables {
     pub(crate) groups: Table<(String, String)>,
     pub(crate) route_tables: Table<String>,
     pub(crate) notifications: Table<EndpointNotification>,
-    /// Lines in document order, by line number.
+    /// Lines in document order, by line number; the selected one is the
+    /// first on screen.
     pub(crate) policy: Table<(usize, String)>,
+    /// The policy document as shown.
+    policy_document: Vec<Line<'static>>,
     pub(crate) tags: Table<TagRow>,
 }
 
@@ -228,6 +228,7 @@ impl page::Page for Tables {
             route_tables: Table::new(ROUTE_TABLE_COLUMNS),
             notifications: Table::new(NOTIFICATION_COLUMNS),
             policy: Table::new(POLICY_COLUMNS).sorting("Policy", |l| format!("{:08}", l.0)),
+            policy_document: Vec::new(),
             tags: Table::new(TAG_COLUMNS),
         }
     }
@@ -238,6 +239,7 @@ impl page::Page for Tables {
         self.route_tables.clear();
         self.notifications.clear();
         self.policy.clear();
+        self.policy_document.clear();
         self.tags.clear();
     }
 
@@ -247,6 +249,7 @@ impl page::Page for Tables {
         self.route_tables.rows.items = d.endpoint.route_table_ids.clone().into();
         self.notifications.rows.items = d.notifications.clone().unwrap_or_default().into();
         self.policy.rows.items = policy_lines(&d.endpoint.policy).into();
+        self.policy_document = crate::ui::document::lines(&d.endpoint.policy);
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -350,6 +353,15 @@ impl page::Page for Tables {
                 section,
                 area,
             ),
+            Tab::Policy if status.is_ready() && !self.policy_document.is_empty() => {
+                crate::ui::document::render(
+                    frame,
+                    area,
+                    "Policy",
+                    &self.policy_document,
+                    self.policy.rows.selected,
+                )
+            }
             Tab::Policy => tab_table(
                 frame,
                 app,

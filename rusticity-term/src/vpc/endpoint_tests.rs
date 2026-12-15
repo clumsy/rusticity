@@ -292,6 +292,14 @@ async fn every_tab_shows_its_fresh_rows() {
         text.find("\"Effect\": \"Allow\"").unwrap(),
     );
     assert!(statement < effect, "document order: {text}");
+    assert!(text.contains("│{"), "the document starts on screen: {text}");
+    press(&mut app, KeyCode::Down);
+    let text = screen(&app);
+    assert!(
+        !text.contains("│{") && text.contains("│  \"Statement\""),
+        "a line down: {text}"
+    );
+    press(&mut app, KeyCode::Up);
     let line = crate::cli_command::invocation(&app).unwrap().display;
     assert!(
         line.contains("describe-vpc-endpoints") && line.contains("vpce-a"),

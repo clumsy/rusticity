@@ -102,6 +102,8 @@ pub(crate) fn summary_fields(
         fresh("VPC ID", &|d| value(&d.vpc_id)),
         fresh("IAM Role", &|d| arn_name(&d.iam_instance_profile_arn)),
         fresh("Subnet ID", &|d| value(&d.subnet_id)),
+        fresh("Instance ARN", &|d| value(&d.arn)),
+        fresh("Auto Scaling Group name", &|d| value(&d.autoscaling_group)),
         fresh("IMDSv2", &|d| {
             value(&crate::ui::words::capitalize(&d.http_tokens))
         }),
@@ -179,6 +181,10 @@ pub(crate) fn details_panes(
                 (
                     "Answer RBN DNS hostname IPv4",
                     value(&crate::ui::flag::enabled(d.resource_name_a_record)),
+                ),
+                (
+                    "Answer RBN DNS hostname IPv6",
+                    value(&crate::ui::flag::enabled(d.resource_name_aaaa_record)),
                 ),
             ],
         ),
@@ -280,6 +286,10 @@ pub(crate) fn networking_fields(d: &Ec2InstanceDetail) -> Vec<(&'static str, Str
         (
             "Answer RBN DNS hostname IPv4",
             value(&crate::ui::flag::enabled(d.resource_name_a_record)),
+        ),
+        (
+            "Answer RBN DNS hostname IPv6",
+            value(&crate::ui::flag::enabled(d.resource_name_aaaa_record)),
         ),
         ("Hostname type", hostname_type(d)),
         ("Private IP DNS name (IPv4 only)", value(&d.private_dns)),

@@ -142,6 +142,11 @@ pub struct Ec2InstanceDetail {
     /// `ip-name` or `resource-name`.
     pub hostname_type: String,
     pub resource_name_a_record: Option<bool>,
+    pub resource_name_aaaa_record: Option<bool>,
+    /// `arn:aws:ec2:{region}:{account}:instance/{id}`; empty while the account is unknown.
+    pub arn: String,
+    /// The `aws:autoscaling:groupName` tag.
+    pub autoscaling_group: String,
     /// Public addresses the account owns.
     pub elastic_ips: Vec<String>,
     /// The Amazon-owned public address, if any.
@@ -258,6 +263,7 @@ pub(crate) async fn instance_details(config: &AwsConfig, id: &str) -> Result<Ec2
         );
     }
     let mut detail = map(instance, reservation);
+    detail.arn = crate::arn::regional(config, "ec2", &format!("instance/{id}"));
     let group_ids: Vec<String> = detail
         .security_groups
         .iter()
@@ -857,6 +863,13 @@ pub(crate) fn map(i: &Instance, reservation: &Reservation) -> Ec2InstanceDetail 
             .map(|h| h.as_str().to_string())
             .unwrap_or_default(),
         resource_name_a_record: dns.and_then(|d| d.enable_resource_name_dns_a_record()),
+        resource_name_aaaa_record: dns.and_then(|d| d.enable_resource_name_dns_aaaa_record()),
+        arn: String::new(),
+        autoscaling_group: tags
+            .iter()
+            .find(|(k, _)| k == "aws:autoscaling:groupName")
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default(),
         elastic_ips,
         auto_assigned_ip: auto_assigned.join(", "),
         carrier_ips,

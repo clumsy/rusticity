@@ -76,6 +76,9 @@ fn detail() -> Ec2InstanceDetail {
         availability_zone: "us-east-2a".into(),
         iam_instance_profile_arn: "arn:aws:iam::123456789012:instance-profile/web-role".into(),
         http_tokens: "required".into(),
+        arn: "arn:aws:ec2:us-east-2:123456789012:instance/i-0123456789abcdef0".into(),
+        autoscaling_group: "web-asg".into(),
+        resource_name_aaaa_record: Some(false),
         image_id: "ami-1".into(),
         ami_name: "al2023-ami".into(),
         termination_protection: "Enabled".into(),
@@ -220,6 +223,8 @@ async fn summary_shows_identity_only_until_the_fresh_read() {
     assert!(text.contains("IP name: ip-10-0-0-5.us-east-2.compute.internal"));
     assert!(text.contains("3.0.0.1 [Public IP]"));
     assert!(text.contains("IAM Role: web-role") && text.contains("IMDSv2: Required"));
+    assert!(text.contains("Instance ARN: arn:aws:ec2:us-east-2:123456789012:instance/"));
+    assert!(text.contains("Auto Scaling Group name: web-asg"));
     assert!(!text.contains("list-snapshot-type"));
 }
 

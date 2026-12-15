@@ -279,6 +279,7 @@ fn sdk_instance() -> Instance {
             PrivateDnsNameOptionsResponse::builder()
                 .hostname_type(HostnameType::ResourceName)
                 .enable_resource_name_dns_a_record(true)
+                .enable_resource_name_dns_aaaa_record(false)
                 .build(),
         )
         .metadata_options(
@@ -339,6 +340,12 @@ fn sdk_instance() -> Instance {
                 .build(),
         )
         .tags(Tag::builder().key("Name").value("web-1").build())
+        .tags(
+            Tag::builder()
+                .key("aws:autoscaling:groupName")
+                .value("web-asg")
+                .build(),
+        )
         .build()
 }
 
@@ -357,6 +364,8 @@ fn maps_addresses_placement_and_options_and_keeps_absent_values_absent() {
     assert_eq!(d.auto_assigned_ip, "3.0.0.1");
     assert_eq!(d.hostname_type, "resource-name");
     assert_eq!(d.resource_name_a_record, Some(true));
+    assert_eq!(d.resource_name_aaaa_record, Some(false));
+    assert_eq!(d.autoscaling_group, "web-asg");
     assert_eq!(d.http_tokens, "required");
     assert_eq!(d.host_resource_group, "hosts");
     assert_eq!(d.partition_number, Some(2));

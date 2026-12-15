@@ -72,6 +72,8 @@ pub struct Instance {
     pub usage_operation: String,
     pub managed: String,
     pub operator: String,
+    pub boot_mode: String,
+    pub auto_recovery: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,6 +130,8 @@ pub enum Column {
     UsageOperation,
     Managed,
     Operator,
+    BootMode,
+    AutoRecovery,
 }
 
 impl Column {
@@ -187,6 +191,8 @@ impl Column {
     const ID_USAGE_OPERATION: &'static str = "column.ec2.instance.usage_operation";
     const ID_MANAGED: &'static str = "column.ec2.instance.managed";
     const ID_OPERATOR: &'static str = "column.ec2.instance.operator";
+    const ID_BOOT_MODE: &'static str = "column.ec2.instance.boot_mode";
+    const ID_AUTO_RECOVERY: &'static str = "column.ec2.instance.auto_recovery";
 
     pub const fn id(&self) -> &'static str {
         match self {
@@ -242,6 +248,8 @@ impl Column {
             Column::UsageOperation => Self::ID_USAGE_OPERATION,
             Column::Managed => Self::ID_MANAGED,
             Column::Operator => Self::ID_OPERATOR,
+            Column::BootMode => Self::ID_BOOT_MODE,
+            Column::AutoRecovery => Self::ID_AUTO_RECOVERY,
         }
     }
 
@@ -299,6 +307,8 @@ impl Column {
             Column::UsageOperation => "Usage operation",
             Column::Managed => "Managed",
             Column::Operator => "Operator",
+            Column::BootMode => "Boot mode",
+            Column::AutoRecovery => "Instance auto-recovery",
         }
     }
 
@@ -360,11 +370,13 @@ impl Column {
             Self::ID_USAGE_OPERATION => Some(Column::UsageOperation),
             Self::ID_MANAGED => Some(Column::Managed),
             Self::ID_OPERATOR => Some(Column::Operator),
+            Self::ID_BOOT_MODE => Some(Column::BootMode),
+            Self::ID_AUTO_RECOVERY => Some(Column::AutoRecovery),
             _ => None,
         }
     }
 
-    pub const fn all() -> [Column; 52] {
+    pub const fn all() -> [Column; 54] {
         [
             Column::InstanceId,
             Column::Name,
@@ -418,6 +430,8 @@ impl Column {
             Column::UsageOperation,
             Column::Managed,
             Column::Operator,
+            Column::BootMode,
+            Column::AutoRecovery,
         ]
     }
 
@@ -490,6 +504,8 @@ impl Column {
                     Column::UsageOperation => 25,
                     Column::Managed => 15,
                     Column::Operator => 15,
+                    Column::BootMode => 15,
+                    Column::AutoRecovery => 22,
                 }) as u16
             }
 
@@ -569,6 +585,8 @@ impl Column {
                     Column::UsageOperation => (item.usage_operation.clone(), Style::default()),
                     Column::Managed => (item.managed.clone(), Style::default()),
                     Column::Operator => (item.operator.clone(), Style::default()),
+                    Column::BootMode => (item.boot_mode.clone(), Style::default()),
+                    Column::AutoRecovery => (item.auto_recovery.clone(), Style::default()),
                 }
             }
         }
@@ -604,7 +622,7 @@ mod tests {
     #[test]
     fn test_column_all() {
         let columns = Column::ids();
-        assert_eq!(columns.len(), 52);
+        assert_eq!(columns.len(), 54);
         assert_eq!(columns[0], Column::InstanceId.id());
     }
 

@@ -336,6 +336,7 @@ fn installed_aws_cli_accepts_every_generated_command() {
 fn view_targets() -> Vec<Target> {
     super::super::VIEW_OPERATIONS.iter().map(|&operation| {
         let input = match operation {
+            "stepfunctions describe-execution" | "stepfunctions get-execution-history" => json!({"executionArn":"arn:aws:states:us-east-1:123456789012:execution:orders:run-1"}),
             "stepfunctions list-executions"
             | "stepfunctions describe-state-machine"
             | "stepfunctions list-state-machine-aliases"

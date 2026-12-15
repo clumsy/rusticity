@@ -3076,6 +3076,9 @@ impl App {
                 if let Some(machine) = &self.stepfunctions_state.executions.machine {
                     parts.push(machine.name.clone());
                 }
+                if let Some(view) = &self.stepfunctions_state.executions.execution {
+                    parts.push(view.source.name.clone());
+                }
             }
             Service::AcmCertificates => parts.extend(crate::acm::breadcrumb(self)),
             Service::EventBridgeEventBuses => parts.extend(crate::eventbridge::breadcrumb(self)),

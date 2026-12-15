@@ -179,11 +179,17 @@ impl Tables {
 /// The table of the tab on screen, for preferences and sort.
 pub(crate) fn table(app: &App) -> Option<&dyn AnyTable> {
     let state = &app.stepfunctions_state.executions;
+    if let Some(view) = &state.execution {
+        return view.table().map(|t| t as &dyn AnyTable);
+    }
     state.machine.as_ref().and_then(|_| state.tables.table())
 }
 
 pub(crate) fn table_mut(app: &mut App) -> Option<&mut dyn AnyTable> {
     let state = &mut app.stepfunctions_state.executions;
+    if let Some(view) = &mut state.execution {
+        return view.table_mut().map(|t| t as &mut dyn AnyTable);
+    }
     state.machine.as_ref().and(state.tables.table_mut())
 }
 
@@ -193,6 +199,7 @@ pub(crate) fn table_focus_hint(app: &App) -> Option<&'static str> {
     (app.service_selected
         && app.current_service == Service::StepFunctionsStateMachines
         && state.machine.is_some()
+        && state.execution.is_none()
         && state.tables.tab == Tab::Definition)
         .then_some("document / states")
 }
@@ -203,6 +210,7 @@ pub(crate) fn viewer_text(app: &App) -> Option<&str> {
     let on_screen = app.service_selected
         && app.current_service == Service::StepFunctionsStateMachines
         && state.machine.is_some()
+        && state.execution.is_none()
         && state.tables.tab == Tab::Definition
         && state.tables.part == Part::Json
         && state.detail.as_ref().is_some_and(|d| d.status().is_ready());

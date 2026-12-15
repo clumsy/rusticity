@@ -367,11 +367,13 @@ impl StepFunctionsClient {
 }
 
 mod definition;
+mod execution;
 mod machine;
 pub use definition::{
     call_targets as definition_targets, pretty as pretty_definition, states as definition_states,
     StateRow,
 };
+pub use execution::{ExecutionDetail, ExecutionEvent};
 pub use machine::{StateMachineAlias, StateMachineDetail, StateMachineVersion};
 
 #[cfg(test)]

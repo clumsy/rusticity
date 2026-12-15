@@ -215,8 +215,9 @@ impl Source {
             // A tab beside Executions: a spec table, or a document with none.
             Service::StepFunctionsStateMachines
                 if app.stepfunctions_state.executions.machine.is_some()
-                    && app.stepfunctions_state.executions.tables.tab
-                        != crate::stepfunctions::machine::Tab::Executions =>
+                    && (app.stepfunctions_state.executions.execution.is_some()
+                        || app.stepfunctions_state.executions.tables.tab
+                            != crate::stepfunctions::machine::Tab::Executions) =>
             {
                 Self::SfnMachineTab
             }

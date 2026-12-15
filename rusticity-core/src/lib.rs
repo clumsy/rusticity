@@ -112,8 +112,9 @@ pub use sns::{SnsClient, SnsTopic};
 pub use sqs::SqsClient;
 pub use ssm::SsmClient;
 pub use stepfunctions::{
-    definition_states, definition_targets, pretty_definition, ExecutionMetadata, StateMachineAlias,
-    StateMachineDetail, StateMachineMetadata, StateMachineVersion, StateRow, StepFunctionsClient,
+    definition_states, definition_targets, pretty_definition, ExecutionDetail, ExecutionEvent,
+    ExecutionMetadata, StateMachineAlias, StateMachineDetail, StateMachineMetadata,
+    StateMachineVersion, StateRow, StepFunctionsClient,
 };
 pub use types::*;
 pub use vpc::VpcClient;

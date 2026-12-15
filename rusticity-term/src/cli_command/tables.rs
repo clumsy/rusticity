@@ -148,6 +148,20 @@ fn step_functions(app: &App) -> Result<Option<Target>, String> {
             &machine.arn,
             &region,
         ));
+        // An entered execution: itself, or its events. Never a start or stop.
+        if let Some(page) = &executions.execution {
+            use crate::stepfunctions::execution::Tab as Page;
+            let operation = match page.tab {
+                Page::Events => "stepfunctions get-execution-history",
+                Page::Input | Page::Output => "stepfunctions describe-execution",
+            };
+            return Ok(Some(view(
+                operation,
+                json!({ "executionArn": page.source.arn }),
+                None,
+                scope,
+            )));
+        }
         // The other tabs are the machine itself, its aliases or its versions,
         // Express or not.
         let tab = match executions.tables.tab {

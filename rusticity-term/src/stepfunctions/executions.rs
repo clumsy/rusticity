@@ -211,6 +211,8 @@ pub struct State {
     pub(crate) detail: Option<DetailRead<StateMachineDetail>>,
     /// The tab on screen and what the machine read filled in the others.
     pub(crate) tables: super::machine::Tables,
+    /// The entered execution, which takes the place of the machine's page.
+    pub(crate) execution: Option<super::execution::View>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -224,6 +226,7 @@ impl Default for State {
             read: AsyncRead::default(),
             detail: None,
             tables: Default::default(),
+            execution: None,
         }
     }
 }
@@ -390,6 +393,12 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         }
         return false;
     }
+    if let Some(handled) = super::execution::handle_action(app, action) {
+        return handled;
+    }
+    if open_selected(app, action) {
+        return true;
+    }
     if let Some(handled) = tab_action(app, action) {
         return handled;
     }
@@ -456,6 +465,27 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         },
         action,
     )
+}
+
+/// Enter on an execution opens its page. Nothing is started or stopped.
+fn open_selected(app: &mut App, action: &Action) -> bool {
+    let state = &app.stepfunctions_state.executions;
+    if app.mode != Mode::Normal
+        || *action != Action::Select
+        || state.tables.tab != super::machine::Tab::Executions
+        || state.unsupported()
+    {
+        return false;
+    }
+    let Some(source) = selected(app).cloned() else {
+        return false;
+    };
+    let scope = super::execution::scope(app, &source.arn);
+    app.stepfunctions_state.executions.execution =
+        Some(super::execution::View::open(source, scope));
+    app.page_input.clear();
+    app.update_current_tab_breadcrumb();
+    true
 }
 
 /// Keys of the tabs beside Executions: Tab and Shift+Tab, the definition
@@ -611,6 +641,7 @@ pub async fn poll(app: &mut App) -> bool {
         return true;
     }
     let detail_changed = poll_detail(app, &machine).await;
+    let detail_changed = super::execution::poll(app).await || detail_changed;
     // Express machines are never listed: no request is ever issued for them.
     if app.stepfunctions_state.executions.unsupported() {
         if app.stepfunctions_state.executions.table.loading {
@@ -664,6 +695,10 @@ pub async fn poll(app: &mut App) -> bool {
 }
 
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    if app.stepfunctions_state.executions.execution.is_some() {
+        super::execution::render(frame, app, area);
+        return;
+    }
     let state = &app.stepfunctions_state.executions;
     let Some(machine) = &state.machine else {
         return;

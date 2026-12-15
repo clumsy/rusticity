@@ -626,7 +626,12 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             hints.extend(hint("f/F", label));
         }
         hints.extend(hint("↑↓", "select"));
-        hints.extend(hint("⏎/←→", "expand"));
+        if crate::stepfunctions::executions::active(app) {
+            hints.extend(hint("⏎", "open execution"));
+            hints.extend(hint("←→", "expand"));
+        } else {
+            hints.extend(hint("⏎/←→", "expand"));
+        }
         hints.extend(hint("i", "filter"));
         hints.extend(hint("p", "preferences"));
         hints.extend(hint("^u/^d", "page"));

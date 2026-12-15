@@ -32,7 +32,13 @@ pub fn console_url(app: &App) -> String {
         .machine
         .as_ref()
         .map(|machine| machine.arn.as_str());
-    super::console_url(&app.aws.config.region, entered)
+    let execution = app
+        .stepfunctions_state
+        .executions
+        .execution
+        .as_ref()
+        .map(|view| view.source.arn.as_str());
+    super::console_url_of(&app.aws.config.region, entered, execution)
 }
 
 pub fn go_to_page(app: &mut App, page: usize) {

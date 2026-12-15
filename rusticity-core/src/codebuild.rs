@@ -3,7 +3,8 @@
 //! BatchGetProjects, 100 a call, for the list; then the one project read
 //! again, with its latest builds (one ListBuildsForProject page, then
 //! BatchGetBuilds), which fail on their own; then one build of it
-//! (BatchGetBuilds). No build is ever started, stopped or retried, and no
+//! (BatchGetBuilds) with its reports (BatchGetReports), which fail on their
+//! own. No build is ever started, stopped or retried, and no
 //! environment variable, buildspec or log is read out.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
@@ -227,6 +228,59 @@ pub struct BuildDetail {
     pub s3_logs: String,
     pub phases: Vec<BuildPhase>,
     pub artifacts: Vec<BuildArtifact>,
+}
+
+/// One report a build wrote: test results or code coverage.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BuildReport {
+    pub name: String,
+    pub arn: String,
+    pub report_group: String,
+    /// `TEST` or `CODE_COVERAGE`.
+    pub kind: String,
+    /// `SUCCEEDED`, `FAILED`, `INCOMPLETE`, `GENERATING`, ...
+    pub status: String,
+    pub created: String,
+    /// Milliseconds the tests ran.
+    pub duration_ms: Option<i64>,
+    pub total: Option<i32>,
+    pub passed: Option<i32>,
+    pub failed: Option<i32>,
+    /// Percent.
+    pub line_coverage: Option<f64>,
+    pub branch_coverage: Option<f64>,
+}
+
+/// The page of one build: the build and its reports.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildPage {
+    pub build: BuildDetail,
+    /// In the order the build lists them; the error alone when the read
+    /// failed.
+    pub reports: std::result::Result<Vec<BuildReport>, String>,
+}
+
+impl BuildReport {
+    fn from_sdk(r: &aws_sdk_codebuild::types::Report) -> Self {
+        let tests = r.test_summary();
+        let count =
+            |status: &str| tests.map(|t| t.status_counts().get(status).copied().unwrap_or(0));
+        let coverage = r.code_coverage_summary();
+        Self {
+            name: text(r.name()),
+            arn: text(r.arn()),
+            report_group: text(r.report_group_arn()),
+            kind: text(r.r#type().map(|t| t.as_str())),
+            status: text(r.status().map(|s| s.as_str())),
+            created: crate::time::utc(r.created()),
+            duration_ms: tests.map(|t| t.duration_in_nano_seconds() / 1_000_000),
+            total: tests.map(|t| t.total()),
+            passed: count("SUCCEEDED"),
+            failed: count("FAILED"),
+            line_coverage: coverage.and_then(|c| c.line_coverage_percentage()),
+            branch_coverage: coverage.and_then(|c| c.branch_coverage_percentage()),
+        }
+    }
 }
 
 /// The page of one project.
@@ -608,7 +662,7 @@ impl CodeBuildClient {
     }
 
     /// The page of the build `id` (`{project}:{uuid}`).
-    pub async fn build_details(&self, id: &str) -> Result<BuildDetail> {
+    pub async fn build_details(&self, id: &str) -> Result<BuildPage> {
         let call = self
             .config
             .codebuild_client()
@@ -616,11 +670,36 @@ impl CodeBuildClient {
             .ids(id)
             .send();
         let out = bounded("CodeBuild BatchGetBuilds", call).await?;
-        out.builds()
+        let found = out
+            .builds()
             .iter()
             .find(|b| b.id() == Some(id))
-            .map(BuildDetail::from_sdk)
-            .ok_or_else(|| anyhow!("CodeBuild build not found or not accessible: {id}"))
+            .ok_or_else(|| anyhow!("CodeBuild build not found or not accessible: {id}"))?;
+        let arns: Vec<String> = found.report_arns().iter().take(BATCH).cloned().collect();
+        let reports = self.reports(&arns).await;
+        Ok(BuildPage {
+            build: BuildDetail::from_sdk(found),
+            reports,
+        })
+    }
+
+    /// The reports `arns`, in that order; none to read is none.
+    async fn reports(&self, arns: &[String]) -> std::result::Result<Vec<BuildReport>, String> {
+        if arns.is_empty() {
+            return Ok(Vec::new());
+        }
+        let call = self
+            .config
+            .codebuild_client()
+            .batch_get_reports()
+            .set_report_arns(Some(arns.to_vec()))
+            .send();
+        let out = section("CodeBuild BatchGetReports", call).await?;
+        Ok(arns
+            .iter()
+            .filter_map(|arn| out.reports().iter().find(|r| r.arn() == Some(arn.as_str())))
+            .map(BuildReport::from_sdk)
+            .collect())
     }
 
     /// The page of the project `name`: the project, read again, and its

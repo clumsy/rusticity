@@ -10,7 +10,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::codebuild::{BuildArtifact, BuildPhase};
+use rusticity_core::codebuild::{BuildArtifact, BuildPhase, BuildReport};
 use rusticity_core::finder::{Resource, ResourceKind};
 
 const WEB: &str = "arn:aws:codebuild:us-east-2:123456789012:project/web-build";
@@ -411,9 +411,31 @@ fn build_detail() -> BuildDetail {
     }
 }
 
+fn report() -> BuildReport {
+    BuildReport {
+        name: "web-tests:r1".into(),
+        arn: "arn:aws:codebuild:us-east-2:123456789012:report/web-tests:r1".into(),
+        kind: "TEST".into(),
+        status: "FAILED".into(),
+        duration_ms: Some(2500),
+        total: Some(10),
+        passed: Some(8),
+        failed: Some(2),
+        line_coverage: Some(85.31),
+        ..Default::default()
+    }
+}
+
+fn page(reports: Result<Vec<BuildReport>, String>) -> BuildPage {
+    BuildPage {
+        build: build_detail(),
+        reports,
+    }
+}
+
 /// The newest build of `web-build` entered from Build history, its read
 /// finished with `result`.
-async fn built(result: Result<BuildDetail, String>) -> Box<App> {
+async fn built(result: Result<BuildPage, String>) -> Box<App> {
     let mut app = Box::pin(entered(Ok(detail()))).await;
     press(&mut app, KeyCode::Enter);
     let scope = crate::async_read::ReadScope::from_app(&app, "codebuild:build:web-build:b10");
@@ -429,7 +451,7 @@ async fn built(result: Result<BuildDetail, String>) -> Box<App> {
 
 #[tokio::test]
 async fn enter_on_a_build_opens_its_status_phases_artifacts_and_logs() {
-    let mut app = built(Ok(build_detail())).await;
+    let mut app = built(Ok(page(Ok(vec![report()])))).await;
     assert_eq!(
         app.breadcrumbs(),
         "CodeBuild > Build projects > web-build > web-build:b10"
@@ -440,7 +462,7 @@ async fn enter_on_a_build_opens_its_status_phases_artifacts_and_logs() {
         "Status: In progress",
         "Current phase: BUILD",
         "Resolved source version: 1a2b3c",
-        "Phase details ⋮ Artifacts ⋮ Logs",
+        "Phase details ⋮ Artifacts ⋮ Reports ⋮ Logs",
         "Phase details (3)",
         "PROVISIONING",
         "42s",
@@ -468,6 +490,17 @@ async fn enter_on_a_build_opens_its_status_phases_artifacts_and_logs() {
     assert!(
         text.contains("Artifacts (1)") && text.contains("Primary") && text.contains("abc123"),
         "{text}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    for cell in ["Reports (1)", "web-tests:r1", "Test", "2s", "85.3%"] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws codebuild batch-get-reports ")
+            && line.contains("report/web-tests:r1"),
+        "{line}"
     );
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
@@ -500,6 +533,21 @@ async fn enter_on_a_build_opens_its_status_phases_artifacts_and_logs() {
 
 #[tokio::test]
 async fn a_failed_build_read_fails_only_the_build_page() {
+    let app = built(Err("AccessDenied: codebuild:BatchGetBuilds".into())).await;
+    let text = screen(&app);
+    assert!(text.contains("Status: unavailable"), "{text}");
+
+    let mut app = built(Ok(page(Err(
+        "CodeBuild BatchGetReports: AccessDenied".into()
+    ))))
+    .await;
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("BatchGetReports") && text.contains("Status: In progress"),
+        "the build stays: {text}"
+    );
     let app = built(Err("AccessDenied: codebuild:BatchGetBuilds".into())).await;
     let text = screen(&app);
     assert!(

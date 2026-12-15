@@ -1012,7 +1012,8 @@ fn firehose_streams(app: &App) -> Target {
 
 // Build projects table → list-projects. Entered project: Build history →
 // its latest builds; Project details, Build triggers and Tags → the
-// project itself. Entered build: the build itself. Never a start, a log or an
+// project itself. Entered build: Reports → its reports; else the build
+// itself. Never a test case or a log. Never a start, a log or an
 // environment variable.
 fn codebuild_projects(app: &App) -> Target {
     use crate::codebuild::Tab;
@@ -1021,8 +1022,25 @@ fn codebuild_projects(app: &App) -> Target {
     };
     let name = &project.source.name;
     if let Some(build) = &project.build {
-        let input = json!({ "ids": [build.id] });
-        return view("codebuild batch-get-builds", input, None, None);
+        use crate::codebuild::BuildTab;
+        let reports = build.read.detail().map(|page| {
+            let arns = page.reports.as_deref().unwrap_or_default();
+            arns.iter().map(|r| r.arn.clone()).collect::<Vec<_>>()
+        });
+        return match (build.tab, reports) {
+            (BuildTab::Reports, Some(arns)) if !arns.is_empty() => view(
+                "codebuild batch-get-reports",
+                json!({ "reportArns": arns }),
+                None,
+                None,
+            ),
+            _ => view(
+                "codebuild batch-get-builds",
+                json!({ "ids": [build.id] }),
+                None,
+                None,
+            ),
+        };
     }
     let (operation, input) = match project.tab {
         Tab::Builds => (

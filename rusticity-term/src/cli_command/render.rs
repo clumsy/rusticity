@@ -266,6 +266,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "codebuild batch-get-projects",
     "codebuild list-builds-for-project",
     "codebuild batch-get-builds",
+    "codebuild batch-get-reports",
     "codepipeline list-pipelines",
     "codepipeline get-pipeline",
     "codepipeline get-pipeline-state",

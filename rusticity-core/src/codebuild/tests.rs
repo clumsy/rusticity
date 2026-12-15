@@ -295,13 +295,40 @@ async fn a_build_page_reads_the_build_with_its_phases_artifacts_and_logs() {
                 ],
                 "artifacts": {"location": "arn:aws:s3:::acme-out/site.zip", "sha256sum": "abc"},
                 "secondaryArtifacts": [{"location": "arn:aws:s3:::acme-out/docs.zip", "artifactIdentifier": "docs"}],
+                "reportArns": ["arn:aws:codebuild:us-east-2:123456789012:report/web-tests:r1"],
                 "logs": {"groupName": "/aws/codebuild/web-build", "streamName": "b1",
                          "deepLink": "https://console.aws.amazon.com/cloudwatch/home?region=us-east-2#logEvent:group=/aws/codebuild/web-build;stream=b1"},
             }]}),
         ),
+        "BatchGetReports" => (
+            200,
+            json!({"reports": [{
+                "arn": "arn:aws:codebuild:us-east-2:123456789012:report/web-tests:r1",
+                "name": "web-tests:r1", "type": "TEST", "status": "FAILED",
+                "reportGroupArn": "arn:aws:codebuild:us-east-2:123456789012:report-group/web-tests",
+                "created": ts(1700000120),
+                "testSummary": {"total": 10, "durationInNanoSeconds": 250000000,
+                                "statusCounts": {"SUCCEEDED": 8, "FAILED": 2}},
+            }]}),
+        ),
         other => denied(other),
     });
-    let detail = codebuild.build_details("web-build:b1").await.unwrap();
+    let page = codebuild.build_details("web-build:b1").await.unwrap();
+    let reports = page.reports.unwrap();
+    assert_eq!(reports.len(), 1);
+    let report = &reports[0];
+    assert_eq!(
+        (
+            report.kind.as_str(),
+            report.status.as_str(),
+            report.total,
+            report.passed,
+            report.failed
+        ),
+        ("TEST", "FAILED", Some(10), Some(8), Some(2))
+    );
+    assert_eq!(report.duration_ms, Some(250));
+    let detail = page.build;
     assert_eq!(detail.build.status, "FAILED");
     assert_eq!(detail.build.duration, Some(125));
     assert_eq!(detail.requested_version, "main");
@@ -353,7 +380,11 @@ async fn a_build_page_reads_the_build_with_its_phases_artifacts_and_logs() {
     assert!(!format!("{detail:?}").contains("hunter2"));
     let seen = seen.lock().unwrap().clone();
     let operations: Vec<&str> = seen.iter().map(|(op, _)| op.as_str()).collect();
-    assert_eq!(operations, ["BatchGetBuilds"], "one read, never a log");
+    assert_eq!(
+        operations,
+        ["BatchGetBuilds", "BatchGetReports"],
+        "never a log or a test case"
+    );
 
     let (codebuild, _) = client(|operation, _| match operation {
         "BatchGetBuilds" => (

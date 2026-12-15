@@ -3,8 +3,9 @@
 //! history, Project details, Build triggers and Tags tabs. Enter opens a
 //! project; one read fills the page, its builds failing on their own, see
 //! `rusticity_core::codebuild::ProjectDetail`. Enter on a build opens the
-//! build: its status, Phase details, Artifacts and Logs, from one read, see
-//! `rusticity_core::codebuild::BuildDetail`; Enter on its logs opens the
+//! build: its status, Phase details, Artifacts, Reports and Logs, from one
+//! read, its reports failing on their own, see
+//! `rusticity_core::codebuild::BuildPage`; Enter on its logs opens the
 //! log group. No build is ever started, stopped or retried, and no
 //! environment variable, buildspec or log is shown. The list and page
 //! behavior is shared, see `crate::vpc::page`.
@@ -26,7 +27,8 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     codebuild::{
-        BuildArtifact, BuildDetail, BuildPhase, ProjectBuild, ProjectDetail, Webhook, WebhookFilter,
+        BuildArtifact, BuildDetail, BuildPage, BuildPhase, BuildReport, ProjectBuild,
+        ProjectDetail, Webhook, WebhookFilter,
     },
     AwsConfig, CodeBuildClient, Project,
 };
@@ -408,6 +410,50 @@ pub(crate) const ARTIFACT_COLUMNS: Spec<BuildArtifact> = &[
     ("MD5 hash", |a| a.md5.clone()),
 ];
 
+/// A percentage of coverage, one decimal: `85.3%`.
+fn percent(n: Option<f64>) -> String {
+    n.map(|p| format!("{p:.1}%")).unwrap_or_default()
+}
+
+/// The Reports columns of a build, in the order it lists them.
+pub(crate) const REPORT_COLUMNS: Spec<BuildReport> = &[
+    ("Report", |r| r.name.clone()),
+    ("Type", |r| report_type(&r.kind)),
+    ("Status", |r| words::sentence(&r.status)),
+    ("Total", |r| number::count(r.total)),
+    ("Passed", |r| number::count(r.passed)),
+    ("Failed", |r| number::count(r.failed)),
+    ("Duration", |r| crate::ui::duration::millis(r.duration_ms)),
+    ("Line coverage", |r| percent(r.line_coverage)),
+    ("Branch coverage", |r| percent(r.branch_coverage)),
+    ("Created", |r| r.created.clone()),
+    ("Report group", |r| r.report_group.clone()),
+    ("Report ARN", |r| r.arn.clone()),
+];
+
+/// The Reports columns shown until Preferences changes them.
+const REPORTS_SHOWN: &[&str] = &[
+    "Report",
+    "Type",
+    "Status",
+    "Total",
+    "Passed",
+    "Failed",
+    "Duration",
+    "Line coverage",
+    "Branch coverage",
+    "Created",
+];
+
+/// `CODE_COVERAGE` as the console names it.
+fn report_type(raw: &str) -> String {
+    match raw {
+        "TEST" => "Test".into(),
+        "CODE_COVERAGE" => "Code coverage".into(),
+        other => words::sentence(other),
+    }
+}
+
 /// Where a build logs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LogRow {
@@ -431,25 +477,27 @@ pub enum BuildTab {
     #[default]
     Phases,
     Artifacts,
+    Reports,
     Logs,
 }
 
 impl CyclicEnum for BuildTab {
-    const ALL: &'static [Self] = &[Self::Phases, Self::Artifacts, Self::Logs];
+    const ALL: &'static [Self] = &[Self::Phases, Self::Artifacts, Self::Reports, Self::Logs];
 }
 
 impl BuildTab {
-    const NAMES: &'static [&'static str] = &["Phase details", "Artifacts", "Logs"];
+    const NAMES: &'static [&'static str] = &["Phase details", "Artifacts", "Reports", "Logs"];
 }
 
 /// The entered build of the entered project: its own read and tables.
 pub struct BuildView {
     /// `{project}:{uuid}`.
     pub id: String,
-    pub(crate) read: DetailRead<BuildDetail>,
+    pub(crate) read: DetailRead<BuildPage>,
     pub tab: BuildTab,
     pub(crate) phases: Table<BuildPhase>,
     pub(crate) artifacts: Table<BuildArtifact>,
+    pub(crate) reports: Table<BuildReport>,
     pub(crate) logs: Table<LogRow>,
 }
 
@@ -462,6 +510,10 @@ impl BuildView {
             // In the order they ran.
             phases: Table::new(PHASE_COLUMNS).sorting("Name", |_| String::new()),
             artifacts: Table::new(ARTIFACT_COLUMNS).sorting("Artifact", |_| String::new()),
+            reports: Table::new(REPORT_COLUMNS)
+                .sorting("Report", |_| String::new())
+                .sorting("Duration", |r| crate::ui::duration::sort_key(r.duration_ms))
+                .showing(REPORTS_SHOWN),
             logs: Table::new(LOG_COLUMNS),
         }
     }
@@ -469,13 +521,21 @@ impl BuildView {
     fn clear(&mut self) {
         self.phases.clear();
         self.artifacts.clear();
+        self.reports.clear();
         self.logs.clear();
     }
 
+    /// The build, once read.
+    fn detail(&self) -> Option<&BuildDetail> {
+        self.read.detail().map(|page| &page.build)
+    }
+
     fn fill(&mut self) {
-        let Some(d) = self.read.detail() else {
+        let Some(page) = self.read.detail() else {
             return;
         };
+        self.reports.rows.items = page.reports.clone().unwrap_or_default().into();
+        let d = &page.build;
         self.phases.rows.items = d.phases.clone().into();
         self.artifacts.rows.items = d.artifacts.clone().into();
         let logged = [&d.log_group, &d.log_stream, &d.s3_logs, &d.log_link];
@@ -496,6 +556,7 @@ impl BuildView {
         match self.tab {
             BuildTab::Phases => &self.phases,
             BuildTab::Artifacts => &self.artifacts,
+            BuildTab::Reports => &self.reports,
             BuildTab::Logs => &self.logs,
         }
     }
@@ -504,6 +565,7 @@ impl BuildView {
         match self.tab {
             BuildTab::Phases => &mut self.phases,
             BuildTab::Artifacts => &mut self.artifacts,
+            BuildTab::Reports => &mut self.reports,
             BuildTab::Logs => &mut self.logs,
         }
     }
@@ -513,6 +575,7 @@ impl BuildView {
         match self.tab {
             BuildTab::Phases => input(&mut self.phases, keys, action),
             BuildTab::Artifacts => input(&mut self.artifacts, keys, action),
+            BuildTab::Reports => input(&mut self.reports, keys, action),
             BuildTab::Logs => input(&mut self.logs, keys, action),
         }
     }
@@ -809,7 +872,7 @@ fn refresh_build(app: &mut App) {
 fn open_logs(app: &mut App) -> bool {
     let region = app.aws.config.region.clone();
     let Some(group) = build_of(app)
-        .and_then(|b| b.read.detail())
+        .and_then(|b| b.detail())
         .map(|d| d.log_group.clone())
         .filter(|g| !g.is_empty())
     else {
@@ -873,7 +936,7 @@ fn build_action(app: &mut App, action: &Action) -> bool {
             }
             Action::Yank => {
                 let arn = build_of(app)
-                    .and_then(|b| b.read.detail())
+                    .and_then(|b| b.detail())
                     .map(|d| d.build.arn.clone())
                     .unwrap_or_default();
                 if !arn.is_empty() {
@@ -1028,6 +1091,28 @@ fn render_build(frame: &mut Frame, app: &App, build: &BuildView, area: Rect) {
                 body,
             )
         }
+        BuildTab::Reports => {
+            let texts = Texts {
+                title: "Reports",
+                placeholder: "Filter reports",
+                no_items: "This build wrote no reports.",
+            };
+            let section = build
+                .read
+                .detail()
+                .and_then(|p| p.reports.as_ref().err())
+                .map(String::as_str);
+            tab_table(
+                frame,
+                app,
+                &build.reports,
+                texts,
+                status,
+                error,
+                section,
+                body,
+            )
+        }
         BuildTab::Logs => {
             let texts = Texts {
                 title: "Logs",
@@ -1043,7 +1128,7 @@ fn render_build(frame: &mut Frame, app: &App, build: &BuildView, area: Rect) {
 /// field only from the fresh read.
 pub(crate) fn build_fields(build: &BuildView, status: ReadStatus) -> Vec<(&'static str, String)> {
     use crate::spec_table::value;
-    let detail = build.read.detail();
+    let detail = build.detail();
     let f = |read: fn(&BuildDetail) -> String| fresh(status, detail, |d| value(&read(d)));
     vec![
         ("Build ID", value(&build.id)),

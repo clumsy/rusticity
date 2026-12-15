@@ -150,6 +150,19 @@ pub(crate) const TASK_COLUMNS: Spec<EcsTask> = &[
     }),
 ];
 
+/// The Stopped tasks columns: why and when each task stopped.
+pub(crate) const STOPPED_COLUMNS: Spec<EcsTask> = &[
+    ("Task", |t| id(&t.arn)),
+    ("Last status", |t| named(&t.last_status)),
+    ("Stopped reason", |t| t.stopped_reason.clone()),
+    ("Stopped at", |t| timestamp(&t.stopped_at)),
+    ("Task definition", |t| task_definition(&t.task_definition)),
+    ("Created at", |t| timestamp(&t.created)),
+    ("Started by", |t| t.started_by.clone()),
+    ("Group", |t| t.group.clone()),
+    ("Launch type", |t| t.launch_type.clone()),
+];
+
 pub(crate) const PROVIDER_COLUMNS: Spec<CapacityProvider> = &[
     ("Capacity provider", |p| p.name.clone()),
     ("Type", |p| provider_type(&p.kind)),
@@ -191,6 +204,7 @@ pub enum Tab {
     #[default]
     Services,
     Tasks,
+    StoppedTasks,
     Infrastructure,
     Tags,
 }
@@ -199,13 +213,20 @@ impl CyclicEnum for Tab {
     const ALL: &'static [Self] = &[
         Self::Services,
         Self::Tasks,
+        Self::StoppedTasks,
         Self::Infrastructure,
         Self::Tags,
     ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] = &["Services", "Tasks", "Infrastructure", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Services",
+        "Tasks",
+        "Stopped tasks",
+        "Infrastructure",
+        "Tags",
+    ];
 }
 
 /// The second ribbon of the Infrastructure tab, in console order.
@@ -230,6 +251,7 @@ pub struct Tables {
     pub infrastructure: Infrastructure,
     pub(crate) services: Table<EcsService>,
     pub(crate) tasks: Table<EcsTask>,
+    pub(crate) stopped: Table<EcsTask>,
     pub(crate) providers: Table<CapacityProvider>,
     pub(crate) instances: Table<ContainerInstance>,
     pub(crate) tags: Table<TagRow>,
@@ -317,6 +339,7 @@ impl page::Page for Tables {
             infrastructure: Infrastructure::default(),
             services: Table::new(SERVICE_COLUMNS),
             tasks: Table::new(TASK_COLUMNS),
+            stopped: Table::new(STOPPED_COLUMNS),
             providers: Table::new(PROVIDER_COLUMNS),
             instances: Table::new(INSTANCE_COLUMNS),
             tags: Table::new(TAG_COLUMNS),
@@ -326,6 +349,7 @@ impl page::Page for Tables {
     fn clear(&mut self) {
         self.services.clear();
         self.tasks.clear();
+        self.stopped.clear();
         self.providers.clear();
         self.instances.clear();
         self.tags.clear();
@@ -334,6 +358,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &EcsClusterDetail) {
         self.services.rows.items = rows(&d.services).into();
         self.tasks.rows.items = rows(&d.tasks).into();
+        self.stopped.rows.items = rows(&d.stopped_tasks).into();
         self.providers.rows.items = rows(&d.capacity_providers).into();
         self.instances.rows.items = rows(&d.container_instances).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
@@ -342,6 +367,7 @@ impl page::Page for Tables {
     crate::vpc::page::tab_tables!(Tab::NAMES, (tab, infrastructure) {
         (Tab::Services, _) => services,
         (Tab::Tasks, _) => tasks,
+        (Tab::StoppedTasks, _) => stopped,
         (Tab::Infrastructure, Infrastructure::CapacityProviders) => providers,
         (Tab::Infrastructure, Infrastructure::ContainerInstances) => instances,
         (Tab::Tags, _) => tags,
@@ -368,6 +394,7 @@ impl page::Page for Tables {
         match (self.tab, self.infrastructure) {
             (Tab::Services, _) => error(&d.services),
             (Tab::Tasks, _) => error(&d.tasks),
+            (Tab::StoppedTasks, _) => error(&d.stopped_tasks),
             (Tab::Infrastructure, Infrastructure::CapacityProviders) => {
                 error(&d.capacity_providers)
             }
@@ -417,6 +444,14 @@ impl page::Page for Tables {
             (Tab::Tasks, _) => draw!(
                 &self.tasks,
                 texts("Tasks", "Filter tasks", "No running tasks in this cluster.")
+            ),
+            (Tab::StoppedTasks, _) => draw!(
+                &self.stopped,
+                texts(
+                    "Stopped tasks",
+                    "Filter stopped tasks",
+                    "No stopped tasks in this cluster. ECS keeps a stopped task for about an hour."
+                )
             ),
             (Tab::Infrastructure, Infrastructure::CapacityProviders) => draw!(
                 &self.providers,

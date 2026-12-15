@@ -228,6 +228,13 @@ const DESCRIBED_TASKS: &str = r#"{"tasks":[{"taskArn":"arn:aws:ecs:us-east-1:123
  "containerInstanceArn":"arn:aws:ecs:us-east-1:123456789012:container-instance/web/ci1"}],
  "failures":[{"arn":"arn:aws:ecs:us-east-1:123456789012:task/web/gone","reason":"MISSING"}]}"#;
 
+const STOPPED_TASKS: &str = r#"{"taskArns":["arn:aws:ecs:us-east-1:123456789012:task/web/old"]}"#;
+
+const DESCRIBED_STOPPED: &str = r#"{"tasks":[{"taskArn":"arn:aws:ecs:us-east-1:123456789012:task/web/old",
+ "lastStatus":"STOPPED","desiredStatus":"STOPPED","stoppedAt":1767229200,
+ "stoppedReason":"Essential container in task exited",
+ "taskDefinitionArn":"arn:aws:ecs:us-east-1:123456789012:task-definition/api:6"}],"failures":[]}"#;
+
 const PROVIDERS: &str = r#"{"capacityProviders":[{"name":"FARGATE","status":"ACTIVE","type":"FARGATE"},
  {"name":"web-asg","status":"ACTIVE","type":"EC2_AUTOSCALING",
  "autoScalingGroupProvider":{
@@ -251,7 +258,9 @@ fn page(operation: &str, body: &str) -> (u16, &'static str) {
         "ListServices" if body.contains("s2") => (200, SERVICES_2),
         "ListServices" => (200, SERVICES_1),
         "DescribeServices" => (200, DESCRIBED_SERVICES),
+        "ListTasks" if body.contains("STOPPED") => (200, STOPPED_TASKS),
         "ListTasks" => (200, TASKS),
+        "DescribeTasks" if body.contains("web/old") => (200, DESCRIBED_STOPPED),
         "DescribeTasks" => (200, DESCRIBED_TASKS),
         "DescribeCapacityProviders" => (200, PROVIDERS),
         "ListContainerInstances" => (200, INSTANCES),
@@ -338,7 +347,23 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
             launch_type: "FARGATE".into(),
             capacity_provider: "FARGATE".into(),
             container_instance: String::new(),
+            ..Default::default()
         }
+    );
+    let stopped = detail.stopped_tasks.unwrap();
+    assert_eq!(stopped.len(), 1);
+    assert_eq!(stopped[0].last_status, "STOPPED");
+    assert_eq!(
+        stopped[0].stopped_reason,
+        "Essential container in task exited"
+    );
+    assert_eq!(stopped[0].stopped_at, "2026-01-01T01:00:00Z");
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.contains("ListTasks") && r.contains("\"desiredStatus\":\"STOPPED\"")),
+        "the stopped ones by desired status"
     );
     assert_eq!(
         tasks[1].container_instance,
@@ -398,9 +423,11 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
             "DescribeContainerInstances",
             "DescribeServices",
             "DescribeTasks",
+            "DescribeTasks",
             "ListContainerInstances",
             "ListServices",
             "ListServices",
+            "ListTasks",
             "ListTasks",
         ],
         "{seen:?}"
@@ -437,6 +464,7 @@ async fn services_are_described_ten_at_a_time_and_tasks_a_hundred() {
                 200,
                 SERVICES.get_or_init(|| list("service", "serviceArns", 25)),
             ),
+            "ListTasks" if body.contains("STOPPED") => (200, r#"{"taskArns":[]}"#),
             "ListTasks" => (200, TASKS.get_or_init(|| list("task", "taskArns", 150))),
             "DescribeServices" => (200, r#"{"services":[],"failures":[]}"#),
             "DescribeTasks" => (200, r#"{"tasks":[],"failures":[]}"#),
@@ -479,6 +507,7 @@ async fn a_failed_tab_fails_alone() {
         error.contains("ECS ListTasks") && error.contains("not authorized"),
         "{error}"
     );
+    assert!(detail.stopped_tasks.is_err());
     assert_eq!(detail.services.unwrap().len(), 2, "the other tabs are read");
     assert_eq!(detail.capacity_providers.unwrap().len(), 2);
     assert_eq!(detail.container_instances.unwrap().len(), 1);

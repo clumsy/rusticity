@@ -336,6 +336,13 @@ fn detail() -> EcsClusterDetail {
             capacity_provider: "FARGATE".into(),
             ..Default::default()
         }]),
+        stopped_tasks: Ok(vec![EcsTask {
+            arn: "arn:aws:ecs:us-east-2:123456789012:task/web/old999".into(),
+            last_status: "STOPPED".into(),
+            stopped_reason: "Essential container in task exited".into(),
+            stopped_at: "2026-01-01T01:00:00Z".into(),
+            ..Default::default()
+        }]),
         capacity_providers: Ok(vec![
             CapacityProvider {
                 name: "FARGATE".into(),
@@ -435,7 +442,13 @@ async fn cluster_overview_shows_the_fresh_read_in_console_order() {
 async fn tabs_and_the_infrastructure_ribbon_show_their_own_tables() {
     let mut app = entered(Ok(detail())).await;
     let text = screen(&app);
-    for tab in ["Services", "Tasks", "Infrastructure", "Tags"] {
+    for tab in [
+        "Services",
+        "Tasks",
+        "Stopped tasks",
+        "Infrastructure",
+        "Tags",
+    ] {
         assert!(text.contains(tab), "{tab}: {text}");
     }
     assert!(text.contains("Services (2)"), "{text}");
@@ -461,6 +474,19 @@ async fn tabs_and_the_infrastructure_ribbon_show_their_own_tables() {
         "2026-01-01 00:00:00 (UTC)",
         "ecs-svc/123",
         "service:api",
+    ] {
+        assert!(text.contains(cell), "{cell}: {text}");
+    }
+
+    // Stopped tasks: why and when each stopped.
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Stopped tasks (1)"), "{text}");
+    for cell in [
+        "old999",
+        "Stopped",
+        "Essential container in task exited",
+        "2026-01-01 01:00:00 (UTC)",
     ] {
         assert!(text.contains(cell), "{cell}: {text}");
     }
@@ -596,6 +622,13 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_cluster_and_each_table() {
         line(&app).starts_with("aws ecs list-tasks"),
         "{}",
         line(&app)
+    );
+    press(&mut app, KeyCode::Tab);
+    let stopped = line(&app);
+    assert!(
+        stopped.starts_with("aws ecs list-tasks")
+            && stopped.contains(r#""desiredStatus":"STOPPED""#),
+        "{stopped}"
     );
     press(&mut app, KeyCode::Tab);
     assert!(

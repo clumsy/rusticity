@@ -5,7 +5,7 @@
 //! capacity providers and container instances at once, each on its own.
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
-use aws_sdk_ecs::types::{Cluster, ClusterField};
+use aws_sdk_ecs::types::{Cluster, ClusterField, DesiredStatus};
 use futures::{stream, StreamExt, TryStreamExt};
 
 /// Bound on each of the reads.
@@ -162,6 +162,9 @@ pub struct EcsTask {
     pub capacity_provider: String,
     /// The ARN of the container instance it runs on; empty on Fargate.
     pub container_instance: String,
+    /// RFC 3339, in UTC; empty until the task stops.
+    pub stopped_at: String,
+    pub stopped_reason: String,
 }
 
 impl EcsTask {
@@ -185,6 +188,8 @@ impl EcsTask {
                 .unwrap_or_default(),
             capacity_provider: text(task.capacity_provider_name()),
             container_instance: text(task.container_instance_arn()),
+            stopped_at: rfc3339(task.stopped_at()),
+            stopped_reason: text(task.stopped_reason()),
         }
     }
 }
@@ -260,6 +265,9 @@ pub struct EcsClusterDetail {
     /// The tasks whose desired status is RUNNING, as the console lists them
     /// first.
     pub tasks: Result<Vec<EcsTask>, String>,
+    /// The tasks whose desired status is STOPPED, which ECS keeps for about
+    /// an hour after they stop.
+    pub stopped_tasks: Result<Vec<EcsTask>, String>,
     pub capacity_providers: Result<Vec<CapacityProvider>, String>,
     pub container_instances: Result<Vec<ContainerInstance>, String>,
 }
@@ -273,6 +281,7 @@ impl Default for EcsClusterDetail {
             tags: Vec::new(),
             services: Ok(Vec::new()),
             tasks: Ok(Vec::new()),
+            stopped_tasks: Ok(Vec::new()),
             capacity_providers: Ok(Vec::new()),
             container_instances: Ok(Vec::new()),
         }
@@ -387,9 +396,10 @@ impl EcsClient {
             })
             .collect();
         let providers = found.capacity_providers().to_vec();
-        let (services, tasks, capacity_providers, container_instances) = tokio::join!(
+        let (services, tasks, stopped_tasks, capacity_providers, container_instances) = tokio::join!(
             services(&client, cluster),
-            tasks(&client, cluster),
+            tasks(&client, cluster, DesiredStatus::Running),
+            tasks(&client, cluster, DesiredStatus::Stopped),
             capacity_providers(&client, providers, &strategy),
             container_instances(&client, cluster),
         );
@@ -408,6 +418,7 @@ impl EcsClient {
                 .collect(),
             services: services.map_err(failed),
             tasks: tasks.map_err(failed),
+            stopped_tasks: stopped_tasks.map_err(failed),
             capacity_providers: capacity_providers.map_err(failed),
             container_instances: container_instances.map_err(failed),
         })
@@ -472,14 +483,21 @@ async fn services(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<Ecs
     .await
 }
 
-/// The Tasks tab: the tasks whose desired status is RUNNING, ListTasks with
-/// no status filter.
-async fn tasks(client: &aws_sdk_ecs::Client, cluster: &str) -> Result<Vec<EcsTask>> {
+/// The Tasks tab: the tasks whose desired status is RUNNING (ListTasks with
+/// no filter returns those), or the Stopped tasks tab's STOPPED ones.
+async fn tasks(
+    client: &aws_sdk_ecs::Client,
+    cluster: &str,
+    desired: DesiredStatus,
+) -> Result<Vec<EcsTask>> {
     let arns: Vec<String> = crate::call::bounded(
         "ECS ListTasks",
         client
             .list_tasks()
             .cluster(cluster)
+            .set_desired_status(
+                (desired == DesiredStatus::Stopped).then_some(DesiredStatus::Stopped),
+            )
             .max_results(100)
             .into_paginator()
             .items()

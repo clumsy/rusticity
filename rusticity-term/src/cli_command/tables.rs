@@ -599,6 +599,10 @@ fn ecs_clusters(app: &App) -> Target {
     let (operation, input) = match (cluster.tab, cluster.infrastructure) {
         (Tab::Services, _) => ("ecs list-services", json!({ "cluster": name })),
         (Tab::Tasks, _) => ("ecs list-tasks", json!({ "cluster": name })),
+        (Tab::StoppedTasks, _) => (
+            "ecs list-tasks",
+            json!({ "cluster": name, "desiredStatus": "STOPPED" }),
+        ),
         // The providers of the cluster and its default strategy.
         (Tab::Infrastructure, Infrastructure::CapacityProviders) => {
             ("ecs describe-clusters", json!({ "clusters": [name] }))

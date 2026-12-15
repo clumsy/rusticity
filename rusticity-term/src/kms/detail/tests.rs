@@ -9,7 +9,7 @@ use super::*;
 use crate::keymap::handle_key;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, style::Color, Terminal};
-use rusticity_core::kms::detail::{KmsAlias, KmsRotation, KmsTag};
+use rusticity_core::kms::detail::{KmsAlias, KmsRotation};
 use rusticity_core::kms::KmsKey as CoreKey;
 
 fn core_key(arn: &str) -> CoreKey {
@@ -72,7 +72,7 @@ fn act(app: &mut App, key: KeyCode, modifiers: KeyModifiers) {
 
 fn detail(
     aliases: Result<Vec<KmsAlias>, String>,
-    tags: Result<Vec<KmsTag>, String>,
+    tags: Result<Vec<(String, String)>, String>,
 ) -> KmsKeyDetail {
     KmsKeyDetail {
         metadata: core_key(ARN),
@@ -187,10 +187,7 @@ fn aliases_and_tags_rows_render_from_worker_result() {
                 creation_date: "2026-01-02T03:04:05Z".into(),
                 last_updated_date: "2026-02-02T03:04:05Z".into(),
             }]),
-            Ok(vec![KmsTag {
-                key: "env".into(),
-                value: "production".into(),
-            }]),
+            Ok(vec![("env".into(), "production".into())]),
         ),
     );
     // Aliases tab
@@ -589,10 +586,7 @@ fn failed_section_is_cleared_while_sibling_sections_show_fresh_data() {
     act(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
     let mut refreshed = detail(
         Err("AccessDenied".into()),
-        Ok(vec![KmsTag {
-            key: "new".into(),
-            value: "tag".into(),
-        }]),
+        Ok(vec![("new".into(), "tag".into())]),
     );
     refreshed.policy = Err("AccessDenied policy".into());
     refreshed.rotation = Err("Unsupported rotation".into());
@@ -607,7 +601,7 @@ fn failed_section_is_cleared_while_sibling_sections_show_fresh_data() {
         .unwrap()
         .contains("AccessDenied"));
     // A sibling section that succeeded shows its fresh data.
-    assert_eq!(view.tabs[Tab::Tags as usize].table.items.len(), 1);
+    assert_eq!(view.tags.rows.items.len(), 1);
     assert!(view.tabs[Tab::Tags as usize].error.is_none());
     // Failed summary sections are cleared, not retained.
     assert!(view.policy().is_none() && view.rotation().is_none());

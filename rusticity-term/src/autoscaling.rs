@@ -149,7 +149,7 @@ pub(crate) const TAG_COLUMNS: Spec<GroupTag> = &[
     }),
 ];
 
-impl tags::Tag for GroupTag {
+impl crate::tags::Tag for GroupTag {
     fn key(&self) -> &str {
         &self.key
     }

@@ -37,7 +37,8 @@ pub struct KmsKeyDetail {
     pub aliases: Result<Vec<KmsAlias>, String>,
     pub rotation: Result<KmsRotation, String>,
     pub policy: Result<String, String>,
-    pub tags: Result<Vec<KmsTag>, String>,
+    /// `(key, value)`, by key.
+    pub tags: Result<Vec<(String, String)>, String>,
     /// The cryptographic and Regionality fields of the same DescribeKey.
     pub crypto: KmsCrypto,
     /// Newest first; empty for a key that cannot rotate on its own (not
@@ -109,13 +110,6 @@ pub struct KmsAlias {
     pub arn: String,
     pub creation_date: String,
     pub last_updated_date: String,
-}
-
-/// One resource tag on the key.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct KmsTag {
-    pub key: String,
-    pub value: String,
 }
 
 /// Rotation status. `enabled` is tri-state: `None` means the API did not report
@@ -484,7 +478,7 @@ async fn fetch_tags(
     client: &aws_sdk_kms::Client,
     key_id: &str,
     max_pages: usize,
-) -> Result<Vec<KmsTag>> {
+) -> Result<Vec<(String, String)>> {
     let mut tags = Vec::new();
     let mut marker = None;
     let mut pagination = Pagination::new(max_pages);
@@ -498,16 +492,12 @@ async fn fetch_tags(
             .await
             .context("KMS ListResourceTags request failed")?;
         for tag in page.tags() {
-            tags.push(KmsTag {
-                key: tag.tag_key().to_string(),
-                value: tag.tag_value().to_string(),
-            });
+            tags.push((tag.tag_key().to_string(), tag.tag_value().to_string()));
         }
         match pagination.advance(next_marker(page.truncated(), page.next_marker)?) {
             Ok(Some(next)) => marker = Some(next),
             Ok(None) => {
-                tags.sort_by(|a, b| a.key.cmp(&b.key).then_with(|| a.value.cmp(&b.value)));
-                return Ok(tags);
+                return Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))));
             }
             Err(StopReason::RepeatedToken) => {
                 bail!("KMS ListResourceTags returned a repeated pagination token; aborting")

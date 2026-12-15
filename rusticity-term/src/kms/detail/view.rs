@@ -265,7 +265,24 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
         }
         Tab::Policy => render_policy(frame, app, view, loading, body),
         Tab::PublicKey => render_public_key(frame, view, loading, body),
-        Tab::Aliases | Tab::Rotations | Tab::Regionality | Tab::Tags => {
+        Tab::Tags => {
+            let data = view.data();
+            crate::spec_table::render(
+                frame,
+                app,
+                &view.tags,
+                crate::spec_table::Texts {
+                    title: view.tab.name(),
+                    placeholder: "Filter tags",
+                    no_items: "No tags are associated with this key.",
+                },
+                data.section_status(loading),
+                data.error.as_deref(),
+                |_| Style::default(),
+                body,
+            );
+        }
+        Tab::Aliases | Tab::Rotations | Tab::Regionality => {
             render_results(frame, app, view, loading, body)
         }
     }
@@ -417,7 +434,6 @@ fn render_results(
                 Tab::Aliases => "No aliases are associated with this key.",
                 Tab::Rotations => "This key has no rotations.",
                 Tab::Regionality => "This is a single-Region key.",
-                Tab::Tags => "No tags are associated with this key.",
                 _ => unreachable!("only table tabs render results"),
             },
             has_unfiltered_items: !data.table.items.is_empty(),

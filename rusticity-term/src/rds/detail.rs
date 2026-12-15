@@ -12,6 +12,7 @@ use crate::{
     inventory::{self, InventoryInput},
     keymap::{Action, Mode},
     table::TableState,
+    ui::tags::{tag_rows, TagRow, TAG_COLUMNS},
 };
 use rusticity_core::{
     rds::{detail::RdsInstanceDetail, RdsInstance},
@@ -125,7 +126,8 @@ impl Slot {
 
     pub(crate) fn columns(self) -> &'static [(&'static str, u16)] {
         match self {
-            Self::Tags => Tab::TAG_COLUMNS,
+            // The shared tags table has its own.
+            Self::Tags => &[],
             Self::ZeroEtl => Tab::INTEGRATION_COLUMNS,
             Self::DataMigrations => Tab::MIGRATION_COLUMNS,
             Self::Recommendations => Tab::RECOMMENDATION_COLUMNS,
@@ -169,7 +171,6 @@ impl Tab {
         }
     }
 
-    pub(crate) const TAG_COLUMNS: &'static [(&'static str, u16)] = &[("Key", 32), ("Value", 60)];
     pub(crate) const INTEGRATION_COLUMNS: &'static [(&'static str, u16)] = &[
         ("Integration name", 32),
         ("Creation date", 28),
@@ -250,9 +251,11 @@ impl Table {
         // Events read newest first, as in the console.
         let default = match slot {
             Slot::Events => crate::sort::SortOrder::new("Time", crate::common::SortDirection::Desc),
-            _ => {
-                crate::sort::SortOrder::new(slot.columns()[0].0, crate::common::SortDirection::Asc)
-            }
+            // Tags keep no columns here: the shared tags table has them.
+            _ => crate::sort::SortOrder::new(
+                slot.columns().first().map_or("", |(id, _)| *id),
+                crate::common::SortDirection::Asc,
+            ),
         };
         Self {
             rows: TableState::new(),
@@ -321,6 +324,8 @@ pub struct View {
     detail: Option<RdsInstanceDetail>,
     error: Option<String>,
     tables: [Table; 11],
+    /// The rows of the Tags tab.
+    pub(crate) tags: crate::spec_table::Table<TagRow>,
     /// Shown table of each stacked tab, by `Tab::stack` index.
     pub(crate) stack_focus: [usize; 2],
     /// First Monitoring chart shown.
@@ -334,6 +339,7 @@ impl View {
             detail: None,
             error: None,
             tables: SLOTS.map(Table::new),
+            tags: crate::spec_table::Table::new(TAG_COLUMNS),
             stack_focus: [0; 2],
             monitoring_scroll: 0,
         }
@@ -398,6 +404,7 @@ impl View {
             table.rows.items.clear();
             table.rows.reset();
         }
+        self.tags.clear();
         self.monitoring_scroll = 0;
     }
 
@@ -405,11 +412,7 @@ impl View {
         let s = &detail.sections;
         let rows = |slot: Slot| -> Vec<Row> {
             let cells: Vec<Vec<String>> = match slot {
-                Slot::Tags => detail
-                    .tags
-                    .iter()
-                    .map(|(k, v)| vec![k.clone(), v.clone()])
-                    .collect(),
+                Slot::Tags => Vec::new(),
                 Slot::ZeroEtl => s
                     .integrations
                     .iter()
@@ -539,6 +542,7 @@ impl View {
         for slot in SLOTS {
             self.tables[slot as usize].rows.items = rows(slot).into();
         }
+        self.tags.rows.items = tag_rows(&detail.tags).into();
         self.detail = Some(detail);
     }
 
@@ -608,6 +612,40 @@ impl State {
     pub(crate) fn view_mut(&mut self) -> Option<&mut View> {
         self.view.as_mut()
     }
+}
+
+/// The Tags table, while the Tags tab of an instance is on screen.
+pub(crate) fn tags_table(app: &App) -> Option<&crate::spec_table::Table<TagRow>> {
+    let view = app.rds_state.detail.view()?;
+    (active(app) && view.tab == Tab::Tags).then_some(&view.tags)
+}
+
+pub(crate) fn tags_table_mut(app: &mut App) -> Option<&mut crate::spec_table::Table<TagRow>> {
+    tags_table(app)?;
+    Some(&mut app.rds_state.detail.view_mut()?.tags)
+}
+
+/// The shared tags table takes its filter and row keys; the page keeps the
+/// rest (tabs, refresh, back).
+fn tags_input(app: &mut App, action: &Action) -> bool {
+    let rows = matches!(
+        action,
+        Action::NextItem
+            | Action::PrevItem
+            | Action::PageDown
+            | Action::PageUp
+            | Action::ExpandRow
+            | Action::Select
+            | Action::CollapseRow
+            | Action::StartFilter
+    );
+    if app.mode != Mode::FilterInput && !rows {
+        return false;
+    }
+    let (state, keys) = crate::elb::keys!(app, rds_state, None);
+    let view = state.detail.view.as_mut().unwrap();
+    crate::spec_table::input(&mut view.tags, keys, action);
+    true
 }
 
 pub fn active(app: &App) -> bool {
@@ -719,7 +757,11 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
     if !matches!(app.mode, Mode::Normal | Mode::FilterInput) {
         return false;
     }
-    if handle_table_input(app, action) {
+    if app.rds_state.detail.view.as_ref().unwrap().tab == Tab::Tags {
+        if tags_input(app, action) {
+            return true;
+        }
+    } else if handle_table_input(app, action) {
         return true;
     }
     if app.mode != Mode::Normal {

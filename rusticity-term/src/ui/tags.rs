@@ -1,7 +1,11 @@
 //! The Tags table of every resource page: Key and Value, in the order the
 //! core read gives them (`rusticity_core::tags::sorted`: by key), with the
 //! shared filter and Preferences of a spec table.
-use crate::spec_table::Spec;
+use crate::{
+    app::App,
+    spec_table::{AnyTable, Spec},
+    tags::Tag,
+};
 
 /// One tag as a Tags table shows it.
 #[derive(Clone, Debug)]
@@ -10,13 +14,9 @@ pub struct TagRow {
     pub value: String,
 }
 
-/// A row that reads as a tag, so a table with columns of its own after Key
-/// and Value (Auto Scaling's "Tag new instances") shares these two.
-pub(crate) trait Tag {
-    fn key(&self) -> &str;
-    fn value(&self) -> &str;
-}
-
+/// A row reads as a tag (`crate::tags::Tag`), so a table with columns of
+/// its own after Key and Value (Auto Scaling's "Tag new instances") shares
+/// these two.
 impl Tag for TagRow {
     fn key(&self) -> &str {
         &self.key
@@ -48,6 +48,29 @@ pub(crate) fn tag_rows(tags: &[(String, String)]) -> Vec<TagRow> {
             value: value.clone(),
         })
         .collect()
+}
+
+/// The shared tags table on screen, on a page whose other tabs keep tables
+/// of their own; Preferences and Sort by use it there.
+pub(crate) fn on_screen(app: &App) -> Option<&dyn AnyTable> {
+    let table = crate::ecr::page::tags_table(app)
+        .or_else(|| crate::secretsmanager::detail::tags_table(app))
+        .or_else(|| crate::kms::detail::tags_table(app))
+        .or_else(|| crate::rds::detail::tags_table(app))?;
+    Some(table)
+}
+
+pub(crate) fn on_screen_mut(app: &mut App) -> Option<&mut dyn AnyTable> {
+    if crate::ecr::page::tags_table(app).is_some() {
+        return Some(crate::ecr::page::tags_table_mut(app)?);
+    }
+    if crate::secretsmanager::detail::tags_table(app).is_some() {
+        return Some(crate::secretsmanager::detail::tags_table_mut(app)?);
+    }
+    if crate::kms::detail::tags_table(app).is_some() {
+        return Some(crate::kms::detail::tags_table_mut(app)?);
+    }
+    Some(crate::rds::detail::tags_table_mut(app)?)
 }
 
 #[cfg(test)]

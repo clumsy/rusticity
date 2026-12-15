@@ -140,14 +140,7 @@ const REPLAYS_SHOWN: &[&str] = &[
     "Replay end time",
 ];
 
-pub(crate) const TAG_COLUMNS: Spec<TagRow> =
-    &[("Key", |t| t.key.clone()), ("Value", |t| t.value.clone())];
-
-#[derive(Clone, Debug)]
-pub struct TagRow {
-    pub key: String,
-    pub value: String,
-}
+use crate::ui::tags::{tag_rows, TagRow, TAG_COLUMNS};
 
 /// Rule tabs, in console order. The first is "Event schedule" for a
 /// scheduled rule.
@@ -862,13 +855,8 @@ pub async fn poll(app: &mut App) -> bool {
             match result {
                 Ok(detail) => {
                     rule.targets.rows.items = detail.targets.clone().unwrap_or_default().into();
-                    rule.tags.rows.items = detail
-                        .tags
-                        .clone()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|(key, value)| TagRow { key, value })
-                        .collect();
+                    rule.tags.rows.items =
+                        tag_rows(detail.tags.as_deref().unwrap_or_default()).into();
                     rule.detail = Some(detail);
                 }
                 Err(error) => {

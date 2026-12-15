@@ -53,7 +53,8 @@ pub struct SecretDescription {
     pub deleted_date: String,
     pub rotation: SecretRotation,
     pub replicas: Vec<SecretReplica>,
-    pub tags: Vec<SecretTag>,
+    /// `(key, value)`, by key.
+    pub tags: Vec<(String, String)>,
 }
 
 /// Rotation configuration. Dates are RFC3339 UTC, empty when absent.
@@ -87,12 +88,6 @@ pub struct SecretVersion {
     pub created_date: String,
     /// UTC `YYYY-MM-DD`, empty when never accessed.
     pub last_accessed_date: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SecretTag {
-    pub key: String,
-    pub value: String,
 }
 
 /// Reject a malformed ARN, or one whose Region/account does not match the
@@ -168,15 +163,7 @@ async fn secret_details_inner(
         })
         .collect();
     replicas.sort_by(|a, b| a.region.cmp(&b.region));
-    let mut tags: Vec<_> = out
-        .tags()
-        .iter()
-        .map(|tag| SecretTag {
-            key: tag.key().unwrap_or_default().into(),
-            value: tag.value().unwrap_or_default().into(),
-        })
-        .collect();
-    tags.sort_by(|a, b| a.key.cmp(&b.key).then_with(|| a.value.cmp(&b.value)));
+    let tags = crate::tags::sorted(out.tags().iter().map(|tag| (tag.key(), tag.value())));
     let metadata = SecretDescription {
         name: name.into(),
         arn: returned_arn.into(),

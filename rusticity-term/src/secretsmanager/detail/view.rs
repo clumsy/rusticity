@@ -217,9 +217,24 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
                     .render_fill(frame, rest);
             }
         }
-        Tab::Replication | Tab::Versions | Tab::Tags => {
-            render_results(frame, app, view, loading, body)
+        Tab::Tags => {
+            let data = view.data();
+            crate::spec_table::render(
+                frame,
+                app,
+                &view.tags,
+                crate::spec_table::Texts {
+                    title: view.tab.name(),
+                    placeholder: "Filter tags",
+                    no_items: "No tags are associated with this secret.",
+                },
+                data.section_status(loading),
+                data.error.as_deref(),
+                |_| Style::default(),
+                body,
+            );
         }
+        Tab::Replication | Tab::Versions => render_results(frame, app, view, loading, body),
     }
     true
 }
@@ -304,8 +319,9 @@ fn render_results(
             no_items: match view.tab {
                 Tab::Replication => "This secret is not replicated to other Regions.",
                 Tab::Versions => "No versions are listed for this secret.",
-                Tab::Tags => "No tags are associated with this secret.",
-                Tab::Overview | Tab::Rotation => unreachable!("summary panes render no table"),
+                Tab::Overview | Tab::Rotation | Tab::Tags => {
+                    unreachable!("summary panes and tags render no table here")
+                }
             },
             has_unfiltered_items: !data.table.items.is_empty(),
         },

@@ -10,7 +10,9 @@ use crate::{
     async_read::{AsyncRead, ReadError, ReadScope, ReadStatus},
     common::{CyclicEnum, InputFocus},
     keymap::{Action, Mode},
+    spec_table::Table,
     table::TableState,
+    ui::tags::{tag_rows, TagRow, TAG_COLUMNS},
 };
 use rusticity_core::{
     secretsmanager::detail::{SecretDescription, SecretDetail, SecretVersion},
@@ -73,13 +75,13 @@ impl Tab {
                 ("Encryption key", 40),
                 ("Last accessed date (UTC)", 26),
             ],
-            Self::Tags => &[("Key", 32), ("Value", 60)],
-            Self::Overview | Self::Rotation => &[],
+            // The shared tags table has its own.
+            Self::Overview | Self::Rotation | Self::Tags => &[],
         }
     }
 
     pub(crate) fn is_table(self) -> bool {
-        !self.columns().is_empty()
+        self == Self::Tags || !self.columns().is_empty()
     }
 }
 
@@ -188,6 +190,8 @@ pub struct View {
     policy: Option<Result<String, String>>,
     error: Option<String>,
     tabs: [TabData; 5],
+    /// The rows of the Tags tab; its load state stays in `tabs`.
+    pub(crate) tags: Table<TagRow>,
 }
 
 impl View {
@@ -198,6 +202,7 @@ impl View {
             policy: None,
             error: None,
             tabs: std::array::from_fn(|index| TabData::new(Tab::ALL[index])),
+            tags: Table::new(TAG_COLUMNS),
         }
     }
 
@@ -233,6 +238,7 @@ impl View {
         for data in &mut self.tabs {
             data.clear();
         }
+        self.tags.clear();
     }
 }
 
@@ -297,6 +303,17 @@ impl State {
     pub(crate) fn view_mut(&mut self) -> Option<&mut View> {
         self.view.as_mut()
     }
+}
+
+/// The Tags table, while the Tags tab of a secret is on screen.
+pub(crate) fn tags_table(app: &App) -> Option<&Table<TagRow>> {
+    let view = app.secretsmanager_state.detail.view()?;
+    (active(app) && view.tab == Tab::Tags).then_some(&view.tags)
+}
+
+pub(crate) fn tags_table_mut(app: &mut App) -> Option<&mut Table<TagRow>> {
+    tags_table(app)?;
+    Some(&mut app.secretsmanager_state.detail.view_mut()?.tags)
 }
 
 /// True when a secret detail page is open and in focus.
@@ -508,16 +525,9 @@ fn apply(view: &mut View, detail: SecretDetail) {
             ])
         })
         .collect()));
-    view.tabs[Tab::Tags as usize].fill(Ok(meta
-        .tags
-        .iter()
-        .map(|tag| {
-            Row(vec![
-                ("Key".into(), tag.key.clone()),
-                ("Value".into(), tag.value.clone()),
-            ])
-        })
-        .collect()));
+    view.tabs[Tab::Tags as usize].fill(Ok(Vec::new()));
+    view.tags.clear();
+    view.tags.rows.items = tag_rows(&meta.tags).into();
     view.tabs[Tab::Versions as usize].fill(
         detail
             .versions

@@ -450,6 +450,24 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
         pane.render(frame, parts[0]);
         body = parts[1];
     }
+    if view.tab == Tab::Tags {
+        let (placeholder, no_items) = texts(Slot::Tags);
+        crate::spec_table::render(
+            frame,
+            app,
+            &view.tags,
+            crate::spec_table::Texts {
+                title: view.tab.name(),
+                placeholder,
+                no_items,
+            },
+            status,
+            view.error(),
+            |_| Style::default(),
+            body,
+        );
+        return true;
+    }
     if view.tab.is_table() {
         render_table_tab(frame, app, view, status, body);
         return true;

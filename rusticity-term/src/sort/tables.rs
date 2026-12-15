@@ -85,6 +85,9 @@ fn sns_tags(app: &App) -> bool {
 /// The sortable table on screen for `service`, if any.
 fn describe(app: &App, service: Service) -> Option<Described> {
     use crate::eventbridge::{BusTab, Level, Tab};
+    if let Some(table) = crate::ui::tags::on_screen(app) {
+        return Some(spec_dyn(table));
+    }
     Some(match service {
         Service::RdsInstances if crate::rds::detail::active(app) => {
             let view = app.rds_state.detail.view()?;
@@ -522,6 +525,11 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
     };
     let toggle_choice = |choice: &mut Choice| choice.toggle(value, table.default, &visible);
     use crate::eventbridge::{BusTab, Level, Tab};
+    if let Some(table) = crate::ui::tags::on_screen_mut(app) {
+        table.toggle_sort(value);
+        table.reset();
+        return true;
+    }
     let level = crate::eventbridge::level(app);
     match service {
         Service::RdsInstances if crate::rds::detail::active(app) => {

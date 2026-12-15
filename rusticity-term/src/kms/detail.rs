@@ -11,12 +11,12 @@ use crate::{
     common::{CyclicEnum, InputFocus},
     keymap::{Action, Mode},
     kms::key::Key,
+    spec_table::Table,
     table::TableState,
+    ui::tags::{tag_rows, TagRow, TAG_COLUMNS},
 };
 use rusticity_core::{
-    kms::detail::{
-        KmsAlias, KmsCrypto, KmsKeyDetail, KmsKeyRotation, KmsRegionKey, KmsRotation, KmsTag,
-    },
+    kms::detail::{KmsAlias, KmsCrypto, KmsKeyDetail, KmsKeyRotation, KmsRegionKey, KmsRotation},
     KmsClient,
 };
 
@@ -85,7 +85,7 @@ impl Tab {
                 ("Key material ID", 64),
             ],
             Self::Regionality => &[("Key", 12), ("Region", 16), ("ARN", 80)],
-            Self::Tags => &[("Key", 32), ("Value", 60)],
+            // The shared tags table has its own.
             _ => &[],
         }
     }
@@ -220,6 +220,8 @@ pub struct View {
     public_key_loaded: bool,
     public_key_error: Option<String>,
     tabs: [TabData; 8],
+    /// The rows of the Tags tab; its load state stays in `tabs`.
+    pub(crate) tags: Table<TagRow>,
 }
 
 impl View {
@@ -313,6 +315,7 @@ impl View {
         for data in &mut self.tabs {
             data.clear();
         }
+        self.tags.clear();
     }
 }
 
@@ -422,6 +425,17 @@ impl State {
 }
 
 /// True when a KMS key detail page is open and in focus.
+/// The Tags table, while the Tags tab of a key is on screen.
+pub(crate) fn tags_table(app: &App) -> Option<&Table<TagRow>> {
+    let view = app.kms_state.detail.view()?;
+    (active(app) && view.tab == Tab::Tags).then_some(&view.tags)
+}
+
+pub(crate) fn tags_table_mut(app: &mut App) -> Option<&mut Table<TagRow>> {
+    tags_table(app)?;
+    Some(&mut app.kms_state.detail.view_mut()?.tags)
+}
+
 pub fn active(app: &App) -> bool {
     app.service_selected
         && app.current_service == Service::KmsKeys
@@ -472,6 +486,7 @@ fn open(app: &mut App) {
             public_key_loaded: false,
             public_key_error: None,
             tabs: std::array::from_fn(|index| TabData::new(Tab::ALL[index])),
+            tags: Table::new(TAG_COLUMNS),
         }),
         read: AsyncRead::requested(read_scope),
     };
@@ -701,18 +716,16 @@ fn apply_detail(view: &mut View, detail: KmsKeyDetail) {
     }
     aliases.loaded = true;
     let tags = &mut view.tabs[Tab::Tags as usize];
+    view.tags.clear();
     match detail.tags {
         Ok(items) => {
             tags.error = None;
-            tags.table.items = items.iter().map(tag_row).collect();
-            tags.table.reset();
+            view.tags.rows.items = tag_rows(&items).into();
         }
-        Err(error) => {
-            tags.error = Some(error);
-            tags.table.items.clear();
-            tags.table.reset();
-        }
+        Err(error) => tags.error = Some(error),
     }
+    tags.table.items.clear();
+    tags.table.reset();
     tags.loaded = true;
     let rotations = &mut view.tabs[Tab::Rotations as usize];
     match detail.rotations {
@@ -830,13 +843,6 @@ fn region_row(key: &KmsRegionKey) -> Row {
         ("Key".into(), key.role.clone()),
         ("Region".into(), key.region.clone()),
         ("ARN".into(), key.arn.clone()),
-    ])
-}
-
-fn tag_row(tag: &KmsTag) -> Row {
-    Row(vec![
-        ("Key".into(), tag.key.clone()),
-        ("Value".into(), tag.value.clone()),
     ])
 }
 

@@ -9,6 +9,7 @@ use crate::{
     elb::DetailRead,
     keymap::{Action, Mode},
     spec_table::{self, Spec, Table, Texts},
+    ui::tags::{tag_rows, TagRow, TAG_COLUMNS},
 };
 use ratatui::prelude::*;
 use rusticity_core::{AlarmHistoryItem, AlarmsClient};
@@ -48,15 +49,11 @@ pub(crate) const HISTORY_COLUMNS: Spec<AlarmHistoryItem> = &[
     ("Data", |i| i.data.clone()),
 ];
 
-/// The Tags columns.
-pub(crate) const TAG_COLUMNS: Spec<(String, String)> =
-    &[("Key", |t| t.0.clone()), ("Value", |t| t.1.clone())];
-
 /// The tab on screen, its two tables and their reads.
 pub struct State {
     pub tab: Tab,
     pub(crate) history: Table<AlarmHistoryItem>,
-    pub(crate) tags: Table<(String, String)>,
+    pub(crate) tags: Table<TagRow>,
     history_read: Option<DetailRead<Vec<AlarmHistoryItem>>>,
     tags_read: Option<DetailRead<Vec<(String, String)>>>,
 }
@@ -225,7 +222,7 @@ pub async fn poll(app: &mut App) -> bool {
         if arrived {
             tabs.tags.clear();
             if let Some(rows) = read.detail() {
-                tabs.tags.rows.items = rows.clone().into();
+                tabs.tags.rows.items = tag_rows(rows).into();
             }
         }
         changed | moved

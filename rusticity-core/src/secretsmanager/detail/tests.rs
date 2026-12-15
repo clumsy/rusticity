@@ -184,7 +184,7 @@ async fn detail_maps_metadata_rotation_replicas_tags_and_versions() {
     assert_eq!(meta.replicas[0].status, "Failed");
     assert_eq!(meta.replicas[0].status_message, "AccessDenied on key");
     assert_eq!(meta.replicas[1].last_accessed_date, "2019-12-16");
-    let keys: Vec<_> = meta.tags.iter().map(|t| t.key.as_str()).collect();
+    let keys: Vec<_> = meta.tags.iter().map(|(key, _)| key.as_str()).collect();
     assert_eq!(keys, ["env", "team"]);
     // Versions newest first with sorted staging labels.
     let versions = detail.versions.unwrap();

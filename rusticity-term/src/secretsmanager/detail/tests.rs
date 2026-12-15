@@ -6,7 +6,7 @@ use super::*;
 use crate::keymap::handle_key;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
-use rusticity_core::secretsmanager::detail::{SecretReplica, SecretRotation, SecretTag};
+use rusticity_core::secretsmanager::detail::{SecretReplica, SecretRotation};
 
 const ARN: &str = "arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf";
 const TWIN: &str = "arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-ZyXwVu";
@@ -63,10 +63,7 @@ fn description(arn: &str) -> SecretDescription {
             status: "InSync".into(),
             ..Default::default()
         }],
-        tags: vec![SecretTag {
-            key: "team".into(),
-            value: "data".into(),
-        }],
+        tags: vec![("team".into(), "data".into())],
         ..Default::default()
     }
 }
@@ -641,4 +638,28 @@ async fn background_tab_keeps_loading_and_completes_without_focus() {
     app.handle_action(Action::PrevTab);
     assert!(active(&app));
     assert!(screen(&app).contains("fresh description"));
+}
+
+#[tokio::test]
+async fn tags_use_the_shared_tags_table_with_its_filter_and_preferences() {
+    let mut app = app();
+    open_first(&mut app);
+    let mut tagged = detail(Ok(versions()));
+    tagged.metadata.tags.push(("env".into(), "prod".into()));
+    finish(&mut app, Ok(tagged)).await;
+    assert!(
+        crate::ui::tags::on_screen(&app).is_none(),
+        "not on Tags yet"
+    );
+    goto(&mut app, Tab::Tags);
+    let table = crate::ui::tags::on_screen(&app).expect("the shared tags table");
+    assert_eq!(table.columns().0, ["Key", "Value"]);
+    press(&mut app, KeyCode::Char('i'));
+    for c in "prod".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    press(&mut app, KeyCode::Enter);
+    let text = screen(&app);
+    assert!(text.contains("prod") && !text.contains("data"), "{text}");
+    assert!(app.secretsmanager_state.secrets.filter.is_empty());
 }

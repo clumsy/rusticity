@@ -304,13 +304,7 @@ async fn gathers_all_sections_on_a_valid_identity() {
     assert_eq!(rotations[1].date, "2019-12-16T23:48:18Z");
 
     assert_eq!(detail.policy.unwrap(), "{\"Version\":\"2012-10-17\"}");
-    assert_eq!(
-        detail.tags.unwrap(),
-        vec![KmsTag {
-            key: "env".into(),
-            value: "prod".into()
-        }]
-    );
+    assert_eq!(detail.tags.unwrap(), vec![("env".into(), "prod".into())]);
 }
 
 #[tokio::test]
@@ -557,7 +551,7 @@ async fn aliases_and_tags_follow_the_truncated_marker_protocol_across_pages() {
     );
     let tags = detail.tags.unwrap();
     assert_eq!(
-        tags.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+        tags.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
         ["k1", "k2"]
     );
     assert_eq!(*alias_calls.lock().unwrap(), 2);

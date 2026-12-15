@@ -6,6 +6,9 @@ use crate::inventory::{self, InventoryInput};
 const TABLE_CONTROLS: [InputFocus; 2] = [InputFocus::Filter, InputFocus::Pagination];
 
 pub(super) fn handle_action(app: &mut App, action: &Action) -> bool {
+    if app.secretsmanager_state.detail.view.as_ref().unwrap().tab == Tab::Tags {
+        return tags(app, action);
+    }
     let view = app.secretsmanager_state.detail.view.as_mut().unwrap();
     let next = matches!(action, Action::NextFilterFocus);
     let prev = matches!(action, Action::PrevFilterFocus);
@@ -47,5 +50,29 @@ pub(super) fn handle_action(app: &mut App, action: &Action) -> bool {
         },
         action,
     );
+    true
+}
+
+/// The shared tags table takes its filter and row keys; the page keeps the
+/// rest (tabs, refresh, back).
+fn tags(app: &mut App, action: &Action) -> bool {
+    let rows = matches!(
+        action,
+        Action::NextItem
+            | Action::PrevItem
+            | Action::PageDown
+            | Action::PageUp
+            | Action::ExpandRow
+            | Action::Select
+            | Action::CollapseRow
+            | Action::StartFilter
+    );
+    if app.mode != Mode::FilterInput && !rows {
+        return false;
+    }
+    let (state, keys) = crate::elb::keys!(app, secretsmanager_state, None);
+    let view = state.detail.view.as_mut().unwrap();
+    crate::spec_table::input(&mut view.tags, keys, action);
+    // Unhandled detail-filter keys must not reach the inventory filter.
     true
 }

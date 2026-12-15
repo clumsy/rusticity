@@ -207,7 +207,7 @@ impl EcrClient {
     }
 
     /// The tags of the repository `arn`, by key.
-    pub async fn repository_tags(&self, arn: &str) -> Result<RepositoryRows> {
+    pub async fn repository_tags(&self, arn: &str) -> Result<Vec<(String, String)>> {
         ensure!(
             !arn.is_empty(),
             "Repository ARN unavailable; refresh the list"
@@ -223,18 +223,9 @@ impl EcrClient {
             Ok(Err(e)) => return Err(failed("ECR ListTagsForResource", e)),
             Err(_) => return Err(timed_out("ECR ListTagsForResource")),
         };
-        let mut tags: Vec<(String, String)> = out
-            .tags()
-            .iter()
-            .map(|t| (t.key().to_string(), t.value().to_string()))
-            .collect();
-        tags.sort();
-        Ok(RepositoryRows {
-            rows: tags
-                .into_iter()
-                .map(|(k, v)| row(&[("Key", k), ("Value", v)]))
-                .collect(),
-        })
+        Ok(crate::tags::sorted(
+            out.tags().iter().map(|t| (t.key(), t.value())),
+        ))
     }
 }
 

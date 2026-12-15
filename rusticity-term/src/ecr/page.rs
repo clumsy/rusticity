@@ -6,16 +6,18 @@
 //! takes over as before (see `super::scan`).
 use crate::{
     app::{App, Service},
+    async_read::ReadStatus,
     common::{CyclicEnum, SortDirection},
     ecr::scan::Row,
     keymap::{Action, Mode},
-    spec_table::Spec,
+    spec_table::{self, Spec, Table, Texts},
     table::{TableState, TableWindow},
     ui::{
         self,
         ecr::Tab,
         policy,
         table::{render_table, Column, TableConfig},
+        tags::{tag_rows, TagRow, TAG_COLUMNS},
     },
 };
 use ratatui::{
@@ -74,7 +76,8 @@ impl RepoTab {
                 ("Match criteria", 36),
                 ("Action", 10),
             ],
-            Self::Tags => &[("Key", 40), ("Value", 60)],
+            // The shared tags table has its own.
+            Self::Tags => &[],
         }
     }
 
@@ -114,9 +117,15 @@ struct Section {
     table: TableState<Row>,
 }
 
+/// What a section read returns: the rows of its table, or the tags.
+enum Read {
+    Rows(Vec<Row>),
+    Tags(Vec<(String, String)>),
+}
+
 struct Running {
     tab: RepoTab,
-    task: JoinHandle<Result<Vec<Row>, String>>,
+    task: JoinHandle<Result<Read, String>>,
 }
 
 impl Drop for Running {
@@ -125,14 +134,28 @@ impl Drop for Running {
     }
 }
 
-#[derive(Default)]
 pub struct State {
     pub tab: RepoTab,
     sections: [Section; 5],
+    /// The rows of the Tags section, on the shared tags table.
+    pub(crate) tags: Table<TagRow>,
     pending: Option<RepoTab>,
     running: Option<Running>,
     /// The repository, Region and account the state belongs to.
     scope: String,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            tab: RepoTab::default(),
+            sections: Default::default(),
+            tags: Table::new(TAG_COLUMNS),
+            pending: None,
+            running: None,
+            scope: String::new(),
+        }
+    }
 }
 
 impl State {
@@ -155,6 +178,9 @@ impl State {
         let section = &mut self.sections[tab as usize];
         if refresh {
             *section = Section::default();
+            if tab == RepoTab::Tags {
+                self.tags.clear();
+            }
         }
         if !section.loaded {
             self.pending = Some(tab);
@@ -194,6 +220,16 @@ pub fn tab(app: &App) -> RepoTab {
     }
 }
 
+/// The Tags table, while the Tags tab of a repository is on screen.
+pub(crate) fn tags_table(app: &App) -> Option<&Table<TagRow>> {
+    (applicable(app) && tab(app) == RepoTab::Tags).then_some(&app.ecr_state.page.tags)
+}
+
+pub(crate) fn tags_table_mut(app: &mut App) -> Option<&mut Table<TagRow>> {
+    tags_table(app)?;
+    Some(&mut app.ecr_state.page.tags)
+}
+
 fn arn(app: &App) -> String {
     let name = app.ecr_state.current_repository.as_deref();
     app.ecr_state
@@ -207,7 +243,10 @@ fn arn(app: &App) -> String {
 
 /// Consume the page actions before the image list sees them.
 pub fn handle_action(app: &mut App, action: &Action) -> bool {
-    if !applicable(app) || app.mode != Mode::Normal {
+    if !applicable(app) || !matches!(app.mode, Mode::Normal | Mode::FilterInput) {
+        return false;
+    }
+    if app.mode == Mode::FilterInput && tab(app) != RepoTab::Tags {
         return false;
     }
     let here = scope(app);
@@ -224,7 +263,14 @@ pub fn handle_action(app: &mut App, action: &Action) -> bool {
         Action::PrevDetailTab => page.open(tab.prev(), false),
         _ if tab == RepoTab::Images => return false,
         Action::Refresh => page.open(tab, true),
-        Action::GoBack => page.open(RepoTab::Images, false),
+        Action::GoBack if app.mode == Mode::Normal => page.open(RepoTab::Images, false),
+        _ if tab == RepoTab::Tags => {
+            if *action == Action::OpenColumnSelector || crate::elb::global(action) {
+                return false;
+            }
+            let (state, keys) = crate::elb::keys!(app, ecr_state, None);
+            return spec_table::input(&mut state.page.tags, keys, action);
+        }
         // Never opens an image of the hidden list.
         Action::Select | Action::ExpandRow => page.sections[tab as usize].table.toggle_expand(),
         Action::CollapseRow => page.sections[tab as usize].table.collapse(),
@@ -265,19 +311,27 @@ pub async fn poll(app: &mut App) -> bool {
             task: tokio::spawn(async move {
                 let client = EcrClient::new(config);
                 let rows = match tab {
+                    RepoTab::Tags => {
+                        return client
+                            .repository_tags(&arn)
+                            .await
+                            .map(Read::Tags)
+                            .map_err(|error| clean(&format!("{error:#}")));
+                    }
                     RepoTab::Details => client.repository_details(&name).await,
                     RepoTab::Permissions => {
                         return client
                             .repository_permissions(&name)
                             .await
-                            .map(|statements| statements.iter().map(permission_row).collect())
+                            .map(|statements| {
+                                Read::Rows(statements.iter().map(permission_row).collect())
+                            })
                             .map_err(|error| clean(&format!("{error:#}")));
                     }
                     RepoTab::Lifecycle => client.repository_lifecycle(&name).await,
-                    RepoTab::Tags => client.repository_tags(&arn).await,
-                    RepoTab::Images => return Ok(Vec::new()),
+                    RepoTab::Images => return Ok(Read::Rows(Vec::new())),
                 };
-                rows.map(|r| r.rows.into_iter().map(Row).collect())
+                rows.map(|r| Read::Rows(r.rows.into_iter().map(Row).collect()))
                     .map_err(|error| clean(&format!("{error:#}")))
             }),
         });
@@ -297,7 +351,11 @@ pub async fn poll(app: &mut App) -> bool {
         let section = &mut page.sections[running.tab as usize];
         section.loaded = true;
         match result {
-            Ok(rows) => section.table.items = rows.into(),
+            Ok(Read::Rows(rows)) => section.table.items = rows.into(),
+            Ok(Read::Tags(tags)) => {
+                page.tags.clear();
+                page.tags.rows.items = tag_rows(&tags).into();
+            }
             Err(error) => section.error = Some(error),
         }
         changed = true;
@@ -366,6 +424,32 @@ pub fn render(frame: &mut Frame, app: &App, mut area: Rect) {
     let tab = tab(app);
     let page = &app.ecr_state.page;
     let section = page.section(tab);
+    if tab == RepoTab::Tags {
+        let status = if page.busy() || !section.loaded {
+            ReadStatus::Loading {
+                started: std::time::Instant::now(),
+            }
+        } else if section.error.is_some() {
+            ReadStatus::Failed
+        } else {
+            ReadStatus::UNTIMED
+        };
+        spec_table::render(
+            frame,
+            app,
+            &page.tags,
+            Texts {
+                title: tab.name(),
+                placeholder: "Filter tags",
+                no_items: tab.empty(),
+            },
+            status,
+            section.error.as_deref(),
+            |_| Style::default(),
+            area,
+        );
+        return;
+    }
     if let Some(error) = &section.error {
         let parts = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).split(area);
         frame.render_widget(

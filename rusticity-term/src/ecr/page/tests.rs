@@ -60,7 +60,7 @@ async fn finish(app: &mut App, result: Result<Vec<Row>, String>) {
     let tab = page.pending.take().unwrap();
     page.running = Some(Running {
         tab,
-        task: tokio::spawn(async { result }),
+        task: tokio::spawn(async { result.map(Read::Rows) }),
     });
     tokio::task::yield_now().await;
     assert!(poll(app).await);
@@ -220,4 +220,35 @@ async fn the_command_follows_the_open_tab() {
         let text = line(&app);
         assert!(text.starts_with(start) && text.contains(input), "{text}");
     }
+}
+
+#[tokio::test]
+async fn tags_show_on_the_shared_tags_table_and_filter() {
+    let mut app = app();
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert_eq!(tab(&app), RepoTab::Tags);
+    let page = &mut app.ecr_state.page;
+    let tab = page.pending.take().unwrap();
+    let tags = vec![("app".into(), "site".into()), ("team".into(), "web".into())];
+    page.running = Some(Running {
+        tab,
+        task: tokio::spawn(async { Ok(Read::Tags(tags)) }),
+    });
+    tokio::task::yield_now().await;
+    assert!(poll(&mut app).await);
+    let text = screen(&app);
+    assert!(
+        text.contains("Tags (2)") && text.contains("Key") && text.contains("site"),
+        "{text}"
+    );
+    press(&mut app, KeyCode::Char('i'));
+    assert_eq!(app.mode, Mode::FilterInput);
+    for c in "team".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    assert_eq!(app.ecr_state.page.tags.filtered_len(), 1);
+    let text = screen(&app);
+    assert!(text.contains("web") && !text.contains("site"), "{text}");
 }

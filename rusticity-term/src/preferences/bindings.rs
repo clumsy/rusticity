@@ -94,6 +94,8 @@ enum Source {
     ResourceExplorerResources,
     ApiGatewayApis,
     EventBridge,
+    /// The shared tags table of a page whose other tabs keep their own.
+    Tags,
 }
 
 fn columns(
@@ -128,6 +130,9 @@ fn fixed(names: &[&'static str]) -> Vec<PreferenceColumn> {
 
 impl Source {
     fn for_service(app: &App, service: Service) -> Option<Self> {
+        if crate::ui::tags::on_screen(app).is_some() {
+            return Some(Self::Tags);
+        }
         Some(match service {
             Service::EcrRepositories => {
                 if app.ecr_state.current_repository.is_some() && app.ecr_state.scan.view.is_some() {
@@ -542,6 +547,7 @@ impl Source {
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
             | Self::CwFilters
+            | Self::Tags
             | Self::ApiGatewayApis => {
                 // Panes carry no columns.
                 let Some(table) = spec_table_of(app, self) else {
@@ -708,6 +714,9 @@ impl Source {
             Self::VpcNetworkAcls => crate::vpc::network_acls::table(app).page_size(),
             Self::ResourceExplorerResources => app.resource_explorer_state.list.rows.page_size,
             Self::ApiGatewayApis => app.apig_state.list.rows.page_size,
+            Self::Tags => spec_table_of(app, self)
+                .map(|t| t.page_size())
+                .expect("tags table source"),
             Self::RdsInstanceDetails => rds_detail(app).active_table().rows.page_size,
             Self::Ec2InstanceDetails => ec2_detail(app).rows.page_size,
             Self::Ec2Tags => app.ec2_state.tags.page_size,
@@ -814,6 +823,7 @@ impl Source {
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
             | Self::CwFilters
+            | Self::Tags
             | Self::ApiGatewayApis => {
                 if let Some(table) = spec_table_mut(app, self) {
                     table.set_page_size(size);
@@ -919,6 +929,7 @@ impl Source {
             | Self::ResourceExplorerResources
             | Self::SfnMachineTab
             | Self::CwFilters
+            | Self::Tags
             | Self::ApiGatewayApis => return spec_table_mut(app, self).map(|t| t.visible_mut()),
             Self::RdsInstanceDetails => {
                 &mut rds_detail_mut(app).active_table_mut().visible_column_ids
@@ -980,6 +991,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcFlowLogs => Some(&app.vpc_state.flow_logs),
         Source::ResourceExplorerResources => Some(&app.resource_explorer_state.list),
         Source::ApiGatewayApis => Some(&app.apig_state.list),
+        Source::Tags => crate::ui::tags::on_screen(app),
         _ => crate::elb::target_groups::table(app),
     }
 }
@@ -1034,6 +1046,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcFlowLogs => Some(&mut app.vpc_state.flow_logs),
         Source::ResourceExplorerResources => Some(&mut app.resource_explorer_state.list),
         Source::ApiGatewayApis => Some(&mut app.apig_state.list),
+        Source::Tags => crate::ui::tags::on_screen_mut(app),
         _ => crate::elb::target_groups::table_mut(app),
     }
 }

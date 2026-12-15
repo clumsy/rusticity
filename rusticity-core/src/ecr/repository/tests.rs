@@ -147,14 +147,13 @@ async fn lifecycle_rules_read_by_priority() {
 #[tokio::test]
 async fn tags_read_by_key() {
     let (ecr, seen) = client(answer);
-    let rows = ecr
+    let tags = ecr
         .repository_tags("arn:aws:ecr:x:1:repository/web")
         .await
-        .unwrap()
-        .rows;
-    let got: Vec<(&str, &str)> = rows
+        .unwrap();
+    let got: Vec<(&str, &str)> = tags
         .iter()
-        .map(|r| (r[0].1.as_str(), r[1].1.as_str()))
+        .map(|(key, value)| (key.as_str(), value.as_str()))
         .collect();
     assert_eq!(got, [("app", "site"), ("team", "web")]);
     assert_eq!(

@@ -77,7 +77,8 @@ fn the_history_and_tags_tabs_show_their_rows() {
     app.alarms_state.tabs.tab = Tab::Tags;
     let scope = ReadScope::from_app(&app, "cw:alarm-tags:web-cpu");
     app.alarms_state.tabs.tags_read = Some(DetailRead::ready(scope, Vec::new()));
-    app.alarms_state.tabs.tags.rows.items = vec![("team".into(), "web".into())].into();
+    app.alarms_state.tabs.tags.rows.items =
+        crate::ui::tags::tag_rows(&[("team".into(), "web".into())]).into();
     let text = screen(&app);
     assert!(text.contains("Tags (1)") && text.contains("team"), "{text}");
 }

@@ -31,6 +31,31 @@ pub fn time_zone(text: &str) -> (&str, &str) {
     }
 }
 
+/// How long before `now` the time `text` (`2026-12-01 10:00:00 (UTC)`) was,
+/// as "3 days ago", "in 2 days" or "just now"; `None` when it is no time.
+pub fn age(text: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+    let body = time_zone(text).0;
+    let time = chrono::NaiveDateTime::parse_from_str(body, "%Y-%m-%d %H:%M:%S").ok()?;
+    let secs = (now.naive_utc() - time).num_seconds();
+    let n = secs.abs();
+    if n < 60 {
+        return Some("just now".into());
+    }
+    let (count, unit) = match n {
+        n if n < 3_600 => (n / 60, "minute"),
+        n if n < 86_400 => (n / 3_600, "hour"),
+        n if n < 30 * 86_400 => (n / 86_400, "day"),
+        n if n < 365 * 86_400 => (n / (30 * 86_400), "month"),
+        n => (n / (365 * 86_400), "year"),
+    };
+    let span = format!("{count} {unit}{}", if count == 1 { "" } else { "s" });
+    Some(if secs < 0 {
+        format!("in {span}")
+    } else {
+        format!("{span} ago")
+    })
+}
+
 /// `name` and its ": ", styled as every field label.
 pub fn label(name: &str) -> Span<'static> {
     Span::styled(format!("{name}: "), styles::label())
@@ -39,7 +64,30 @@ pub fn label(name: &str) -> Span<'static> {
 /// "Label: value", the value in `style`, a dim "-" when it is empty. A
 /// label that already ends in ":" or ": " gets no second colon.
 pub fn line(label: &str, value: impl Into<String>, style: Style) -> Line<'static> {
-    let value = value.into();
+    build(label, value.into(), style, None)
+}
+
+/// [`line`] for a Details pane: a time also shows its dim age.
+pub fn detail(label: &str, value: impl Into<String>, style: Style) -> Line<'static> {
+    line_at(label, value, style, chrono::Utc::now())
+}
+
+/// [`detail`] with the clock `now` given.
+pub fn line_at(
+    label: &str,
+    value: impl Into<String>,
+    style: Style,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Line<'static> {
+    build(label, value.into(), style, Some(now))
+}
+
+fn build(
+    label: &str,
+    value: String,
+    style: Style,
+    now: Option<chrono::DateTime<chrono::Utc>>,
+) -> Line<'static> {
     let value = if value.is_empty() {
         EMPTY.into()
     } else {
@@ -50,7 +98,11 @@ pub fn line(label: &str, value: impl Into<String>, style: Style) -> Line<'static
     let (body, zone) = time_zone(&value);
     let mut spans = vec![self::label(name), Span::styled(body.to_string(), style)];
     if !zone.is_empty() {
-        spans.push(Span::styled(zone.to_string(), styles::separator()));
+        let ago = now
+            .and_then(|now| age(&value, now))
+            .map(|a| format!(", {a}"))
+            .unwrap_or_default();
+        spans.push(Span::styled(format!("{zone}{ago}"), styles::separator()));
     }
     Line::from(spans)
 }
@@ -64,7 +116,7 @@ pub fn colored(
     color: impl Fn(&str, &str) -> Option<Color>,
 ) -> Line<'static> {
     let style = color(label, &text).map_or_else(Style::default, |c| Style::default().fg(c));
-    line(label, text, style)
+    detail(label, text, style)
 }
 
 /// A Details pane of `fields`, each one [`colored`] by `color`.
@@ -83,6 +135,7 @@ pub fn summary<'a, L: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn text(line: &Line) -> String {
         line.spans.iter().map(|s| s.content.as_ref()).collect()
@@ -117,6 +170,32 @@ mod tests {
         assert_eq!(time_zone("1 (UTC)"), ("1", " (UTC)"));
         assert_eq!(time_zone(" (UTC)"), (" (UTC)", ""), "no time before it");
         assert_eq!(time_zone("Created"), ("Created", ""));
+    }
+
+    #[test]
+    fn a_time_says_how_long_ago_it_was_and_the_age_is_dim() {
+        let now = chrono::Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap();
+        let line = line_at(
+            "Created",
+            "2026-12-01 10:00:00 (UTC)",
+            Style::default(),
+            now,
+        );
+        assert_eq!(
+            text(&line),
+            "Created: 2026-12-01 10:00:00 (UTC), 3 days ago"
+        );
+        assert_eq!(line.spans[2].style, styles::separator());
+        let t = |v: &str| age(v, now).unwrap();
+        assert_eq!(t("2026-12-04 09:59:30 (UTC)"), "just now");
+        assert_eq!(t("2026-12-04 09:59:00 (UTC)"), "1 minute ago");
+        assert_eq!(t("2026-12-04 07:00:00 (UTC)"), "3 hours ago");
+        assert_eq!(t("2026-08-04 10:00:00 (UTC)"), "4 months ago");
+        assert_eq!(t("2024-12-04 10:00:00 (UTC)"), "2 years ago");
+        assert_eq!(t("2026-12-06 10:00:00 (UTC)"), "in 2 days");
+        assert_eq!(age("yesterday", now), None);
+        let plain = line_at("Name", "web (UTC)", Style::default(), now);
+        assert_eq!(text(&plain), "Name: web (UTC)");
     }
 
     #[test]

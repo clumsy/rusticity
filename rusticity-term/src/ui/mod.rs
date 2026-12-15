@@ -74,14 +74,14 @@ use crate::lambda::ApplicationColumn;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-/// "Label: value", "-" when empty: a plain [`field::line`].
+/// "Label: value", "-" when empty: a plain [`field::detail`].
 pub fn labeled_field(label: &str, value: impl Into<String>) -> Line<'static> {
-    field::line(label, value, Style::default())
+    field::detail(label, value, Style::default())
 }
 
 /// Like `labeled_field` but with a colored value span.
 pub fn labeled_field_colored(label: &str, value: impl Into<String>, color: Color) -> Line<'static> {
-    field::line(label, value, Style::default().fg(color))
+    field::detail(label, value, Style::default().fg(color))
 }
 
 /// Calculate the height needed for a block containing lines (lines + 2 for borders)

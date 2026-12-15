@@ -8,7 +8,6 @@ use crate::{
     app::App,
     async_read::{AsyncRead, ReadScope, ReadStatus},
     keymap::Action,
-    spec_table::Spec,
 };
 use ratatui::style::Style;
 use std::future::Future;
@@ -18,23 +17,8 @@ pub mod target_groups;
 pub(crate) mod view;
 pub use view::{render_load_balancers, render_target_groups};
 
-#[derive(Clone, Debug)]
-pub struct TagRow {
-    pub key: String,
-    pub value: String,
-}
-
-pub(crate) const TAG_COLUMNS: Spec<TagRow> =
-    &[("Key", |t| t.key.clone()), ("Value", |t| t.value.clone())];
-
-pub(crate) fn tag_rows(tags: &[(String, String)]) -> Vec<TagRow> {
-    tags.iter()
-        .map(|(key, value)| TagRow {
-            key: key.clone(),
-            value: value.clone(),
-        })
-        .collect()
-}
+pub use crate::ui::tags::TagRow;
+pub(crate) use crate::ui::tags::{tag_rows, TAG_COLUMNS};
 
 /// The fresh detail of the entered resource, its read and its error.
 pub(crate) struct DetailRead<D> {

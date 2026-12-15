@@ -13,6 +13,7 @@ use crate::{
         view::{fresh, tab_table},
     },
     spec_table::{Keys, Spec, Table, Texts},
+    ui::tags,
     vpc::{list, page},
 };
 use ratatui::prelude::*;
@@ -138,14 +139,25 @@ pub(crate) const REFRESH_COLUMNS: Spec<InstanceRefresh> = &[
     }),
 ];
 
-/// The Tags columns: the console's two and whether new instances get it.
+/// The Tags columns: the shared Key and Value, then whether new instances
+/// get the tag.
 pub(crate) const TAG_COLUMNS: Spec<GroupTag> = &[
-    ("Key", |t| t.key.clone()),
-    ("Value", |t| t.value.clone()),
+    ("Key", tags::key),
+    ("Value", tags::value),
     ("Tag new instances", |t| {
         crate::ui::flag::yes_no(t.propagate)
     }),
 ];
+
+impl tags::Tag for GroupTag {
+    fn key(&self) -> &str {
+        &self.key
+    }
+
+    fn value(&self) -> &str {
+        &self.value
+    }
+}
 
 /// `value` as words, empty when the API returned none.
 fn words(value: &str, as_words: fn(&str) -> String) -> String {

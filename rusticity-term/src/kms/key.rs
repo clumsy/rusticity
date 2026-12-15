@@ -255,7 +255,7 @@ fn format_key_state(state: &str) -> (&'static str, Color) {
     }
 }
 
-fn format_key_type(spec: &str, usage: &str) -> String {
+pub(crate) fn format_key_type(spec: &str, usage: &str) -> String {
     // Symmetric vs Asymmetric derived from spec
     match spec {
         "SymmetricDefault" => "Symmetric".to_string(),

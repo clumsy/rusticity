@@ -47,7 +47,11 @@ fn key_state_color(state: &str) -> Color {
 /// General configuration fields from the fresh DescribeKey metadata ONLY. This
 /// is called exclusively when the General section is Ready, so mutable fields
 /// never fall back to the stale cloned list snapshot.
-fn general_fields(meta: &rusticity_core::kms::KmsKey) -> Vec<(&'static str, String)> {
+fn general_fields(
+    meta: &rusticity_core::kms::KmsKey,
+    crypto: &rusticity_core::kms::detail::KmsCrypto,
+) -> Vec<(&'static str, String)> {
+    let list = |items: &[String]| value(&items.join(", "));
     macro_rules! field {
         ($f:ident) => {
             meta.$f.as_str()
@@ -59,6 +63,13 @@ fn general_fields(meta: &rusticity_core::kms::KmsKey) -> Vec<(&'static str, Stri
         ("Description", value(field!(description))),
         ("Status", value(field!(key_state))),
         ("Key manager", value(field!(key_manager))),
+        (
+            "Key type",
+            value(&crate::kms::key::format_key_type(
+                field!(key_spec),
+                field!(key_usage),
+            )),
+        ),
         ("Key spec", value(field!(key_spec))),
         ("Key usage", value(field!(key_usage))),
         ("Origin", value(field!(origin))),
@@ -70,7 +81,24 @@ fn general_fields(meta: &rusticity_core::kms::KmsKey) -> Vec<(&'static str, Stri
                 "Single-Region".into()
             },
         ),
+        ("Encryption algorithms", list(&crypto.encryption_algorithms)),
+        ("Signing algorithms", list(&crypto.signing_algorithms)),
+        ("MAC algorithms", list(&crypto.mac_algorithms)),
+        (
+            "Key agreement algorithms",
+            list(&crypto.key_agreement_algorithms),
+        ),
         ("Custom key store ID", value(field!(custom_key_store_id))),
+        ("CloudHSM cluster ID", value(&crypto.cloud_hsm_cluster_id)),
+        ("External key ID", value(&crypto.xks_key_id)),
+        (
+            "Expiration model",
+            value(&crate::ui::words::sentence(&crypto.expiration_model)),
+        ),
+        (
+            "Current key material ID",
+            value(&crypto.current_key_material_id),
+        ),
         (
             "Creation date",
             crate::common::format_iso_timestamp(field!(creation_date)),
@@ -82,6 +110,15 @@ fn general_fields(meta: &rusticity_core::kms::KmsKey) -> Vec<(&'static str, Stri
         (
             "Scheduled deletion",
             crate::common::format_iso_timestamp(field!(deletion_date)),
+        ),
+        (
+            "Waiting period",
+            value(
+                &crypto
+                    .pending_deletion_window_days
+                    .map(|d| format!("{d} days"))
+                    .unwrap_or_default(),
+            ),
         ),
     ]
 }
@@ -204,9 +241,11 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
             }
             let meta = view.metadata().expect("General Ready implies metadata");
             // Only the Status field takes the key state color.
-            ui::field::summary("General configuration", general_fields(meta), |label, _| {
-                (label == "Status").then(|| key_state_color(&meta.key_state))
-            })
+            ui::field::summary(
+                "General configuration",
+                general_fields(meta, view.crypto()),
+                |label, _| (label == "Status").then(|| key_state_color(&meta.key_state)),
+            )
             .render(frame, body);
         }
         Tab::Rotation => {
@@ -225,7 +264,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) -> bool {
             .render(frame, body);
         }
         Tab::Policy => render_policy(frame, app, view, loading, body),
-        Tab::Aliases | Tab::Tags => render_results(frame, app, view, loading, body),
+        Tab::Aliases | Tab::Rotations | Tab::Regionality | Tab::Tags => {
+            render_results(frame, app, view, loading, body)
+        }
     }
     true
 }
@@ -352,8 +393,10 @@ fn render_results(
         ui::loading::EmptyState {
             no_items: match view.tab {
                 Tab::Aliases => "No aliases are associated with this key.",
+                Tab::Rotations => "This key has no rotations.",
+                Tab::Regionality => "This is a single-Region key.",
                 Tab::Tags => "No tags are associated with this key.",
-                _ => unreachable!("only alias and tag tabs render results"),
+                _ => unreachable!("only table tabs render results"),
             },
             has_unfiltered_items: !data.table.items.is_empty(),
         },

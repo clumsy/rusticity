@@ -85,6 +85,29 @@ fn detail(
         }),
         policy: Ok("{\n  \"Version\": \"2012-10-17\"\n}".into()),
         tags,
+        crypto: KmsCrypto {
+            encryption_algorithms: vec!["SYMMETRIC_DEFAULT".into()],
+            current_key_material_id: "km-1".into(),
+            pending_deletion_window_days: Some(7),
+            regions: vec![
+                KmsRegionKey {
+                    role: "Primary".into(),
+                    region: "us-east-1".into(),
+                    arn: "arn:aws:kms:us-east-1:123456789012:key/mrk-1".into(),
+                },
+                KmsRegionKey {
+                    role: "Replica".into(),
+                    region: "eu-west-1".into(),
+                    arn: "arn:aws:kms:eu-west-1:123456789012:key/mrk-1".into(),
+                },
+            ],
+            ..KmsCrypto::default()
+        },
+        rotations: Ok(vec![KmsKeyRotation {
+            date: "2026-03-04T05:06:07Z".into(),
+            rotation_type: "ON_DEMAND".into(),
+            key_material_id: "km-0".into(),
+        }]),
     }
 }
 
@@ -124,12 +147,14 @@ fn enter_opens_detail_for_cloned_selected_key_and_preserves_inventory() {
 }
 
 #[test]
-fn tab_cycles_all_five_tabs() {
+fn tab_cycles_all_seven_tabs() {
     use crate::common::CyclicEnum;
     assert_eq!(Tab::General.next(), Tab::Aliases);
     assert_eq!(Tab::Aliases.next(), Tab::Rotation);
-    assert_eq!(Tab::Rotation.next(), Tab::Policy);
-    assert_eq!(Tab::Policy.next(), Tab::Tags);
+    assert_eq!(Tab::Rotation.next(), Tab::Rotations);
+    assert_eq!(Tab::Rotations.next(), Tab::Policy);
+    assert_eq!(Tab::Policy.next(), Tab::Regionality);
+    assert_eq!(Tab::Regionality.next(), Tab::Tags);
     assert_eq!(Tab::Tags.next(), Tab::General);
     assert_eq!(Tab::General.prev(), Tab::Tags);
 }
@@ -169,7 +194,7 @@ fn aliases_and_tags_rows_render_from_worker_result() {
     let out = screen(&app, 160);
     assert!(out.contains("alias/prod-key"), "alias name visible");
     // Tags tab
-    for _ in 0..3 {
+    for _ in 0..5 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE);
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Tags);
@@ -254,7 +279,7 @@ fn per_section_error_is_visible_not_no_results() {
     assert!(out.contains("AccessDenied"), "error text visible");
     assert!(!out.contains("No aliases"));
     // A sibling section that succeeded still renders Ready.
-    for _ in 0..3 {
+    for _ in 0..5 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE); // -> Tags
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Tags);
@@ -290,8 +315,8 @@ fn policy_tab_renders_json_readonly() {
     let mut app = app();
     act(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     apply(&mut app, detail(Ok(vec![]), Ok(vec![])));
-    // General -> Aliases -> Rotation -> Policy
-    for _ in 0..3 {
+    // General -> Aliases -> Rotation -> Rotations -> Policy
+    for _ in 0..4 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE);
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Policy);
@@ -440,7 +465,7 @@ fn preferences_bind_only_table_tabs_no_leakage_on_summary_tabs() {
     let model = bindings::model_for(&app, Service::KmsKeys);
     assert!(model.column_count() >= 2, "alias columns present");
     // Tags tab: real columns present, independent of Aliases.
-    for _ in 0..3 {
+    for _ in 0..5 {
         act(&mut app, KeyCode::Tab, KeyModifiers::NONE);
     }
     assert_eq!(app.kms_state.detail.view().unwrap().tab, Tab::Tags);
@@ -699,6 +724,7 @@ fn status_hints_and_rendering_survive_narrow_areas_on_every_tab() {
     );
     result.rotation = Err("Unsupported rotation".into());
     result.policy = Err("AccessDenied policy".into());
+    result.rotations = Err("AccessDenied rotations".into());
     apply(&mut app, result);
     for tab in Tab::ALL {
         app.kms_state.detail.view_mut().unwrap().tab = *tab;
@@ -709,7 +735,7 @@ fn status_hints_and_rendering_survive_narrow_areas_on_every_tab() {
                     out.contains("^o") && out.contains("^p") && out.contains("^r"),
                     "{tab:?}: {out}"
                 );
-                if *tab != Tab::General {
+                if !matches!(tab, Tab::General | Tab::Regionality) {
                     assert!(out.contains("Denied") || out.contains("Unsupported"));
                 }
             }
@@ -727,4 +753,32 @@ fn refresh_cannot_rebind_old_key_metadata_to_a_changed_context() {
     assert!(app.kms_state.detail.source.is_none());
     assert!(app.kms_state.detail.view().is_none());
     assert!(!app.kms_state.detail.busy());
+}
+
+#[test]
+fn the_cryptographic_fields_rotations_and_regionality_show() {
+    let mut app = app();
+    act(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    apply(&mut app, detail(Ok(vec![]), Ok(vec![])));
+    let out = screen(&app, 160);
+    for text in [
+        "Encryption algorithms: SYMMETRIC_DEFAULT",
+        "Current key material ID: km-1",
+        "Waiting period: 7 days",
+        "Key type: ",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+    app.kms_state.detail.view_mut().unwrap().tab = Tab::Rotations;
+    let out = screen(&app, 160);
+    assert!(
+        out.contains("Rotations (1)") && out.contains("On demand") && out.contains("km-0"),
+        "{out}"
+    );
+    app.kms_state.detail.view_mut().unwrap().tab = Tab::Regionality;
+    let out = screen(&app, 160);
+    assert!(
+        out.contains("Regionality (2)") && out.contains("Replica") && out.contains("eu-west-1"),
+        "{out}"
+    );
 }

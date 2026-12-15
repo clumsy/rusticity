@@ -38,6 +38,49 @@ pub struct KmsKeyDetail {
     pub rotation: Result<KmsRotation, String>,
     pub policy: Result<String, String>,
     pub tags: Result<Vec<KmsTag>, String>,
+    /// The cryptographic and Regionality fields of the same DescribeKey.
+    pub crypto: KmsCrypto,
+    /// Newest first; empty for a key that cannot rotate on its own (not
+    /// SYMMETRIC_DEFAULT), which is not read.
+    pub rotations: Result<Vec<KmsKeyRotation>, String>,
+}
+
+/// The DescribeKey fields the Cryptographic configuration and Regionality
+/// panes show. Algorithms keep the API names (`RSAES_OAEP_SHA_256`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KmsCrypto {
+    pub encryption_algorithms: Vec<String>,
+    pub signing_algorithms: Vec<String>,
+    pub mac_algorithms: Vec<String>,
+    pub key_agreement_algorithms: Vec<String>,
+    pub cloud_hsm_cluster_id: String,
+    /// The XKS external key ID.
+    pub xks_key_id: String,
+    /// `KEY_MATERIAL_EXPIRES` or `KEY_MATERIAL_DOES_NOT_EXPIRE`.
+    pub expiration_model: String,
+    pub current_key_material_id: String,
+    pub pending_deletion_window_days: Option<i32>,
+    /// The primary key first, then the replicas by Region; empty for a
+    /// single-Region key.
+    pub regions: Vec<KmsRegionKey>,
+}
+
+/// One key of a multi-Region key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KmsRegionKey {
+    /// `Primary` or `Replica`.
+    pub role: String,
+    pub region: String,
+    pub arn: String,
+}
+
+/// One rotation of the key material, from ListKeyRotations.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KmsKeyRotation {
+    pub date: String,
+    /// `AUTOMATIC` or `ON_DEMAND`.
+    pub rotation_type: String,
+    pub key_material_id: String,
 }
 
 /// One alias pointing at the key. Timestamps are RFC3339 UTC, empty when the
@@ -161,16 +204,27 @@ async fn key_details_inner(
         bail!("KMS DescribeKey returned a KeyId that does not match the requested ARN");
     }
     let metadata = describe_to_kms_key(&meta);
+    let crypto = describe_to_crypto(&meta);
+    let rotatable = meta
+        .key_spec()
+        .is_none_or(|spec| spec.as_str() == "SYMMETRIC_DEFAULT");
     // Keep every sub-request bound to the validated full identity.
     let key_id = key_arn.to_string();
 
     // Independent sections share the original deadline. A slow or denied
     // section must not discard fresh metadata or another successful section.
-    let (aliases, rotation, policy, tags) = tokio::join!(
+    let (aliases, rotation, policy, tags, rotations) = tokio::join!(
         section_read(deadline, fetch_aliases(&client, &key_id, max_pages)),
         section_read(deadline, fetch_rotation(&client, &key_id)),
         section_read(deadline, fetch_policy(&client, &key_id)),
         section_read(deadline, fetch_tags(&client, &key_id, max_pages)),
+        section_read(deadline, async {
+            if rotatable {
+                fetch_rotations(&client, &key_id, max_pages).await
+            } else {
+                Ok(Vec::new())
+            }
+        }),
     );
 
     Ok(KmsKeyDetail {
@@ -179,6 +233,8 @@ async fn key_details_inner(
         rotation,
         policy,
         tags,
+        crypto,
+        rotations,
     })
 }
 
@@ -213,6 +269,99 @@ fn describe_to_kms_key(meta: &aws_sdk_kms::types::KeyMetadata) -> super::KmsKey 
         alias: String::new(), // aliases are surfaced in their own section
         multi_region: meta.multi_region().unwrap_or(false),
     }
+}
+
+fn describe_to_crypto(meta: &aws_sdk_kms::types::KeyMetadata) -> KmsCrypto {
+    let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+    let mut regions = Vec::new();
+    if let Some(config) = meta.multi_region_configuration() {
+        let primary = config.primary_key().map(|k| ("Primary", k));
+        let mut replicas: Vec<_> = config
+            .replica_keys()
+            .iter()
+            .map(|k| ("Replica", k))
+            .collect();
+        replicas.sort_by_key(|(_, k)| k.region());
+        regions = primary
+            .into_iter()
+            .chain(replicas)
+            .map(|(role, key)| KmsRegionKey {
+                role: role.into(),
+                region: text(key.region()),
+                arn: text(key.arn()),
+            })
+            .collect();
+    }
+    KmsCrypto {
+        encryption_algorithms: meta
+            .encryption_algorithms()
+            .iter()
+            .map(|a| a.as_str().to_string())
+            .collect(),
+        signing_algorithms: meta
+            .signing_algorithms()
+            .iter()
+            .map(|a| a.as_str().to_string())
+            .collect(),
+        mac_algorithms: meta
+            .mac_algorithms()
+            .iter()
+            .map(|a| a.as_str().to_string())
+            .collect(),
+        key_agreement_algorithms: meta
+            .key_agreement_algorithms()
+            .iter()
+            .map(|a| a.as_str().to_string())
+            .collect(),
+        cloud_hsm_cluster_id: text(meta.cloud_hsm_cluster_id()),
+        xks_key_id: text(meta.xks_key_configuration().and_then(|x| x.id())),
+        expiration_model: text(meta.expiration_model().map(|m| m.as_str())),
+        current_key_material_id: text(meta.current_key_material_id()),
+        pending_deletion_window_days: meta.pending_deletion_window_in_days(),
+        regions,
+    }
+}
+
+async fn fetch_rotations(
+    client: &aws_sdk_kms::Client,
+    key_id: &str,
+    max_pages: usize,
+) -> Result<Vec<KmsKeyRotation>> {
+    let mut rotations = Vec::new();
+    let mut marker = None;
+    let mut pagination = Pagination::new(max_pages);
+    for _ in 0..max_pages {
+        let page = client
+            .list_key_rotations()
+            .key_id(key_id)
+            .limit(PAGE_LIMIT)
+            .set_marker(marker)
+            .send()
+            .await
+            .context("KMS ListKeyRotations request failed")?;
+        for entry in page.rotations() {
+            rotations.push(KmsKeyRotation {
+                date: rfc3339(entry.rotation_date()),
+                rotation_type: entry
+                    .rotation_type()
+                    .map(|t| t.as_str().to_string())
+                    .unwrap_or_default(),
+                key_material_id: entry.key_material_id().unwrap_or_default().to_string(),
+            });
+        }
+        match pagination.advance(next_marker(page.truncated(), page.next_marker)?) {
+            Ok(Some(next)) => marker = Some(next),
+            Ok(None) => {
+                rotations.sort_by(|a, b| b.date.cmp(&a.date));
+                return Ok(rotations);
+            }
+            Err(StopReason::RepeatedToken) => {
+                bail!("KMS ListKeyRotations returned a repeated pagination token; aborting")
+            }
+            Err(StopReason::PageLimit | StopReason::ResultLimit) => break,
+        }
+    }
+    bail!("KMS ListKeyRotations exceeded {max_pages} pages; rotation list is incomplete")
 }
 
 async fn fetch_aliases(

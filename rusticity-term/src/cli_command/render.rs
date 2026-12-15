@@ -308,6 +308,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "elbv2 describe-tags",
     "kms list-keys",
     "kms list-aliases",
+    "kms list-key-rotations",
     "kms list-resource-tags",
     "efs describe-file-systems",
     "efs describe-access-points",

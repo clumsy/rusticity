@@ -110,6 +110,20 @@ fn describe_key_body(arn: &str) -> String {
             "KeyUsage": "ENCRYPT_DECRYPT",
             "Description": "detail test key",
             "CreationDate": CREATED,
+            "KeySpec": "SYMMETRIC_DEFAULT",
+            "EncryptionAlgorithms": ["SYMMETRIC_DEFAULT"],
+            "ExpirationModel": "KEY_MATERIAL_DOES_NOT_EXPIRE",
+            "CurrentKeyMaterialId": "km-1",
+            "PendingDeletionWindowInDays": 7,
+            "MultiRegion": true,
+            "MultiRegionConfiguration": {
+                "MultiRegionKeyType": "PRIMARY",
+                "PrimaryKey": {"Arn": "arn:aws:kms:us-east-1:123456789012:key/mrk-1", "Region": "us-east-1"},
+                "ReplicaKeys": [
+                    {"Arn": "arn:aws:kms:us-west-2:123456789012:key/mrk-1", "Region": "us-west-2"},
+                    {"Arn": "arn:aws:kms:eu-west-1:123456789012:key/mrk-1", "Region": "eu-west-1"}
+                ]
+            },
         }
     })
     .to_string()
@@ -187,6 +201,18 @@ fn happy_mock() -> Mock {
             "ListResourceTags",
             tags_body(&[("env", "prod")], false, None),
         )
+        .ok("ListKeyRotations", rotations_body())
+}
+
+fn rotations_body() -> String {
+    serde_json::json!({
+        "Rotations": [
+            {"KeyId": KEY_ID, "KeyMaterialId": "km-0", "RotationDate": CREATED, "RotationType": "AUTOMATIC"},
+            {"KeyId": KEY_ID, "KeyMaterialId": "km-1", "RotationDate": UPDATED, "RotationType": "ON_DEMAND"}
+        ],
+        "Truncated": false
+    })
+    .to_string()
 }
 
 // ── ARN validation ───────────────────────────────────────────────────────────
@@ -251,6 +277,32 @@ async fn gathers_all_sections_on_a_valid_identity() {
     assert_eq!(rotation.rotation_period_days, Some(365));
     assert_eq!(rotation.next_rotation_date, "2019-12-15T23:48:18Z");
 
+    assert_eq!(detail.crypto.encryption_algorithms, ["SYMMETRIC_DEFAULT"]);
+    assert_eq!(
+        detail.crypto.expiration_model,
+        "KEY_MATERIAL_DOES_NOT_EXPIRE"
+    );
+    assert_eq!(detail.crypto.current_key_material_id, "km-1");
+    assert_eq!(detail.crypto.pending_deletion_window_days, Some(7));
+    let regions: Vec<(&str, &str)> = detail
+        .crypto
+        .regions
+        .iter()
+        .map(|r| (r.role.as_str(), r.region.as_str()))
+        .collect();
+    assert_eq!(
+        regions,
+        [
+            ("Primary", "us-east-1"),
+            ("Replica", "eu-west-1"),
+            ("Replica", "us-west-2")
+        ]
+    );
+    let rotations = detail.rotations.unwrap();
+    assert_eq!(rotations[0].key_material_id, "km-1", "newest first");
+    assert_eq!(rotations[0].rotation_type, "ON_DEMAND");
+    assert_eq!(rotations[1].date, "2019-12-16T23:48:18Z");
+
     assert_eq!(detail.policy.unwrap(), "{\"Version\":\"2012-10-17\"}");
     assert_eq!(
         detail.tags.unwrap(),
@@ -275,6 +327,7 @@ async fn only_allowlisted_read_operations_are_ever_requested() {
             "GetKeyPolicy",
             "GetKeyRotationStatus",
             "ListAliases",
+            "ListKeyRotations",
             "ListResourceTags",
         ]
     );

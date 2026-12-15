@@ -341,11 +341,22 @@ fn kms_entered_detail_aliases_and_tags_tabs_scope_by_key_arn_others_are_none() {
     app.handle_action(Action::NextDetailTab);
     assert!(matches!(target(&app), Ok(None)));
 
-    // Rotation → Policy (summary).
+    // Rotation → Rotations.
+    app.handle_action(Action::NextDetailTab);
+    let result = target(&app);
+    let (op, input) = view_of(&result);
+    assert_eq!(op, "kms list-key-rotations");
+    assert_eq!(input, serde_json::json!({ "KeyId": arn }));
+
+    // Rotations → Policy (summary).
     app.handle_action(Action::NextDetailTab);
     assert!(matches!(target(&app), Ok(None)));
 
-    // Policy → Tags.
+    // Policy → Regionality (from DescribeKey).
+    app.handle_action(Action::NextDetailTab);
+    assert!(matches!(target(&app), Ok(None)));
+
+    // Regionality → Tags.
     app.handle_action(Action::NextDetailTab);
     let (op, input) = view_of(&target(&app));
     assert_eq!(op, "kms list-resource-tags");

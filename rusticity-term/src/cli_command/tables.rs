@@ -1121,14 +1121,21 @@ fn kms(app: &App) -> Result<Option<Target>, String> {
                 None,
                 scope,
             ))),
+            Tab::Rotations => Ok(Some(view(
+                "kms list-key-rotations",
+                json!({ "KeyId": key_arn }),
+                None,
+                scope,
+            ))),
             Tab::Tags => Ok(Some(view(
                 "kms list-resource-tags",
                 json!({ "KeyId": key_arn }),
                 None,
                 scope,
             ))),
-            // General configuration, Key rotation and Key policy are detail panes.
-            Tab::General | Tab::Rotation | Tab::Policy => Ok(None),
+            // General configuration, Key rotation, Key policy and Regionality
+            // come from DescribeKey and the other reads of the page.
+            Tab::General | Tab::Rotation | Tab::Policy | Tab::Regionality => Ok(None),
         };
     }
     Ok(Some(view("kms list-keys", json!({}), None, None)))

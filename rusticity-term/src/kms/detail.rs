@@ -14,7 +14,9 @@ use crate::{
     table::TableState,
 };
 use rusticity_core::{
-    kms::detail::{KmsAlias, KmsKeyDetail, KmsRotation, KmsTag},
+    kms::detail::{
+        KmsAlias, KmsCrypto, KmsKeyDetail, KmsKeyRotation, KmsRegionKey, KmsRotation, KmsTag,
+    },
     KmsClient,
 };
 
@@ -32,7 +34,9 @@ pub enum Tab {
     General,
     Aliases,
     Rotation,
+    Rotations,
     Policy,
+    Regionality,
     Tags,
 }
 
@@ -41,7 +45,9 @@ impl CyclicEnum for Tab {
         Self::General,
         Self::Aliases,
         Self::Rotation,
+        Self::Rotations,
         Self::Policy,
+        Self::Regionality,
         Self::Tags,
     ];
 }
@@ -52,7 +58,9 @@ impl Tab {
             Self::General => "General configuration",
             Self::Aliases => "Aliases",
             Self::Rotation => "Key rotation",
+            Self::Rotations => "Rotations",
             Self::Policy => "Key policy",
+            Self::Regionality => "Regionality",
             Self::Tags => "Tags",
         }
     }
@@ -68,13 +76,22 @@ impl Tab {
                 ("Creation date", crate::common::UTC_TIMESTAMP_WIDTH),
                 ("Last updated", crate::common::UTC_TIMESTAMP_WIDTH),
             ],
+            Self::Rotations => &[
+                ("Date", crate::common::UTC_TIMESTAMP_WIDTH),
+                ("Rotation type", 16),
+                ("Key material ID", 64),
+            ],
+            Self::Regionality => &[("Key", 12), ("Region", 16), ("ARN", 80)],
             Self::Tags => &[("Key", 32), ("Value", 60)],
             _ => &[],
         }
     }
 
     pub(crate) fn is_table(self) -> bool {
-        matches!(self, Self::Aliases | Self::Tags)
+        matches!(
+            self,
+            Self::Aliases | Self::Rotations | Self::Regionality | Self::Tags
+        )
     }
 }
 
@@ -195,7 +212,8 @@ pub struct View {
     policy_loaded: bool,
     policy_error: Option<String>,
     pub(crate) policy_scroll: usize,
-    tabs: [TabData; 5],
+    crypto: KmsCrypto,
+    tabs: [TabData; 7],
 }
 
 impl View {
@@ -209,6 +227,10 @@ impl View {
 
     pub(crate) fn rotation(&self) -> Option<&KmsRotation> {
         self.rotation.as_ref()
+    }
+
+    pub(crate) fn crypto(&self) -> &KmsCrypto {
+        &self.crypto
     }
 
     pub(crate) fn policy(&self) -> Option<&str> {
@@ -262,6 +284,7 @@ impl View {
         self.policy_loaded = false;
         self.policy_error = None;
         self.policy_scroll = 0;
+        self.crypto = KmsCrypto::default();
         for data in &mut self.tabs {
             data.clear();
         }
@@ -418,6 +441,7 @@ fn open(app: &mut App) {
             policy_loaded: false,
             policy_error: None,
             policy_scroll: 0,
+            crypto: KmsCrypto::default(),
             tabs: std::array::from_fn(|index| TabData::new(Tab::ALL[index])),
         }),
         read: AsyncRead::requested(read_scope),
@@ -658,6 +682,26 @@ fn apply_detail(view: &mut View, detail: KmsKeyDetail) {
         }
     }
     tags.loaded = true;
+    let rotations = &mut view.tabs[Tab::Rotations as usize];
+    match detail.rotations {
+        Ok(items) => {
+            rotations.error = None;
+            rotations.table.items = items.iter().map(rotation_row).collect();
+            rotations.table.reset();
+        }
+        Err(error) => {
+            rotations.error = Some(error);
+            rotations.table.items.clear();
+            rotations.table.reset();
+        }
+    }
+    rotations.loaded = true;
+    let regionality = &mut view.tabs[Tab::Regionality as usize];
+    regionality.error = None;
+    regionality.table.items = detail.crypto.regions.iter().map(region_row).collect();
+    regionality.table.reset();
+    regionality.loaded = true;
+    view.crypto = detail.crypto;
     match detail.rotation {
         Ok(rotation) => {
             view.rotation_error = None;
@@ -717,6 +761,28 @@ fn alias_row(alias: &KmsAlias) -> Row {
             "Last updated".into(),
             crate::common::format_iso_timestamp(&alias.last_updated_date),
         ),
+    ])
+}
+
+fn rotation_row(rotation: &KmsKeyRotation) -> Row {
+    Row(vec![
+        (
+            "Date".into(),
+            crate::common::format_iso_timestamp(&rotation.date),
+        ),
+        (
+            "Rotation type".into(),
+            crate::ui::words::sentence(&rotation.rotation_type),
+        ),
+        ("Key material ID".into(), rotation.key_material_id.clone()),
+    ])
+}
+
+fn region_row(key: &KmsRegionKey) -> Row {
+    Row(vec![
+        ("Key".into(), key.role.clone()),
+        ("Region".into(), key.region.clone()),
+        ("ARN".into(), key.arn.clone()),
     ])
 }
 

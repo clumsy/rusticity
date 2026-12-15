@@ -212,6 +212,7 @@ fn tree_preferences_lock_the_path_and_do_not_offer_fake_pagination() {
             disable_execute_api_endpoint: false,
             status: String::new(),
             security_policy: String::new(),
+            ..Default::default()
         });
         let model = bindings::model_for(&app, app.current_service);
         assert_eq!(model.rows().len(), model.column_count() + 1);

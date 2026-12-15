@@ -42,8 +42,10 @@ impl State {
 
     pub fn new() -> Self {
         Self {
-            // Every column, by name.
-            list: Table::new(api::COLUMNS).labeled(api::LABELS),
+            // The console's columns; the rest are in preferences.
+            list: Table::new(api::COLUMNS)
+                .showing(api::VISIBLE)
+                .labeled(api::LABELS),
             inventory: Default::default(),
             current_api: None,
             routes: TableState::new(),
@@ -88,8 +90,10 @@ pub fn render_apis(frame: &mut Frame, app: &App, area: Rect) {
 
 fn render_api_detail(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(api) = &app.apig_state.current_api {
-        // One table, Routes or Resources, and so no ribbon.
-        let inner = area;
+        // The fixed Details pane, then one table, Routes or Resources: no
+        // ribbon. The row read for the list holds every field.
+        let header = crate::elb::view::summary("Details", api::fields(api));
+        let inner = crate::elb::view::frame_detail(frame, header, &[], 0, area);
 
         // Format status with color
         let (_status_text, _status_color) = crate::apig::format_status(&api.status);
@@ -344,6 +348,7 @@ pub fn build_route_hierarchy(routes: Vec<Route>) -> (Vec<Route>, HashMap<String,
                             api_key_required: false,
                             display_name: display,
                             arn: String::new(), // Virtual parent has no ARN
+                            ..Default::default()
                         },
                     );
                 }
@@ -357,6 +362,7 @@ pub fn build_route_hierarchy(routes: Vec<Route>) -> (Vec<Route>, HashMap<String,
                     api_key_required: route.api_key_required,
                     display_name: method.to_string(),
                     arn: route.arn.clone(),
+                    ..Default::default()
                 };
 
                 children_map
@@ -425,6 +431,7 @@ pub fn build_route_hierarchy(routes: Vec<Route>) -> (Vec<Route>, HashMap<String,
                         api_key_required: false,
                         display_name: display,
                         arn: String::new(),
+                        ..Default::default()
                     },
                 );
             }

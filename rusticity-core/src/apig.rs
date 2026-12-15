@@ -1,7 +1,7 @@
 use crate::config::AwsConfig;
 use anyhow::Result;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RestApi {
     pub id: String,
     pub name: String,
@@ -17,6 +17,19 @@ pub struct RestApi {
     /// The TLS policy of a REST API, as GetRestApis returns it; HTTP and
     /// WebSocket APIs carry none.
     pub security_policy: String,
+    /// HTTP and WebSocket APIs: the default endpoint of the API.
+    pub api_endpoint: String,
+    pub endpoint_access_mode: String,
+    pub ip_address_type: String,
+    pub version: String,
+    /// Sorted by key.
+    pub tags: Vec<(String, String)>,
+    pub binary_media_types: Vec<String>,
+    pub minimum_compression_size: Option<i32>,
+    /// HTTP and WebSocket APIs only.
+    pub route_selection_expression: String,
+    pub cors_allow_origins: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -27,6 +40,10 @@ pub struct Route {
     pub authorization_type: String,
     pub api_key_required: bool,
     pub arn: String,
+    pub authorizer_id: String,
+    pub authorization_scopes: Vec<String>,
+    pub operation_name: String,
+    pub api_gateway_managed: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +64,13 @@ impl Resource {
             self.methods.join(", ")
         }
     }
+}
+
+/// A tag map as pairs sorted by key.
+fn tag_list(tags: Option<std::collections::HashMap<String, String>>) -> Vec<(String, String)> {
+    let mut tags: Vec<_> = tags.unwrap_or_default().into_iter().collect();
+    tags.sort();
+    tags
 }
 
 pub struct ApiGatewayClient {
@@ -75,6 +99,12 @@ impl ApiGatewayClient {
 
             if let Some(items) = response.items {
                 for api in items {
+                    let ip_type = api
+                        .endpoint_configuration
+                        .as_ref()
+                        .and_then(|ec| ec.ip_address_type.as_ref())
+                        .map(|t| t.as_str().to_string())
+                        .unwrap_or_default();
                     all_apis.push(RestApi {
                         id: api.id.unwrap_or_default(),
                         name: api.name.unwrap_or_default(),
@@ -111,6 +141,17 @@ impl ApiGatewayClient {
                             .security_policy
                             .map(|policy| policy.as_str().to_string())
                             .unwrap_or_default(),
+                        endpoint_access_mode: api
+                            .endpoint_access_mode
+                            .map(|mode| mode.as_str().to_string())
+                            .unwrap_or_default(),
+                        ip_address_type: ip_type,
+                        version: api.version.unwrap_or_default(),
+                        tags: tag_list(api.tags),
+                        binary_media_types: api.binary_media_types.unwrap_or_default(),
+                        minimum_compression_size: api.minimum_compression_size,
+                        warnings: api.warnings.unwrap_or_default(),
+                        ..Default::default()
                     });
                 }
             }
@@ -146,9 +187,10 @@ impl ApiGatewayClient {
                                     .unwrap_or_default()
                             })
                             .unwrap_or_default(),
-                        api_key_source: "N/A".to_string(),
+                        api_key_source: String::new(),
                         endpoint_configuration: api
                             .api_endpoint
+                            .as_deref()
                             .map(|ep| {
                                 if ep.contains("execute-api") {
                                     "REGIONAL".to_string()
@@ -166,6 +208,22 @@ impl ApiGatewayClient {
                             .unwrap_or(false),
                         status: String::new(),
                         security_policy: String::new(),
+                        api_endpoint: api.api_endpoint.unwrap_or_default(),
+                        ip_address_type: api
+                            .ip_address_type
+                            .map(|t| t.as_str().to_string())
+                            .unwrap_or_default(),
+                        version: api.version.unwrap_or_default(),
+                        tags: tag_list(api.tags),
+                        route_selection_expression: api
+                            .route_selection_expression
+                            .unwrap_or_default(),
+                        cors_allow_origins: api
+                            .cors_configuration
+                            .and_then(|c| c.allow_origins)
+                            .unwrap_or_default(),
+                        warnings: api.warnings.unwrap_or_default(),
+                        ..Default::default()
                     });
                 }
             }
@@ -209,6 +267,10 @@ impl ApiGatewayClient {
                             .unwrap_or_else(|| "NONE".to_string()),
                         api_key_required: route.api_key_required.unwrap_or(false),
                         arn,
+                        authorizer_id: route.authorizer_id.unwrap_or_default(),
+                        authorization_scopes: route.authorization_scopes.unwrap_or_default(),
+                        operation_name: route.operation_name.unwrap_or_default(),
+                        api_gateway_managed: route.api_gateway_managed,
                     });
                 }
             }

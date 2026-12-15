@@ -122,6 +122,7 @@ fn an_entered_api_and_the_help_popup_frame_their_titles() {
             api_key_required: false,
             display_name: "/orders".into(),
             arn: String::new(),
+            ..Default::default()
         }]
         .into();
         app.apig_state.resources.items = vec![crate::apig::resource::Resource {

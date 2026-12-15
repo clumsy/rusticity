@@ -14,6 +14,7 @@ fn api(protocol: &str) -> RestApi {
         disable_execute_api_endpoint: false,
         status: String::new(),
         security_policy: String::new(),
+        ..Default::default()
     }
 }
 fn app(protocol: &str) -> App {
@@ -87,6 +88,7 @@ fn http_and_websocket_routes_use_filtered_children_not_raw_positions() {
             authorization_type: String::new(),
             api_key_required: false,
             arn: String::new(),
+            ..Default::default()
         }
     }
     for protocol in ["HTTP", "WEBSOCKET"] {

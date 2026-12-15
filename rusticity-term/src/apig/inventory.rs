@@ -40,6 +40,16 @@ pub(crate) async fn fetch(config: AwsConfig) -> anyhow::Result<Vec<RestApi>> {
             disable_execute_api_endpoint: a.disable_execute_api_endpoint,
             status: a.status,
             security_policy: a.security_policy,
+            api_endpoint: a.api_endpoint,
+            endpoint_access_mode: a.endpoint_access_mode,
+            ip_address_type: a.ip_address_type,
+            version: a.version,
+            tags: a.tags,
+            binary_media_types: a.binary_media_types,
+            minimum_compression_size: a.minimum_compression_size,
+            route_selection_expression: a.route_selection_expression,
+            cors_allow_origins: a.cors_allow_origins,
+            warnings: a.warnings,
         })
         .collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name));

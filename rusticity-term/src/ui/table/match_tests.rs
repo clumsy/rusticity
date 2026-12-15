@@ -289,6 +289,7 @@ fn api_gateway_trees_mark_their_filter() {
         disable_execute_api_endpoint: false,
         status: String::new(),
         security_policy: String::new(),
+        ..Default::default()
     });
     let scope = crate::async_read::ReadScope::from_app(&app, "test");
     app.apig_state.tree_read = Some(crate::elb::DetailRead::ready(

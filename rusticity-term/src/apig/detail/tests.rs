@@ -18,6 +18,7 @@ fn api(id: &str, protocol: &str) -> RestApi {
         disable_execute_api_endpoint: false,
         status: "AVAILABLE".into(),
         security_policy: String::new(),
+        ..Default::default()
     }
 }
 
@@ -92,6 +93,7 @@ fn route(key: &str) -> Route {
         api_key_required: false,
         display_name: key.into(),
         arn: String::new(),
+        ..Default::default()
     }
 }
 
@@ -223,4 +225,29 @@ async fn esc_cancels_the_tree_read_then_goes_back_and_refresh_reads_again() {
     app.handle_action(Action::GoBack);
     app.handle_action(Action::GoBack);
     assert!(app.apig_state.current_api.is_none());
+}
+
+#[tokio::test]
+async fn an_entered_api_shows_its_details_above_the_tree() {
+    let mut http = api("http1", "HTTP");
+    http.version = "2024-05".into();
+    http.route_selection_expression = "$request.method $request.path".into();
+    http.tags = vec![("team".into(), "web".into())];
+    let mut app = opened(vec![http]);
+    app.handle_action(Action::Select);
+    let tx = start(&mut app).await;
+    let (roots, children) = crate::ui::apig::build_route_hierarchy(vec![route("GET /orders")]);
+    tx.send(Ok(Tree::Routes(roots, children))).unwrap();
+    assert!(settle(&mut app).await);
+    let text = screen(&app);
+    for shown in [
+        "Details",
+        "API ID: http1",
+        "Version: 2024-05",
+        "Route selection expression: $request.method $request.path",
+        "Tags: team=web",
+        "http1-api - Routes",
+    ] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
 }

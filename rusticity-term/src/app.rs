@@ -895,7 +895,7 @@ impl App {
             fsx_column_ids: FsxColumn::ids(),
             dynamodb_visible_column_ids: DynamoDbColumn::default_visible_ids(),
             dynamodb_column_ids: DynamoDbColumn::ids(),
-            apig_route_visible_column_ids: RouteColumn::all().iter().map(|c| c.id()).collect(),
+            apig_route_visible_column_ids: RouteColumn::default_visible(),
             apig_route_column_ids: RouteColumn::all().iter().map(|c| c.id()).collect(),
             apig_resource_visible_column_ids: ResourceColumn::all()
                 .iter()
@@ -11158,6 +11158,7 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
                 security_policy: String::new(),
+                ..Default::default()
             },
             crate::apig::api::RestApi {
                 id: "api2".to_string(),
@@ -11170,6 +11171,7 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
                 security_policy: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -11211,6 +11213,7 @@ mod region_latency_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         }]
         .into();
         app.apig_state.list.rows.selected = 0;
@@ -11240,9 +11243,10 @@ mod region_latency_tests {
         app.current_service = Service::ApiGatewayApis;
         app.service_selected = true;
 
-        // All columns should be visible by default
+        // The console's columns are visible by default, the rest in preferences
         let initial_count = app.apig_state.list.visible.len();
-        assert_eq!(initial_count, app.apig_state.list.ids().0.len());
+        assert_eq!(initial_count, crate::apig::api::VISIBLE.len());
+        assert_eq!(app.apig_state.list.ids().0.len(), 11);
 
         // Open preferences
         app.handle_action(Action::OpenColumnSelector);
@@ -11300,16 +11304,16 @@ mod region_latency_tests {
         app.service_selected = true;
         app.mode = Mode::ColumnSelector;
 
-        // Start at last column (index 8)
-        app.column_selector_index = 8;
+        // Start at last column (index 11)
+        app.column_selector_index = 11;
 
-        // Next should skip blank row (9) and go to page size header (10)
+        // Next should skip blank row (12) and go to page size header (13)
         app.handle_action(Action::NextItem);
-        assert_eq!(app.column_selector_index, 10);
+        assert_eq!(app.column_selector_index, 13);
 
-        // Prev should skip blank row (9) and go back to last column (8)
+        // Prev should skip blank row (12) and go back to last column (11)
         app.handle_action(Action::PrevItem);
-        assert_eq!(app.column_selector_index, 8);
+        assert_eq!(app.column_selector_index, 11);
     }
 
     #[test]
@@ -11363,9 +11367,9 @@ mod region_latency_tests {
         // Start at columns header (0)
         app.column_selector_index = 0;
 
-        // Tab should jump to page size section (column_count + 2 = 10)
+        // Tab should jump to page size section (column_count + 2 = 13)
         app.handle_action(Action::NextPreferences);
-        assert_eq!(app.column_selector_index, 10);
+        assert_eq!(app.column_selector_index, 13);
 
         // Tab again goes to Sort by, then wraps back to columns (0)
         let sort_by_idx = crate::preferences::bindings::active(&app)
@@ -11400,7 +11404,7 @@ mod region_latency_tests {
         app.handle_action(Action::PrevPreferences);
         assert_eq!(app.column_selector_index, sort_by_idx);
         app.handle_action(Action::PrevPreferences);
-        assert_eq!(app.column_selector_index, 10);
+        assert_eq!(app.column_selector_index, 13);
         app.handle_action(Action::PrevPreferences);
         assert_eq!(app.column_selector_index, 0);
     }
@@ -11424,6 +11428,7 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
                 security_policy: String::new(),
+                ..Default::default()
             },
             crate::apig::api::RestApi {
                 id: "api2".to_string(),
@@ -11436,6 +11441,7 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
                 security_policy: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -11466,6 +11472,7 @@ mod region_latency_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         }]
         .into();
         app.apig_state.list.rows.selected = 0;
@@ -11495,6 +11502,7 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
                 security_policy: String::new(),
+                ..Default::default()
             },
             crate::apig::api::RestApi {
                 id: "api2".to_string(),
@@ -11507,6 +11515,7 @@ mod region_latency_tests {
                 disable_execute_api_endpoint: false,
                 status: "AVAILABLE".to_string(),
                 security_policy: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -18267,6 +18276,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Should start on Routes tab
@@ -18305,6 +18315,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Create hierarchy with virtual parent
@@ -18316,6 +18327,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         let child_route = Route {
             route_id: "1".to_string(),
@@ -18325,6 +18337,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
 
         app.apig_state.routes.items = vec![virtual_parent].into();
@@ -18369,6 +18382,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
         app.apig_state.routes.items = vec![
             Route {
@@ -18379,6 +18393,7 @@ mod lambda_version_tab_tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
             Route {
                 route_id: "2".to_string(),
@@ -18388,6 +18403,7 @@ mod lambda_version_tab_tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
         ]
         .into();
@@ -18433,6 +18449,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Set up hierarchy: /api with child /api/users
@@ -18444,6 +18461,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         }]
         .into();
 
@@ -18458,6 +18476,7 @@ mod lambda_version_tab_tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             }],
         );
         app.apig_state.route_children = children;
@@ -18493,6 +18512,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
         app.mode = Mode::FilterInput;
 
@@ -18673,6 +18693,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Setup routes with parent and child
@@ -18684,6 +18705,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "/api".to_string(),
             arn: String::new(),
+            ..Default::default()
         }]
         .into();
 
@@ -18698,6 +18720,7 @@ mod lambda_version_tab_tests {
                 api_key_required: false,
                 display_name: "GET".to_string(),
                 arn: String::new(),
+                ..Default::default()
             }],
         );
         app.apig_state.route_children = children;
@@ -18742,6 +18765,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
         app.apig_state.routes.items = vec![Route {
             route_id: "eizmisr".to_string(),
@@ -18751,6 +18775,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "GET /test".to_string(),
             arn: String::new(),
+            ..Default::default()
         }]
         .into();
         app.apig_state.routes.selected = 0;
@@ -18783,6 +18808,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
         app.apig_state.resources.items = vec![Resource {
             id: "abc123".to_string(),
@@ -18823,6 +18849,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Parent node (virtual path, no target)
@@ -18834,6 +18861,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "/v1/get/jobs".to_string(),
             arn: String::new(),
+            ..Default::default()
         }]
         .into();
 
@@ -18849,6 +18877,7 @@ mod lambda_version_tab_tests {
                 api_key_required: false,
                 display_name: "GET".to_string(),
                 arn: String::new(),
+                ..Default::default()
             }],
         );
         app.apig_state.route_children = children;
@@ -18901,6 +18930,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         assert!(
@@ -18916,7 +18946,8 @@ mod lambda_version_tab_tests {
 
         // Verify all columns exist
         let cols = RouteColumn::all();
-        assert_eq!(cols.len(), 5);
+        assert_eq!(cols.len(), 10);
+        assert_eq!(RouteColumn::default_visible().len(), 5);
 
         // Verify column IDs
         assert_eq!(RouteColumn::RouteKey.id(), "route_key");
@@ -18952,6 +18983,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Add routes with ARNs
@@ -18964,6 +18996,7 @@ mod lambda_version_tab_tests {
                 api_key_required: false,
                 display_name: "GET /users".to_string(),
                 arn: "arn:aws:apigateway:us-east-1::/apis/test123/routes/route1".to_string(),
+                ..Default::default()
             },
             Route {
                 route_id: "route2".to_string(),
@@ -18973,6 +19006,7 @@ mod lambda_version_tab_tests {
                 api_key_required: true,
                 display_name: "POST /users".to_string(),
                 arn: "arn:aws:apigateway:us-east-1::/apis/test123/routes/route2".to_string(),
+                ..Default::default()
             },
         ]
         .into();
@@ -19005,6 +19039,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Add virtual parent node with empty ARN
@@ -19016,6 +19051,7 @@ mod lambda_version_tab_tests {
             api_key_required: false,
             display_name: "/users".to_string(),
             arn: String::new(), // Empty ARN
+            ..Default::default()
         }]
         .into();
 
@@ -19048,6 +19084,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Initially all columns visible
@@ -19099,6 +19136,7 @@ mod lambda_version_tab_tests {
             disable_execute_api_endpoint: false,
             status: "AVAILABLE".to_string(),
             security_policy: String::new(),
+            ..Default::default()
         });
 
         // Initially all columns visible

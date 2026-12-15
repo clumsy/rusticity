@@ -517,6 +517,7 @@ fn apigateway_entered_api_lists_whole_collection_by_protocol() {
         disable_execute_api_endpoint: false,
         status: String::new(),
         security_policy: String::new(),
+        ..Default::default()
     });
     let (op, input, _, _) = resolved(&app);
     assert_eq!(op, "apigateway get-resources");

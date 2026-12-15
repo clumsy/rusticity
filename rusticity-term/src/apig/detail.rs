@@ -173,6 +173,10 @@ async fn read_tree(client: ApiGatewayClient, id: String, kind: Kind) -> anyhow::
                     api_key_required: r.api_key_required,
                     display_name: r.route_key,
                     arn: r.arn,
+                    authorizer_id: r.authorizer_id,
+                    authorization_scopes: r.authorization_scopes,
+                    operation_name: r.operation_name,
+                    api_gateway_managed: r.api_gateway_managed,
                 })
                 .collect();
             let (roots, children) = crate::ui::apig::build_route_hierarchy(routes);

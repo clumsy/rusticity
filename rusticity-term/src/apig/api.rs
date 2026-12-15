@@ -11,8 +11,7 @@ pub fn init(i18n: &mut HashMap<String, String>) {
     }
 }
 
-#[derive(Debug, Clone)]
-#[cfg_attr(test, derive(Default))]
+#[derive(Debug, Clone, Default)]
 pub struct RestApi {
     pub id: String,
     pub name: String,
@@ -25,6 +24,16 @@ pub struct RestApi {
     pub status: String,
     /// As read: REST APIs only.
     pub security_policy: String,
+    pub api_endpoint: String,
+    pub endpoint_access_mode: String,
+    pub ip_address_type: String,
+    pub version: String,
+    pub tags: Vec<(String, String)>,
+    pub binary_media_types: Vec<String>,
+    pub minimum_compression_size: Option<i32>,
+    pub route_selection_expression: String,
+    pub cors_allow_origins: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 pub(crate) const COLUMNS: Spec<RestApi> = &[
@@ -36,6 +45,25 @@ pub(crate) const COLUMNS: Spec<RestApi> = &[
     ("Created", |a| format_iso_timestamp(&a.created_date)),
     ("Security policy", |a| a.security_policy.clone()),
     ("API status", api_status),
+    ("API key source", |a| {
+        crate::ui::words::sentence(&a.api_key_source)
+    }),
+    ("Endpoint access mode", |a| {
+        crate::ui::words::sentence(&a.endpoint_access_mode)
+    }),
+    ("Default endpoint", default_endpoint),
+];
+
+/// The columns a new tab shows; the rest are in preferences.
+pub(crate) const VISIBLE: &[&str] = &[
+    "Name",
+    "Description",
+    "ID",
+    "Protocol",
+    "API endpoint type",
+    "Created",
+    "Security policy",
+    "API status",
 ];
 
 /// The config keys of the column names, under `[columns.apig.api]`.
@@ -48,6 +76,12 @@ pub(crate) const LABELS: &[(&str, &str)] = &[
     ("Created", "column.apig.api.created"),
     ("Security policy", "column.apig.api.security_policy"),
     ("API status", "column.apig.api.api_status"),
+    ("API key source", "column.apig.api.api_key_source"),
+    (
+        "Endpoint access mode",
+        "column.apig.api.endpoint_access_mode",
+    ),
+    ("Default endpoint", "column.apig.api.default_endpoint"),
 ];
 
 /// `Http` → `HTTP`, `Websocket` → `WEBSOCKET`.
@@ -73,6 +107,81 @@ fn api_status(api: &RestApi) -> String {
     super::format_status(&api.status).0
 }
 
+/// `Active`, or `Inactive` once the default execute-api endpoint is disabled.
+fn default_endpoint(api: &RestApi) -> String {
+    if api.disable_execute_api_endpoint {
+        "Inactive"
+    } else {
+        "Active"
+    }
+    .into()
+}
+
+/// The Details pane of an entered API, from its row: the list reads
+/// everything it shows, so no further call is made.
+pub(crate) fn fields(api: &RestApi) -> Vec<(&'static str, String)> {
+    use crate::spec_table::value;
+    let rest = api.protocol_type.eq_ignore_ascii_case("REST");
+    let list = |items: &[String]| value(&items.join(", "));
+    vec![
+        ("API ID", value(&api.id)),
+        ("Name", value(&api.name)),
+        ("Description", value(&api.description)),
+        ("Protocol", value(&protocol(api))),
+        ("API endpoint type", value(&endpoint_type(api))),
+        (
+            "IP address type",
+            value(&crate::ui::words::sentence(&api.ip_address_type)),
+        ),
+        ("API endpoint", value(&api.api_endpoint)),
+        ("Created", value(&time(&api.created_date))),
+        (
+            "API key source",
+            value(&crate::ui::words::sentence(&api.api_key_source)),
+        ),
+        ("Default endpoint", default_endpoint(api)),
+        ("Security policy", value(&api.security_policy)),
+        (
+            "Endpoint access mode",
+            value(&crate::ui::words::sentence(&api.endpoint_access_mode)),
+        ),
+        ("API status", value(&api_status(api))),
+        ("Binary media types", list(&api.binary_media_types)),
+        (
+            "Minimum compression size",
+            value(&crate::ui::number::unit(
+                api.minimum_compression_size.filter(|_| rest),
+                "bytes",
+            )),
+        ),
+        (
+            "Route selection expression",
+            value(&api.route_selection_expression),
+        ),
+        ("CORS allowed origins", list(&api.cors_allow_origins)),
+        ("Version", value(&api.version)),
+        ("Warnings", list(&api.warnings)),
+        (
+            "Tags",
+            value(
+                &api.tags
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        ),
+    ]
+}
+
+fn time(value: &str) -> String {
+    if value.is_empty() {
+        String::new()
+    } else {
+        format_iso_timestamp(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,7 +202,7 @@ mod tests {
 
     #[test]
     fn every_column_has_its_config_key_in_column_order() {
-        assert_eq!(COLUMNS.len(), 8);
+        assert_eq!(COLUMNS.len(), 11);
         assert_eq!(LABELS.len(), COLUMNS.len());
         for ((name, _), (label, key)) in COLUMNS.iter().zip(LABELS) {
             assert_eq!(name, label);
@@ -102,6 +211,32 @@ mod tests {
         let mut i18n = HashMap::new();
         init(&mut i18n);
         assert_eq!(i18n["column.apig.api.endpoint_type"], "API endpoint type");
+    }
+
+    #[test]
+    fn the_details_pane_reads_the_row_and_hides_nothing_it_has() {
+        let mut http = api("HTTP");
+        http.api_endpoint = "https://h1.execute-api.us-east-1.amazonaws.com".into();
+        http.route_selection_expression = "$request.method $request.path".into();
+        http.cors_allow_origins = vec!["https://a.example".into()];
+        http.tags = vec![("env".into(), "prod".into()), ("team".into(), "web".into())];
+        http.disable_execute_api_endpoint = true;
+        let shown: std::collections::HashMap<_, _> = fields(&http).into_iter().collect();
+        assert_eq!(shown["API ID"], "test");
+        assert_eq!(shown["Default endpoint"], "Inactive");
+        assert_eq!(shown["CORS allowed origins"], "https://a.example");
+        assert_eq!(shown["Tags"], "env=prod, team=web");
+        assert_eq!(shown["Minimum compression size"], "-");
+        assert_eq!(shown["Version"], "-");
+        let mut rest = api("REST");
+        rest.minimum_compression_size = Some(1024);
+        rest.api_key_source = "HEADER".into();
+        rest.endpoint_access_mode = "STRICT".into();
+        let shown: std::collections::HashMap<_, _> = fields(&rest).into_iter().collect();
+        assert_eq!(shown["Minimum compression size"], "1024 bytes");
+        assert_eq!(shown["API key source"], "Header");
+        assert_eq!(shown["Endpoint access mode"], "Strict");
+        assert_eq!(cell("Default endpoint", &rest), "Active");
     }
 
     #[test]

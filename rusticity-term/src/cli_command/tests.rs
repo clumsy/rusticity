@@ -230,6 +230,7 @@ fn api_protocol_comes_from_selected_or_open_api() {
         disable_execute_api_endpoint: false,
         status: String::new(),
         security_policy: String::new(),
+        ..Default::default()
     }]
     .into();
     assert!(invocation(&app).err().unwrap().contains("combines REST"));

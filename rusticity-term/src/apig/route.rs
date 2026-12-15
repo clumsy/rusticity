@@ -2,7 +2,7 @@ use crate::ui::table::Column as TableColumn;
 use crate::ui::tree::TreeItem;
 use ratatui::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Route {
     pub route_id: String,
     pub route_key: String,
@@ -11,6 +11,10 @@ pub struct Route {
     pub api_key_required: bool,
     pub display_name: String,
     pub arn: String,
+    pub authorizer_id: String,
+    pub authorization_scopes: Vec<String>,
+    pub operation_name: String,
+    pub api_gateway_managed: Option<bool>,
 }
 
 impl TreeItem for Route {
@@ -62,6 +66,11 @@ pub enum Column {
     Arn,
     AuthorizationType,
     Target,
+    ApiKeyRequired,
+    Authorizer,
+    AuthorizationScopes,
+    OperationName,
+    ApiGatewayManaged,
 }
 
 impl Column {
@@ -70,6 +79,11 @@ impl Column {
     const ID_ARN: &'static str = "arn";
     const ID_AUTHORIZATION_TYPE: &'static str = "authorization_type";
     const ID_TARGET: &'static str = "target";
+    const ID_API_KEY_REQUIRED: &'static str = "api_key_required";
+    const ID_AUTHORIZER: &'static str = "authorizer";
+    const ID_AUTHORIZATION_SCOPES: &'static str = "authorization_scopes";
+    const ID_OPERATION_NAME: &'static str = "operation_name";
+    const ID_API_GATEWAY_MANAGED: &'static str = "api_gateway_managed";
 
     pub const fn id(&self) -> &'static str {
         match self {
@@ -78,6 +92,11 @@ impl Column {
             Column::Arn => Self::ID_ARN,
             Column::AuthorizationType => Self::ID_AUTHORIZATION_TYPE,
             Column::Target => Self::ID_TARGET,
+            Column::ApiKeyRequired => Self::ID_API_KEY_REQUIRED,
+            Column::Authorizer => Self::ID_AUTHORIZER,
+            Column::AuthorizationScopes => Self::ID_AUTHORIZATION_SCOPES,
+            Column::OperationName => Self::ID_OPERATION_NAME,
+            Column::ApiGatewayManaged => Self::ID_API_GATEWAY_MANAGED,
         }
     }
 
@@ -88,18 +107,33 @@ impl Column {
             Self::ID_ARN => Some(Column::Arn),
             Self::ID_AUTHORIZATION_TYPE => Some(Column::AuthorizationType),
             Self::ID_TARGET => Some(Column::Target),
+            Self::ID_API_KEY_REQUIRED => Some(Column::ApiKeyRequired),
+            Self::ID_AUTHORIZER => Some(Column::Authorizer),
+            Self::ID_AUTHORIZATION_SCOPES => Some(Column::AuthorizationScopes),
+            Self::ID_OPERATION_NAME => Some(Column::OperationName),
+            Self::ID_API_GATEWAY_MANAGED => Some(Column::ApiGatewayManaged),
             _ => None,
         }
     }
 
-    pub const fn all() -> [Column; 5] {
+    pub const fn all() -> [Column; 10] {
         [
             Column::RouteKey,
             Column::RouteId,
             Column::Arn,
             Column::AuthorizationType,
             Column::Target,
+            Column::ApiKeyRequired,
+            Column::Authorizer,
+            Column::AuthorizationScopes,
+            Column::OperationName,
+            Column::ApiGatewayManaged,
         ]
+    }
+
+    /// The columns a new tab shows; the rest are in preferences.
+    pub fn default_visible() -> Vec<&'static str> {
+        Self::all().iter().take(5).map(|c| c.id()).collect()
     }
 }
 
@@ -111,6 +145,11 @@ impl TableColumn<Route> for Column {
             Column::Arn => "ARN".into(),
             Column::AuthorizationType => "Authorization".into(),
             Column::Target => "Integration".into(),
+            Column::ApiKeyRequired => "API key required".into(),
+            Column::Authorizer => "Authorizer".into(),
+            Column::AuthorizationScopes => "Authorization scopes".into(),
+            Column::OperationName => "Operation name".into(),
+            Column::ApiGatewayManaged => "API Gateway managed".into(),
         }
     }
 
@@ -121,6 +160,11 @@ impl TableColumn<Route> for Column {
             Column::Arn => 50,
             Column::AuthorizationType => 15,
             Column::Target => 30,
+            Column::ApiKeyRequired => 18,
+            Column::Authorizer => 15,
+            Column::AuthorizationScopes => 25,
+            Column::OperationName => 25,
+            Column::ApiGatewayManaged => 21,
         }
     }
 
@@ -131,6 +175,13 @@ impl TableColumn<Route> for Column {
             Column::Arn => item.arn.clone(),
             Column::AuthorizationType => item.authorization_type.clone(),
             Column::Target => item.target.clone(),
+            // A virtual parent node is no route: its cells stay empty.
+            _ if item.route_id.is_empty() => String::new(),
+            Column::ApiKeyRequired => crate::ui::flag::yes_no(Some(item.api_key_required)),
+            Column::Authorizer => item.authorizer_id.clone(),
+            Column::AuthorizationScopes => item.authorization_scopes.join(", "),
+            Column::OperationName => item.operation_name.clone(),
+            Column::ApiGatewayManaged => crate::ui::flag::yes_no(item.api_gateway_managed),
         };
         (text, Style::default())
     }
@@ -139,6 +190,40 @@ impl TableColumn<Route> for Column {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_route_columns_read_each_field_and_a_virtual_parent_none() {
+        let route = Route {
+            route_id: "r1".into(),
+            route_key: "GET /x".into(),
+            target: "integrations/i1".into(),
+            api_key_required: true,
+            authorizer_id: "az1".into(),
+            authorization_scopes: vec!["read".into(), "write".into()],
+            operation_name: "getX".into(),
+            api_gateway_managed: Some(false),
+            ..Default::default()
+        };
+        let cells: Vec<String> = Column::all()
+            .iter()
+            .skip(5)
+            .map(|c| c.render(&route).0)
+            .collect();
+        assert_eq!(cells, ["Yes", "az1", "read, write", "getX", "No"]);
+        let virtual_parent = Route {
+            route_key: "/v1".into(),
+            ..Default::default()
+        };
+        for column in Column::all().iter().skip(5) {
+            assert_eq!(column.render(&virtual_parent).0, "", "{}", column.name());
+        }
+        let hidden: Vec<_> = Column::all()
+            .iter()
+            .filter(|c| !Column::default_visible().contains(&c.id()))
+            .map(|c| c.name().into_owned())
+            .collect();
+        assert_eq!(hidden.len(), 5, "preferences only: {hidden:?}");
+    }
 
     #[test]
     fn test_route_tree_item_id() {
@@ -150,6 +235,7 @@ mod tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         assert_eq!(route.id(), "/api/users");
     }
@@ -164,6 +250,7 @@ mod tests {
             api_key_required: false,
             display_name: "/api/users/{id}".to_string(),
             arn: String::new(),
+            ..Default::default()
         };
         assert_eq!(route.display_name(), "/api/users/{id}");
     }
@@ -179,6 +266,7 @@ mod tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         assert!(virtual_parent.is_expandable());
 
@@ -191,6 +279,7 @@ mod tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         assert!(!real_route.is_expandable());
     }
@@ -205,6 +294,7 @@ mod tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         assert_eq!(websocket_default.icon(), "🔌");
 
@@ -216,6 +306,7 @@ mod tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         assert_eq!(websocket_connect.icon(), "🔌");
 
@@ -228,6 +319,7 @@ mod tests {
             api_key_required: false,
             display_name: String::new(),
             arn: String::new(),
+            ..Default::default()
         };
         assert_eq!(regular_route.icon(), "");
     }
@@ -245,6 +337,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
             Route {
                 route_id: "2".to_string(),
@@ -254,6 +347,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
         ];
 
@@ -275,6 +369,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
             Route {
                 route_id: "2".to_string(),
@@ -284,6 +379,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
         ];
 
@@ -315,6 +411,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
             Route {
                 route_id: "2".to_string(),
@@ -324,6 +421,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
             Route {
                 route_id: "3".to_string(),
@@ -333,6 +431,7 @@ mod tests {
                 api_key_required: false,
                 display_name: String::new(),
                 arn: String::new(),
+                ..Default::default()
             },
         ];
 

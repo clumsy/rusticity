@@ -134,7 +134,7 @@ fn enter_opens_the_selected_api_and_esc_returns_to_the_same_list() {
 fn preferences_and_sort_by_list_every_column() {
     let mut app = app();
     let model = crate::preferences::bindings::model_for(&app, Service::ApiGatewayApis);
-    assert_eq!(model.column_count(), 8);
+    assert_eq!(model.column_count(), 11);
     app.apig_state.list.toggle_sort("ID");
     assert_eq!(names(&app), ["billing", "orders", "chat"]);
     app.apig_state
@@ -145,5 +145,5 @@ fn preferences_and_sort_by_list_every_column() {
     // An entered API keeps its own route or resource columns.
     press(&mut app, KeyCode::Enter);
     let model = crate::preferences::bindings::model_for(&app, Service::ApiGatewayApis);
-    assert_ne!(model.column_count(), 8);
+    assert_ne!(model.column_count(), 11);
 }

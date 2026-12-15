@@ -11,7 +11,8 @@ use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 use rusticity_core::eks::{
-    Addon, ClusterUpdate, EksCluster, EksClusterDetail, FargateProfile, NodeGroup, VersionSupport,
+    Addon, ClusterUpdate, EksCluster, EksClusterDetail, FargateProfile, Insight, NodeGroup,
+    PodIdentity, VersionSupport,
 };
 use rusticity_core::finder::{Resource, ResourceKind};
 
@@ -69,7 +70,7 @@ fn press(app: &mut App, key: KeyCode) {
 }
 
 fn screen(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(200, 30)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(200, 44)).unwrap();
     terminal.draw(|f| crate::ui::render(f, app)).unwrap();
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
@@ -400,6 +401,16 @@ fn detail() -> EksClusterDetail {
         endpoint_public_access: true,
         endpoint_private_access: true,
         service_ipv4_cidr: "10.100.0.0/16".into(),
+        service_ipv6_cidr: "fd00::/108".into(),
+        ip_family: "ipv4".into(),
+        public_access_cidrs: vec!["0.0.0.0/0".into()],
+        secrets_key_arns: vec!["arn:aws:kms:us-east-2:123456789012:key/k1".into()],
+        deletion_protection: Some(true),
+        zonal_shift: Some(false),
+        remote_node_cidrs: vec!["10.50.0.0/16".into()],
+        remote_pod_cidrs: vec!["10.60.0.0/16".into()],
+        enabled_logs: vec!["api".into(), "controllerManager".into()],
+        health_issues: vec!["VPC_NOT_FOUND: the VPC was deleted".into()],
         tags: vec![("team".into(), "web".into())],
         node_groups: Ok(vec![NodeGroup {
             name: "general".into(),
@@ -418,8 +429,23 @@ fn detail() -> EksClusterDetail {
             version: "v1.19.0-eksbuild.1".into(),
             status: "UPDATING".into(),
             role_arn: "arn:aws:iam::123456789012:role/cni".into(),
+            pod_identities: vec!["a-123".into()],
         }]),
         access_entries: Err("AccessDeniedException: eks:ListAccessEntries".into()),
+        pod_identities: Ok(vec![PodIdentity {
+            id: "a-123".into(),
+            namespace: "kube-system".into(),
+            service_account: "aws-node".into(),
+            role_arn: "arn:aws:iam::123456789012:role/pod".into(),
+        }]),
+        insights: Ok(vec![Insight {
+            name: "Deprecated APIs".into(),
+            status: "PASSING".into(),
+            category: "UPGRADE_READINESS".into(),
+            kubernetes_version: "1.33".into(),
+            description: "Checks for removed APIs".into(),
+            last_refresh: "2026-02-01T00:00:00Z".into(),
+        }]),
         updates: Ok(vec![ClusterUpdate {
             id: "upd-1".into(),
             status: "InProgress".into(),
@@ -468,19 +494,34 @@ async fn cluster_info_shows_the_fresh_read_in_console_order() {
             "Kubernetes version",
             "Support period",
             "Provider",
+            "Cluster health issues",
             "API server endpoint",
             "OpenID Connect provider URL",
+            "Certificate authority",
             "Cluster IAM role ARN",
             "Cluster ARN",
             "Platform version",
             "Created",
             "EKS Auto Mode",
+            "Upgrade policy",
+            "Secrets encryption",
+            "Deletion protection",
+            "ARC zonal shift",
+            "Control plane scaling tier",
             "VPC",
             "Subnets",
             "Cluster security group",
             "Additional security groups",
             "API server endpoint access",
+            "Cluster IP address family",
             "Service IPv4 range",
+            "Service IPv6 range",
+            "Public access source allowlist",
+            "Remote node networks",
+            "Remote pod networks",
+            "Cluster authentication mode",
+            "Control plane logging",
+            "Kubernetes control plane location",
         ]
     );
     let text = screen(&app);
@@ -493,6 +534,14 @@ async fn cluster_info_shows_the_fresh_read_in_console_order() {
         "API server endpoint access: Public and private",
         "Service IPv4 range: 10.100.0.0/16",
         "Additional security groups: -",
+        "Cluster health issues: VPC_NOT_FOUND: the VPC was deleted",
+        "Deletion protection: Enabled",
+        "ARC zonal shift: Disabled",
+        "Cluster IP address family: IPv4",
+        "Service IPv6 range: fd00::/108",
+        "Public access source allowlist: 0.0.0.0/0",
+        "Remote node networks: 10.50.0.0/16",
+        "Control plane logging: API server, Controller manager",
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
@@ -502,7 +551,14 @@ async fn cluster_info_shows_the_fresh_read_in_console_order() {
 async fn tabs_and_the_compute_ribbon_show_their_own_tables() {
     let mut app = entered(Ok(detail())).await;
     let text = screen(&app);
-    for tab in ["Compute", "Add-ons", "Access", "Update history", "Tags"] {
+    for tab in [
+        "Compute",
+        "Add-ons",
+        "Access",
+        "Upgrade insights",
+        "Update history",
+        "Tags",
+    ] {
         assert!(text.contains(tab), "{tab}: {text}");
     }
     assert!(text.contains("Node groups") && text.contains("Fargate profiles"));
@@ -533,6 +589,21 @@ async fn tabs_and_the_compute_ribbon_show_their_own_tables() {
     let text = screen(&app);
     assert!(text.contains("eks:ListAccessEntries"), "{text}");
     assert!(text.contains("Kubernetes version: 1.32"), "the page stays");
+
+    // The ribbon of Access holds the Pod Identity associations.
+    press(&mut app, KeyCode::Char('f'));
+    let text = screen(&app);
+    assert!(
+        text.contains("a-123") && text.contains("aws-node") && text.contains("role/pod"),
+        "{text}"
+    );
+
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Deprecated APIs") && text.contains("Passing") && text.contains("1.33"),
+        "{text}"
+    );
 
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);
@@ -600,11 +671,17 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_cluster_and_each_table() {
     for expected in [
         "aws eks list-addons",
         "aws eks list-access-entries",
+        "aws eks list-insights",
         "aws eks list-updates",
         "aws eks describe-cluster",
     ] {
         press(&mut app, KeyCode::Tab);
         assert!(line(&app).starts_with(expected), "{}", line(&app));
+        if expected.ends_with("access-entries") {
+            press(&mut app, KeyCode::Char('f'));
+            assert!(line(&app).starts_with("aws eks list-pod-identity-associations"));
+            press(&mut app, KeyCode::Char('f'));
+        }
     }
 }
 

@@ -113,7 +113,12 @@ async fn every_page_of_clusters_reads_with_its_version_support() {
 
     // Only reads: the names, each cluster, and the versions once.
     let seen = seen.lock().unwrap().clone();
-    assert!(seen.iter().all(|r| r.starts_with("GET ")), "{seen:?}");
+    // ListInsights is a POST read.
+    assert!(
+        seen.iter()
+            .all(|r| r.starts_with("GET ") || r.starts_with("POST ") && r.contains("/insights")),
+        "{seen:?}"
+    );
     assert_eq!(
         seen.iter()
             .filter(|r| r.contains("/cluster-versions"))
@@ -155,8 +160,14 @@ const WEB_DETAIL: &str = r#"{"cluster":{"name":"web","arn":"arn:aws:eks:us-east-
  "status":"ACTIVE","version":"1.31","roleArn":"arn:aws:iam::123456789012:role/eks",
  "platformVersion":"eks.12","identity":{"oidc":{"issuer":"https://oidc.eks.us-east-1.amazonaws.com/id/ABC"}},
  "resourcesVpcConfig":{"vpcId":"vpc-1","subnetIds":["subnet-1","subnet-2"],"securityGroupIds":["sg-2"],
-  "clusterSecurityGroupId":"sg-1","endpointPublicAccess":true,"endpointPrivateAccess":false},
- "kubernetesNetworkConfig":{"serviceIpv4Cidr":"10.100.0.0/16","ipFamily":"ipv4"},
+  "clusterSecurityGroupId":"sg-1","endpointPublicAccess":true,"endpointPrivateAccess":false,
+  "publicAccessCidrs":["0.0.0.0/0"]},
+ "kubernetesNetworkConfig":{"serviceIpv4Cidr":"10.100.0.0/16","ipFamily":"ipv4","serviceIpv6Cidr":"fd00::/108"},
+ "encryptionConfig":[{"resources":["secrets"],"provider":{"keyArn":"arn:aws:kms:us-east-1:123456789012:key/k1"}}],
+ "deletionProtection":true,"zonalShiftConfig":{"enabled":false},
+ "remoteNetworkConfig":{"remoteNodeNetworks":[{"cidrs":["10.50.0.0/16"]}],"remotePodNetworks":[{"cidrs":["10.60.0.0/16"]}]},
+ "logging":{"clusterLogging":[{"types":["api","audit"],"enabled":true},{"types":["scheduler"],"enabled":false}]},
+ "health":{"issues":[{"code":"VpcNotFound","message":"gone","resourceIds":["vpc-1"]}]},
  "tags":{"team":"web","env":"prod"}}}"#;
 
 /// The 1.31 support, as DescribeClusterVersions answers for one version.
@@ -190,7 +201,26 @@ fn detail(uri: &str) -> (u16, &'static str) {
         (
             200,
             r#"{"addon":{"addonName":"vpc-cni","addonVersion":"v1.18.0-eksbuild.1","status":"ACTIVE",
-             "serviceAccountRoleArn":"arn:aws:iam::123456789012:role/cni"}}"#,
+             "serviceAccountRoleArn":"arn:aws:iam::123456789012:role/cni",
+             "podIdentityAssociations":["arn:aws:eks:us-east-1:123456789012:podidentityassociation/web/a-1"]}}"#,
+        )
+    } else if path.ends_with("/pod-identity-associations") {
+        (
+            200,
+            r#"{"associations":[{"clusterName":"web","namespace":"kube-system","serviceAccount":"aws-node","associationId":"a-1"}]}"#,
+        )
+    } else if path.contains("/pod-identity-associations/") {
+        (
+            200,
+            r#"{"association":{"associationId":"a-1","namespace":"kube-system","serviceAccount":"aws-node",
+             "roleArn":"arn:aws:iam::123456789012:role/pod"}}"#,
+        )
+    } else if path.ends_with("/insights") {
+        (
+            200,
+            r#"{"insights":[{"id":"i-1","name":"Deprecated APIs","category":"UPGRADE_READINESS","kubernetesVersion":"1.33",
+             "lastRefreshTime":1767225600,"description":"Checks for removed APIs",
+             "insightStatus":{"status":"PASSING","reason":"ok"}}]}"#,
         )
     } else if path.ends_with("/access-policies") {
         (
@@ -242,6 +272,20 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         (page.service_ipv4_cidr.as_str(), page.ip_family.as_str()),
         ("10.100.0.0/16", "ipv4")
     );
+    assert_eq!(page.service_ipv6_cidr, "fd00::/108");
+    assert_eq!(page.public_access_cidrs, ["0.0.0.0/0"]);
+    assert_eq!(
+        page.secrets_key_arns,
+        ["arn:aws:kms:us-east-1:123456789012:key/k1"]
+    );
+    assert_eq!(
+        (page.deletion_protection, page.zonal_shift),
+        (Some(true), Some(false))
+    );
+    assert_eq!(page.remote_node_cidrs, ["10.50.0.0/16"]);
+    assert_eq!(page.remote_pod_cidrs, ["10.60.0.0/16"]);
+    assert_eq!(page.enabled_logs, ["api", "audit"]);
+    assert_eq!(page.health_issues, ["VpcNotFound: gone"]);
     assert_eq!(
         page.tags,
         [
@@ -278,6 +322,27 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
             version: "v1.18.0-eksbuild.1".into(),
             status: "ACTIVE".into(),
             role_arn: "arn:aws:iam::123456789012:role/cni".into(),
+            pod_identities: vec!["a-1".into()],
+        }]
+    );
+    assert_eq!(
+        page.pod_identities.unwrap(),
+        [crate::eks::PodIdentity {
+            id: "a-1".into(),
+            namespace: "kube-system".into(),
+            service_account: "aws-node".into(),
+            role_arn: "arn:aws:iam::123456789012:role/pod".into(),
+        }]
+    );
+    assert_eq!(
+        page.insights.unwrap(),
+        [crate::eks::Insight {
+            name: "Deprecated APIs".into(),
+            status: "PASSING".into(),
+            category: "UPGRADE_READINESS".into(),
+            kubernetes_version: "1.33".into(),
+            description: "Checks for removed APIs".into(),
+            last_refresh: "2026-01-01T00:00:00Z".into(),
         }]
     );
     assert_eq!(
@@ -305,13 +370,18 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
     // Only reads: the cluster, its version, and a list and a describe per
     // tab (two reads per access entry).
     let seen = seen.lock().unwrap().clone();
-    assert!(seen.iter().all(|r| r.starts_with("GET ")), "{seen:?}");
+    // ListInsights is a POST read.
+    assert!(
+        seen.iter()
+            .all(|r| r.starts_with("GET ") || r.starts_with("POST ") && r.contains("/insights")),
+        "{seen:?}"
+    );
     assert!(
         seen.iter()
             .any(|r| r.contains("/cluster-versions") && r.contains("1.31")),
         "{seen:?}"
     );
-    assert_eq!(seen.len(), 13, "{seen:?}");
+    assert_eq!(seen.len(), 16, "{seen:?}");
 }
 
 #[tokio::test]

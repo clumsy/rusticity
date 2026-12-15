@@ -228,12 +228,23 @@ impl EksClient {
             .ok_or_else(|| anyhow!("EKS cluster {name} was not returned"))?;
         let mut detail = EksClusterDetail::from_sdk(cluster);
         let version = detail.cluster.version.clone();
-        let (support, node_groups, fargate_profiles, addons, access_entries, updates) = tokio::join!(
+        let (
+            support,
+            node_groups,
+            fargate_profiles,
+            addons,
+            access_entries,
+            pod_identities,
+            insights,
+            updates,
+        ) = tokio::join!(
             version_support(&client, &version),
             node_groups(&client, name),
             fargate_profiles(&client, name),
             addons(&client, name),
             access_entries(&client, name),
+            pod_identities(&client, name),
+            insights(&client, name),
             updates(&client, name),
         );
         detail.cluster.support = support;
@@ -241,6 +252,8 @@ impl EksClient {
         detail.fargate_profiles = fargate_profiles;
         detail.addons = addons;
         detail.access_entries = access_entries;
+        detail.pod_identities = pod_identities;
+        detail.insights = insights;
         detail.updates = updates;
         Ok(detail)
     }
@@ -263,13 +276,29 @@ pub struct EksClusterDetail {
     pub endpoint_public_access: bool,
     pub endpoint_private_access: bool,
     pub service_ipv4_cidr: String,
+    pub service_ipv6_cidr: String,
     /// `ipv4` or `ipv6`.
     pub ip_family: String,
+    /// The CIDRs allowed to reach the public endpoint.
+    pub public_access_cidrs: Vec<String>,
+    /// The KMS key ARN of each secrets encryption config.
+    pub secrets_key_arns: Vec<String>,
+    pub deletion_protection: Option<bool>,
+    pub zonal_shift: Option<bool>,
+    /// Hybrid nodes: the CIDRs of the remote node and pod networks.
+    pub remote_node_cidrs: Vec<String>,
+    pub remote_pod_cidrs: Vec<String>,
+    /// `api`, `audit` and so on, for each enabled control plane log type.
+    pub enabled_logs: Vec<String>,
+    /// The health issues of the cluster, `CODE: message`.
+    pub health_issues: Vec<String>,
     pub tags: Vec<(String, String)>,
     pub node_groups: Result<Vec<NodeGroup>, String>,
     pub fargate_profiles: Result<Vec<FargateProfile>, String>,
     pub addons: Result<Vec<Addon>, String>,
     pub access_entries: Result<Vec<AccessEntry>, String>,
+    pub pod_identities: Result<Vec<PodIdentity>, String>,
+    pub insights: Result<Vec<Insight>, String>,
     pub updates: Result<Vec<ClusterUpdate>, String>,
 }
 
@@ -301,6 +330,30 @@ pub struct Addon {
     pub status: String,
     /// The IAM role for its service account (IRSA).
     pub role_arn: String,
+    /// The IDs of its EKS Pod Identity associations.
+    pub pod_identities: Vec<String>,
+}
+
+/// An EKS Pod Identity association.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PodIdentity {
+    pub id: String,
+    pub namespace: String,
+    pub service_account: String,
+    pub role_arn: String,
+}
+
+/// An upgrade insight of a cluster.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Insight {
+    pub name: String,
+    /// `PASSING`, `WARNING`, `ERROR` or `UNKNOWN`.
+    pub status: String,
+    pub category: String,
+    pub kubernetes_version: String,
+    pub description: String,
+    /// RFC 3339, in UTC.
+    pub last_refresh: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -355,6 +408,42 @@ impl EksClusterDetail {
             endpoint_public_access: vpc.is_some_and(|v| v.endpoint_public_access()),
             endpoint_private_access: vpc.is_some_and(|v| v.endpoint_private_access()),
             service_ipv4_cidr: text(network.and_then(|n| n.service_ipv4_cidr())),
+            service_ipv6_cidr: text(network.and_then(|n| n.service_ipv6_cidr())),
+            public_access_cidrs: vpc
+                .map(|v| v.public_access_cidrs().to_vec())
+                .unwrap_or_default(),
+            secrets_key_arns: cluster
+                .encryption_config()
+                .iter()
+                .filter_map(|e| e.provider().and_then(|p| p.key_arn()).map(str::to_string))
+                .collect(),
+            deletion_protection: cluster.deletion_protection(),
+            zonal_shift: cluster.zonal_shift_config().and_then(|z| z.enabled()),
+            remote_node_cidrs: cluster
+                .remote_network_config()
+                .iter()
+                .flat_map(|r| r.remote_node_networks())
+                .flat_map(|n| n.cidrs().iter().cloned())
+                .collect(),
+            remote_pod_cidrs: cluster
+                .remote_network_config()
+                .iter()
+                .flat_map(|r| r.remote_pod_networks())
+                .flat_map(|n| n.cidrs().iter().cloned())
+                .collect(),
+            enabled_logs: cluster
+                .logging()
+                .iter()
+                .flat_map(|l| l.cluster_logging())
+                .filter(|setup| setup.enabled() == Some(true))
+                .flat_map(|setup| setup.types().iter().map(|t| t.as_str().to_string()))
+                .collect(),
+            health_issues: cluster
+                .health()
+                .iter()
+                .flat_map(|h| h.issues())
+                .map(|i| issue(i.code().map(|c| c.as_str()), i.message()))
+                .collect(),
             ip_family: network
                 .and_then(|n| n.ip_family())
                 .map(|f| f.as_str().to_string())
@@ -364,8 +453,19 @@ impl EksClusterDetail {
             fargate_profiles: Ok(Vec::new()),
             addons: Ok(Vec::new()),
             access_entries: Ok(Vec::new()),
+            pod_identities: Ok(Vec::new()),
+            insights: Ok(Vec::new()),
             updates: Ok(Vec::new()),
         }
+    }
+}
+
+/// `CODE: message` of a health issue.
+fn issue(code: Option<&str>, message: Option<&str>) -> String {
+    match (code, message) {
+        (Some(code), Some(message)) => format!("{code}: {message}"),
+        (Some(text), None) | (None, Some(text)) => text.to_string(),
+        (None, None) => String::new(),
     }
 }
 
@@ -548,6 +648,14 @@ async fn addons(
                 .map(|s| s.as_str().to_string())
                 .unwrap_or_default(),
             role_arn: text(addon.and_then(|a| a.service_account_role_arn())),
+            pod_identities: addon
+                .map(|a| {
+                    a.pod_identity_associations()
+                        .iter()
+                        .map(|arn| arn.rsplit('/').next().unwrap_or(arn).to_string())
+                        .collect()
+                })
+                .unwrap_or_default(),
             name,
         })
     })
@@ -605,6 +713,81 @@ async fn access_entries(
         })
     })
     .await
+}
+
+async fn pod_identities(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<PodIdentity>, String> {
+    let summaries: Vec<_> = bounded(
+        client
+            .list_pod_identity_associations()
+            .cluster_name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    each(
+        summaries
+            .iter()
+            .map(|s| s.association_id().unwrap_or_default().to_string())
+            .collect(),
+        |id| async move {
+            let read = bounded(
+                client
+                    .describe_pod_identity_association()
+                    .cluster_name(cluster)
+                    .association_id(&id)
+                    .send(),
+            )
+            .await?;
+            let association = read.association();
+            let text = |value: Option<&str>| value.unwrap_or_default().to_string();
+            Ok(PodIdentity {
+                namespace: text(association.and_then(|a| a.namespace())),
+                service_account: text(association.and_then(|a| a.service_account())),
+                role_arn: text(association.and_then(|a| a.role_arn())),
+                id,
+            })
+        },
+    )
+    .await
+}
+
+async fn insights(
+    client: &aws_sdk_eks::Client,
+    cluster: &str,
+) -> std::result::Result<Vec<Insight>, String> {
+    let found: Vec<_> = bounded(
+        client
+            .list_insights()
+            .cluster_name(cluster)
+            .into_paginator()
+            .items()
+            .send()
+            .try_collect(),
+    )
+    .await?;
+    Ok(found
+        .iter()
+        .map(|i| Insight {
+            name: i.name().unwrap_or_default().to_string(),
+            status: i
+                .insight_status()
+                .and_then(|s| s.status())
+                .map(|s| s.as_str().to_string())
+                .unwrap_or_default(),
+            category: i
+                .category()
+                .map(|c| c.as_str().to_string())
+                .unwrap_or_default(),
+            kubernetes_version: i.kubernetes_version().unwrap_or_default().to_string(),
+            description: i.description().unwrap_or_default().to_string(),
+            last_refresh: rfc3339(i.last_refresh_time()),
+        })
+        .collect())
 }
 
 async fn updates(

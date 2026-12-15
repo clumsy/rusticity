@@ -256,7 +256,8 @@ fn installed_aws_cli_accepts_every_generated_command() {
         let (_, body) = request.split_once("\r\n\r\n").unwrap();
         let expected = input(&command);
         // JSON protocol commands preserve the complete selected-resource input.
-        if body.starts_with('{') {
+        // An empty body is a REST POST whose input is all in the URI.
+        if body.starts_with('{') && body != "{}" {
             assert_eq!(
                 serde_json::from_str::<Value>(body).unwrap(),
                 on_the_wire(&expected),
@@ -387,7 +388,7 @@ fn view_targets() -> Vec<Target> {
             "apigateway get-resources" => json!({"restApiId":"abc123"}),
             "apigatewayv2 get-routes" => json!({"ApiId":"abc123"}),
             "bedrock get-foundation-model" => json!({"modelIdentifier":"amazon.titan-text-express-v1"}),
-            "eks list-nodegroups" | "eks list-fargate-profiles" | "eks list-addons" | "eks list-access-entries" => json!({"clusterName":"web"}),
+            "eks list-nodegroups" | "eks list-fargate-profiles" | "eks list-addons" | "eks list-access-entries" | "eks list-pod-identity-associations" | "eks list-insights" => json!({"clusterName":"web"}),
             "eks list-updates" | "eks describe-cluster" => json!({"name":"web"}),
             "ecs list-services" | "ecs list-tasks" | "ecs list-container-instances" => json!({"cluster":"web"}),
             "ecs describe-clusters" => json!({"clusters":["web"]}),

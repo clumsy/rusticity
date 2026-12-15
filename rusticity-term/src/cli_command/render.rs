@@ -302,6 +302,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "eks list-fargate-profiles",
     "eks list-addons",
     "eks list-access-entries",
+    "eks list-pod-identity-associations",
+    "eks list-insights",
     "eks list-updates",
     "eks describe-cluster",
     "route53 list-hosted-zones",

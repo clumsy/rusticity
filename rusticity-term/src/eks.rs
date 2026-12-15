@@ -20,7 +20,8 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     eks::{
-        AccessEntry, Addon, ClusterUpdate, EksCluster, EksClusterDetail, FargateProfile, NodeGroup,
+        AccessEntry, Addon, ClusterUpdate, EksCluster, EksClusterDetail, FargateProfile, Insight,
+        NodeGroup, PodIdentity,
     },
     AwsConfig, EksClient,
 };
@@ -56,17 +57,19 @@ pub(crate) const COLUMNS: Spec<EksCluster> = &[
     ("Control plane scaling tier", |c| {
         scaling_tier(&c.scaling_tier)
     }),
-    // A connected cluster runs outside AWS: nothing to say.
-    ("Kubernetes control plane location", |c| {
-        if c.on_outposts {
-            "AWS Outposts".into()
-        } else if c.connector_provider.is_empty() {
-            "AWS Cloud".into()
-        } else {
-            String::new()
-        }
-    }),
+    ("Kubernetes control plane location", control_plane_location),
 ];
+
+/// A connected cluster runs outside AWS: nothing to say.
+fn control_plane_location(c: &EksCluster) -> String {
+    if c.on_outposts {
+        "AWS Outposts".into()
+    } else if c.connector_provider.is_empty() {
+        "AWS Cloud".into()
+    } else {
+        String::new()
+    }
+}
 
 /// `API_AND_CONFIG_MAP` -> `EKS API and ConfigMap`.
 fn authentication_mode(mode: &str) -> String {
@@ -205,6 +208,7 @@ pub(crate) const ADDON_COLUMNS: Spec<Addon> = &[
     ("Name", |a| a.name.clone()),
     ("Version", |a| a.version.clone()),
     ("Status", |a| state(&a.status)),
+    ("EKS Pod Identity", |a| a.pod_identities.join(", ")),
     ("IAM role for service account (IRSA)", |a| {
         a.role_arn.clone()
     }),
@@ -217,6 +221,37 @@ pub(crate) const ACCESS_COLUMNS: Spec<AccessEntry> = &[
     ("Group names", |e| e.groups.join(", ")),
     ("Access policies", |e| policy_names(&e.policies)),
 ];
+
+pub(crate) const POD_IDENTITY_COLUMNS: Spec<PodIdentity> = &[
+    ("Association ID", |p| p.id.clone()),
+    ("Namespace", |p| p.namespace.clone()),
+    ("Service account", |p| p.service_account.clone()),
+    ("IAM role ARN", |p| p.role_arn.clone()),
+];
+
+pub(crate) const INSIGHT_COLUMNS: Spec<Insight> = &[
+    ("Name", |i| i.name.clone()),
+    ("Insight status", |i| insight_status(&i.status)),
+    ("Category", |i| crate::ui::words::sentence(&i.category)),
+    ("Version", |i| i.kubernetes_version.clone()),
+    ("Description", |i| i.description.clone()),
+    ("Last refresh time", |i| {
+        if i.last_refresh.is_empty() {
+            String::new()
+        } else {
+            format_iso_timestamp(&i.last_refresh)
+        }
+    }),
+];
+
+/// `PASSING` -> `✅ Passing`; the others say so.
+fn insight_status(raw: &str) -> String {
+    match raw {
+        "" => String::new(),
+        "PASSING" => "✅ Passing".into(),
+        other => crate::ui::words::sentence(other),
+    }
+}
 
 pub(crate) const UPDATE_COLUMNS: Spec<ClusterUpdate> = &[
     ("Update ID", |u| u.id.clone()),
@@ -232,14 +267,16 @@ pub(crate) const UPDATE_COLUMNS: Spec<ClusterUpdate> = &[
 ];
 
 /// Console tabs, in console order, below the fixed Cluster info pane. The
-/// console Overview and Networking fields are in that pane; Resources and
-/// Observability need Kubernetes and metrics reads, so they are not shown.
+/// console Overview, Networking and Observability (logging) fields are in
+/// that pane; Resources and the metrics need Kubernetes and CloudWatch
+/// reads, so they are not shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Compute,
     AddOns,
     Access,
+    UpgradeInsights,
     UpdateHistory,
     Tags,
 }
@@ -249,30 +286,58 @@ impl CyclicEnum for Tab {
         Self::Compute,
         Self::AddOns,
         Self::Access,
+        Self::UpgradeInsights,
         Self::UpdateHistory,
         Self::Tags,
     ];
 }
 
 impl Tab {
-    const NAMES: &'static [&'static str] =
-        &["Compute", "Add-ons", "Access", "Update history", "Tags"];
+    const NAMES: &'static [&'static str] = &[
+        "Compute",
+        "Add-ons",
+        "Access",
+        "Upgrade insights",
+        "Update history",
+        "Tags",
+    ];
 }
 
-/// The second ribbon of the Compute tab, in console order.
+/// The second ribbon of the Compute and Access tabs, in console order.
+/// `Compute` leads: the other tabs have no second ribbon.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Compute {
     #[default]
     NodeGroups,
     FargateProfiles,
-}
-
-impl CyclicEnum for Compute {
-    const ALL: &'static [Self] = &[Self::NodeGroups, Self::FargateProfiles];
+    IamAccessEntries,
+    PodIdentityAssociations,
 }
 
 impl Compute {
-    const NAMES: &'static [&'static str] = &["Node groups", "Fargate profiles"];
+    const COMPUTE: &'static [&'static str] = &["Node groups", "Fargate profiles"];
+    const ACCESS: &'static [&'static str] = &["IAM access entries", "Pod Identity associations"];
+
+    /// The first table of `tab`, when `self` belongs to another tab.
+    fn of_tab(self, tab: Tab) -> Self {
+        match (tab, self) {
+            (Tab::Compute, Self::NodeGroups | Self::FargateProfiles)
+            | (Tab::Access, Self::IamAccessEntries | Self::PodIdentityAssociations) => self,
+            (Tab::Access, _) => Self::IamAccessEntries,
+            _ => Self::NodeGroups,
+        }
+    }
+
+    /// The other table of the tab: each ribbon holds two, so forward and
+    /// backward are the same move.
+    fn toggle(self, tab: Tab) -> Self {
+        match (tab, self) {
+            (Tab::Compute, Self::NodeGroups) => Self::FargateProfiles,
+            (Tab::Compute, _) => Self::NodeGroups,
+            (_, Self::IamAccessEntries) => Self::PodIdentityAssociations,
+            _ => Self::IamAccessEntries,
+        }
+    }
 }
 
 /// The tables of an entered cluster.
@@ -283,6 +348,8 @@ pub struct Tables {
     pub(crate) fargate: Table<FargateProfile>,
     pub(crate) addons: Table<Addon>,
     pub(crate) access: Table<AccessEntry>,
+    pub(crate) pod_identities: Table<PodIdentity>,
+    pub(crate) insights: Table<Insight>,
     pub(crate) updates: Table<ClusterUpdate>,
     pub(crate) tags: Table<TagRow>,
 }
@@ -368,6 +435,8 @@ impl page::Page for Tables {
             fargate: Table::new(FARGATE_COLUMNS),
             addons: Table::new(ADDON_COLUMNS),
             access: Table::new(ACCESS_COLUMNS),
+            pod_identities: Table::new(POD_IDENTITY_COLUMNS),
+            insights: Table::new(INSIGHT_COLUMNS),
             updates: Table::new(UPDATE_COLUMNS).sorted_by(crate::sort::SortOrder::new(
                 "Created",
                 crate::common::SortDirection::Desc,
@@ -381,6 +450,8 @@ impl page::Page for Tables {
         self.fargate.clear();
         self.addons.clear();
         self.access.clear();
+        self.pod_identities.clear();
+        self.insights.clear();
         self.updates.clear();
         self.tags.clear();
     }
@@ -390,41 +461,53 @@ impl page::Page for Tables {
         self.fargate.rows.items = rows(&d.fargate_profiles).into();
         self.addons.rows.items = rows(&d.addons).into();
         self.access.rows.items = rows(&d.access_entries).into();
+        self.pod_identities.rows.items = rows(&d.pod_identities).into();
+        self.insights.rows.items = rows(&d.insights).into();
         self.updates.rows.items = rows(&d.updates).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, (tab, compute) {
-        (Tab::Compute, Compute::NodeGroups) => node_groups,
         (Tab::Compute, Compute::FargateProfiles) => fargate,
+        (Tab::Compute, _) => node_groups,
         (Tab::AddOns, _) => addons,
+        (Tab::Access, Compute::PodIdentityAssociations) => pod_identities,
         (Tab::Access, _) => access,
+        (Tab::UpgradeInsights, _) => insights,
         (Tab::UpdateHistory, _) => updates,
         (Tab::Tags, _) => tags,
     });
 
     fn move_tab(&mut self, forward: bool) {
         self.tab = self.tab.step(forward);
+        self.compute = self.compute.of_tab(self.tab);
     }
 
     fn tables(&self) -> Option<(&'static [&'static str], usize)> {
-        (self.tab == Tab::Compute).then_some((Compute::NAMES, self.compute as usize))
+        let (names, first) = match self.tab {
+            Tab::Compute => (Compute::COMPUTE, Compute::NodeGroups),
+            Tab::Access => (Compute::ACCESS, Compute::IamAccessEntries),
+            _ => return None,
+        };
+        Some((names, self.compute as usize - first as usize))
     }
 
-    fn move_table(&mut self, forward: bool) -> bool {
-        if self.tab != Tab::Compute {
+    fn move_table(&mut self, _forward: bool) -> bool {
+        if !matches!(self.tab, Tab::Compute | Tab::Access) {
             return false;
         }
-        self.compute = self.compute.step(forward);
+        self.compute = self.compute.toggle(self.tab);
         true
     }
 
     fn section_error<'a>(&self, d: &'a EksClusterDetail) -> Option<&'a str> {
         match (self.tab, self.compute) {
-            (Tab::Compute, Compute::NodeGroups) => error(&d.node_groups),
             (Tab::Compute, Compute::FargateProfiles) => error(&d.fargate_profiles),
+            (Tab::Compute, _) => error(&d.node_groups),
             (Tab::AddOns, _) => error(&d.addons),
+            (Tab::Access, Compute::PodIdentityAssociations) => error(&d.pod_identities),
             (Tab::Access, _) => error(&d.access_entries),
+            (Tab::UpgradeInsights, _) => error(&d.insights),
             (Tab::UpdateHistory, _) => error(&d.updates),
             (Tab::Tags, _) => None,
         }
@@ -458,14 +541,6 @@ impl page::Page for Tables {
             };
         }
         match (self.tab, self.compute) {
-            (Tab::Compute, Compute::NodeGroups) => draw!(
-                &self.node_groups,
-                texts(
-                    "Node groups",
-                    "Filter node groups",
-                    "No node groups in this cluster."
-                )
-            ),
             (Tab::Compute, Compute::FargateProfiles) => draw!(
                 &self.fargate,
                 texts(
@@ -474,9 +549,25 @@ impl page::Page for Tables {
                     "No Fargate profiles in this cluster."
                 )
             ),
+            (Tab::Compute, _) => draw!(
+                &self.node_groups,
+                texts(
+                    "Node groups",
+                    "Filter node groups",
+                    "No node groups in this cluster."
+                )
+            ),
             (Tab::AddOns, _) => draw!(
                 &self.addons,
                 texts("Add-ons", "Filter add-ons", "No add-ons in this cluster.")
+            ),
+            (Tab::Access, Compute::PodIdentityAssociations) => draw!(
+                &self.pod_identities,
+                texts(
+                    "Pod Identity associations",
+                    "Filter Pod Identity associations",
+                    "No Pod Identity associations in this cluster."
+                )
             ),
             (Tab::Access, _) => draw!(
                 &self.access,
@@ -484,6 +575,14 @@ impl page::Page for Tables {
                     "IAM access entries",
                     "Filter access entries",
                     "No access entries in this cluster."
+                )
+            ),
+            (Tab::UpgradeInsights, _) => draw!(
+                &self.insights,
+                texts(
+                    "Upgrade insights",
+                    "Filter insights",
+                    "No upgrade insights for this cluster."
                 )
             ),
             (Tab::UpdateHistory, _) => draw!(
@@ -543,8 +642,13 @@ pub(crate) fn fields(
         ("Kubernetes version", c(|c| c.version.clone())),
         ("Support period", c(support_period)),
         ("Provider", c(|c| provider(&c.connector_provider))),
+        ("Cluster health issues", f(|d| d.health_issues.join("; "))),
         ("API server endpoint", c(|c| c.endpoint.clone())),
         ("OpenID Connect provider URL", f(|d| d.oidc_issuer.clone())),
+        (
+            "Certificate authority",
+            c(|c| c.certificate_authority.clone()),
+        ),
         ("Cluster IAM role ARN", f(|d| d.role_arn.clone())),
         ("Cluster ARN", c(|c| c.arn.clone())),
         ("Platform version", f(|d| d.platform_version.clone())),
@@ -566,6 +670,14 @@ pub(crate) fn fields(
                 None => String::new(),
             }),
         ),
+        ("Upgrade policy", c(|c| upgrade_policy(&c.support_type))),
+        ("Secrets encryption", f(|d| d.secrets_key_arns.join(", "))),
+        ("Deletion protection", f(|d| flag(d.deletion_protection))),
+        ("ARC zonal shift", f(|d| flag(d.zonal_shift))),
+        (
+            "Control plane scaling tier",
+            c(|c| scaling_tier(&c.scaling_tier)),
+        ),
         ("VPC", c(|c| c.vpc_id.clone())),
         ("Subnets", f(|d| d.subnet_ids.join(", "))),
         (
@@ -577,8 +689,52 @@ pub(crate) fn fields(
             f(|d| d.security_group_ids.join(", ")),
         ),
         ("API server endpoint access", f(endpoint_access)),
+        (
+            "Cluster IP address family",
+            f(|d| d.ip_family.replace("ip", "IP")),
+        ),
         ("Service IPv4 range", f(|d| d.service_ipv4_cidr.clone())),
+        ("Service IPv6 range", f(|d| d.service_ipv6_cidr.clone())),
+        (
+            "Public access source allowlist",
+            f(|d| d.public_access_cidrs.join(", ")),
+        ),
+        (
+            "Remote node networks",
+            f(|d| d.remote_node_cidrs.join(", ")),
+        ),
+        ("Remote pod networks", f(|d| d.remote_pod_cidrs.join(", "))),
+        (
+            "Cluster authentication mode",
+            c(|c| authentication_mode(&c.authentication_mode)),
+        ),
+        ("Control plane logging", f(control_plane_logging)),
+        (
+            "Kubernetes control plane location",
+            c(control_plane_location),
+        ),
     ]
+}
+
+fn flag(value: Option<bool>) -> String {
+    crate::ui::flag::enabled(value)
+}
+
+/// The enabled control plane log types, by their console names.
+fn control_plane_logging(d: &EksClusterDetail) -> String {
+    const TYPES: [(&str, &str); 5] = [
+        ("api", "API server"),
+        ("audit", "Audit"),
+        ("authenticator", "Authenticator"),
+        ("controllerManager", "Controller manager"),
+        ("scheduler", "Scheduler"),
+    ];
+    TYPES
+        .iter()
+        .filter(|(raw, _)| d.enabled_logs.iter().any(|t| t == raw))
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 crate::vpc::page::surface!(Tables, scope, handle_action, table_focus_hint);

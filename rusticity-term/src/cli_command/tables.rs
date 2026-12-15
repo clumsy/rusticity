@@ -1097,14 +1097,17 @@ fn eks_clusters(app: &App) -> Target {
     };
     let name = &cluster.source.name;
     let (operation, input) = match (cluster.tab, cluster.compute) {
-        (Tab::Compute, Compute::NodeGroups) => {
-            ("eks list-nodegroups", json!({ "clusterName": name }))
-        }
         (Tab::Compute, Compute::FargateProfiles) => {
             ("eks list-fargate-profiles", json!({ "clusterName": name }))
         }
+        (Tab::Compute, _) => ("eks list-nodegroups", json!({ "clusterName": name })),
         (Tab::AddOns, _) => ("eks list-addons", json!({ "clusterName": name })),
+        (Tab::Access, Compute::PodIdentityAssociations) => (
+            "eks list-pod-identity-associations",
+            json!({ "clusterName": name }),
+        ),
         (Tab::Access, _) => ("eks list-access-entries", json!({ "clusterName": name })),
+        (Tab::UpgradeInsights, _) => ("eks list-insights", json!({ "clusterName": name })),
         (Tab::UpdateHistory, _) => ("eks list-updates", json!({ "name": name })),
         (Tab::Tags, _) => ("eks describe-cluster", json!({ "name": name })),
     };

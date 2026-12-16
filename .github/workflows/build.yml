@@ -5,6 +5,15 @@ on:
     branches:
       - main
 
+env:
+  # rustc needs about 9 GB for aws-sdk-ec2 alone. Four crates that size at
+  # once overrun a 16 GB runner on a cold cache and the job is killed (exit
+  # code 143); two fit.
+  CARGO_BUILD_JOBS: 2
+  # CI runs no debugger: line tables keep backtraces, and the build is
+  # smaller and faster.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   check:
     name: Check
@@ -31,7 +40,10 @@ jobs:
       - name: Install stable toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      # One cache with the contracts job, which builds the same tests.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests
 
       - name: Run cargo test
         run: cargo test --workspace
@@ -98,6 +110,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests
+          # The test job saves it; a failed run here would save nothing.
+          save-if: false
 
       # The runner image ships AWS CLI v2. The test sends every command
       # Rusticity can copy or run to a localhost mock with dummy credentials:

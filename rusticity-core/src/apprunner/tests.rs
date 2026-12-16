@@ -332,7 +332,7 @@ async fn references_are_what_the_service_runs_with_by_arn_and_only_describe() {
 #[test]
 fn only_a_private_ecr_image_names_a_repository() {
     let config = AwsConfig::dummy(Some("us-east-2".into()));
-    let repo = |image: &str| super::ecr_repository(&config, image);
+    let repo = |image: &str| crate::arn::ecr_repository(&config, image);
     assert_eq!(
         repo("999999999999.dkr.ecr.eu-west-1.amazonaws.com/team/api@sha256:abc").as_deref(),
         Some("arn:aws:ecr:eu-west-1:999999999999:repository/team/api")

@@ -1556,3 +1556,8 @@ fn lambda_layers_have_related_resources() {
 fn appsync_apis_have_related_resources() {
     assert!(supported(ResourceKind::AppSyncApi));
 }
+
+#[test]
+fn ecs_task_definitions_have_related_resources() {
+    assert!(supported(ResourceKind::EcsTaskDefinition));
+}

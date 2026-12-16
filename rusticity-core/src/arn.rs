@@ -61,6 +61,24 @@ pub fn bucket(config: &AwsConfig, location: &str) -> String {
     }
 }
 
+/// The ARN of the private ECR repository an image identifier
+/// (`<account>.dkr.ecr.<region>.amazonaws.com/<name>:<tag>`) names; none
+/// for any other image.
+pub fn ecr_repository(config: &AwsConfig, image: &str) -> Option<String> {
+    let (host, path) = image.split_once('/')?;
+    let mut parts = host.split('.');
+    let account = parts.next().filter(|a| a.len() == 12)?;
+    let (dkr, ecr, region) = (parts.next()?, parts.next()?, parts.next()?);
+    if dkr != "dkr" || ecr != "ecr" || region.is_empty() {
+        return None;
+    }
+    let name = path.split(['@', ':']).next().filter(|n| !n.is_empty())?;
+    Some(format!(
+        "arn:{}:ecr:{region}:{account}:repository/{name}",
+        partition(config)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

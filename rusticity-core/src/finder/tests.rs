@@ -1528,3 +1528,25 @@ fn finder_appsync_api_arns_open_by_their_id() {
     );
     assert!(!ResourceKind::ALL.contains(&ResourceKind::AppSyncApi));
 }
+
+#[test]
+fn finder_ecs_task_definition_arns_open_their_family() {
+    let arn = "arn:aws:ecs:us-east-2:123456789012:task-definition/web:2";
+    let definition = Resource::from_arn(arn).unwrap();
+    assert_eq!(definition.kind, ResourceKind::EcsTaskDefinition);
+    assert_eq!(
+        (
+            definition.id.as_str(),
+            definition.name.as_str(),
+            definition.arn.as_str()
+        ),
+        ("web", "web", arn)
+    );
+    let cluster = Resource::from_arn("arn:aws:ecs:us-east-2:123456789012:cluster/prod").unwrap();
+    assert_eq!(
+        cluster.kind,
+        ResourceKind::EcsCluster,
+        "a cluster stays one"
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::EcsTaskDefinition));
+}

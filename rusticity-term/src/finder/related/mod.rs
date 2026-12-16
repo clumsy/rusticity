@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::EcsTaskDefinitions
         | Service::BedrockFoundationModels
         | Service::CloudWatchMetrics
         | Service::ResourceExplorerResources => None,
@@ -161,6 +160,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered family, else the selected row: by its family, the ARN
+        // of its latest revision.
+        Service::EcsTaskDefinitions => vpc_row(
+            ResourceKind::EcsTaskDefinition,
+            page::selected::<crate::ecs::task_definitions::Tables>(app),
+            |t| (&t.family, &t.family, &t.latest_arn),
             region,
         ),
         // The entered API, else the selected row: by its ID, as AppSync takes

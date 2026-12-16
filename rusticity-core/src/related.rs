@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::EcsTaskDefinition => {
+                            ecs_task_definition_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::AppSyncApi => {
                             appsync_api_inner(config, source, tx.clone()).await
                         }
@@ -330,6 +333,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::EcsTaskDefinition
             | ResourceKind::AppSyncApi
             | ResourceKind::LambdaLayer
             | ResourceKind::AppRunnerService
@@ -1885,6 +1889,27 @@ async fn appsync_api_inner(
 ) -> Result<bool> {
     let (_, arns) = crate::AppSyncClient::new(config)
         .references(&source.id)
+        .await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an ECS task definition runs with: its roles, the ECR repositories
+/// of its images, its log groups and the secrets and parameters it reads,
+/// by ARN only. No secret or variable value is read.
+async fn ecs_task_definition_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    // The ARN names the revision; the family alone reads the latest.
+    let id = if source.arn.is_empty() {
+        source.id.clone()
+    } else {
+        source.arn.clone()
+    };
+    let arns = crate::EcsClient::new(config)
+        .task_definition_references(&id)
         .await?;
     push_arns(&tx, arns).await;
     Ok(false)

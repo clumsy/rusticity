@@ -118,6 +118,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// An ECS task definition family; a revision ARN opens its family.
+    EcsTaskDefinition,
     /// An AppSync API, by its API ID.
     AppSyncApi,
     /// A Lambda layer, by its name; a version ARN opens the layer too.
@@ -180,7 +182,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 54] = [
+    pub const LINKED: [Self; 55] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -219,6 +221,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::EcsTaskDefinition,
         Self::AppSyncApi,
         Self::LambdaLayer,
         Self::AppRunnerService,
@@ -289,6 +292,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::EcsTaskDefinition => "ecs",
             Self::AppSyncApi => "appsync",
             Self::LambdaLayer => "lambda",
             Self::AppRunnerService => "apprunner",
@@ -366,6 +370,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::EcsTaskDefinition => "ECS task definition",
             Self::AppSyncApi => "AppSync API",
             Self::LambdaLayer => "Lambda layer",
             Self::AppRunnerService => "App Runner service",
@@ -448,6 +453,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::EcsTaskDefinition => "ecs:task-definition",
             Self::AppSyncApi => "appsync:apis",
             Self::LambdaLayer => "lambda:layer",
             Self::AppRunnerService => "apprunner:service",
@@ -587,6 +593,8 @@ impl Resource {
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
             // `cluster/<name>/<uuid>`: the name is the second.
             ResourceKind::MskCluster => tail.split('/').nth(1)?,
+            // `task-definition/<family>:<revision>`: the family.
+            ResourceKind::EcsTaskDefinition => tail.split_once('/')?.1.split(':').next()?,
             // `layer:<name>` or `layer:<name>:<version>`: the name is the
             // second part.
             ResourceKind::LambdaLayer => tail.split(':').nth(1)?,

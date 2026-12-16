@@ -156,3 +156,24 @@ async fn a_failed_list_fails_with_the_call() {
         "{error:#}"
     );
 }
+
+#[tokio::test]
+async fn references_are_roles_images_logs_and_secrets_by_arn() {
+    let (ecs, seen) = client(answer);
+    let arns = ecs.task_definition_references("web").await.unwrap();
+    assert_eq!(
+        arns,
+        [
+            "arn:aws:iam::123456789012:role/task",
+            "arn:aws:iam::123456789012:role/exec",
+            "arn:aws:ecr:us-east-1:123456789012:repository/web",
+            "arn:aws:logs:us-east-1:123456789012:log-group:/ecs/web",
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db",
+        ]
+    );
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter().all(|c| c.contains("DescribeTaskDefinition")),
+        "{seen:?}"
+    );
+}

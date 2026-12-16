@@ -203,6 +203,42 @@ impl EcsClient {
         Ok(group(&arns))
     }
 
+    /// What the task definition `id` (a family, `family:revision` or an
+    /// ARN) runs with, by ARN: its task and execution roles, the ECR
+    /// repositories of its images, its log groups and the secrets and
+    /// parameters its containers read. No value is read.
+    pub async fn task_definition_references(&self, id: &str) -> Result<Vec<String>> {
+        let family = TaskDefinitionFamily {
+            latest_arn: id.to_string(),
+            ..Default::default()
+        };
+        let d = self.task_definition_details(&family).await?;
+        let config = &self.config;
+        let mut arns = vec![d.task_role.clone(), d.execution_role.clone()];
+        for c in &d.containers {
+            arns.extend(crate::arn::ecr_repository(config, &c.image));
+            if !c.log_group.is_empty() {
+                arns.push(crate::arn::regional(
+                    config,
+                    "logs",
+                    &format!("log-group:{}", c.log_group),
+                ));
+            }
+            for from in &c.secrets {
+                arns.push(if from.starts_with("arn:") {
+                    from.clone()
+                } else {
+                    let name = from.trim_start_matches('/');
+                    crate::arn::regional(config, "ssm", &format!("parameter/{name}"))
+                });
+            }
+        }
+        arns.retain(|a| a.starts_with("arn:"));
+        let mut seen = std::collections::HashSet::new();
+        arns.retain(|a| seen.insert(a.clone()));
+        Ok(arns)
+    }
+
     /// The page of `family`: its latest revision with its tags.
     pub async fn task_definition_details(
         &self,

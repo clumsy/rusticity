@@ -71,6 +71,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
         | ResourceKind::MskCluster
+        | ResourceKind::EcsTaskDefinition
         | ResourceKind::AppSyncApi
         | ResourceKind::LambdaLayer
         | ResourceKind::AppRunnerService
@@ -204,6 +205,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::CodeArtifactRepository => Service::CodeArtifactRepositories,
         ResourceKind::CodeDeployApplication => Service::CodeDeployApplications,
         ResourceKind::MskCluster => Service::MskClusters,
+        ResourceKind::EcsTaskDefinition => Service::EcsTaskDefinitions,
         ResourceKind::AppSyncApi => Service::AppSyncApis,
         ResourceKind::LambdaLayer => Service::LambdaLayers,
         ResourceKind::AppRunnerService => Service::AppRunnerServices,
@@ -745,6 +747,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::MskCluster => {
             vpc::page::request_focus::<crate::msk::Tables>(app, &resource.id)
         }
+        ResourceKind::EcsTaskDefinition => {
+            vpc::page::request_focus::<crate::ecs::task_definitions::Tables>(app, &resource.id)
+        }
         ResourceKind::AppSyncApi => {
             vpc::page::request_focus::<crate::appsync::Tables>(app, &resource.id)
         }
@@ -843,6 +848,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::CodeArtifactRepository
                 | ResourceKind::CodeDeployApplication
                 | ResourceKind::MskCluster
+                | ResourceKind::EcsTaskDefinition
                 | ResourceKind::AppSyncApi
                 | ResourceKind::LambdaLayer
                 | ResourceKind::AppRunnerService

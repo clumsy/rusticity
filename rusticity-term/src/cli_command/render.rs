@@ -688,6 +688,17 @@ fn resource_command(
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),
+        EcsTaskDefinition => {
+            let task_definition = if resource.arn.is_empty() {
+                id
+            } else {
+                resource.arn.as_str()
+            };
+            (
+                "ecs describe-task-definition",
+                json!({"taskDefinition":task_definition,"include":["TAGS"]}),
+            )
+        }
         AppSyncApi => ("appsync get-graphql-api", json!({"apiId":id})),
         LambdaLayer => ("lambda list-layer-versions", json!({"LayerName":id})),
         AppRunnerService => ("apprunner describe-service", json!({"ServiceArn":id})),

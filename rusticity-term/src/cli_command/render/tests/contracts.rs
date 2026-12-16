@@ -403,6 +403,7 @@ fn view_targets() -> Vec<Target> {
             "lambda list-event-source-mappings" => json!({"EventSourceArn":"arn:aws:sqs:us-east-1:123456789012:orders"}),
             "kms list-aliases" | "kms list-key-rotations" | "kms get-public-key" | "kms list-resource-tags" => json!({"KeyId":"arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"}),
             "cloudwatch get-dashboard" => json!({"DashboardName":"web"}),
+            "cloudwatch list-metrics" => json!({"Namespace":"AWS/EC2","MetricName":"CPUUtilization","Dimensions":[{"Name":"InstanceId","Value":"i-1"}]}),
             "events describe-event-bus" => json!({"Name":"orders"}),
             "events list-archives" => json!({"EventSourceArn":"arn:aws:events:us-east-1:123456789012:event-bus/orders"}),
             "events list-replays" => json!({}),

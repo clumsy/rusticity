@@ -28,9 +28,14 @@ fn encode(value: &Value, out: &mut Encoder) {
         Value::Bool(flag) => {
             out.boolean(*flag);
         }
-        Value::Number(n) => {
-            out.integer(n.as_i64().unwrap() as i32);
-        }
+        Value::Number(n) => match n.as_i64() {
+            Some(whole) => {
+                out.integer(whole as i32);
+            }
+            None => {
+                out.double(n.as_f64().unwrap());
+            }
+        },
         Value::Null => {
             out.null();
         }

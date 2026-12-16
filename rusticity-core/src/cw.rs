@@ -6,6 +6,7 @@ use crate::config::AwsConfig;
 use crate::types::{LogEvent, LogGroup, LogStream, MetricFilter, SubscriptionFilter};
 
 pub mod dashboards;
+pub mod metrics;
 
 /// The most log groups one DescribeLogGroups call returns.
 pub const LOG_GROUPS_PAGE: i32 = 50;

@@ -233,6 +233,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
             "dashboard details"
         }
         Service::CloudWatchDashboards => "dashboards",
+        Service::CloudWatchMetrics if app.cw_metrics_state.view.is_some() => "metric details",
+        Service::CloudWatchMetrics => "metrics",
         Service::OrganizationsAccounts if app.organizations_state.view.is_some() => {
             "account details"
         }
@@ -594,6 +596,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::securityhub::detail_active(app)
             || crate::ssm::nodes::detail_active(app)
             || crate::cw::dashboards::detail_active(app)
+            || crate::cw::metrics::detail_active(app)
             || crate::organizations::detail_active(app)
             || crate::hyperpod::detail_active(app)
             || crate::sagemaker::detail_active(app)
@@ -734,6 +737,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::SecurityHubFindings
                 | Service::SsmManagedNodes
                 | Service::CloudWatchDashboards
+                | Service::CloudWatchMetrics
                 | Service::OrganizationsAccounts
                 | Service::HyperPodClusters
                 | Service::SageMakerEndpoints

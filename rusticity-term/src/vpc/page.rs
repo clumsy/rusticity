@@ -124,6 +124,11 @@ pub(crate) trait Page: Sized + 'static {
     fn tables(&self) -> Option<(&'static [&'static str], usize)> {
         None
     }
+    /// False on the tab on screen when its table only steps through what it
+    /// shows (charts), not rows: its ribbon name then has no count.
+    fn counted(&self) -> bool {
+        true
+    }
     /// `f` and `F`: false on a tab with one table.
     fn move_table(&mut self, _forward: bool) -> bool {
         false
@@ -695,8 +700,9 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
 
 /// The rows of each tab's table, read on a fresh page walked through its
 /// tabs, so the page on screen keeps its tab and its second table. A tab
-/// whose section failed, that holds two tables, or whose table lists
-/// settings (the shared `crate::ui::settings` table) has none.
+/// whose section failed, that holds two tables, whose table lists settings
+/// (the shared `crate::ui::settings` table) or that is not `counted` has
+/// none.
 fn tab_counts<P: Page>(detail: &P::Detail) -> Vec<Option<usize>> {
     let mut probe = P::new();
     probe.fill(detail);
@@ -706,7 +712,11 @@ fn tab_counts<P: Page>(detail: &P::Detail) -> Vec<Option<usize>> {
         // A table of settings, one field per row, has no count worth showing.
         let headers = probe.table().columns().0;
         let settings = crate::ui::settings::is_settings(&headers);
-        if probe.tables().is_none() && probe.section_error(detail).is_none() && !settings {
+        if probe.tables().is_none()
+            && probe.section_error(detail).is_none()
+            && !settings
+            && probe.counted()
+        {
             counts[at] = Some(probe.table().len());
         }
         probe.move_tab(true);

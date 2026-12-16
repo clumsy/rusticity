@@ -89,6 +89,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::SsmManagedNodes => Ok(Some(ssm_managed_nodes(app))),
         Service::CloudWatchDashboards => Ok(Some(cw_dashboards(app))),
+        Service::CloudWatchMetrics => Ok(Some(cw_metrics(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
@@ -1674,6 +1675,22 @@ fn ssm_parameters(app: &App) -> Target {
         None => json!({}),
     };
     view("ssm describe-parameters", input, None, None)
+}
+
+// Metrics table → list-metrics. Entered metric → list-metrics of that one
+// metric: its namespace, name and dimensions. Never a put.
+fn cw_metrics(app: &App) -> Target {
+    let Some(entered) = app.cw_metrics_state.view.as_ref() else {
+        return view("cloudwatch list-metrics", json!({}), None, None);
+    };
+    let m = &entered.source;
+    let dimensions: Vec<_> = m
+        .dimensions
+        .iter()
+        .map(|(name, value)| json!({ "Name": name, "Value": value }))
+        .collect();
+    let input = json!({ "Namespace": m.namespace, "MetricName": m.name, "Dimensions": dimensions });
+    view("cloudwatch list-metrics", input, None, None)
 }
 
 // Dashboards table → list-dashboards. Entered dashboard: Widgets and Source →

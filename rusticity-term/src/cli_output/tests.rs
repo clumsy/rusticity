@@ -303,6 +303,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::SecurityHubFindings,
         Service::SsmManagedNodes,
         Service::CloudWatchDashboards,
+        Service::CloudWatchMetrics,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

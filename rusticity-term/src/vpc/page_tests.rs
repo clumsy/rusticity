@@ -175,6 +175,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::securityhub::Tables>(&mut app),
         poll_size::<crate::ssm::nodes::Tables>(&mut app),
         poll_size::<crate::cw::dashboards::Tables>(&mut app),
+        poll_size::<crate::cw::metrics::Tables>(&mut app),
         poll_size::<crate::codeconnections::Tables>(&mut app),
         poll_size::<crate::codeartifact::Tables>(&mut app),
         poll_size::<crate::codedeploy::Tables>(&mut app),

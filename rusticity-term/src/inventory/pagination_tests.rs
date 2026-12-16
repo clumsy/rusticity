@@ -290,6 +290,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.cw_dashboards_state.list.rows.selected,
         ),
         (
+            Service::CloudWatchMetrics,
+            |a| fill(&mut a.cw_metrics_state.list.rows),
+            |a| a.cw_metrics_state.list.rows.selected,
+        ),
+        (
             Service::OrganizationsAccounts,
             |a| fill(&mut a.organizations_state.list.rows),
             |a| a.organizations_state.list.rows.selected,

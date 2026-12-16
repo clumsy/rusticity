@@ -182,6 +182,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::SsmParameters => format!("https://{region}.console.aws.amazon.com/systems-manager/parameters?region={region}"),
         Service::SsmManagedNodes => format!("https://{region}.console.aws.amazon.com/systems-manager/fleet-manager/managed-nodes?region={region}"),
         Service::CloudWatchDashboards => format!("https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#dashboards:"),
+        Service::CloudWatchMetrics => format!("https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#metricsV2:"),
         Service::CloudFrontDistributions => "https://console.aws.amazon.com/cloudfront/v4/home#/distributions".into(),
         Service::WafWebAcls => format!("https://console.aws.amazon.com/wafv2/homev2/web-acls?region={region}"),
         Service::FirehoseStreams => format!("https://{region}.console.aws.amazon.com/firehose/home?region={region}#/streams"),
@@ -302,6 +303,7 @@ impl App {
             Service::SecurityHubFindings => self.securityhub_state.list.rows.selected = selected,
             Service::SsmManagedNodes => self.ssm_nodes_state.list.rows.selected = selected,
             Service::CloudWatchDashboards => self.cw_dashboards_state.list.rows.selected = selected,
+            Service::CloudWatchMetrics => self.cw_metrics_state.list.rows.selected = selected,
             Service::OrganizationsAccounts => {
                 self.organizations_state.list.rows.selected = selected
             }
@@ -702,6 +704,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::SecurityHubFindings,
         Service::SsmManagedNodes,
         Service::CloudWatchDashboards,
+        Service::CloudWatchMetrics,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,
@@ -840,6 +843,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::SecurityHubFindings,
         Service::SsmManagedNodes,
         Service::CloudWatchDashboards,
+        Service::CloudWatchMetrics,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
         Service::SageMakerEndpoints,

@@ -86,6 +86,7 @@ fn loaded(app: &mut App) {
     crate::securityhub::mark_loaded(app);
     crate::ssm::nodes::mark_loaded(app);
     crate::cw::dashboards::mark_loaded(app);
+    crate::cw::metrics::mark_loaded(app);
     crate::organizations::mark_loaded(app);
     crate::hyperpod::mark_loaded(app);
     crate::sagemaker::mark_loaded(app);

@@ -102,6 +102,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
         Service::MskClusters => Ok(Some(msk_clusters(app))),
         Service::EmrClusters => Ok(Some(emr_clusters(app))),
+        Service::MqBrokers => Ok(Some(mq_brokers(app))),
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
         Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
@@ -1313,6 +1314,38 @@ fn emr_clusters(app: &App) -> Target {
         Tab::Instances if fleets => "emr list-instance-fleets",
         Tab::Steps => "emr list-steps",
         Tab::Instances | Tab::Bootstrap | Tab::Tags => "emr describe-cluster",
+    };
+    view(operation, input, None, None)
+}
+
+// Brokers table → list-brokers. Entered broker: Users → its users,
+// Configurations → the revisions of its current configuration, Tags → its
+// tags. Never a password, queue or message read.
+fn mq_brokers(app: &App) -> Target {
+    use crate::mq::Tab;
+    let Some(broker) = app.mq_state.view.as_ref() else {
+        return view("mq list-brokers", json!({}), None, None);
+    };
+    let id = &broker.source.id;
+    let (operation, input) = match broker.tab {
+        Tab::Users => ("mq list-users", json!({ "BrokerId": id })),
+        // The configuration ID comes from the broker read: until it is
+        // in, or when the broker has none, the broker itself names it.
+        Tab::Configurations => {
+            match broker
+                .read
+                .detail()
+                .map(|d| d.configuration_id.as_str())
+                .filter(|id| !id.is_empty())
+            {
+                Some(id) => (
+                    "mq list-configuration-revisions",
+                    json!({ "ConfigurationId": id }),
+                ),
+                None => ("mq describe-broker", json!({ "BrokerId": id })),
+            }
+        }
+        Tab::Tags => ("mq list-tags", json!({ "ResourceArn": broker.source.arn })),
     };
     view(operation, input, None, None)
 }

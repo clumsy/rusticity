@@ -296,6 +296,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::CodeCommitRepositories,
         Service::MskClusters,
         Service::EmrClusters,
+        Service::MqBrokers,
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::GuardDutyFindings,

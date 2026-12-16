@@ -432,6 +432,10 @@ impl AwsConfig {
         aws_sdk_kafka::Client::new(&self.sdk_config)
     }
 
+    pub fn mq_client(&self) -> aws_sdk_mq::Client {
+        aws_sdk_mq::Client::new(&self.sdk_config)
+    }
+
     pub fn batch_client(&self) -> aws_sdk_batch::Client {
         aws_sdk_batch::Client::new(&self.sdk_config)
     }

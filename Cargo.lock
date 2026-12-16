@@ -1177,6 +1177,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-mq"
+version = "1.132.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3202e9536951f8f0a1578b57fd09f2dc8b63681d44bdae91aa7618f19f454c9"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-opensearch"
 version = "1.166.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4332,6 +4355,7 @@ dependencies = [
  "aws-sdk-kinesis",
  "aws-sdk-kms",
  "aws-sdk-lambda",
+ "aws-sdk-mq",
  "aws-sdk-opensearch",
  "aws-sdk-organizations",
  "aws-sdk-pipes",

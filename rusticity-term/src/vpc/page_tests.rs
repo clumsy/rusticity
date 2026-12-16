@@ -168,6 +168,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::codecommit::Tables>(&mut app),
         poll_size::<crate::msk::Tables>(&mut app),
         poll_size::<crate::emr::Tables>(&mut app),
+        poll_size::<crate::mq::Tables>(&mut app),
         poll_size::<crate::batch::Tables>(&mut app),
         poll_size::<crate::iam::policies::Tables>(&mut app),
         poll_size::<crate::guardduty::Tables>(&mut app),

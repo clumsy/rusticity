@@ -250,6 +250,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.msk_state.list.rows.selected,
         ),
         (
+            Service::MqBrokers,
+            |a| fill(&mut a.mq_state.list.rows),
+            |a| a.mq_state.list.rows.selected,
+        ),
+        (
             Service::EmrClusters,
             |a| fill(&mut a.emr_state.list.rows),
             |a| a.emr_state.list.rows.selected,

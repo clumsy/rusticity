@@ -166,6 +166,7 @@ pub struct App {
     pub codecommit_state: crate::codecommit::State,
     pub msk_state: crate::msk::State,
     pub emr_state: crate::emr::State,
+    pub mq_state: crate::mq::State,
     pub batch_state: crate::batch::State,
     /// The job to open once its queue's page is in, from an ARN.
     pub batch_open_job: Option<String>,
@@ -461,6 +462,7 @@ pub enum Service {
     CodeCommitRepositories,
     MskClusters,
     EmrClusters,
+    MqBrokers,
     BatchJobQueues,
     IamPolicies,
     GuardDutyFindings,
@@ -542,6 +544,7 @@ impl Service {
             Service::CodeDeployApplications => "CodeDeploy › Applications",
             Service::CodeCommitRepositories => "CodeCommit › Repositories",
             Service::MskClusters => "MSK › Clusters",
+            Service::MqBrokers => "Amazon MQ › Brokers",
             Service::BatchJobQueues => "Batch › Job queues",
             Service::IamPolicies => "IAM › Policies",
             Service::GuardDutyFindings => "GuardDuty › Findings",
@@ -826,6 +829,7 @@ impl App {
             codecommit_state: Default::default(),
             msk_state: Default::default(),
             emr_state: Default::default(),
+            mq_state: Default::default(),
             batch_state: Default::default(),
             batch_open_job: None,
             iam_policies_state: Default::default(),
@@ -1197,6 +1201,7 @@ impl App {
             || crate::codecommit::handle_action(self, &action)
             || crate::msk::handle_action(self, &action)
             || crate::emr::handle_action(self, &action)
+            || crate::mq::handle_action(self, &action)
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
             || crate::guardduty::handle_action(self, &action)
@@ -3176,6 +3181,7 @@ impl App {
             Service::CodeCommitRepositories => parts.extend(crate::codecommit::breadcrumb(self)),
             Service::MskClusters => parts.extend(crate::msk::breadcrumb(self)),
             Service::EmrClusters => parts.extend(crate::emr::breadcrumb(self)),
+            Service::MqBrokers => parts.extend(crate::mq::breadcrumb(self)),
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
@@ -3326,6 +3332,7 @@ impl App {
             Service::CodeCommitRepositories => crate::codecommit::console_url(self),
             Service::MskClusters => crate::msk::console_url(self),
             Service::EmrClusters => crate::emr::console_url(self),
+            Service::MqBrokers => crate::mq::console_url(self),
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
@@ -4463,6 +4470,7 @@ impl App {
                     "CodeCommit › Repositories" => Service::CodeCommitRepositories,
                     "MSK › Clusters" => Service::MskClusters,
                     "EMR › Clusters" => Service::EmrClusters,
+                    "Amazon MQ › Brokers" => Service::MqBrokers,
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
@@ -5521,6 +5529,7 @@ impl ServicePickerState {
             selected: 0,
             services: vec![
                 "ACM › Certificates",
+                "Amazon MQ › Brokers",
                 "API Gateway › APIs",
                 "Athena › Workgroups",
                 "Batch › Job queues",
@@ -5638,6 +5647,7 @@ fn session_service(name: &str) -> Option<Service> {
         "CodeCommitRepositories" => Some(Service::CodeCommitRepositories),
         "MskClusters" => Some(Service::MskClusters),
         "EmrClusters" => Some(Service::EmrClusters),
+        "MqBrokers" => Some(Service::MqBrokers),
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),

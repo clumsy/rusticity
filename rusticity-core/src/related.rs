@@ -126,6 +126,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::GuardDutyFinding => {
                             guardduty_finding_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::SecurityHubFinding => {
+                            securityhub_finding_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::CodeCommitRepository => {
                             codecommit_repository_inner(config, source, tx.clone()).await
                         }
@@ -300,6 +303,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeCommitRepository
             | ResourceKind::IamPolicy
             | ResourceKind::GuardDutyFinding
+            | ResourceKind::SecurityHubFinding
             | ResourceKind::CodeConnection
             | ResourceKind::BatchJobQueue
             | ResourceKind::BatchJob
@@ -1466,6 +1470,20 @@ async fn guardduty_finding_inner(
         .ok_or_else(|| anyhow::anyhow!("Not a GuardDuty finding ARN: {}", source.id))?;
     let arns = crate::GuardDutyClient::new(config)
         .references(detector, finding)
+        .await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// The resources a Security Hub finding names, by their ARNs. Nothing about
+/// the finding changes.
+async fn securityhub_finding_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let arns = crate::SecurityHubClient::new(config)
+        .references(&source.id)
         .await?;
     push_arns(&tx, arns).await;
     Ok(false)

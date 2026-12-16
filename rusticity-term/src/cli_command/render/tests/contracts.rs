@@ -76,6 +76,10 @@ fn targets() -> Vec<Target> {
             resource.arn = "arn:aws:guardduty:us-east-1:123456789012:detector/d1/finding/f1".into();
             resource.id = resource.arn.clone();
         }
+        if kind == ResourceKind::SecurityHubFinding {
+            resource.arn = "arn:aws:securityhub:us-east-1:123456789012:subscription/aws-foundational-security-best-practices/v/1.0.0/EC2.1/finding/f1".into();
+            resource.id = resource.arn.clone();
+        }
         if kind == ResourceKind::LoadBalancer {
             resource.arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188".into();
             resource.id = resource.arn.clone();

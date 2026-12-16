@@ -235,6 +235,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::Pipeline => "codepipeline",
         ResourceKind::CodeCommitRepository => "codecommit",
         ResourceKind::GuardDutyFinding => "guardduty",
+        ResourceKind::SecurityHubFinding => "securityhub",
         ResourceKind::CodeConnection => "codeconnections",
         ResourceKind::BatchJobQueue | ResourceKind::BatchJob => "batch",
         ResourceKind::CodeArtifactRepository => "codeartifact",
@@ -307,6 +308,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::CodeCommitRepository => "codecommit_repository",
         ResourceKind::IamPolicy => "iam_policy",
         ResourceKind::GuardDutyFinding => "guardduty_finding",
+        ResourceKind::SecurityHubFinding => "securityhub_finding",
         ResourceKind::CodeConnection => "codeconnections_connection",
         ResourceKind::BatchJobQueue => "batch_job_queue",
         ResourceKind::BatchJob => "batch_job",
@@ -382,6 +384,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "codecommit_repository" => ResourceKind::CodeCommitRepository,
         "iam_policy" => ResourceKind::IamPolicy,
         "guardduty_finding" => ResourceKind::GuardDutyFinding,
+        "securityhub_finding" => ResourceKind::SecurityHubFinding,
         "codeconnections_connection" => ResourceKind::CodeConnection,
         "batch_job_queue" => ResourceKind::BatchJobQueue,
         "batch_job" => ResourceKind::BatchJob,
@@ -1025,6 +1028,12 @@ mod tests {
                 "arn:aws:guardduty:us-east-2:123456789012:detector/d1/finding/f1",
                 "us-east-2",
             ),
+            ResourceKind::SecurityHubFinding => (
+                "arn:aws:securityhub:us-east-2:123456789012:subscription/aws-foundational-security-best-practices/v/1.0.0/EC2.1/finding/f1",
+                "f1",
+                "arn:aws:securityhub:us-east-2:123456789012:subscription/aws-foundational-security-best-practices/v/1.0.0/EC2.1/finding/f1",
+                "us-east-2",
+            ),
             ResourceKind::CodeDeployApplication => (
                 "web",
                 "web",
@@ -1205,7 +1214,7 @@ mod tests {
         // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 67);
+        assert_eq!(all.len(), 68);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

@@ -1521,6 +1521,7 @@ mod pagination;
 mod redshift;
 mod sagemaker;
 mod secretsmanager;
+mod securityhub;
 mod ses;
 mod sqs;
 mod ssm;

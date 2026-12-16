@@ -236,6 +236,18 @@ impl SecurityHubClient {
         let found = findings(&out).find(|f| f.id == id);
         found.ok_or_else(|| anyhow!("Security Hub finding not found or not accessible: {id}"))
     }
+
+    /// The IDs of the resources the finding `id` names that are ARNs.
+    pub async fn references(&self, id: &str) -> Result<Vec<String>> {
+        Ok(self
+            .finding_details(id)
+            .await?
+            .resources
+            .into_iter()
+            .map(|r| r.id)
+            .filter(|id| id.starts_with("arn:"))
+            .collect())
+    }
 }
 
 #[cfg(test)]

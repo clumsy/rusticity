@@ -90,6 +90,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         LogGroup
         | CodeCommitRepository
         | GuardDutyFinding
+        | SecurityHubFinding
         | CodeConnection
         | BatchJobQueue
         | BatchJob

@@ -1325,3 +1325,31 @@ fn finder_batch_job_queue_and_job_arns_open_by_name_and_id() {
         "work"
     );
 }
+
+#[test]
+fn finder_securityhub_finding_arns_open_by_their_id() {
+    let arn = "arn:aws:securityhub:us-east-2:123456789012:subscription/aws-foundational-security-best-practices/v/1.0.0/EC2.1/finding/f1";
+    let finding = Resource::from_arn(arn).unwrap();
+    assert_eq!(finding.kind, ResourceKind::SecurityHubFinding);
+    let found = (
+        finding.id.as_str(),
+        finding.name.as_str(),
+        finding.region.as_str(),
+    );
+    assert_eq!(found, (arn, "f1", "us-east-2"), "the ID is the ARN");
+    let indexed = Resource::from_index("securityhub:finding", arn, "us-east-2");
+    assert_eq!(indexed.unwrap(), finding);
+    for other in [
+        "arn:aws:securityhub:us-east-2:123456789012:hub/default",
+        "arn:aws:securityhub:us-east-2:123456789012:subscription/cis/v/1.2.0/finding/",
+        "arn:aws:securityhub:us-east-2:123456789012:subscription/cis/v/1.2.0/finding/f1/x",
+        "arn:aws:securityhub:us-east-2:123456789012:/finding/f1",
+    ] {
+        assert_eq!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::Reference,
+            "{other}"
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::SecurityHubFinding));
+}

@@ -417,6 +417,7 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::CodeCommitRepository
         | ResourceKind::IamPolicy
         | ResourceKind::GuardDutyFinding
+        | ResourceKind::SecurityHubFinding
         | ResourceKind::CodeConnection
         | ResourceKind::BatchJobQueue
         | ResourceKind::BatchJob

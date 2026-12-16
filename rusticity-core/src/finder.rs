@@ -118,6 +118,8 @@ pub enum ResourceKind {
     MskCluster,
     /// A GuardDuty finding, by ARN: its detector and ID are in it.
     GuardDutyFinding,
+    /// A Security Hub finding, by its ID: an ARN with `/finding/` in it.
+    SecurityHubFinding,
     /// A Systems Manager managed node, by its `i-…` or `mi-…` ID.
     ManagedNode,
     /// A SageMaker HyperPod cluster, by ARN: the ARN ends in a random
@@ -160,7 +162,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 45] = [
+    pub const LINKED: [Self; 46] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -206,6 +208,7 @@ impl ResourceKind {
         Self::BatchJob,
         Self::IamPolicy,
         Self::GuardDutyFinding,
+        Self::SecurityHubFinding,
     ];
     /// Every kind an ARN can resolve to.
     fn resolvable() -> impl Iterator<Item = Self> {
@@ -261,6 +264,7 @@ impl ResourceKind {
             Self::MskCluster => "kafka",
             Self::Volume | Self::Image | Self::Snapshot => "ec2",
             Self::GuardDutyFinding => "guardduty",
+            Self::SecurityHubFinding => "securityhub",
             Self::ManagedNode => "ssm",
             Self::BuildProject => "codebuild",
             Self::DeliveryStream => "firehose",
@@ -320,6 +324,7 @@ impl ResourceKind {
             Self::CodeCommitRepository => "CodeCommit repository",
             Self::IamPolicy => "Policy",
             Self::GuardDutyFinding => "GuardDuty finding",
+            Self::SecurityHubFinding => "Security Hub finding",
             Self::CodeConnection => "CodeConnections connection",
             Self::BatchJobQueue => "Batch job queue",
             Self::BatchJob => "Batch job",
@@ -401,6 +406,7 @@ impl ResourceKind {
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
             Self::GuardDutyFinding => "guardduty:finding",
+            Self::SecurityHubFinding => "securityhub:finding",
             Self::ManagedNode => "ssm:managed-instance",
             Self::Volume => "ec2:volume",
             Self::Image => "ec2:image",
@@ -517,6 +523,8 @@ impl Resource {
             ResourceKind::LogGroup => tail.strip_prefix("log-group:")?.trim_end_matches(":*"),
             // `detector/<detector>/finding/<finding>`: the name is the finding.
             ResourceKind::GuardDutyFinding => tail.split_once("/finding/")?.1,
+            // `.../finding/<id>`: the name is the last part.
+            ResourceKind::SecurityHubFinding => tail.rsplit_once("/finding/")?.1,
             ResourceKind::Api => tail.trim_start_matches('/').split('/').nth(1)?,
             ResourceKind::Stack => tail.strip_prefix("stack/")?.split('/').next()?,
             ResourceKind::User
@@ -565,7 +573,8 @@ impl Resource {
             | ResourceKind::Execution
             | ResourceKind::CodeConnection
             | ResourceKind::IamPolicy
-            | ResourceKind::GuardDutyFinding => arn,
+            | ResourceKind::GuardDutyFinding
+            | ResourceKind::SecurityHubFinding => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
             _ => id,
         };
@@ -633,6 +642,15 @@ impl Resource {
                 Some(ResourceKind::GuardDutyFinding)
             }
             "guardduty" => None,
+            // `<standard or product path>/finding/<id>`: the ID is the ARN.
+            "securityhub"
+                if tail.rsplit_once("/finding/").is_some_and(|(head, id)| {
+                    !head.is_empty() && !id.is_empty() && !id.contains('/')
+                }) =>
+            {
+                Some(ResourceKind::SecurityHubFinding)
+            }
+            "securityhub" => None,
             // `connection/<id>`, under the old service name too.
             "codeconnections" | "codestar-connections"
                 if tail.starts_with("connection/") && tail.matches('/').count() == 1 =>

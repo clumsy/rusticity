@@ -1,8 +1,9 @@
 //! App-level tests for Security Hub › Findings: registration, the columns,
 //! severity words and colors, filter, fresh-only refresh and failure,
 //! console and CLI; then the finding page: Details from the fresh read
-//! only, the Resources, Remediation and Network tabs, a failed page read.
-//! No test makes an AWS request.
+//! only, the Resources, Remediation and Network tabs, a failed page read,
+//! bookmarks, Event history, related resources and an ARN open. No test
+//! makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
@@ -10,6 +11,7 @@ use crate::keymap::{handle_key, Action, Mode};
 use crate::vpc::page::Page;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const ID_A: &str = "arn:aws:securityhub:us-east-2:999999999999:subscription/aws-foundational-security-best-practices/v/1.0.0/EC2.1/finding/fa";
 const ID_B: &str = "arn:aws:securityhub:us-east-2:999999999999:subscription/aws-foundational-security-best-practices/v/1.0.0/S3.1/finding/fb";
@@ -400,5 +402,106 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_finding() {
             && text.contains(r#""Value":"arn:aws:securityhub"#)
             && text.contains(r#""MaxResults":1"#),
         "{text}"
+    );
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn findings_are_bookmarkable_targets_of_event_history_by_their_id() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, name, id) in [(&list, "fa", ID_A), (&page, "fb", ID_B)] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::SecurityHubFinding, id, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [id], "Security Hub calls name the finding ID");
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_the_resources_the_finding_names() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, ID_A), (page, ID_B)] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[test]
+fn a_finding_found_by_its_id_copies_get_findings_for_it() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(ID_B).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    let input = format!(r#""Value":"{ID_B}""#);
+    assert!(
+        line.starts_with("aws securityhub get-findings ")
+            && line.contains(&input)
+            && line.contains(r#""MaxResults":1"#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_finding_id_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(ID_B).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str(), target.name.as_str()),
+        (ResourceKind::SecurityHubFinding, ID_B, "fb")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::SecurityHubFindings);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ID");
+    assert_eq!(app.securityhub_state.pending.as_deref(), Some(ID_B));
+    let scope = scope(&app);
+    let state = &mut app.securityhub_state;
+    let what = "Security Hub findings read";
+    state
+        .drive(&scope, what, async { Ok(vec![instance(), bucket()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.securityhub_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.id, ID_B);
+    assert_eq!(
+        app.breadcrumbs(),
+        "Security Hub > Findings > S3 buckets should block public access",
+        "named by its title, not its ID"
     );
 }

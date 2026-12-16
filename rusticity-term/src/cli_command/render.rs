@@ -650,6 +650,11 @@ fn resource_command(
         CodeCommitRepository => ("codecommit get-repository", json!({"repositoryName":id})),
         BatchJobQueue => ("batch describe-job-queues", json!({"jobQueues":[id]})),
         BatchJob => ("batch describe-jobs", json!({"jobs":[id]})),
+        // The ID is the full finding ID, an ARN.
+        SecurityHubFinding => (
+            "securityhub get-findings",
+            json!({"Filters":{"Id":[{"Value":id,"Comparison":"EQUALS"}]},"MaxResults":1}),
+        ),
         // The ID is the ARN, which holds the detector and the finding.
         GuardDutyFinding => {
             let Some((detector, finding)) = rusticity_core::guardduty::parse_arn(id) else {

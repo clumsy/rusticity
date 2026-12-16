@@ -199,6 +199,37 @@ impl DashboardsClient {
         Ok(rows)
     }
 
+    /// What the widgets of the dashboard `name` show, by ARN: their alarms,
+    /// then the log groups of their queries in the widget's Region. Only the
+    /// body is read.
+    pub async fn references(&self, name: &str) -> Result<Vec<String>> {
+        let source = Dashboard {
+            name: name.to_string(),
+            ..Default::default()
+        };
+        let detail = self.dashboard_details(&source).await?;
+        let config = &self.config;
+        let mut arns = Vec::new();
+        for widget in detail.widgets.iter().flatten() {
+            arns.extend(widget.alarms.iter().cloned());
+            let region = if widget.region.is_empty() {
+                config.region.as_str()
+            } else {
+                widget.region.as_str()
+            };
+            for group in &widget.log_groups {
+                arns.push(if group.starts_with("arn:") {
+                    group.clone()
+                } else {
+                    crate::arn::format(config, "logs", region, &format!("log-group:{group}"))
+                });
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        arns.retain(|a| seen.insert(a.clone()));
+        Ok(arns)
+    }
+
     /// The page of the dashboard `source`: its body, read fresh. Its list
     /// fields (last update, size) are kept from the list row.
     pub async fn dashboard_details(&self, source: &Dashboard) -> Result<DashboardDetail> {

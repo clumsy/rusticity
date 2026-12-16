@@ -1533,3 +1533,8 @@ mod ssm_nodes;
 mod stepfunctions;
 mod vpc;
 mod waf;
+
+#[test]
+fn cloudwatch_dashboards_have_related_resources() {
+    assert!(supported(ResourceKind::CloudWatchDashboard));
+}

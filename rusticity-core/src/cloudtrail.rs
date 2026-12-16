@@ -357,6 +357,7 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
         | SageMakerEndpoint
         | BatchJobQueue
         | BatchJob
+        | CloudWatchDashboard
         | MqBroker
         | RdsSnapshot
         | EmrCluster => {

@@ -140,3 +140,23 @@ fn a_body_that_is_not_json_is_an_error_not_no_widgets() {
     assert!(widgets("[]").is_err());
     assert_eq!(widgets("{}").unwrap(), vec![]);
 }
+
+#[tokio::test]
+async fn references_are_the_alarms_and_log_groups_the_widgets_show() {
+    let (client, seen) = client(answer);
+    let arns = client.references("web").await.unwrap();
+    assert_eq!(
+        arns,
+        [
+            "arn:aws:cloudwatch:us-east-2:123456789012:alarm:hot",
+            "arn:aws:logs:us-east-2:123456789012:log-group:/aws/lambda/a",
+            "arn:aws:logs:us-east-2:123456789012:log-group:/aws/lambda/b",
+            "arn:aws:cloudwatch:us-east-2:123456789012:alarm:cold",
+        ]
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        ["GetDashboard"],
+        "only the body is read"
+    );
+}

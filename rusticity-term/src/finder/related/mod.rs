@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::CloudWatchDashboards
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -160,6 +159,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered dashboard, else the selected row: by its name, as
+        // CloudWatch takes it.
+        Service::CloudWatchDashboards => vpc_row(
+            ResourceKind::CloudWatchDashboard,
+            page::selected::<crate::cw::dashboards::Tables>(app),
+            |d| (&d.name, &d.name, &d.arn),
             region,
         ),
         // The entered broker, else the selected row: by its ID, as Amazon MQ

@@ -71,6 +71,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
         | ResourceKind::MskCluster
+        | ResourceKind::CloudWatchDashboard
         | ResourceKind::MqBroker
         | ResourceKind::RdsSnapshot
         | ResourceKind::EmrCluster
@@ -200,6 +201,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::CodeArtifactRepository => Service::CodeArtifactRepositories,
         ResourceKind::CodeDeployApplication => Service::CodeDeployApplications,
         ResourceKind::MskCluster => Service::MskClusters,
+        ResourceKind::CloudWatchDashboard => Service::CloudWatchDashboards,
         ResourceKind::MqBroker => Service::MqBrokers,
         ResourceKind::RdsSnapshot => Service::RdsSnapshots,
         ResourceKind::EmrCluster => Service::EmrClusters,
@@ -737,6 +739,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::MskCluster => {
             vpc::page::request_focus::<crate::msk::Tables>(app, &resource.id)
         }
+        ResourceKind::CloudWatchDashboard => {
+            vpc::page::request_focus::<crate::cw::dashboards::Tables>(app, &resource.id)
+        }
         ResourceKind::MqBroker => vpc::page::request_focus::<crate::mq::Tables>(app, &resource.id),
         ResourceKind::RdsSnapshot => {
             vpc::page::request_focus::<crate::rds::snapshots::Tables>(app, &resource.id)
@@ -823,6 +828,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::CodeArtifactRepository
                 | ResourceKind::CodeDeployApplication
                 | ResourceKind::MskCluster
+                | ResourceKind::CloudWatchDashboard
                 | ResourceKind::MqBroker
                 | ResourceKind::RdsSnapshot
                 | ResourceKind::EmrCluster

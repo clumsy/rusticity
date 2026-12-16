@@ -118,6 +118,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// A CloudWatch dashboard, by its name: its ARN names no Region.
+    CloudWatchDashboard,
     /// An Amazon MQ broker, by its ID `b-…`: its ARN ends in the ID after
     /// the name.
     MqBroker,
@@ -171,7 +173,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 50] = [
+    pub const LINKED: [Self; 51] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -210,6 +212,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::CloudWatchDashboard,
         Self::MqBroker,
         Self::RdsSnapshot,
         Self::EmrCluster,
@@ -276,6 +279,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::CloudWatchDashboard => "cloudwatch",
             Self::MqBroker => "mq",
             Self::RdsSnapshot => "rds",
             Self::EmrCluster => "elasticmapreduce",
@@ -349,6 +353,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::CloudWatchDashboard => "CloudWatch dashboard",
             Self::MqBroker => "MQ broker",
             Self::RdsSnapshot => "RDS snapshot",
             Self::EmrCluster => "EMR cluster",
@@ -427,6 +432,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::CloudWatchDashboard => "cloudwatch:dashboard",
             Self::MqBroker => "mq:broker",
             Self::RdsSnapshot => "rds:snapshot,rds:cluster-snapshot",
             Self::EmrCluster => "elasticmapreduce:cluster",

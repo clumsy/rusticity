@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::CloudWatchDashboard => {
+                            cloudwatch_dashboard_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::MqBroker => mq_broker_inner(config, source, tx.clone()).await,
                         ResourceKind::RdsSnapshot => {
                             rds_snapshot_inner(config, source, tx.clone()).await
@@ -318,6 +321,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::CloudWatchDashboard
             | ResourceKind::MqBroker
             | ResourceKind::RdsSnapshot
             | ResourceKind::EmrCluster
@@ -1800,6 +1804,20 @@ async fn mq_broker_inner(
     for r in network(&config, None, subnets, groups) {
         push(&tx, r).await;
     }
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What the widgets of a CloudWatch dashboard show: its alarms and the log
+/// groups of its queries, by ARN. Only the dashboard body is read.
+async fn cloudwatch_dashboard_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let arns = crate::cw::dashboards::DashboardsClient::new(config)
+        .references(&source.id)
+        .await?;
     push_arns(&tx, arns).await;
     Ok(false)
 }

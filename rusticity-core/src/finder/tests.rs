@@ -1433,3 +1433,21 @@ fn finder_mq_broker_arns_open_by_their_id_and_show_the_name() {
     );
     assert!(!ResourceKind::ALL.contains(&ResourceKind::MqBroker));
 }
+
+#[test]
+fn finder_cloudwatch_dashboard_arns_open_by_name_in_no_region() {
+    let arn = "arn:aws:cloudwatch::123456789012:dashboard/web";
+    let dashboard = Resource::from_arn(arn).unwrap();
+    assert_eq!(dashboard.kind, ResourceKind::CloudWatchDashboard);
+    assert_eq!(
+        (
+            dashboard.id.as_str(),
+            dashboard.name.as_str(),
+            dashboard.region.as_str()
+        ),
+        ("web", "web", "")
+    );
+    let alarm = "arn:aws:cloudwatch:us-east-2:123456789012:alarm:hot";
+    assert_eq!(Resource::from_arn(alarm).unwrap().kind, ResourceKind::Alarm);
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::CloudWatchDashboard));
+}

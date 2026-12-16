@@ -8,6 +8,7 @@ use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const ARN: &str = "arn:aws:cloudwatch::123456789012:dashboard/web";
 const ALARM: &str = "arn:aws:cloudwatch:us-east-2:123456789012:alarm:hot";
@@ -52,6 +53,7 @@ fn detail() -> DashboardDetail {
 
 fn app() -> App {
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));
+    app.aws.config.account_id = "123456789012".into();
     app.current_service = Service::CloudWatchDashboards;
     app.service_selected = true;
     app.mode = Mode::Normal;
@@ -262,4 +264,106 @@ async fn ctrl_o_y_and_ctrl_y_follow_the_list_and_the_entered_dashboard() {
         "{text}"
     );
     assert_eq!(selected_arn(&app).as_deref(), Some(ARN));
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn dashboards_are_bookmarkable_targets_of_event_history() {
+    let mut list = Box::new(app());
+    press(&mut list, KeyCode::Down);
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, id, name, names) in [
+        (&list, "web", "web", ["web", ARN]),
+        (&page, "web", "web", ["web", ARN]),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::CloudWatchDashboard, id, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, found, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(found, names);
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_dashboard_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, "api"), (page, "web")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[test]
+fn a_dashboard_found_by_its_arn_copies_its_describe_call() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws cloudwatch get-dashboard ")
+            && line.contains(r#""DashboardName":"web""#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_dashboard_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(ARN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::CloudWatchDashboard, "web")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::CloudWatchDashboards);
+    assert_eq!(
+        app.aws.config.region, "eu-west-1",
+        "its ARN names no Region, so the app's stays"
+    );
+    assert_eq!(app.cw_dashboards_state.pending.as_deref(), Some("web"));
+    let scope = scope(&app);
+    let state = &mut app.cw_dashboards_state;
+    let what = "CloudWatch dashboards read";
+    state
+        .drive(&scope, what, async { Ok(vec![web(), api()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.cw_dashboards_state.view.as_ref().expect("its page");
+    assert_eq!(<Tables as crate::vpc::page::Page>::id(&view.source), "web");
+    assert_eq!(app.breadcrumbs(), "CloudWatch > Dashboards > web");
 }

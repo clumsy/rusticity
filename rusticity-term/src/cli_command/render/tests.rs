@@ -583,3 +583,20 @@ fn collection_formatter_refuses_writes_controls_and_foreign_parent_scope() {
     assert_eq!(input(&cmd)["Prefix"], "file://literal's $(text)/");
     assert!(cmd.contains("'\\''"));
 }
+
+#[test]
+fn emr_describe_cluster_takes_a_checked_cluster_id_flag() {
+    let mut cluster = resource(ResourceKind::EmrCluster);
+    cluster.id = "j-2AXXXXXXGAPLF".into();
+    let line = command(&Target::Resource(cluster.clone()), context()).unwrap();
+    assert!(
+        line.starts_with("aws emr describe-cluster --cluster-id=j-2AXXXXXXGAPLF ")
+            && !line.contains("--cli-input-json"),
+        "{line}"
+    );
+    for bad in ["--query=x", "j-", "j-1 --x", "file://j-1", "J-1"] {
+        cluster.id = bad.into();
+        let error = command(&Target::Resource(cluster.clone()), context()).unwrap_err();
+        assert!(error.contains("EMR cluster ID"), "{bad}: {error}");
+    }
+}

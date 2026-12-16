@@ -82,6 +82,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         GlueJob => &["AWS::Glue::Job"],
         RedshiftCluster => &["AWS::Redshift::Cluster"],
         MskCluster => &["AWS::MSK::Cluster"],
+        EmrCluster => &["AWS::EMR::Cluster"],
         // A replication group, else a cluster outside one.
         Cache => &[
             "AWS::ElastiCache::ReplicationGroup",

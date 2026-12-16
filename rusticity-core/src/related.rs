@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::EmrCluster => {
+                            emr_cluster_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::ManagedNode => {
                             managed_node_inner(config, source, tx.clone()).await
                         }
@@ -311,6 +314,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::EmrCluster
             | ResourceKind::ManagedNode
             | ResourceKind::Volume
             | ResourceKind::Image
@@ -1710,6 +1714,33 @@ async fn hyperpod_cluster_inner(
     }
     push_arns(&tx, vec![detail.eks_cluster.clone()]).await;
     for r in found {
+        push(&tx, r).await;
+    }
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an EMR cluster runs in and with: its subnet and security groups,
+/// its service role, instance profile and log bucket, by ARN only. Nothing
+/// on the cluster is read beyond its description.
+async fn emr_cluster_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let (detail, arns) = crate::EmrClient::new(config.clone())
+        .references(&source.id)
+        .await?;
+    let groups = [
+        &detail.primary_security_group,
+        &detail.core_security_group,
+        &detail.service_access_security_group,
+    ]
+    .into_iter()
+    .chain(&detail.additional_primary_security_groups)
+    .chain(&detail.additional_core_security_groups)
+    .map(String::as_str);
+    for r in network(&config, None, [detail.subnet.as_str()], groups) {
         push(&tx, r).await;
     }
     push_arns(&tx, arns).await;

@@ -665,6 +665,7 @@ fn resource_command(
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),
+        EmrCluster => ("emr describe-cluster", json!({"ClusterId":id})),
         ManagedNode => (
             "ssm describe-instance-information",
             json!({"Filters":[{"Key":"InstanceIds","Values":[id]}]}),

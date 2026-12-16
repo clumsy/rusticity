@@ -47,7 +47,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
         | Service::BedrockFoundationModels
-        | Service::EmrClusters
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(
@@ -160,6 +159,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered cluster, else the selected row: by its ID, as EMR
+        // takes it.
+        Service::EmrClusters => vpc_row(
+            ResourceKind::EmrCluster,
+            page::selected::<crate::emr::Tables>(app),
+            |c| (&c.id, &c.name, &c.arn),
             region,
         ),
         // The entered cluster, else the selected row: by ARN, which ends

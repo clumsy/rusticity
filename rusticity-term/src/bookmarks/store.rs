@@ -242,6 +242,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::CodeArtifactRepository => "codeartifact",
         ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::MskCluster => "kafka",
+        ResourceKind::EmrCluster => "elasticmapreduce",
         ResourceKind::Volume | ResourceKind::Image | ResourceKind::Snapshot => "ec2",
         ResourceKind::ManagedNode => "ssm",
         ResourceKind::BuildProject => "codebuild",
@@ -317,6 +318,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::CodeArtifactRepository => "codeartifact_repository",
         ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::MskCluster => "msk_cluster",
+        ResourceKind::EmrCluster => "emr_cluster",
         ResourceKind::ManagedNode => "ssm_managed_node",
         ResourceKind::Volume => "ebs_volume",
         ResourceKind::Image => "ec2_image",
@@ -394,6 +396,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "codeartifact_repository" => ResourceKind::CodeArtifactRepository,
         "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "msk_cluster" => ResourceKind::MskCluster,
+        "emr_cluster" => ResourceKind::EmrCluster,
         "ssm_managed_node" => ResourceKind::ManagedNode,
         "ebs_volume" => ResourceKind::Volume,
         "ec2_image" => ResourceKind::Image,
@@ -1163,6 +1166,12 @@ mod tests {
                 "arn:aws:kafka:us-east-2:123456789012:cluster/web/abc-1",
                 "us-east-2",
             ),
+            ResourceKind::EmrCluster => (
+                "j-2AXXXXXXGAPLF",
+                "etl",
+                "arn:aws:elasticmapreduce:us-east-2:123456789012:cluster/j-2AXXXXXXGAPLF",
+                "us-east-2",
+            ),
             // Global: no Region in the ARN.
             ResourceKind::Distribution => (
                 "E1WEB",
@@ -1223,7 +1232,7 @@ mod tests {
         // 22 inventories, the 9 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 69);
+        assert_eq!(all.len(), 70);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

@@ -1353,3 +1353,28 @@ fn finder_securityhub_finding_arns_open_by_their_id() {
     }
     assert!(!ResourceKind::ALL.contains(&ResourceKind::SecurityHubFinding));
 }
+
+#[test]
+fn finder_emr_cluster_arns_open_by_their_id() {
+    let arn = "arn:aws:elasticmapreduce:us-east-2:123456789012:cluster/j-2AXXXXXXGAPLF";
+    let cluster = Resource::from_arn(arn).unwrap();
+    assert_eq!(cluster.kind, ResourceKind::EmrCluster);
+    let found = (
+        cluster.id.as_str(),
+        cluster.name.as_str(),
+        cluster.region.as_str(),
+    );
+    assert_eq!(found, ("j-2AXXXXXXGAPLF", "j-2AXXXXXXGAPLF", "us-east-2"));
+    let indexed = Resource::from_index("elasticmapreduce:cluster", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        cluster,
+        "a Resource Explorer row opens the same"
+    );
+    let other = "arn:aws:elasticmapreduce:us-east-2:123456789012:studio/es-1";
+    assert_ne!(
+        Resource::from_arn(other).unwrap().kind,
+        ResourceKind::EmrCluster
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::EmrCluster));
+}

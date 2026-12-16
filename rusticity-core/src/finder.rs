@@ -118,6 +118,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// An EMR cluster, by its ID `j-…`.
+    EmrCluster,
     /// A GuardDuty finding, by ARN: its detector and ID are in it.
     GuardDutyFinding,
     /// A Security Hub finding, by its ID: an ARN with `/finding/` in it.
@@ -164,7 +166,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 47] = [
+    pub const LINKED: [Self; 48] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -203,6 +205,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::EmrCluster,
         Self::ManagedNode,
         Self::CodeArtifactRepository,
         Self::Execution,
@@ -266,6 +269,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::EmrCluster => "elasticmapreduce",
             Self::Volume | Self::Image | Self::Snapshot => "ec2",
             Self::GuardDutyFinding => "guardduty",
             Self::SecurityHubFinding => "securityhub",
@@ -336,6 +340,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::EmrCluster => "EMR cluster",
             Self::ManagedNode => "Managed node",
             Self::Volume => "Volume",
             Self::Image => "AMI",
@@ -411,6 +416,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::EmrCluster => "elasticmapreduce:cluster",
             Self::GuardDutyFinding => "guardduty:finding",
             Self::SecurityHubFinding => "securityhub:finding",
             Self::ManagedNode => "ssm:managed-instance",

@@ -1510,6 +1510,7 @@ mod ebs;
 mod ec2images;
 mod elasticache;
 mod elb;
+mod emr;
 mod firehose;
 mod glue;
 mod guardduty;

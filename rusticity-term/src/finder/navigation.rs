@@ -71,6 +71,7 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
         | ResourceKind::MskCluster
+        | ResourceKind::RdsSnapshot
         | ResourceKind::EmrCluster
         | ResourceKind::ManagedNode
         | ResourceKind::Volume
@@ -198,6 +199,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::CodeArtifactRepository => Service::CodeArtifactRepositories,
         ResourceKind::CodeDeployApplication => Service::CodeDeployApplications,
         ResourceKind::MskCluster => Service::MskClusters,
+        ResourceKind::RdsSnapshot => Service::RdsSnapshots,
         ResourceKind::EmrCluster => Service::EmrClusters,
         ResourceKind::ManagedNode => Service::SsmManagedNodes,
         ResourceKind::Volume => Service::Ec2Volumes,
@@ -733,6 +735,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::MskCluster => {
             vpc::page::request_focus::<crate::msk::Tables>(app, &resource.id)
         }
+        ResourceKind::RdsSnapshot => {
+            vpc::page::request_focus::<crate::rds::snapshots::Tables>(app, &resource.id)
+        }
         ResourceKind::EmrCluster => {
             vpc::page::request_focus::<crate::emr::Tables>(app, &resource.id)
         }
@@ -815,6 +820,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::CodeArtifactRepository
                 | ResourceKind::CodeDeployApplication
                 | ResourceKind::MskCluster
+                | ResourceKind::RdsSnapshot
                 | ResourceKind::EmrCluster
                 | ResourceKind::ManagedNode
                 | ResourceKind::Volume

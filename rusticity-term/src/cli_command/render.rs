@@ -667,6 +667,19 @@ fn resource_command(
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),
+        RdsSnapshot => {
+            if resource.arn.contains(":cluster-snapshot:") {
+                (
+                    "rds describe-db-cluster-snapshots",
+                    json!({"DBClusterSnapshotIdentifier":id}),
+                )
+            } else {
+                (
+                    "rds describe-db-snapshots",
+                    json!({"DBSnapshotIdentifier":id}),
+                )
+            }
+        }
         EmrCluster => ("emr describe-cluster", json!({"ClusterId":id})),
         ManagedNode => (
             "ssm describe-instance-information",

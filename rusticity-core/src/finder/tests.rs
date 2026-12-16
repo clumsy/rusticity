@@ -1378,3 +1378,31 @@ fn finder_emr_cluster_arns_open_by_their_id() {
     );
     assert!(!ResourceKind::ALL.contains(&ResourceKind::EmrCluster));
 }
+
+#[test]
+fn finder_rds_snapshot_arns_open_by_their_identifier() {
+    for (arn, id) in [
+        (
+            "arn:aws:rds:us-east-2:123456789012:snapshot:rds:orders-2024-12-01",
+            "rds:orders-2024-12-01",
+        ),
+        (
+            "arn:aws:rds:us-east-2:123456789012:cluster-snapshot:shop-final",
+            "shop-final",
+        ),
+    ] {
+        let snapshot = Resource::from_arn(arn).unwrap();
+        assert_eq!(snapshot.kind, ResourceKind::RdsSnapshot, "{arn}");
+        assert_eq!(
+            (
+                snapshot.id.as_str(),
+                snapshot.name.as_str(),
+                snapshot.arn.as_str()
+            ),
+            (id, id, arn)
+        );
+    }
+    let db = Resource::from_arn("arn:aws:rds:us-east-2:123456789012:db:orders").unwrap();
+    assert_eq!(db.kind, ResourceKind::Database, "a DB instance stays one");
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::RdsSnapshot));
+}

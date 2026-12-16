@@ -1520,6 +1520,7 @@ mod kinesis;
 mod msk;
 mod opensearch;
 mod pagination;
+mod rdssnapshot;
 mod redshift;
 mod sagemaker;
 mod secretsmanager;

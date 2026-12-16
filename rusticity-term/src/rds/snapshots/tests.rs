@@ -1,13 +1,15 @@
 //! App-level tests for RDS › Snapshots: registration, the console columns,
 //! states, filter, fresh-only refresh and failure, console and CLI; then the
-//! snapshot page: Details from the fresh read only, the Tags tab and a
-//! failed read. No test makes an AWS request.
+//! snapshot page: Details from the fresh read only, the Tags tab, a failed
+//! read, bookmarks, Event history, related resources and an ARN open. No
+//! test makes an AWS request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 
 const DAILY_ARN: &str = "arn:aws:rds:us-east-2:999999999999:snapshot:rds:orders-2026-12-01";
 const SHOP_ARN: &str = "arn:aws:rds:us-east-2:999999999999:cluster-snapshot:shop-final";
@@ -278,6 +280,125 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_snapshot() {
     assert!(
         line.starts_with("aws rds describe-db-cluster-snapshots ")
             && line.contains(r#""DBClusterSnapshotIdentifier":"shop-final""#),
+        "{line}"
+    );
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn snapshots_are_bookmarkable_targets_of_event_history() {
+    let mut list = Box::new(app());
+    press(&mut list, KeyCode::Down);
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, id, name, names) in [
+        (&list, "shop-final", "shop-final", ["shop-final", SHOP_ARN]),
+        (&page, "shop-final", "shop-final", ["shop-final", SHOP_ARN]),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::RdsSnapshot, id, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, found, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(found, names);
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_snapshot_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, "rds:orders-2026-12-01"), (page, "shop-final")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[test]
+fn a_snapshot_found_by_its_arn_copies_its_describe_call() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(SHOP_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws rds describe-db-cluster-snapshots ")
+            && line.contains(r#""DBClusterSnapshotIdentifier":"shop-final""#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_snapshot_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(SHOP_ARN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::RdsSnapshot, "shop-final")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::RdsSnapshots);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(
+        app.rds_snapshots_state.pending.as_deref(),
+        Some("shop-final")
+    );
+    let scope = scope(&app);
+    let state = &mut app.rds_snapshots_state;
+    let what = "RDS snapshots read";
+    state
+        .drive(&scope, what, async { Ok(vec![shop(), daily()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.rds_snapshots_state.view.as_ref().expect("its page");
+    assert_eq!(
+        <Tables as crate::vpc::page::Page>::id(&view.source),
+        "shop-final"
+    );
+    assert_eq!(app.breadcrumbs(), "RDS > Snapshots > shop-final");
+}
+
+#[test]
+fn a_db_snapshot_found_by_its_arn_copies_describe_db_snapshots() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(DAILY_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws rds describe-db-snapshots ")
+            && line.contains(r#""DBSnapshotIdentifier":"rds:orders-2026-12-01""#),
         "{line}"
     );
 }

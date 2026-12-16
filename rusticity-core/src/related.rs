@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::RdsSnapshot => {
+                            rds_snapshot_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::EmrCluster => {
                             emr_cluster_inner(config, source, tx.clone()).await
                         }
@@ -314,6 +317,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::RdsSnapshot
             | ResourceKind::EmrCluster
             | ResourceKind::ManagedNode
             | ResourceKind::Volume
@@ -1743,6 +1747,37 @@ async fn emr_cluster_inner(
     for r in network(&config, None, [detail.subnet.as_str()], groups) {
         push(&tx, r).await;
     }
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an RDS snapshot was taken from and is kept with: its DB instance or
+/// cluster, its KMS key and its VPC. The snapshot is only described.
+async fn rds_snapshot_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let cluster = source.arn.contains(":cluster-snapshot:");
+    let d = crate::rds::snapshots::RdsSnapshotClient::new(config.clone())
+        .snapshot(&source.id, cluster)
+        .await?;
+    for r in network(&config, Some(d.vpc.as_str()), [], []) {
+        push(&tx, r).await;
+    }
+    let from = match (cluster, d.source.as_str()) {
+        (_, "") => String::new(),
+        (true, name) => {
+            crate::arn::format(&config, "rds", &config.region, &format!("cluster:{name}"))
+        }
+        (false, name) => crate::arn::format(&config, "rds", &config.region, &format!("db:{name}")),
+    };
+    let key = if d.kms_key.starts_with("arn:") {
+        d.kms_key.clone()
+    } else {
+        String::new()
+    };
+    let arns: Vec<String> = [from, key].into_iter().filter(|a| !a.is_empty()).collect();
     push_arns(&tx, arns).await;
     Ok(false)
 }

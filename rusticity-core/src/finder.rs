@@ -118,6 +118,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// An RDS DB snapshot or DB cluster snapshot, by its identifier.
+    RdsSnapshot,
     /// An EMR cluster, by its ID `j-…`.
     EmrCluster,
     /// A GuardDuty finding, by ARN: its detector and ID are in it.
@@ -166,7 +168,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 48] = [
+    pub const LINKED: [Self; 49] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -205,6 +207,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::RdsSnapshot,
         Self::EmrCluster,
         Self::ManagedNode,
         Self::CodeArtifactRepository,
@@ -269,6 +272,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::RdsSnapshot => "rds",
             Self::EmrCluster => "elasticmapreduce",
             Self::Volume | Self::Image | Self::Snapshot => "ec2",
             Self::GuardDutyFinding => "guardduty",
@@ -340,6 +344,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::RdsSnapshot => "RDS snapshot",
             Self::EmrCluster => "EMR cluster",
             Self::ManagedNode => "Managed node",
             Self::Volume => "Volume",
@@ -416,6 +421,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::RdsSnapshot => "rds:snapshot,rds:cluster-snapshot",
             Self::EmrCluster => "elasticmapreduce:cluster",
             Self::GuardDutyFinding => "guardduty:finding",
             Self::SecurityHubFinding => "securityhub:finding",
@@ -549,6 +555,9 @@ impl Resource {
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
             // `cluster/<name>/<uuid>`: the name is the second.
             ResourceKind::MskCluster => tail.split('/').nth(1)?,
+            // `snapshot:<id>` or `cluster-snapshot:<id>`; an automated
+            // snapshot's ID holds a `:` too.
+            ResourceKind::RdsSnapshot => tail.split_once(':')?.1,
             // `regional/webacl/<name>/<id>`: the name is the third.
             ResourceKind::WebAcl => tail.split('/').nth(2)?,
             // `autoScalingGroup:<uuid>:autoScalingGroupName/<name>`.

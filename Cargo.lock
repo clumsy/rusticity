@@ -918,6 +918,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-emr"
+version = "1.141.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27c9982fc25c3123e8d98b8bf81392d84ea0db3b63662b5b66a5a4aed52ea83f"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-eventbridge"
 version = "1.134.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4298,6 +4321,7 @@ dependencies = [
  "aws-sdk-eks",
  "aws-sdk-elasticache",
  "aws-sdk-elasticloadbalancingv2",
+ "aws-sdk-emr",
  "aws-sdk-eventbridge",
  "aws-sdk-firehose",
  "aws-sdk-fsx",

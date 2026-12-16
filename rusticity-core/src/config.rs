@@ -424,6 +424,10 @@ impl AwsConfig {
         aws_sdk_organizations::Client::from_conf(config)
     }
 
+    pub fn emr_client(&self) -> aws_sdk_emr::Client {
+        aws_sdk_emr::Client::new(&self.sdk_config)
+    }
+
     pub fn kafka_client(&self) -> aws_sdk_kafka::Client {
         aws_sdk_kafka::Client::new(&self.sdk_config)
     }

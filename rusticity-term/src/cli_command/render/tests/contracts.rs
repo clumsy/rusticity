@@ -533,6 +533,7 @@ fn view_targets() -> Vec<Target> {
             "codecommit list-branches" => json!({"repositoryName":"web"}),
             "codecommit list-pull-requests" => json!({"repositoryName":"web","pullRequestStatus":"OPEN"}),
             "codecommit list-tags-for-resource" => json!({"resourceArn":"arn:aws:codecommit:us-east-1:123456789012:web"}),
+            "emr describe-cluster" | "emr list-instance-fleets" | "emr list-steps" => json!({"ClusterId":"j-2AXXXXXXGAPLF"}),
             "kafka describe-cluster-v2" | "kafka list-nodes" | "kafka get-bootstrap-brokers" | "kafka list-cluster-operations-v2" => json!({"ClusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/web/abc-1"}),
             "kafka list-tags-for-resource" => json!({"ResourceArn":"arn:aws:kafka:us-east-1:123456789012:cluster/web/abc-1"}),
             "organizations list-policies-for-target" => json!({"TargetId":"111111111111","Filter":"SERVICE_CONTROL_POLICY"}),

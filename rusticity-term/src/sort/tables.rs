@@ -454,6 +454,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::CodeDeployApplications => spec_dyn(crate::codedeploy::table(app)),
         Service::CodeCommitRepositories => spec_dyn(crate::codecommit::table(app)),
         Service::MskClusters => spec_dyn(crate::msk::table(app)),
+        Service::EmrClusters => spec_dyn(crate::emr::table(app)),
         Service::BatchJobQueues => spec_dyn(crate::batch::table(app)),
         Service::IamPolicies => spec_dyn(crate::iam::policies::table(app)),
         Service::GuardDutyFindings => spec_dyn(crate::guardduty::table(app)),
@@ -727,6 +728,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::CodeDeployApplications
         | Service::CodeCommitRepositories
         | Service::MskClusters
+        | Service::EmrClusters
         | Service::BatchJobQueues
         | Service::IamPolicies
         | Service::GuardDutyFindings
@@ -776,6 +778,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::CodeDeployApplications => Some(crate::codedeploy::table_mut(app)),
                 Service::CodeCommitRepositories => Some(crate::codecommit::table_mut(app)),
                 Service::MskClusters => Some(crate::msk::table_mut(app)),
+                Service::EmrClusters => Some(crate::emr::table_mut(app)),
                 Service::BatchJobQueues => Some(crate::batch::table_mut(app)),
                 Service::IamPolicies => Some(crate::iam::policies::table_mut(app)),
                 Service::GuardDutyFindings => Some(crate::guardduty::table_mut(app)),

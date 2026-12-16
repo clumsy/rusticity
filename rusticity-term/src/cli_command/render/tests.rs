@@ -41,6 +41,10 @@ fn words(text: &str) -> Vec<String> {
 }
 fn input(command: &str) -> Value {
     let words = words(command);
+    // `emr describe-cluster` takes one checked flag, see `flag_only`.
+    if let Some(id) = words.iter().find_map(|w| w.strip_prefix("--cluster-id=")) {
+        return json!({ "ClusterId": id });
+    }
     let raw = words
         .windows(2)
         .find(|pair| pair[0] == "--cli-input-json")

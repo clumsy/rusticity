@@ -37,6 +37,7 @@ pub mod efs;
 pub mod eks;
 pub mod elasticache;
 pub mod elb;
+pub mod emr;
 pub mod event;
 pub mod eventbridge;
 pub mod finder;

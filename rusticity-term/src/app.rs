@@ -165,6 +165,7 @@ pub struct App {
     pub codedeploy_state: crate::codedeploy::State,
     pub codecommit_state: crate::codecommit::State,
     pub msk_state: crate::msk::State,
+    pub emr_state: crate::emr::State,
     pub batch_state: crate::batch::State,
     /// The job to open once its queue's page is in, from an ARN.
     pub batch_open_job: Option<String>,
@@ -458,6 +459,7 @@ pub enum Service {
     CodeDeployApplications,
     CodeCommitRepositories,
     MskClusters,
+    EmrClusters,
     BatchJobQueues,
     IamPolicies,
     GuardDutyFindings,
@@ -561,6 +563,7 @@ impl Service {
             Service::KinesisDataStreams => "Kinesis › Data streams",
             Service::CognitoUserPools => "Cognito › User pools",
             Service::ElastiCacheCaches => "ElastiCache › Caches",
+            Service::EmrClusters => "EMR › Clusters",
             Service::Ec2AutoScalingGroups => "EC2 › Auto Scaling groups",
             Service::VpcElasticIps => "VPC › Elastic IPs",
             Service::BedrockFoundationModels => "Bedrock › Foundation models",
@@ -819,6 +822,7 @@ impl App {
             codedeploy_state: Default::default(),
             codecommit_state: Default::default(),
             msk_state: Default::default(),
+            emr_state: Default::default(),
             batch_state: Default::default(),
             batch_open_job: None,
             iam_policies_state: Default::default(),
@@ -1188,6 +1192,7 @@ impl App {
             || crate::codedeploy::handle_action(self, &action)
             || crate::codecommit::handle_action(self, &action)
             || crate::msk::handle_action(self, &action)
+            || crate::emr::handle_action(self, &action)
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
             || crate::guardduty::handle_action(self, &action)
@@ -3165,6 +3170,7 @@ impl App {
             Service::CodeDeployApplications => parts.extend(crate::codedeploy::breadcrumb(self)),
             Service::CodeCommitRepositories => parts.extend(crate::codecommit::breadcrumb(self)),
             Service::MskClusters => parts.extend(crate::msk::breadcrumb(self)),
+            Service::EmrClusters => parts.extend(crate::emr::breadcrumb(self)),
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
@@ -3313,6 +3319,7 @@ impl App {
             Service::CodeDeployApplications => crate::codedeploy::console_url(self),
             Service::CodeCommitRepositories => crate::codecommit::console_url(self),
             Service::MskClusters => crate::msk::console_url(self),
+            Service::EmrClusters => crate::emr::console_url(self),
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
@@ -4448,6 +4455,7 @@ impl App {
                     "CodeDeploy › Applications" => Service::CodeDeployApplications,
                     "CodeCommit › Repositories" => Service::CodeCommitRepositories,
                     "MSK › Clusters" => Service::MskClusters,
+                    "EMR › Clusters" => Service::EmrClusters,
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
@@ -5534,6 +5542,7 @@ impl ServicePickerState {
                 "ECS › Clusters",
                 "EKS › Clusters",
                 "ElastiCache › Caches",
+                "EMR › Clusters",
                 "IAM › Users",
                 "IAM › Roles",
                 "IAM › User Groups",
@@ -5619,6 +5628,7 @@ fn session_service(name: &str) -> Option<Service> {
         "CodeDeployApplications" => Some(Service::CodeDeployApplications),
         "CodeCommitRepositories" => Some(Service::CodeCommitRepositories),
         "MskClusters" => Some(Service::MskClusters),
+        "EmrClusters" => Some(Service::EmrClusters),
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),

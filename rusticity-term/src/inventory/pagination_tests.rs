@@ -250,6 +250,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.msk_state.list.rows.selected,
         ),
         (
+            Service::EmrClusters,
+            |a| fill(&mut a.emr_state.list.rows),
+            |a| a.emr_state.list.rows.selected,
+        ),
+        (
             Service::BatchJobQueues,
             |a| fill(&mut a.batch_state.list.rows),
             |a| a.batch_state.list.rows.selected,

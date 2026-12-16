@@ -100,6 +100,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::CodeArtifactRepositories => Ok(Some(codeartifact_repositories(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
         Service::MskClusters => Ok(Some(msk_clusters(app))),
+        Service::EmrClusters => Ok(Some(emr_clusters(app))),
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
         Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
@@ -1266,6 +1267,30 @@ fn codeartifact_repositories(app: &App) -> Target {
             "codeartifact list-tags-for-resource",
             json!({ "resourceArn": source.arn }),
         ),
+    };
+    view(operation, input, None, None)
+}
+
+// Clusters table → list-clusters. Entered cluster: Instances → its fleets
+// when it has them; Steps → its steps; Instances (groups), Bootstrap actions
+// and Tags → describe-cluster, which the AWS CLI writes by hand to read the
+// cluster with its instance groups and bootstrap actions (it has no
+// list-instance-groups or list-bootstrap-actions). Never a step argument, an
+// add or a terminate.
+fn emr_clusters(app: &App) -> Target {
+    use crate::emr::Tab;
+    let Some(cluster) = app.emr_state.view.as_ref() else {
+        return view("emr list-clusters", json!({}), None, None);
+    };
+    let input = json!({ "ClusterId": cluster.source.id });
+    let fleets = cluster
+        .read
+        .detail()
+        .is_some_and(|d| d.collection == "INSTANCE_FLEET");
+    let operation = match cluster.tab {
+        Tab::Instances if fleets => "emr list-instance-fleets",
+        Tab::Steps => "emr list-steps",
+        Tab::Instances | Tab::Bootstrap | Tab::Tags => "emr describe-cluster",
     };
     view(operation, input, None, None)
 }

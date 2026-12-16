@@ -152,12 +152,21 @@ pub(super) fn invocation(
     // This global option MUST be a separate argv pair: CLI v2's required-
     // argument parser does not recognize --cli-input-json=... as supplying
     // the operation's required parameters.
-    let mut text = format!(
-        "aws {operation} --cli-input-json {}",
-        shell_quote(&input.to_string())
-    );
     let mut args: Vec<String> = operation.split_whitespace().map(str::to_owned).collect();
-    args.extend(["--cli-input-json".into(), input.to_string()]);
+    let mut text = match flag_only(operation, &input)? {
+        // One checked flag, written as one argv entry.
+        Some(flag) => {
+            args.push(flag.clone());
+            format!("aws {operation} {flag}")
+        }
+        None => {
+            args.extend(["--cli-input-json".into(), input.to_string()]);
+            format!(
+                "aws {operation} --cli-input-json {}",
+                shell_quote(&input.to_string())
+            )
+        }
+    };
     if let Some(region) = region {
         text.push_str(&format!(" --region={}", shell_quote(&region)));
         args.push(format!("--region={region}"));
@@ -170,6 +179,25 @@ pub(super) fn invocation(
         args,
         display: text,
     })
+}
+
+/// The flag of an operation the AWS CLI writes by hand, which takes its
+/// argument as a flag and not as `--cli-input-json`: `emr describe-cluster`
+/// takes `--cluster-id`. Its value is checked to be a cluster ID (`j-` then
+/// letters and digits), so nothing in it can read as a flag, a file or
+/// shorthand. None for every other operation.
+fn flag_only(operation: &str, input: &Value) -> Result<Option<String>, String> {
+    if operation != "emr describe-cluster" {
+        return Ok(None);
+    }
+    let id = input["ClusterId"].as_str().unwrap_or_default();
+    let valid = id
+        .strip_prefix("j-")
+        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()));
+    if !valid {
+        return Err("An EMR cluster ID is `j-` then letters and digits".into());
+    }
+    Ok(Some(format!("--cluster-id={id}")))
 }
 
 // Only these fixed collection reads may pass the view-command boundary.
@@ -235,6 +263,10 @@ const VIEW_OPERATIONS: &[&str] = &[
     "codecommit get-repository-triggers",
     "codecommit list-associated-approval-rule-templates-for-repository",
     "codecommit list-tags-for-resource",
+    "emr list-clusters",
+    "emr describe-cluster",
+    "emr list-instance-fleets",
+    "emr list-steps",
     "kafka list-clusters-v2",
     "kafka describe-cluster-v2",
     "kafka list-nodes",

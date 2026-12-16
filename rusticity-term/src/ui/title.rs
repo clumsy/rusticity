@@ -21,7 +21,7 @@ pub(crate) fn table(
     }
 }
 
-fn count(name: &str, shown: usize, read: usize, more: bool) -> String {
+pub(crate) fn count(name: &str, shown: usize, read: usize, more: bool) -> String {
     let more = if more { "+" } else { "" };
     if shown < read {
         format!("{name} ({shown}/{read}{more})")

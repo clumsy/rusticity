@@ -235,7 +235,12 @@ pub fn render_instances(
         .filter_map(|id| Column::from_id(id).map(|c| c.to_column()))
         .collect();
 
-    let title = format_title(&format!("Instances ({})", filtered_count));
+    let title = format_title(&crate::ui::title::count(
+        "Instances",
+        filtered_count,
+        state.table.items.len(),
+        false,
+    ));
 
     use crate::ui::table::TableConfig;
     render_table(

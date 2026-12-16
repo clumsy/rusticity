@@ -186,7 +186,10 @@ fn rds_renders_page_selection_expansion_and_empty_or_loading_views() {
     assert!(text.contains("y copy ARN"));
 
     app.rds_state.instances.filter = "no-such-instance".into();
-    assert!(screen(&app, 240, 45).contains("Databases (0)"));
+    assert!(
+        screen(&app, 240, 45).contains("Databases (0/"),
+        "shown of read"
+    );
     inventory::request(&mut app);
     let text = screen(&app, 240, 45);
     assert!(text.contains("Loading…") && !text.contains("database-12"));

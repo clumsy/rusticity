@@ -480,7 +480,12 @@ pub fn render(frame: &mut Frame, app: &App, mut area: Rect) {
             columns: &columns,
             sort_column: "",
             sort_direction: SortDirection::Asc,
-            title: ui::format_title(&format!("{} ({})", tab.name(), prepared.total_items)),
+            title: ui::format_title(&crate::ui::title::count(
+                tab.name(),
+                prepared.total_items,
+                prepared.read_items,
+                false,
+            )),
             area,
             get_expanded_content: Some(Box::new(|row: &Row| {
                 row.0

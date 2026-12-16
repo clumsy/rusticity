@@ -712,7 +712,7 @@ mod console_tabs {
         press(&mut app, KeyCode::Enter);
         let text = screen(&app);
         // Ten columns share the width; cells may be shortened.
-        assert!(text.contains("Recommendations (1)") && text.contains("Resolved"));
+        assert!(text.contains("Recommendations (1/2)") && text.contains("Resolved"));
         assert!(!text.contains("Active"));
         goto(&mut app, Tab::Tags);
         assert!(app
@@ -1078,7 +1078,7 @@ mod console_tabs {
         }
         press(&mut app, KeyCode::Enter);
         let text = screen(&app);
-        assert!(text.contains("Recent events (1)") && !text.contains("DB instance created"));
+        assert!(text.contains("Recent events (1/") && !text.contains("DB instance created"));
         assert!(
             text.contains("restarted"),
             "the filter bar shows this table filter"
@@ -1091,7 +1091,7 @@ mod console_tabs {
         );
         assert!(!text.contains("restarted"));
         press(&mut app, KeyCode::Char('F'));
-        assert!(screen(&app).contains("Recent events (1)"), "filter kept");
+        assert!(screen(&app).contains("Recent events (1/"), "filter kept");
         let view = app.rds_state.detail.view().unwrap();
         assert!(view.table(Slot::Alarms).rows.filter.is_empty());
         assert!(view.table(Slot::Logs).rows.filter.is_empty());

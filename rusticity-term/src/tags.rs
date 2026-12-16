@@ -219,7 +219,12 @@ pub fn render<T: Tag>(frame: &mut Frame, area: Rect, config: TagsConfig<'_, T>) 
         columns: &config.columns,
         sort_column,
         sort_direction: config.direction,
-        title: format_title(&format!("Tags ({})", view.total_items)),
+        title: format_title(&crate::ui::title::count(
+            "Tags",
+            view.total_items,
+            config.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|tag| expanded_from_columns(&config.columns, tag))),
         column_scroll: None,

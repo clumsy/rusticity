@@ -768,7 +768,12 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let (sort_column, sort_direction) = sort_header(app);
 
     let count = filtered_alarms.len();
-    let title = format_title(&format!("Alarms ({})", count));
+    let title = format_title(&crate::ui::title::count(
+        "Alarms",
+        count,
+        app.alarms_state.table.items.len(),
+        false,
+    ));
 
     // Slice to current page
     let start_idx = current_page * page_size;

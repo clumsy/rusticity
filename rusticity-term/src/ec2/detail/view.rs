@@ -641,7 +641,12 @@ fn render_table_tab(frame: &mut Frame, app: &App, area: Rect) {
             columns: &columns,
             sort_column: &sort_header.0,
             sort_direction: sort_header.1,
-            title: ui::format_title(&format!("{} ({})", focused.name(), prepared.total_items)),
+            title: ui::format_title(&crate::ui::title::count(
+                focused.name(),
+                prepared.total_items,
+                prepared.read_items,
+                false,
+            )),
             area: parts[1],
             get_expanded_content: Some(Box::new(move |row: &Row| {
                 spec.iter()

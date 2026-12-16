@@ -505,7 +505,7 @@ async fn tags_filter_and_sort_by_value_before_paging() {
     app.ec2_state.tags.page_size = crate::common::PageSize::Ten;
     app.ec2_state.tags.selected = 12;
     let text = screen(&app);
-    assert!(text.contains("Tags (25)"));
+    assert!(text.contains("Tags (25/26)"), "shown of read: {text}");
     assert!(text.contains("rank10") && text.contains("rank19"));
     assert!(text.find("rank10").unwrap() < text.find("rank19").unwrap());
     assert!(!text.contains("rank09") && !text.contains("rank20"));

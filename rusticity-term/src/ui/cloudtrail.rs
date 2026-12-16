@@ -310,7 +310,12 @@ fn render_event_detail(frame: &mut Frame, app: &App, area: Rect) {
             columns: &columns,
             sort_column: "",
             sort_direction: SortDirection::Asc,
-            title: format_title(&format!("Resources referenced ({})", resource_count)),
+            title: format_title(&crate::ui::title::count(
+                "Resources referenced",
+                resource_count,
+                resource_count,
+                false,
+            )),
             area: chunks[1],
             column_scroll: Some(&app.column_scroll),
             matches: crate::ui::table::Matches::none(),

@@ -1083,16 +1083,17 @@ fn render_objects_table(frame: &mut Frame, app: &App, area: Rect) {
         .cloned()
         .unwrap_or_default();
 
-    let count = filtered_objects.len();
     let status = crate::s3::tree::objects_status(&app.s3_state)
         .unwrap_or(crate::async_read::ReadStatus::UNTIMED);
     let ready = status.is_ready();
     // No count before a fresh listing lands: `(_)` holds its place.
-    let title = if ready {
-        format_title(&format!("Objects ({})", count))
-    } else {
-        format_title("Objects (_)")
-    };
+    let title = format_title(&crate::ui::title::table(
+        "Objects",
+        filtered_objects.len(),
+        app.s3_state.objects.len(),
+        false,
+        status,
+    ));
 
     // Calculate max name width
     let max_name_width = filtered_objects

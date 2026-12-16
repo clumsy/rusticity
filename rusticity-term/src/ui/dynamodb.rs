@@ -789,7 +789,12 @@ fn render_stream_table<T: 'static>(
         columns,
         sort_column: "",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("{title} ({})", rows.len())),
+        title: format_title(&crate::ui::title::count(
+            title,
+            rows.len(),
+            rows.len(),
+            false,
+        )),
         area,
         get_expanded_content: None,
         column_scroll: Some(&app.column_scroll),
@@ -977,7 +982,12 @@ fn render_indexes_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Rect) {
         columns: &columns,
         sort_column: "Name",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Indexes ({})", rows.len())),
+        title: format_title(&crate::ui::title::count(
+            "Indexes",
+            rows.len(),
+            rows.len(),
+            false,
+        )),
         area,
         get_expanded_content: Some(Box::new(|i: &DdbIndex| expanded_from_columns(&columns, i))),
         column_scroll: Some(&app.column_scroll),
@@ -1092,7 +1102,12 @@ fn render_global_tables_tab(frame: &mut Frame, app: &App, t: &DdbTable, area: Re
         columns: &columns,
         sort_column: "Region",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Replicas ({})", rows.len())),
+        title: format_title(&crate::ui::title::count(
+            "Replicas",
+            rows.len(),
+            rows.len(),
+            false,
+        )),
         area,
         get_expanded_content: Some(Box::new(|r: &DdbReplica| {
             expanded_from_columns(&columns, r)
@@ -1710,7 +1725,12 @@ pub fn render_tables_list(frame: &mut Frame, app: &App, area: Rect) {
         },
     );
 
-    let title = format_title(&format!("Tables ({})", view.total_items));
+    let title = format_title(&crate::ui::title::count(
+        "Tables",
+        view.total_items,
+        view.read_items,
+        false,
+    ));
 
     let columns: Vec<Box<dyn Column<DdbTable>>> = app
         .dynamodb_visible_column_ids

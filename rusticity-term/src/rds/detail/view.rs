@@ -677,7 +677,12 @@ fn render_slot(
             columns: &columns,
             sort_column: &sort_header.0,
             sort_direction: sort_header.1,
-            title: ui::format_title(&format!("{} ({})", slot.name(), prepared.total_items)),
+            title: ui::format_title(&crate::ui::title::count(
+                slot.name(),
+                prepared.total_items,
+                prepared.read_items,
+                false,
+            )),
             area,
             get_expanded_content: Some(Box::new(move |row: &Row| {
                 spec.iter()

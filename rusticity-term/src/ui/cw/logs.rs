@@ -650,11 +650,7 @@ fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_sty
         })
         .collect();
 
-    let count_display = if count >= 100 {
-        "100+".to_string()
-    } else {
-        count.to_string()
-    };
+    let read = app.log_groups_state.log_streams.len();
 
     let sort_column = match app.log_groups_state.stream_sort {
         StreamSort::Name => "Log stream",
@@ -685,7 +681,12 @@ fn render_log_streams_table(frame: &mut Frame, app: &App, area: Rect, border_sty
         columns: &columns,
         sort_column,
         sort_direction,
-        title: format_title(&format!("Log streams ({})", count_display)),
+        title: format_title(&crate::ui::title::count(
+            "Log streams",
+            count,
+            read,
+            read >= 100,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|stream: &LogStream| {
             expanded_from_columns(&columns, stream)
@@ -1195,7 +1196,12 @@ fn render_tags_table(frame: &mut Frame, app: &App, area: Rect, _border_style: St
         columns: &columns,
         sort_column: "Key",
         sort_direction: crate::common::SortDirection::Asc,
-        title: format_title(&format!("Tags ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Tags",
+            filtered_count,
+            app.log_groups_state.tags.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: None,
         column_scroll: Some(&app.column_scroll),

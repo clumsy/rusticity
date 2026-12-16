@@ -369,7 +369,12 @@ pub fn render_functions(frame: &mut Frame, app: &App, area: Rect) {
 
     // Table
 
-    let title = format_title(&format!("Lambda functions ({})", view.total_items));
+    let title = format_title(&crate::ui::title::count(
+        "Lambda functions",
+        view.total_items,
+        view.read_items,
+        false,
+    ));
 
     let mut columns: Vec<Box<dyn TableColumn<LambdaFunction>>> = vec![];
     for col_id in &app.lambda_state.function_visible_column_ids {
@@ -501,7 +506,12 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
 
         // Table
 
-        let title = format_title(&format!("Versions ({})", view.total_items));
+        let title = format_title(&crate::ui::title::count(
+            "Versions",
+            view.total_items,
+            view.read_items,
+            false,
+        ));
 
         let mut columns: Vec<Box<dyn TableColumn<Version>>> = vec![];
         for col_name in &app.lambda_state.version_visible_column_ids {
@@ -582,7 +592,12 @@ pub fn render_detail(frame: &mut Frame, app: &App, area: Rect) {
 
         // Table
 
-        let title = format_title(&format!("Aliases ({})", view.total_items));
+        let title = format_title(&crate::ui::title::count(
+            "Aliases",
+            view.total_items,
+            view.read_items,
+            false,
+        ));
 
         let mut columns: Vec<Box<dyn TableColumn<Alias>>> = vec![];
         for col_name in &app.lambda_state.alias_visible_column_ids {
@@ -885,7 +900,12 @@ pub fn render_version_detail(frame: &mut Frame, app: &App, area: Rect) {
 
             // Aliases table - filter to show only aliases pointing to this version
 
-            let title = format_title(&format!("Aliases ({})", view.total_items));
+            let title = format_title(&crate::ui::title::count(
+                "Aliases",
+                view.total_items,
+                view.read_items,
+                false,
+            ));
 
             let mut columns: Vec<Box<dyn TableColumn<Alias>>> = vec![];
             for col_name in &app.lambda_state.alias_visible_column_ids {
@@ -1422,7 +1442,12 @@ fn render_code(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Layers ({})", rows.len())),
+        title: format_title(&crate::ui::title::count(
+            "Layers",
+            rows.len(),
+            rows.len(),
+            false,
+        )),
         area: parts[2],
         get_expanded_content: Some(Box::new(|layer: &Layer| {
             format_expansion_text(&[
@@ -1490,7 +1515,12 @@ pub fn render_applications(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     // Table
-    let title = format_title(&format!("Applications ({})", view.total_items));
+    let title = format_title(&crate::ui::title::count(
+        "Applications",
+        view.total_items,
+        view.read_items,
+        false,
+    ));
 
     let mut columns: Vec<Box<dyn TableColumn<LambdaApplication>>> = vec![];
     for col_id in &app.lambda_application_visible_column_ids {
@@ -1814,7 +1844,10 @@ pub fn render_application_detail(frame: &mut Frame, app: &App, area: Rect) {
         );
 
         // Resources table
-        let title = format!(" Resources ({}) ", view.total_items);
+        let title = format!(
+            " {} ",
+            crate::ui::title::count("Resources", view.total_items, view.read_items, false)
+        );
 
         let columns: Vec<Box<dyn TableColumn<Resource>>> = app
             .lambda_resource_visible_column_ids

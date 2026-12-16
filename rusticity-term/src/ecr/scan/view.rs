@@ -432,7 +432,12 @@ fn render_results(frame: &mut Frame, app: &App, view: &View, mut area: Rect) {
             columns: &table_columns,
             sort_column: "",
             sort_direction: SortDirection::Asc,
-            title: ui::format_title(&format!("{name} ({})", prepared.total_items)),
+            title: ui::format_title(&crate::ui::title::count(
+                name,
+                prepared.total_items,
+                prepared.read_items,
+                false,
+            )),
             area: parts[1],
             get_expanded_content: Some(Box::new(|row: &Row| {
                 row.0

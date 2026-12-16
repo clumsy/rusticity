@@ -146,7 +146,12 @@ pub fn render_topics(frame: &mut Frame, app: &App, area: Rect) {
             columns: &columns,
             sort_column: &sort_header.0,
             sort_direction: sort_header.1,
-            title: format_title(&format!("Topics ({})", view.total_items)),
+            title: format_title(&crate::ui::title::count(
+                "Topics",
+                view.total_items,
+                view.read_items,
+                false,
+            )),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|topic| {
                 expanded_from_columns(&expanded_columns, topic)

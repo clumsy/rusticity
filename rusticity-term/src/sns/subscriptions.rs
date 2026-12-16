@@ -758,7 +758,12 @@ fn render_subscriptions(frame: &mut Frame, app: &App, body: Rect) {
             columns: &columns,
             sort_column: &Column::Protocol.name(),
             sort_direction: SortDirection::Asc,
-            title: ui::format_title(&format!("Subscriptions ({})", view.total_items)),
+            title: ui::format_title(&crate::ui::title::count(
+                "Subscriptions",
+                view.total_items,
+                view.read_items,
+                false,
+            )),
             area: sections[1],
             get_expanded_content: Some(Box::new(|s| expanded_from_columns(&expanded, s))),
             column_scroll: Some(&app.column_scroll),

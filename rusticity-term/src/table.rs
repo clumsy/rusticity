@@ -18,6 +18,8 @@ pub enum TableWindow {
 pub struct PreparedTableView<'a, T> {
     pub items: Vec<&'a T>,
     pub total_items: usize,
+    /// The rows of the table, before any filter.
+    pub read_items: usize,
     pub current_page: usize,
     pub total_pages: usize,
     /// Preserves the renderer's saturating selection-offset convention. A stale
@@ -320,6 +322,7 @@ impl<T> TableState<T> {
         PreparedTableView {
             items,
             total_items,
+            read_items: self.items.len(),
             current_page: start / page_size,
             total_pages: self.total_pages(total_items),
             selected_index: self.selected.saturating_sub(start),

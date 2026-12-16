@@ -634,7 +634,12 @@ pub fn render_cloudformation_stack_list(frame: &mut Frame, app: &App, area: Rect
         columns: &columns,
         sort_column: &stack_sort_header(app).0,
         sort_direction: stack_sort_header(app).1,
-        title: format_title(&format!("Stacks ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Stacks",
+            filtered_count,
+            app.cfn_state.table.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|stack: &&CfnStack| {
             let mut lines = expanded_from_columns(&columns, stack);
@@ -1080,7 +1085,12 @@ fn render_tags(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Key",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Tags ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Tags",
+            filtered_count,
+            app.cfn_state.tags.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|tag: &(String, String)| {
             expanded_from_columns(&columns, tag)
@@ -1592,7 +1602,12 @@ pub fn render_parameters(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Key",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Parameters ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Parameters",
+            filtered_count,
+            app.cfn_state.parameters.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|param: &StackParameter| {
             expanded_from_columns(&columns, param)
@@ -1673,7 +1688,12 @@ pub fn render_outputs(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Key",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Outputs ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Outputs",
+            filtered_count,
+            app.cfn_state.outputs.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|output: &StackOutput| {
             expanded_from_columns(&columns, output)
@@ -1753,7 +1773,12 @@ pub fn render_resources(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Logical ID",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Resources ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Resources",
+            filtered_count,
+            app.cfn_state.resources.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|resource: &StackResource| {
             expanded_from_columns(&columns, resource)
@@ -1838,7 +1863,12 @@ fn render_events_table(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Timestamp",
         sort_direction: SortDirection::Desc,
-        title: format_title(&format!("Events ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Events",
+            filtered_count,
+            app.cfn_state.events.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|event: &StackEvent| {
             expanded_from_columns(&columns, event)
@@ -1918,7 +1948,12 @@ pub fn render_change_sets(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Created time",
         sort_direction: SortDirection::Desc,
-        title: format_title(&format!("Change sets ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Change sets",
+            filtered_count,
+            app.cfn_state.change_sets.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|cs: &StackChangeSet| {
             expanded_from_columns(&columns, cs)

@@ -488,7 +488,12 @@ fn render_access_points_tab(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Name",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Access points ({})", view.total_items)),
+        title: format_title(&crate::ui::title::count(
+            "Access points",
+            view.total_items,
+            view.read_items,
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|ap: &EfsAccessPoint| {
             expanded_from_columns(&columns, ap)
@@ -545,7 +550,12 @@ fn render_network_tab(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Availability zone (AZ-ID)",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Mount targets ({})", count)),
+        title: format_title(&crate::ui::title::count(
+            "Mount targets",
+            count,
+            count,
+            false,
+        )),
         area,
         get_expanded_content: Some(Box::new(|mt: &EfsMountTarget| {
             expanded_from_columns(&columns, mt)
@@ -830,7 +840,12 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
         },
     );
 
-    let title = format_title(&format!("File Systems ({})", view.total_items));
+    let title = format_title(&crate::ui::title::count(
+        "File Systems",
+        view.total_items,
+        view.read_items,
+        false,
+    ));
 
     let columns: Vec<Box<dyn Column<EfsFileSystem>>> = app
         .efs_visible_column_ids

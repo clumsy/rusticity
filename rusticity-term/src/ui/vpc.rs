@@ -448,7 +448,12 @@ pub fn render_vpcs(frame: &mut Frame, app: &App, area: Rect) {
             columns: &columns,
             sort_column: &sort_header.0,
             sort_direction: sort_header.1,
-            title: format_title(&format!("VPCs ({})", view.total_items)),
+            title: format_title(&crate::ui::title::count(
+                "VPCs",
+                view.total_items,
+                view.read_items,
+                false,
+            )),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|vpc| {
                 expanded_from_columns(&expanded_columns, vpc)

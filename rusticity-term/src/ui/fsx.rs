@@ -589,7 +589,12 @@ fn render_updates_tab(frame: &mut Frame, app: &App, fs: &FsxFileSystem, area: Re
         columns: &columns,
         sort_column: "Request time",
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("Updates ({})", fs.updates.len())),
+        title: format_title(&crate::ui::title::count(
+            "Updates",
+            fs.updates.len(),
+            fs.updates.len(),
+            false,
+        )),
         area,
         get_expanded_content: Some(Box::new(|u: &FsxUpdate| expanded_from_columns(&columns, u))),
         column_scroll: Some(&app.column_scroll),
@@ -695,7 +700,12 @@ fn render_backups_tab(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: "Backup time",
         sort_direction: SortDirection::Desc,
-        title: format_title(&format!("Backups ({})", app.fsx_state.backups.items.len())),
+        title: format_title(&crate::ui::title::count(
+            "Backups",
+            app.fsx_state.backups.items.len(),
+            app.fsx_state.backups.items.len(),
+            false,
+        )),
         area,
         get_expanded_content: Some(Box::new(|b: &FsxBackup| expanded_from_columns(&columns, b))),
         column_scroll: Some(&app.column_scroll),
@@ -747,7 +757,12 @@ fn render_related_tab(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: names.first().copied().unwrap_or_default(),
         sort_direction: SortDirection::Asc,
-        title: format_title(&format!("{} ({})", tab.name(), state.related.items.len())),
+        title: format_title(&crate::ui::title::count(
+            tab.name(),
+            state.related.items.len(),
+            state.related.items.len(),
+            false,
+        )),
         area,
         get_expanded_content: Some(Box::new(|row: &Vec<String>| {
             expanded_from_columns(&columns, row)
@@ -815,7 +830,12 @@ pub fn render_file_systems_list(frame: &mut Frame, app: &App, area: Rect) {
         },
     );
 
-    let title = format_title(&format!("File Systems ({})", view.total_items));
+    let title = format_title(&crate::ui::title::count(
+        "File Systems",
+        view.total_items,
+        view.read_items,
+        false,
+    ));
 
     let columns: Vec<Box<dyn Column<FsxFileSystem>>> = app
         .fsx_visible_column_ids

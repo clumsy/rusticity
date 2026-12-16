@@ -373,7 +373,12 @@ pub fn render_user_list(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: &user_sort_header(app).0,
         sort_direction: user_sort_header(app).1,
-        title: format_title(&format!("Users ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Users",
+            filtered_count,
+            app.iam_state.users.items.len(),
+            false,
+        )),
         area: chunks[1],
         get_expanded_content: Some(Box::new(|user: &&IamUser| {
             expanded_from_columns(&columns, user)
@@ -767,7 +772,12 @@ pub fn render_role_list(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: &role_sort_header(app).0,
         sort_direction: role_sort_header(app).1,
-        title: format_title(&format!("Roles ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Roles",
+            filtered_count,
+            app.iam_state.roles.items.len(),
+            false,
+        )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
         matches: column_filter::marks::<IamRole, _>(&app.iam_state.roles.filter, RoleColumn::all()),
@@ -1088,7 +1098,12 @@ pub fn render_policies_table(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: &sort_column,
         sort_direction,
-        title: format_title(&format!("Permissions policies ({})", filtered_count)),
+        title: format_title(&crate::ui::title::count(
+            "Permissions policies",
+            filtered_count,
+            app.iam_state.policies.items.len(),
+            false,
+        )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
         matches: column_filter::marks::<Policy, _>(
@@ -1290,7 +1305,12 @@ pub fn render_user_credentials_table(frame: &mut Frame, app: &App, area: Rect) {
         columns: &columns,
         sort_column: &sort_column,
         sort_direction,
-        title: format_title(&format!("Security credentials ({})", table.items.len())),
+        title: format_title(&crate::ui::title::count(
+            "Security credentials",
+            table.items.len(),
+            table.items.len(),
+            false,
+        )),
         area: chunks[1],
         column_scroll: Some(&app.column_scroll),
         matches: column_filter::marks::<SecurityCredential, _>(

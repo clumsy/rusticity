@@ -245,7 +245,12 @@ pub fn render_images(frame: &mut Frame, app: &App, area: Rect) {
             columns: &columns,
             sort_column: "Pushed at",
             sort_direction: SortDirection::Desc,
-            title: format_title(&format!("Images ({})", view.total_items)),
+            title: format_title(&crate::ui::title::count(
+                "Images",
+                view.total_items,
+                view.read_items,
+                false,
+            )),
             area: chunks[1],
             get_expanded_content: Some(Box::new(|image| expanded_from_columns(&columns, image))),
             column_scroll: Some(&app.column_scroll),

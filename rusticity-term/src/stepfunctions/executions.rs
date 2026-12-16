@@ -815,7 +815,12 @@ fn render_executions(frame: &mut Frame, app: &App, body: Rect) {
             columns: &columns,
             sort_column: &Column::Started.name(),
             sort_direction: SortDirection::Desc,
-            title: ui::format_title(&format!("Executions ({})", view.total_items)),
+            title: ui::format_title(&crate::ui::title::count(
+                "Executions",
+                view.total_items,
+                view.read_items,
+                false,
+            )),
             area: sections[1],
             get_expanded_content: Some(Box::new(|e| expanded_from_columns(&expanded, e))),
             column_scroll: Some(&app.column_scroll),

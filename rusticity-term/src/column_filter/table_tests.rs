@@ -153,7 +153,10 @@ fn a_term_on_a_hidden_column_still_marks_the_free_text_on_screen() {
     assert!(!app.iam_role_visible_column_ids.contains(&path));
     app.iam_state.roles.filter = "lambda path:/service-role/".into();
     let screen = draw(&app);
-    assert!(lines(&screen).iter().any(|l| l.contains("Roles (1)")));
+    assert!(
+        lines(&screen).iter().any(|l| l.contains("Roles (1/")),
+        "shown of read"
+    );
     assert_eq!(marks(&screen, "LambdaExec", "Lambda", 0), [true; 6]);
     assert_eq!(marks(&screen, "LambdaExec", "Exec", 0), [false; 4]);
 }
@@ -761,5 +764,8 @@ fn a_log_group_tags_filter_takes_text_and_terms() {
     typed(&mut app, "key:web");
     assert_eq!(app.log_groups_state.tags.filter, "key:web");
     let screen = lines(&draw(&app));
-    assert!(screen.iter().any(|l| l.contains("Tags (1)")), "{screen:#?}");
+    assert!(
+        screen.iter().any(|l| l.contains("Tags (1/2)")),
+        "{screen:#?}"
+    );
 }

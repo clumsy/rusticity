@@ -302,7 +302,7 @@ fn vpc_rendering_has_green_tick_expansion_pagination_and_no_fake_optional_values
     assert!(ticks.len() >= 2);
     assert!(ticks.iter().all(|c| c.fg == Color::Green));
     app.vpc_state.vpcs.filter = "nothing".into();
-    assert!(screen(&app, 240, 45).contains("VPCs (0)"));
+    assert!(screen(&app, 240, 45).contains("VPCs (0/"), "shown of read");
     inventory::request(&mut app);
     let text = screen(&app, 240, 45);
     assert!(text.contains("Loading…") && !text.contains("vpc-012"));

@@ -461,6 +461,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::BatchJobQueues => spec_dyn(crate::batch::table(app)),
         Service::IamPolicies => spec_dyn(crate::iam::policies::table(app)),
         Service::LambdaLayers => spec_dyn(crate::lambda::layers::table(app)),
+        Service::EcsTaskDefinitions => spec_dyn(crate::ecs::task_definitions::table(app)),
         Service::GuardDutyFindings => spec_dyn(crate::guardduty::table(app)),
         Service::SecurityHubFindings => spec_dyn(crate::securityhub::table(app)),
         Service::SsmManagedNodes => spec_dyn(crate::ssm::nodes::table(app)),
@@ -742,6 +743,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::BatchJobQueues
         | Service::IamPolicies
         | Service::LambdaLayers
+        | Service::EcsTaskDefinitions
         | Service::GuardDutyFindings
         | Service::SecurityHubFindings
         | Service::SsmManagedNodes
@@ -799,6 +801,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::BatchJobQueues => Some(crate::batch::table_mut(app)),
                 Service::IamPolicies => Some(crate::iam::policies::table_mut(app)),
                 Service::LambdaLayers => Some(crate::lambda::layers::table_mut(app)),
+                Service::EcsTaskDefinitions => Some(crate::ecs::task_definitions::table_mut(app)),
                 Service::GuardDutyFindings => Some(crate::guardduty::table_mut(app)),
                 Service::SecurityHubFindings => Some(crate::securityhub::table_mut(app)),
                 Service::SsmManagedNodes => Some(crate::ssm::nodes::table_mut(app)),

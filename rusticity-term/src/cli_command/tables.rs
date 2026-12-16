@@ -110,6 +110,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
         Service::LambdaLayers => Ok(Some(lambda_layers(app))),
+        Service::EcsTaskDefinitions => Ok(Some(ecs_task_definitions(app))),
         Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
         Service::SecurityHubFindings => Ok(Some(securityhub_findings(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
@@ -1575,6 +1576,26 @@ fn codedeploy_applications(app: &App) -> Target {
         ),
     };
     view(operation, input, None, None)
+}
+
+// Task definitions table → list-task-definitions of the active ones.
+// Entered family: every tab reads describe-task-definition of its latest
+// revision with its tags. Never a register, deregister or run.
+fn ecs_task_definitions(app: &App) -> Target {
+    let Some(family) = app.ecs_task_definitions_state.view.as_ref() else {
+        return view(
+            "ecs list-task-definitions",
+            json!({ "status": "ACTIVE" }),
+            None,
+            None,
+        );
+    };
+    view(
+        "ecs describe-task-definition",
+        json!({ "taskDefinition": family.source.latest_arn, "include": ["TAGS"] }),
+        None,
+        None,
+    )
 }
 
 // Policies table → list-policies of every scope. Entered policy:

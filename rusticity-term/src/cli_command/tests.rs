@@ -419,6 +419,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::IamUserGroups, "iam", "list-groups"),
         (Service::IamPolicies, "iam", "list-policies"),
         (Service::LambdaLayers, "lambda", "list-layers"),
+        (Service::EcsTaskDefinitions, "ecs", "list-task-definitions"),
     ];
     for (service, cli_service, operation) in cases {
         let mut app = app(service);

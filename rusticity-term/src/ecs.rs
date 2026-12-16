@@ -533,5 +533,7 @@ pub(crate) fn fields(
 
 crate::vpc::page::surface!(Tables, scope, handle_action, table_focus_hint);
 
+pub mod task_definitions;
+
 #[cfg(test)]
 mod tests;

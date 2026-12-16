@@ -285,6 +285,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.lambda_layers_state.list.rows.selected,
         ),
         (
+            Service::EcsTaskDefinitions,
+            |a| fill(&mut a.ecs_task_definitions_state.list.rows),
+            |a| a.ecs_task_definitions_state.list.rows.selected,
+        ),
+        (
             Service::GuardDutyFindings,
             |a| fill(&mut a.guardduty_state.list.rows),
             |a| a.guardduty_state.list.rows.selected,

@@ -174,6 +174,7 @@ pub struct App {
     pub batch_open_job: Option<String>,
     pub iam_policies_state: crate::iam::policies::State,
     pub lambda_layers_state: crate::lambda::layers::State,
+    pub ecs_task_definitions_state: crate::ecs::task_definitions::State,
     pub guardduty_state: crate::guardduty::State,
     pub securityhub_state: crate::securityhub::State,
     pub ssm_nodes_state: crate::ssm::nodes::State,
@@ -473,6 +474,7 @@ pub enum Service {
     BatchJobQueues,
     IamPolicies,
     LambdaLayers,
+    EcsTaskDefinitions,
     GuardDutyFindings,
     SecurityHubFindings,
     SsmManagedNodes,
@@ -560,6 +562,7 @@ impl Service {
             Service::BatchJobQueues => "Batch › Job queues",
             Service::IamPolicies => "IAM › Policies",
             Service::LambdaLayers => "Lambda › Layers",
+            Service::EcsTaskDefinitions => "ECS › Task definitions",
             Service::GuardDutyFindings => "GuardDuty › Findings",
             Service::SecurityHubFindings => "Security Hub › Findings",
             Service::SsmManagedNodes => "Systems Manager › Managed nodes",
@@ -851,6 +854,7 @@ impl App {
             batch_open_job: None,
             iam_policies_state: Default::default(),
             lambda_layers_state: Default::default(),
+            ecs_task_definitions_state: Default::default(),
             guardduty_state: Default::default(),
             securityhub_state: Default::default(),
             ssm_nodes_state: Default::default(),
@@ -1227,6 +1231,7 @@ impl App {
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
             || crate::lambda::layers::handle_action(self, &action)
+            || crate::ecs::task_definitions::handle_action(self, &action)
             || crate::guardduty::handle_action(self, &action)
             || crate::securityhub::handle_action(self, &action)
             || crate::ssm::nodes::handle_action(self, &action)
@@ -3212,6 +3217,9 @@ impl App {
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
             Service::LambdaLayers => parts.extend(crate::lambda::layers::breadcrumb(self)),
+            Service::EcsTaskDefinitions => {
+                parts.extend(crate::ecs::task_definitions::breadcrumb(self))
+            }
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
             Service::SecurityHubFindings => parts.extend(crate::securityhub::breadcrumb(self)),
             Service::SsmManagedNodes => parts.extend(crate::ssm::nodes::breadcrumb(self)),
@@ -3368,6 +3376,7 @@ impl App {
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
             Service::LambdaLayers => crate::lambda::layers::console_url(self),
+            Service::EcsTaskDefinitions => crate::ecs::task_definitions::console_url(self),
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
             Service::SecurityHubFindings => crate::securityhub::console_url(self),
             Service::SsmManagedNodes => crate::ssm::nodes::console_url(self),
@@ -4511,6 +4520,7 @@ impl App {
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
                     "Lambda › Layers" => Service::LambdaLayers,
+                    "ECS › Task definitions" => Service::EcsTaskDefinitions,
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
                     "Security Hub › Findings" => Service::SecurityHubFindings,
                     "Systems Manager › Managed nodes" => Service::SsmManagedNodes,
@@ -5601,6 +5611,7 @@ impl ServicePickerState {
                 "EC2 › Snapshots",
                 "ECR › Repositories",
                 "ECS › Clusters",
+                "ECS › Task definitions",
                 "EKS › Clusters",
                 "ElastiCache › Caches",
                 "EMR › Clusters",
@@ -5698,6 +5709,7 @@ fn session_service(name: &str) -> Option<Service> {
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
         "LambdaLayers" => Some(Service::LambdaLayers),
+        "EcsTaskDefinitions" => Some(Service::EcsTaskDefinitions),
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),
         "SecurityHubFindings" => Some(Service::SecurityHubFindings),
         "SsmManagedNodes" => Some(Service::SsmManagedNodes),

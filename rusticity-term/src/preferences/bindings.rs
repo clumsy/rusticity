@@ -70,6 +70,7 @@ enum Source {
     BatchJobQueues,
     IamPolicies,
     LambdaLayers,
+    EcsTaskDefinitions,
     GuardDutyFindings,
     SecurityHubFindings,
     SsmManagedNodes,
@@ -292,6 +293,7 @@ impl Source {
             Service::BatchJobQueues => Self::BatchJobQueues,
             Service::IamPolicies => Self::IamPolicies,
             Service::LambdaLayers => Self::LambdaLayers,
+            Service::EcsTaskDefinitions => Self::EcsTaskDefinitions,
             Service::GuardDutyFindings => Self::GuardDutyFindings,
             Service::SecurityHubFindings => Self::SecurityHubFindings,
             Service::SsmManagedNodes => Self::SsmManagedNodes,
@@ -546,6 +548,7 @@ impl Source {
             | Self::BatchJobQueues
             | Self::IamPolicies
             | Self::LambdaLayers
+            | Self::EcsTaskDefinitions
             | Self::GuardDutyFindings
             | Self::SecurityHubFindings
             | Self::SsmManagedNodes
@@ -720,6 +723,7 @@ impl Source {
             Self::BatchJobQueues => crate::batch::table(app).page_size(),
             Self::IamPolicies => crate::iam::policies::table(app).page_size(),
             Self::LambdaLayers => crate::lambda::layers::table(app).page_size(),
+            Self::EcsTaskDefinitions => crate::ecs::task_definitions::table(app).page_size(),
             Self::GuardDutyFindings => crate::guardduty::table(app).page_size(),
             Self::SecurityHubFindings => crate::securityhub::table(app).page_size(),
             Self::SsmManagedNodes => crate::ssm::nodes::table(app).page_size(),
@@ -846,6 +850,7 @@ impl Source {
             | Self::BatchJobQueues
             | Self::IamPolicies
             | Self::LambdaLayers
+            | Self::EcsTaskDefinitions
             | Self::GuardDutyFindings
             | Self::SecurityHubFindings
             | Self::SsmManagedNodes
@@ -964,6 +969,7 @@ impl Source {
             | Self::BatchJobQueues
             | Self::IamPolicies
             | Self::LambdaLayers
+            | Self::EcsTaskDefinitions
             | Self::GuardDutyFindings
             | Self::SecurityHubFindings
             | Self::SsmManagedNodes
@@ -1037,6 +1043,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::BatchJobQueues => Some(crate::batch::table(app)),
         Source::IamPolicies => Some(crate::iam::policies::table(app)),
         Source::LambdaLayers => Some(crate::lambda::layers::table(app)),
+        Source::EcsTaskDefinitions => Some(crate::ecs::task_definitions::table(app)),
         Source::GuardDutyFindings => Some(crate::guardduty::table(app)),
         Source::SecurityHubFindings => Some(crate::securityhub::table(app)),
         Source::SsmManagedNodes => Some(crate::ssm::nodes::table(app)),
@@ -1104,6 +1111,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::BatchJobQueues => Some(crate::batch::table_mut(app)),
         Source::IamPolicies => Some(crate::iam::policies::table_mut(app)),
         Source::LambdaLayers => Some(crate::lambda::layers::table_mut(app)),
+        Source::EcsTaskDefinitions => Some(crate::ecs::task_definitions::table_mut(app)),
         Source::GuardDutyFindings => Some(crate::guardduty::table_mut(app)),
         Source::SecurityHubFindings => Some(crate::securityhub::table_mut(app)),
         Source::SsmManagedNodes => Some(crate::ssm::nodes::table_mut(app)),

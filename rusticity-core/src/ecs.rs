@@ -8,6 +8,8 @@ use anyhow::{anyhow, Result};
 use aws_sdk_ecs::types::{Cluster, ClusterField, DesiredStatus};
 use futures::{stream, StreamExt, TryStreamExt};
 
+pub mod task_definitions;
+
 /// Bound on each of the reads.
 /// The most clusters one DescribeClusters call takes, and the most tasks or
 /// container instances one describe call takes.

@@ -464,6 +464,8 @@ fn view_targets() -> Vec<Target> {
             "iam list-policies" => json!({"Scope":"All"}),
             "iam get-policy-version" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy","VersionId":"v1"}),
             "iam get-policy" | "iam list-entities-for-policy" | "iam list-policy-tags" | "iam list-policy-versions" => json!({"PolicyArn":"arn:aws:iam::123456789012:policy/deploy"}),
+            "ecs list-task-definitions" => json!({"status":"ACTIVE"}),
+            "ecs describe-task-definition" => json!({"taskDefinition":"web:1","include":["TAGS"]}),
             "apigateway get-resources"
             | "apigateway get-stages"
             | "apigateway get-deployments"

@@ -511,6 +511,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "lambda list-layers",
     "lambda list-layer-versions",
     "lambda get-layer-version-policy",
+    "ecs list-task-definitions",
+    "ecs describe-task-definition",
     "apigateway get-resources",
     "apigatewayv2 get-routes",
     "apigateway get-stages",

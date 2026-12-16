@@ -1045,12 +1045,17 @@ fn general_configuration_lines(app: &App) -> Option<Vec<Line<'static>>> {
             "Environment variables",
             or_dash(&d.settings.environment_keys.join(", ")),
         ),
-        labeled_field("VPC", or_dash(&d.settings.vpc_id)),
-        labeled_field("Subnets", or_dash(&d.settings.subnets.join(", "))),
-        labeled_field(
-            "Security groups",
-            or_dash(&d.settings.security_groups.join(", ")),
-        ),
+    ];
+    lines.extend(
+        crate::ui::network::Network::new()
+            .vpc(&d.settings.vpc_id)
+            .subnets(&d.settings.subnets)
+            .security_groups(&d.settings.security_groups)
+            .fields()
+            .into_iter()
+            .map(|(label, value)| labeled_field(label, or_dash(&value))),
+    );
+    lines.extend([
         labeled_field("Logging format", or_dash(&d.settings.log_format)),
         labeled_field("Log group", or_dash(&d.settings.log_group)),
         labeled_field(
@@ -1071,7 +1076,7 @@ fn general_configuration_lines(app: &App) -> Option<Vec<Line<'static>>> {
                     .join(", "),
             ),
         ),
-    ];
+    ]);
     if let Some(extras) = &d.extras {
         lines.extend(extras_lines(extras));
     }

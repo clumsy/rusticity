@@ -21,6 +21,7 @@ pub mod kms;
 pub mod lambda;
 pub(crate) mod loading;
 pub mod monitoring;
+pub mod network;
 pub mod number;
 mod pagination;
 pub mod palette;

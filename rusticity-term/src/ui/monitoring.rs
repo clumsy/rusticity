@@ -161,6 +161,26 @@ fn x_axis_labels(min_x: f64, max_x: f64) -> Vec<Span<'static>> {
     labels
 }
 
+/// A line needs two points: a lone datapoint, common for a sparse metric
+/// such as ThrottledRules, is drawn as a dot.
+fn graph_type(points: usize) -> GraphType {
+    if points == 1 {
+        GraphType::Scatter
+    } else {
+        GraphType::Line
+    }
+}
+
+/// The time axis of the points: a lone time gets five minutes on each side,
+/// so the chart has a width to draw in.
+fn time_range(min_x: f64, max_x: f64) -> (f64, f64) {
+    if max_x - min_x < 1.0 {
+        (min_x - 300.0, max_x + 300.0)
+    } else {
+        (min_x, max_x)
+    }
+}
+
 fn render_chart(frame: &mut Frame, chart: &MetricChart, area: Rect) {
     let block = Block::default()
         .title(format_title(chart.title))
@@ -196,10 +216,11 @@ fn render_chart(frame: &mut Frame, chart: &MetricChart, area: Rect) {
         .max(chart.threshold.unwrap_or(0.0))
         .max(1.0);
 
+    let (min_x, max_x) = time_range(min_x, max_x);
     let dataset = Dataset::default()
         .name(chart.title)
         .marker(symbols::Marker::Braille)
-        .graph_type(GraphType::Line)
+        .graph_type(graph_type(data.len()))
         .style(Style::default().fg(Color::Cyan))
         .data(&data);
 
@@ -316,7 +337,7 @@ fn render_multi_dataset_chart(frame: &mut Frame, chart: &MultiDatasetChart, area
         let dataset = Dataset::default()
             .name(*name)
             .marker(symbols::Marker::Braille)
-            .graph_type(GraphType::Line)
+            .graph_type(graph_type(data.len()))
             .style(Style::default().fg(colors[idx % colors.len()]))
             .data(data);
 
@@ -324,6 +345,7 @@ fn render_multi_dataset_chart(frame: &mut Frame, chart: &MultiDatasetChart, area
     }
 
     max_y = max_y.max(1.0);
+    let (min_x, max_x) = time_range(min_x, max_x);
 
     let x_labels = x_axis_labels(min_x, max_x);
 
@@ -441,17 +463,18 @@ fn render_dual_axis_chart(frame: &mut Frame, chart: &DualAxisChart, area: Rect) 
         .map(|(x, y)| (*x, y * max_left_y / max_right_y))
         .collect();
 
+    let (min_x, max_x) = time_range(min_x, max_x);
     let left_dataset = Dataset::default()
         .name(left_name)
         .marker(symbols::Marker::Braille)
-        .graph_type(GraphType::Line)
+        .graph_type(graph_type(left_converted.len()))
         .style(Style::default().fg(Color::Red))
         .data(&left_converted);
 
     let right_dataset = Dataset::default()
         .name(right_name)
         .marker(symbols::Marker::Braille)
-        .graph_type(GraphType::Line)
+        .graph_type(graph_type(normalized_right.len()))
         .style(Style::default().fg(Color::Green))
         .data(&normalized_right);
 
@@ -498,6 +521,37 @@ fn render_dual_axis_chart(frame: &mut Frame, chart: &DualAxisChart, area: Rect) 
 
 #[cfg(test)]
 mod tests {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    /// The Braille cells a chart of `data` draws.
+    fn drawn(data: &[(i64, f64)]) -> usize {
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        let chart = MetricChart {
+            title: "ThrottledRules (Count)",
+            data,
+            y_axis_label: "Count",
+            ..Default::default()
+        };
+        terminal
+            .draw(|f| render_chart(f, &chart, f.area()))
+            .unwrap();
+        let braille = '\u{2801}'..='\u{28ff}';
+        let buffer = terminal.backend().buffer();
+        buffer
+            .content()
+            .iter()
+            .filter(|c| c.symbol().chars().any(|ch| braille.contains(&ch)))
+            .count()
+    }
+
+    #[test]
+    fn a_lone_datapoint_is_drawn_as_a_dot() {
+        assert!(drawn(&[(1_700_000_000, 3.0)]) > 0, "one point");
+        assert!(drawn(&[(1_700_000_000, 3.0), (1_700_000_300, 1.0)]) > 1);
+        assert_eq!(time_range(5.0, 5.0), (-295.0, 305.0));
+        assert_eq!(time_range(0.0, 300.0), (0.0, 300.0));
+    }
+
     use super::*;
 
     #[test]

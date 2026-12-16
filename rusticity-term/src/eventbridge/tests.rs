@@ -661,3 +661,31 @@ fn replays_name_their_archive_and_hide_the_other_columns() {
     assert_eq!(cell("Status"), "Running");
     assert_eq!(REPLAY_COLUMNS.len(), REPLAYS_SHOWN.len() + 2);
 }
+
+#[tokio::test]
+async fn every_monitoring_chart_shows_even_a_sparse_one() {
+    let mut app = self::app();
+    finish_buses(&mut app, Ok(buses())).await;
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    finish_rules(&mut app, Ok(rules())).await;
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let mut d = detail();
+    // ThrottledRules is sent only when a rule is throttled: one datapoint.
+    if let Ok(metrics) = &mut d.metrics {
+        metrics.last_mut().unwrap().points = vec![(600, 4.0)];
+    }
+    finish_rule(&mut app, Ok(d)).await;
+    goto(&mut app, Tab::Monitoring);
+    for _ in 0..RULE_METRICS.len() {
+        press(&mut app, KeyCode::Down);
+    }
+    let text = screen(&app);
+    let braille = '\u{2801}'..='\u{28ff}';
+    assert!(text.contains("ThrottledRules (Count)"), "{text}");
+    assert!(
+        text.chars().any(|c| braille.contains(&c)) && !text.contains("No data"),
+        "its one datapoint is drawn: {text}"
+    );
+}

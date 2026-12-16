@@ -18,6 +18,10 @@ where
     within(TIMEOUT, what, call).await.map_err(|e| anyhow!(e))
 }
 
+/// A page section read on its own, the first time its tab is shown: none
+/// until then, then its rows or its error.
+pub type Lazy<T> = Option<std::result::Result<T, String>>;
+
 /// [`bounded`] for a section of a page that fails on its own: the error is
 /// its message.
 pub async fn section<T, E>(

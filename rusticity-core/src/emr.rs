@@ -3,7 +3,7 @@
 //! DescribeCluster, its instance groups or fleets, its latest steps, its
 //! bootstrap actions and its auto-termination policy, each failing on its
 //! own. Nothing is ever started, changed, added or terminated.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{every_page, Pagination, StopReason};
 use crate::text::text;
@@ -108,10 +108,11 @@ pub struct ClusterDetail {
     /// The idle seconds before the cluster ends itself; none without a
     /// policy. The error alone when the read failed.
     pub idle_timeout: std::result::Result<Option<i64>, String>,
-    pub instances: std::result::Result<Vec<InstanceGroup>, String>,
+    /// The tabs, each read on its own the first time it is shown.
+    pub instances: Lazy<Vec<InstanceGroup>>,
     /// Newest first.
-    pub steps: std::result::Result<Vec<Step>, String>,
-    pub bootstrap_actions: std::result::Result<Vec<BootstrapAction>, String>,
+    pub steps: Lazy<Vec<Step>>,
+    pub bootstrap_actions: Lazy<Vec<BootstrapAction>>,
 }
 
 fn secs(time: Option<&DateTime>) -> Option<i64> {
@@ -228,9 +229,9 @@ fn detail(c: &SdkCluster, now: i64) -> ClusterDetail {
                 .map(|t| (t.key().unwrap_or_default(), t.value().unwrap_or_default())),
         ),
         idle_timeout: Ok(None),
-        instances: Ok(Vec::new()),
-        steps: Ok(Vec::new()),
-        bootstrap_actions: Ok(Vec::new()),
+        instances: None,
+        steps: None,
+        bootstrap_actions: None,
     }
 }
 
@@ -328,22 +329,18 @@ impl EmrClient {
         Ok((d, arns))
     }
 
-    /// The page of the cluster `id`: the cluster, then its instances,
-    /// steps, bootstrap actions and auto-termination policy at once.
+    /// The page of the cluster `id`: the cluster and its auto-termination
+    /// policy. Its instances, steps and bootstrap actions are each read when
+    /// their tab is first shown.
     pub async fn cluster_details(&self, id: &str) -> Result<ClusterDetail> {
         let mut d = self.cluster(id).await?;
-        let fleets = d.collection == InstanceCollectionType::InstanceFleet.as_str();
-        let (idle, instances, steps, bootstrap) = tokio::join!(
-            self.idle_timeout(id),
-            self.instances(id, fleets),
-            self.steps(id),
-            self.bootstrap_actions(id)
-        );
-        d.idle_timeout = idle;
-        d.instances = instances;
-        d.steps = steps;
-        d.bootstrap_actions = bootstrap;
+        d.idle_timeout = self.idle_timeout(id).await;
         Ok(d)
+    }
+
+    /// Whether the cluster `d` runs instance fleets, not instance groups.
+    pub fn fleets(d: &ClusterDetail) -> bool {
+        d.collection == InstanceCollectionType::InstanceFleet.as_str()
     }
 
     async fn idle_timeout(&self, id: &str) -> std::result::Result<Option<i64>, String> {
@@ -358,7 +355,7 @@ impl EmrClient {
     }
 
     /// The instance groups, or the fleets, of the cluster.
-    async fn instances(
+    pub async fn instances(
         &self,
         id: &str,
         fleets: bool,
@@ -444,7 +441,7 @@ impl EmrClient {
     }
 
     /// The latest [`STEPS`] steps, newest first.
-    async fn steps(&self, id: &str) -> std::result::Result<Vec<Step>, String> {
+    pub async fn steps(&self, id: &str) -> std::result::Result<Vec<Step>, String> {
         let client = self.config.emr_client();
         let what = "EMR ListSteps";
         let mut pagination = Pagination::new(PAGES);
@@ -494,7 +491,7 @@ impl EmrClient {
         }
     }
 
-    async fn bootstrap_actions(
+    pub async fn bootstrap_actions(
         &self,
         id: &str,
     ) -> std::result::Result<Vec<BootstrapAction>, String> {

@@ -239,9 +239,9 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ClusterDetail) {
-        self.instances.rows.items = d.instances.clone().unwrap_or_default().into();
-        self.steps.rows.items = d.steps.clone().unwrap_or_default().into();
-        self.bootstrap.rows.items = d.bootstrap_actions.clone().unwrap_or_default().into();
+        self.instances.rows.items = page::lazy_rows(&d.instances).into();
+        self.steps.rows.items = page::lazy_rows(&d.steps).into();
+        self.bootstrap.rows.items = page::lazy_rows(&d.bootstrap_actions).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -257,13 +257,43 @@ impl page::Page for Tables {
     }
 
     fn section_error<'a>(&self, d: &'a ClusterDetail) -> Option<&'a str> {
-        let error = match self.tab {
-            Tab::Instances => d.instances.as_ref().err(),
-            Tab::Steps => d.steps.as_ref().err(),
-            Tab::Bootstrap => d.bootstrap_actions.as_ref().err(),
+        match self.tab {
+            Tab::Instances => page::lazy_error(&d.instances),
+            Tab::Steps => page::lazy_error(&d.steps),
+            Tab::Bootstrap => page::lazy_error(&d.bootstrap_actions),
             Tab::Tags => None,
-        };
-        error.map(String::as_str)
+        }
+    }
+
+    /// Instances, Steps and Bootstrap actions each read the first time they
+    /// are shown; Tags come with the cluster.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Cluster,
+        d: &ClusterDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ClusterDetail>> {
+        let emr = EmrClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Instances if d.instances.is_none() => {
+                let fleets = EmrClient::fleets(d);
+                page::tab_read(
+                    async move { emr.instances(&id, fleets).await },
+                    |d, rows| d.instances = Some(rows),
+                )
+            }
+            Tab::Steps if d.steps.is_none() => {
+                page::tab_read(async move { emr.steps(&id).await }, |d, rows| {
+                    d.steps = Some(rows)
+                })
+            }
+            Tab::Bootstrap if d.bootstrap_actions.is_none() => page::tab_read(
+                async move { emr.bootstrap_actions(&id).await },
+                |d, rows| d.bootstrap_actions = Some(rows),
+            ),
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

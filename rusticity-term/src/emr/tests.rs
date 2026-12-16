@@ -206,7 +206,7 @@ fn detail() -> ClusterDetail {
         security_configuration: "sec".into(),
         tags: vec![("team".into(), "web".into())],
         idle_timeout: Ok(Some(3600)),
-        instances: Ok(vec![InstanceGroup {
+        instances: Some(Ok(vec![InstanceGroup {
             name: "Core".into(),
             node_type: "Core".into(),
             market: "Spot".into(),
@@ -214,20 +214,20 @@ fn detail() -> ClusterDetail {
             requested: Some(4),
             running: Some(3),
             state: "RESIZING".into(),
-        }]),
-        steps: Ok(vec![Step {
+        }])),
+        steps: Some(Ok(vec![Step {
             name: "load-data".into(),
             state: "COMPLETED".into(),
             action_on_failure: "CANCEL_AND_WAIT".into(),
             start: "2026-12-02 10:05:00 (UTC)".into(),
             end: "2026-12-02 10:07:00 (UTC)".into(),
             elapsed_seconds: Some(120),
-        }]),
-        bootstrap_actions: Ok(vec![BootstrapAction {
+        }])),
+        bootstrap_actions: Some(Ok(vec![BootstrapAction {
             name: "install".into(),
             script_path: "s3://scripts/install.sh".into(),
             args: vec!["-v".into(), "1".into()],
-        }]),
+        }])),
     }
 }
 
@@ -340,7 +340,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(ClusterDetail {
-        instances: Err("EMR ListInstanceGroups: AccessDenied".into()),
+        instances: Some(Err("EMR ListInstanceGroups: AccessDenied".into())),
         ..detail()
     }))
     .await;
@@ -499,4 +499,39 @@ async fn a_cluster_arn_opens_its_page_once_the_list_is_in() {
     let view = app.emr_state.view.as_ref().expect("its page");
     assert_eq!(<Tables as crate::vpc::page::Page>::id(&view.source), WEB_ID);
     assert_eq!(app.breadcrumbs(), "EMR > Clusters > web");
+}
+
+#[tokio::test]
+async fn a_tab_is_read_only_the_first_time_it_is_shown() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let steps = detail().steps;
+    let mut app = entered(Ok(ClusterDetail {
+        steps: None,
+        ..detail()
+    }))
+    .await;
+    let started = Arc::new(AtomicBool::new(false));
+    let flag = started.clone();
+    let read = crate::vpc::page::tab_read(
+        async move {
+            flag.store(true, Ordering::SeqCst);
+            steps.unwrap()
+        },
+        |d: &mut ClusterDetail, rows| d.steps = Some(rows),
+    );
+    crate::vpc::page::set_tab_read::<Tables>(&mut app, 1, read);
+    Box::pin(poll(&mut app)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(!started.load(Ordering::SeqCst), "Steps is not on screen");
+
+    press(&mut app, KeyCode::Tab);
+    assert!(screen(&app).contains("Loading"), "{}", screen(&app));
+    assert!(Box::pin(poll(&mut app)).await, "its read starts");
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(Box::pin(poll(&mut app)).await, "and lands");
+    assert!(started.load(Ordering::SeqCst));
+    let text = screen(&app);
+    assert!(text.contains("load-data"), "{text}");
+    assert!(!Box::pin(poll(&mut app)).await, "read once");
 }

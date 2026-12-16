@@ -61,6 +61,11 @@ impl<D: Send + 'static> DetailRead<D> {
         self.detail.as_deref()
     }
 
+    /// The shown detail, for a section read on its own to fill in.
+    pub(crate) fn detail_mut(&mut self) -> Option<&mut D> {
+        self.detail.as_deref_mut()
+    }
+
     /// A finished read of `scope` that returned `detail`.
     #[cfg(test)]
     pub(crate) fn ready(scope: ReadScope, detail: D) -> Self {

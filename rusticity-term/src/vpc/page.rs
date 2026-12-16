@@ -34,6 +34,21 @@ use rusticity_core::{
 };
 use std::future::Future;
 use std::ops::{Deref, DerefMut};
+use std::pin::Pin;
+
+/// What a tab's own read changes in the page detail when it lands: its
+/// section, rows or error.
+pub(crate) type TabPatch<D> = Box<dyn FnOnce(&mut D) + Send>;
+/// The own read of one tab (see [`Page::read_tab`]).
+pub(crate) type TabRead<D> = Pin<Box<dyn Future<Output = TabPatch<D>> + Send>>;
+
+/// A tab that reads on its own: waiting to be first shown, then reading,
+/// then read.
+enum TabState<D> {
+    Waiting(TabRead<D>),
+    Reading(crate::async_read::AsyncRead<TabPatch<D>>),
+    Read,
+}
 
 /// What one VPC detail page adds to the shared list and page.
 pub(crate) trait Page: Sized + 'static {
@@ -119,6 +134,18 @@ pub(crate) trait Page: Sized + 'static {
         config: AwsConfig,
         row: &Self::Row,
     ) -> impl Future<Output = anyhow::Result<Self::Detail>> + Send + 'static;
+    /// The own read of tab `tab` (its index in `tabs().0`), when the page
+    /// read left that tab's section unread in `detail`. It runs the first
+    /// time the tab is shown, so a tab never opened is never read. None: the
+    /// tab came with the page read.
+    fn read_tab(
+        _config: &AwsConfig,
+        _row: &Self::Row,
+        _detail: &Self::Detail,
+        _tab: usize,
+    ) -> Option<TabRead<Self::Detail>> {
+        None
+    }
 
     /// Empty tables on the first tab.
     fn new() -> Self;
@@ -192,6 +219,9 @@ pub struct View<P: Page> {
     pub source: P::Row,
     pub(crate) read: DetailRead<P::Detail>,
     page: P,
+    /// The own read of each tab, by index, set when the page read lands;
+    /// none for a tab that came with it.
+    tabs: Vec<Option<TabState<P::Detail>>>,
 }
 
 impl<P: Page> Deref for View<P> {
@@ -493,6 +523,7 @@ fn open<P: Page>(app: &mut App) {
         source: row,
         read: DetailRead::requested(scope),
         page: P::new(),
+        tabs: Vec::new(),
     });
     app.update_current_tab_breadcrumb();
 }
@@ -698,18 +729,107 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
         })
         .await;
     if arrived {
-        let View { read, page, .. } = view;
+        let View {
+            read,
+            page,
+            tabs,
+            source,
+            ..
+        } = view;
         page.clear();
+        tabs.clear();
         if let Some(detail) = read.detail() {
             page.fill(detail);
+            *tabs = (0..page.tabs().0.len())
+                .map(|tab| P::read_tab(&config, source, detail, tab).map(TabState::Waiting))
+                .collect();
         }
     }
+    let tabbed = read_tabs::<P>(view, &scope).await;
     let View { source, page, .. } = view;
     let (more, error) = page.read_more(config, source, &scope).await;
     if let Some(error) = error {
         crate::more::show_error(app, error);
     }
-    changed | moved | more
+    changed | moved | more | tabbed
+}
+
+/// Start the own read of the tab on screen the first time it is shown, and
+/// apply each one that landed. True when the screen changed.
+async fn read_tabs<P: Page>(view: &mut View<P>, scope: &ReadScope) -> bool {
+    let at = view.page.tabs().1;
+    let mut changed = false;
+    if let Some(slot) = view.tabs.get_mut(at) {
+        if let Some(TabState::Waiting(_)) = slot {
+            let Some(TabState::Waiting(read)) = slot.take() else {
+                unreachable!()
+            };
+            let mut reading = crate::async_read::AsyncRead::requested(scope.clone());
+            reading.start(async move { Ok(read.await) });
+            *slot = Some(TabState::Reading(reading));
+            changed = true;
+        }
+    }
+    let mut landed = Vec::new();
+    for slot in view.tabs.iter_mut() {
+        if let Some(TabState::Reading(reading)) = slot {
+            if let Some(result) = reading.take_ready(scope).await {
+                *slot = Some(TabState::Read);
+                if let Ok(patch) = result {
+                    landed.push(patch);
+                }
+                changed = true;
+            }
+        }
+    }
+    if !landed.is_empty() {
+        if let Some(detail) = view.read.detail_mut() {
+            for patch in landed {
+                patch(detail);
+            }
+            view.page.fill(detail);
+        }
+    }
+    changed
+}
+
+/// The rows of a section read on its own: none until it is read or when
+/// its read failed.
+pub(crate) fn lazy_rows<T: Clone>(section: &rusticity_core::call::Lazy<Vec<T>>) -> Vec<T> {
+    match section {
+        Some(Ok(rows)) => rows.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Why a section read on its own is unavailable, when its read failed.
+pub(crate) fn lazy_error<T>(section: &rusticity_core::call::Lazy<T>) -> Option<&str> {
+    match section {
+        Some(Err(error)) => Some(error),
+        _ => None,
+    }
+}
+
+/// A tab's own read: `read`, then `set` puts what it read in the detail.
+pub(crate) fn tab_read<D: 'static, T: Send + 'static>(
+    read: impl Future<Output = T> + Send + 'static,
+    set: fn(&mut D, T),
+) -> TabRead<D> {
+    Box::pin(async move {
+        let value = read.await;
+        Box::new(move |detail: &mut D| set(detail, value)) as TabPatch<D>
+    })
+}
+
+/// Tests: the own read of tab `tab` is `read`, as if the page read had
+/// left it unread.
+#[cfg(test)]
+pub(crate) fn set_tab_read<P: Page>(app: &mut App, tab: usize, read: TabRead<P::Detail>) {
+    let view = P::state_mut(app).view.as_mut().expect("a page is open");
+    if view.tabs.len() <= tab {
+        view.tabs.resize_with(tab + 1, || None);
+    }
+    view.tabs[tab] = Some(TabState::Waiting(read));
 }
 
 pub(crate) fn breadcrumb<P: Page>(app: &App) -> Vec<String> {
@@ -775,6 +895,14 @@ pub(crate) fn render<P: Page>(frame: &mut Frame, app: &App, area: Rect) {
         crate::ui::render_tabs(frame, parts[0], &ribbon, &selected);
         body = parts[1];
     }
+    // A tab whose own read has not landed shows that it reads.
+    let status = match view.tabs.get(selected) {
+        Some(Some(TabState::Waiting(_))) => ReadStatus::Loading {
+            started: std::time::Instant::now(),
+        },
+        Some(Some(TabState::Reading(reading))) => reading.status(),
+        _ => status,
+    };
     let section = view.read.detail().and_then(|d| view.page.section_error(d));
     view.page
         .render(frame, app, status, view.read.error(), section, body);

@@ -174,9 +174,19 @@ fn rand_marker() -> u64 {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_cluster_its_instances_steps_and_bootstrap_actions() {
+async fn a_page_reads_the_cluster_and_each_tab_reads_on_its_own() {
     let (emr, seen) = client(answer);
     let d = emr.cluster_details(ID).await.unwrap();
+    assert_eq!(
+        (&d.instances, &d.steps, &d.bootstrap_actions),
+        (&None, &None, &None),
+        "no tab is read with the page"
+    );
+    let page_calls: Vec<String> = seen.lock().unwrap().clone();
+    assert!(
+        page_calls.iter().all(|c| !c.starts_with("List")),
+        "{page_calls:?}"
+    );
     assert_eq!(d.cluster.name, "web");
     assert_eq!(d.state_reason, "ALL_STEPS_COMPLETED: Steps done");
     assert_eq!(d.release_label, "emr-7.1.0");
@@ -207,8 +217,9 @@ async fn a_page_reads_the_cluster_its_instances_steps_and_bootstrap_actions() {
         ]
     );
     assert_eq!(d.idle_timeout, Ok(Some(3600)));
+    assert!(!EmrClient::fleets(&d));
     assert_eq!(
-        d.instances.unwrap()[1],
+        emr.instances(ID, false).await.unwrap()[1],
         InstanceGroup {
             name: "Core".into(),
             node_type: "Core".into(),
@@ -219,7 +230,7 @@ async fn a_page_reads_the_cluster_its_instances_steps_and_bootstrap_actions() {
             state: "RESIZING".into(),
         }
     );
-    let steps = d.steps.unwrap();
+    let steps = emr.steps(ID).await.unwrap();
     assert_eq!(steps.len(), 2);
     assert_eq!(steps[0].name, "second", "as the API returns them");
     assert_eq!(
@@ -234,7 +245,7 @@ async fn a_page_reads_the_cluster_its_instances_steps_and_bootstrap_actions() {
         }
     );
     assert_eq!(
-        d.bootstrap_actions.unwrap(),
+        emr.bootstrap_actions(ID).await.unwrap(),
         [BootstrapAction {
             name: "install".into(),
             script_path: "s3://scripts/install.sh".into(),
@@ -265,8 +276,9 @@ async fn a_fleet_cluster_lists_its_fleets() {
         _ => answer(operation, body),
     });
     let d = emr.cluster_details(ID).await.unwrap();
+    assert!(EmrClient::fleets(&d));
     assert_eq!(
-        d.instances.unwrap(),
+        emr.instances(ID, true).await.unwrap(),
         [InstanceGroup {
             name: "Core".into(),
             node_type: "Core".into(),
@@ -292,13 +304,19 @@ async fn failed_sections_keep_the_page_and_a_failed_cluster_fails_it() {
     });
     let d = emr.cluster_details(ID).await.unwrap();
     assert_eq!(d.cluster.name, "web");
-    assert!(d
-        .instances
+    assert!(emr
+        .instances(ID, false)
+        .await
         .unwrap_err()
         .starts_with("EMR ListInstanceGroups"));
-    assert!(d.steps.unwrap_err().starts_with("EMR ListSteps"));
-    assert!(d
-        .bootstrap_actions
+    assert!(emr
+        .steps(ID)
+        .await
+        .unwrap_err()
+        .starts_with("EMR ListSteps"));
+    assert!(emr
+        .bootstrap_actions(ID)
+        .await
         .unwrap_err()
         .starts_with("EMR ListBootstrapActions"));
     assert!(d

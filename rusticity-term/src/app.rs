@@ -172,6 +172,7 @@ pub struct App {
     /// The job to open once its queue's page is in, from an ARN.
     pub batch_open_job: Option<String>,
     pub iam_policies_state: crate::iam::policies::State,
+    pub lambda_layers_state: crate::lambda::layers::State,
     pub guardduty_state: crate::guardduty::State,
     pub securityhub_state: crate::securityhub::State,
     pub ssm_nodes_state: crate::ssm::nodes::State,
@@ -469,6 +470,7 @@ pub enum Service {
     AppRunnerServices,
     BatchJobQueues,
     IamPolicies,
+    LambdaLayers,
     GuardDutyFindings,
     SecurityHubFindings,
     SsmManagedNodes,
@@ -554,6 +556,7 @@ impl Service {
             Service::AppRunnerServices => "App Runner › Services",
             Service::BatchJobQueues => "Batch › Job queues",
             Service::IamPolicies => "IAM › Policies",
+            Service::LambdaLayers => "Lambda › Layers",
             Service::GuardDutyFindings => "GuardDuty › Findings",
             Service::SecurityHubFindings => "Security Hub › Findings",
             Service::SsmManagedNodes => "Systems Manager › Managed nodes",
@@ -843,6 +846,7 @@ impl App {
             batch_state: Default::default(),
             batch_open_job: None,
             iam_policies_state: Default::default(),
+            lambda_layers_state: Default::default(),
             guardduty_state: Default::default(),
             securityhub_state: Default::default(),
             ssm_nodes_state: Default::default(),
@@ -1217,6 +1221,7 @@ impl App {
             || crate::apprunner::handle_action(self, &action)
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
+            || crate::lambda::layers::handle_action(self, &action)
             || crate::guardduty::handle_action(self, &action)
             || crate::securityhub::handle_action(self, &action)
             || crate::ssm::nodes::handle_action(self, &action)
@@ -3200,6 +3205,7 @@ impl App {
             Service::AppRunnerServices => parts.extend(crate::apprunner::breadcrumb(self)),
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
+            Service::LambdaLayers => parts.extend(crate::lambda::layers::breadcrumb(self)),
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
             Service::SecurityHubFindings => parts.extend(crate::securityhub::breadcrumb(self)),
             Service::SsmManagedNodes => parts.extend(crate::ssm::nodes::breadcrumb(self)),
@@ -3354,6 +3360,7 @@ impl App {
             Service::AppRunnerServices => crate::apprunner::console_url(self),
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
+            Service::LambdaLayers => crate::lambda::layers::console_url(self),
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
             Service::SecurityHubFindings => crate::securityhub::console_url(self),
             Service::SsmManagedNodes => crate::ssm::nodes::console_url(self),
@@ -4495,6 +4502,7 @@ impl App {
                     "App Runner › Services" => Service::AppRunnerServices,
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
+                    "Lambda › Layers" => Service::LambdaLayers,
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
                     "Security Hub › Findings" => Service::SecurityHubFindings,
                     "Systems Manager › Managed nodes" => Service::SsmManagedNodes,
@@ -5601,6 +5609,7 @@ impl ServicePickerState {
                 "DynamoDB › Tables",
                 "Lambda › Functions",
                 "Lambda › Applications",
+                "Lambda › Layers",
                 "MSK › Clusters",
                 "OpenSearch › Domains",
                 "Organizations › AWS accounts",
@@ -5678,6 +5687,7 @@ fn session_service(name: &str) -> Option<Service> {
         "AppRunnerServices" => Some(Service::AppRunnerServices),
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
+        "LambdaLayers" => Some(Service::LambdaLayers),
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),
         "SecurityHubFindings" => Some(Service::SecurityHubFindings),
         "SsmManagedNodes" => Some(Service::SsmManagedNodes),

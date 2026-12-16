@@ -108,6 +108,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::AppRunnerServices => Ok(Some(apprunner_services(app))),
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
+        Service::LambdaLayers => Ok(Some(lambda_layers(app))),
         Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
         Service::SecurityHubFindings => Ok(Some(securityhub_findings(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
@@ -1576,6 +1577,28 @@ fn iam_policies(app: &App) -> Target {
         Tab::Versions => (
             "iam list-policy-versions",
             json!({ "PolicyArn": source.arn }),
+        ),
+    };
+    view(operation, input, None, None)
+}
+
+// Layers table → list-layers. Entered layer: Permissions → the policy of
+// its newest version, every other tab → its versions (the Details read
+// them too). Never a publish, delete or permission change.
+fn lambda_layers(app: &App) -> Target {
+    use crate::lambda::layers::Tab;
+    let Some(layer) = app.lambda_layers_state.view.as_ref() else {
+        return view("lambda list-layers", json!({}), None, None);
+    };
+    let source = &layer.source;
+    let (operation, input) = match (layer.tab, source.latest_version) {
+        (Tab::Permissions, Some(version)) => (
+            "lambda get-layer-version-policy",
+            json!({ "LayerName": source.arn, "VersionNumber": version }),
+        ),
+        _ => (
+            "lambda list-layer-versions",
+            json!({ "LayerName": source.arn }),
         ),
     };
     view(operation, input, None, None)

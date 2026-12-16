@@ -225,6 +225,8 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::BatchJobQueues => "job queues",
         Service::IamPolicies if app.iam_policies_state.view.is_some() => "policy details",
         Service::IamPolicies => "policies",
+        Service::LambdaLayers if app.lambda_layers_state.view.is_some() => "layer details",
+        Service::LambdaLayers => "layers",
         Service::GuardDutyFindings if app.guardduty_state.view.is_some() => "finding details",
         Service::SecurityHubFindings if app.securityhub_state.view.is_some() => "finding details",
         Service::GuardDutyFindings => "findings",
@@ -595,6 +597,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::apprunner::detail_active(app)
             || crate::batch::detail_active(app)
             || crate::iam::policies::detail_active(app)
+            || crate::lambda::layers::detail_active(app)
             || crate::guardduty::detail_active(app)
             || crate::securityhub::detail_active(app)
             || crate::ssm::nodes::detail_active(app)
@@ -737,6 +740,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::AppRunnerServices
                 | Service::BatchJobQueues
                 | Service::IamPolicies
+                | Service::LambdaLayers
                 | Service::GuardDutyFindings
                 | Service::SecurityHubFindings
                 | Service::SsmManagedNodes

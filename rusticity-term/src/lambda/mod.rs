@@ -3,6 +3,7 @@ pub mod applications;
 pub mod detail;
 pub mod functions;
 pub mod inventory;
+pub mod layers;
 
 use crate::common::{format_bytes, translate_column, ColumnId, UTC_TIMESTAMP_WIDTH};
 use crate::console::{component, ConsoleUrl};

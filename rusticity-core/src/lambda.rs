@@ -6,6 +6,7 @@ use anyhow::Result;
 pub use aws_sdk_cloudwatch::types::Statistic;
 
 pub mod detail;
+pub mod layers;
 pub use detail::{LambdaFunctionDetail, LambdaLayerDetail};
 
 #[derive(Clone, Debug)]

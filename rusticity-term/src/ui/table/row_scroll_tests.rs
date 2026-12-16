@@ -83,6 +83,7 @@ fn loaded(app: &mut App) {
     crate::apprunner::mark_loaded(app);
     crate::batch::mark_loaded(app);
     crate::iam::policies::mark_loaded(app);
+    crate::lambda::layers::mark_loaded(app);
     crate::guardduty::mark_loaded(app);
     crate::securityhub::mark_loaded(app);
     crate::ssm::nodes::mark_loaded(app);

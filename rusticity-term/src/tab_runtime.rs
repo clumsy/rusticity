@@ -99,6 +99,7 @@ enum Snapshot {
     AppRunnerServices(Box<crate::apprunner::State>, ViewMode),
     BatchJobQueues(Box<crate::batch::State>, ViewMode),
     IamPolicies(Box<crate::iam::policies::State>, ViewMode),
+    LambdaLayers(Box<crate::lambda::layers::State>, ViewMode),
     GuardDutyFindings(Box<crate::guardduty::State>, ViewMode),
     SecurityHubFindings(Box<crate::securityhub::State>, ViewMode),
     SsmManagedNodes(Box<crate::ssm::nodes::State>, ViewMode),
@@ -187,6 +188,7 @@ impl Snapshot {
             Snapshot::AppRunnerServices(..) => Service::AppRunnerServices,
             Snapshot::BatchJobQueues(..) => Service::BatchJobQueues,
             Snapshot::IamPolicies(..) => Service::IamPolicies,
+            Snapshot::LambdaLayers(..) => Service::LambdaLayers,
             Snapshot::GuardDutyFindings(..) => Service::GuardDutyFindings,
             Snapshot::SecurityHubFindings(..) => Service::SecurityHubFindings,
             Snapshot::SsmManagedNodes(..) => Service::SsmManagedNodes,
@@ -359,6 +361,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::IamPolicies => Snapshot::IamPolicies(
             Box::new(std::mem::take(&mut app.iam_policies_state)),
+            view_mode,
+        ),
+        Service::LambdaLayers => Snapshot::LambdaLayers(
+            Box::new(std::mem::take(&mut app.lambda_layers_state)),
             view_mode,
         ),
         Service::GuardDutyFindings => Snapshot::GuardDutyFindings(
@@ -662,6 +668,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::IamPolicies(s, vm) => {
             app.iam_policies_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::LambdaLayers(s, vm) => {
+            app.lambda_layers_state = *s;
             app.view_mode = vm;
         }
         Snapshot::GuardDutyFindings(s, vm) => {
@@ -1120,6 +1130,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::AppRunnerServices => crate::apprunner::request(app),
         Service::BatchJobQueues => crate::batch::request(app),
         Service::IamPolicies => crate::iam::policies::request(app),
+        Service::LambdaLayers => crate::lambda::layers::request(app),
         Service::GuardDutyFindings => crate::guardduty::request(app),
         Service::SecurityHubFindings => crate::securityhub::request(app),
         Service::SsmManagedNodes => crate::ssm::nodes::request(app),
@@ -1284,6 +1295,7 @@ fn is_managed(service: Service) -> bool {
             | Service::AppRunnerServices
             | Service::BatchJobQueues
             | Service::IamPolicies
+            | Service::LambdaLayers
             | Service::GuardDutyFindings
             | Service::SecurityHubFindings
             | Service::SsmManagedNodes
@@ -1396,6 +1408,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::AppRunnerServices => app.apprunner_state.load_status(),
         Service::BatchJobQueues => app.batch_state.load_status(),
         Service::IamPolicies => app.iam_policies_state.load_status(),
+        Service::LambdaLayers => app.lambda_layers_state.load_status(),
         Service::GuardDutyFindings => app.guardduty_state.load_status(),
         Service::SecurityHubFindings => app.securityhub_state.load_status(),
         Service::SsmManagedNodes => app.ssm_nodes_state.load_status(),
@@ -1486,6 +1499,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::AppRunnerServices(s, _) => s.load_status(),
         Snapshot::BatchJobQueues(s, _) => s.load_status(),
         Snapshot::IamPolicies(s, _) => s.load_status(),
+        Snapshot::LambdaLayers(s, _) => s.load_status(),
         Snapshot::GuardDutyFindings(s, _) => s.load_status(),
         Snapshot::SecurityHubFindings(s, _) => s.load_status(),
         Snapshot::SsmManagedNodes(s, _) => s.load_status(),
@@ -1803,6 +1817,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::AppRunnerServices => crate::apprunner::poll(app).await,
         Service::BatchJobQueues => crate::batch::poll(app).await,
         Service::IamPolicies => crate::iam::policies::poll(app).await,
+        Service::LambdaLayers => crate::lambda::layers::poll(app).await,
         Service::GuardDutyFindings => crate::guardduty::poll(app).await,
         Service::SecurityHubFindings => crate::securityhub::poll(app).await,
         Service::SsmManagedNodes => crate::ssm::nodes::poll(app).await,

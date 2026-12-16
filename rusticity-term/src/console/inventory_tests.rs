@@ -167,6 +167,9 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::IamUsers => "https://console.aws.amazon.com/iam/home#/users".to_string(),
         Service::IamRoles => "https://console.aws.amazon.com/iam/home#/roles".to_string(),
         Service::IamPolicies => "https://console.aws.amazon.com/iam/home#/policies".to_string(),
+        Service::LambdaLayers => {
+            format!("https://{region}.console.aws.amazon.com/lambda/home?region={region}#/layers")
+        }
         Service::IamUserGroups => format!(
             "https://{region}.console.aws.amazon.com/iam/home?region={region}#/groups"
         ),
@@ -301,6 +304,7 @@ impl App {
             Service::AppRunnerServices => self.apprunner_state.list.rows.selected = selected,
             Service::BatchJobQueues => self.batch_state.list.rows.selected = selected,
             Service::IamPolicies => self.iam_policies_state.list.rows.selected = selected,
+            Service::LambdaLayers => self.lambda_layers_state.list.rows.selected = selected,
             Service::GuardDutyFindings => self.guardduty_state.list.rows.selected = selected,
             Service::SecurityHubFindings => self.securityhub_state.list.rows.selected = selected,
             Service::SsmManagedNodes => self.ssm_nodes_state.list.rows.selected = selected,
@@ -703,6 +707,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::AppRunnerServices,
         Service::BatchJobQueues,
         Service::IamPolicies,
+        Service::LambdaLayers,
         Service::GuardDutyFindings,
         Service::SecurityHubFindings,
         Service::SsmManagedNodes,
@@ -843,6 +848,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::AppRunnerServices,
         Service::BatchJobQueues,
         Service::IamPolicies,
+        Service::LambdaLayers,
         Service::GuardDutyFindings,
         Service::SecurityHubFindings,
         Service::SsmManagedNodes,

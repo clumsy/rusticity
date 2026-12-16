@@ -172,6 +172,7 @@ fn a_page_poll_stays_small_whatever_its_reads_hold() {
         poll_size::<crate::apprunner::Tables>(&mut app),
         poll_size::<crate::batch::Tables>(&mut app),
         poll_size::<crate::iam::policies::Tables>(&mut app),
+        poll_size::<crate::lambda::layers::Tables>(&mut app),
         poll_size::<crate::guardduty::Tables>(&mut app),
         poll_size::<crate::securityhub::Tables>(&mut app),
         poll_size::<crate::ssm::nodes::Tables>(&mut app),

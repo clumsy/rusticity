@@ -275,6 +275,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.iam_policies_state.list.rows.selected,
         ),
         (
+            Service::LambdaLayers,
+            |a| fill(&mut a.lambda_layers_state.list.rows),
+            |a| a.lambda_layers_state.list.rows.selected,
+        ),
+        (
             Service::GuardDutyFindings,
             |a| fill(&mut a.guardduty_state.list.rows),
             |a| a.guardduty_state.list.rows.selected,

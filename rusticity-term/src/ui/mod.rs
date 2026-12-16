@@ -42,6 +42,7 @@ mod summary;
 pub use summary::{render_summary, Summary};
 pub mod table;
 pub mod tags;
+pub(crate) mod title;
 pub mod tree;
 pub mod vpc;
 pub mod words;

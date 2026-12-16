@@ -512,7 +512,7 @@ fn render_bucket_list(frame: &mut Frame, app: &App, area: Rect) {
     let between_reads = !app.s3_state.list_status().is_ready();
     let title = format!("{} ({})", bucket_type_name, count);
     let title = if between_reads {
-        crate::ui::loading::unread_title(&title)
+        crate::ui::title::unread(&title)
     } else {
         title
     };

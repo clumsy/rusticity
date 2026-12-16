@@ -48,31 +48,6 @@ pub(crate) fn render(
     true
 }
 
-/// The title of a table with no fresh rows: its count, such as `(14)`,
-/// `(50+)` or `(3/50)`, becomes `(_)` and the rest stays as it is, so the
-/// title keeps its shape while the table reads again. A title with no count is kept.
-pub(crate) fn unread_title(title: &str) -> String {
-    let Some(open) = title.rfind('(') else {
-        return title.to_string();
-    };
-    let Some(len) = title[open..].find(')') else {
-        return title.to_string();
-    };
-    let count = &title[open + 1..open + len];
-    // `(14)`, `(50+)`, or `(3/50+)` while a filter hides rows.
-    let digits = count.trim_end_matches('+');
-    let digits = match digits.split_once('/') {
-        Some((shown, read)) if !shown.is_empty() && shown.chars().all(|c| c.is_ascii_digit()) => {
-            read
-        }
-        _ => digits,
-    };
-    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
-        return title.to_string();
-    }
-    format!("{}(_){}", &title[..open], &title[open + len + 1..])
-}
-
 /// Keep the normal table border and column headers while replacing only its
 /// rows. Returns true unless fresh rows (or a successful empty result) may show.
 pub(crate) fn render_table<T>(
@@ -89,7 +64,7 @@ pub(crate) fn render_table<T>(
     if !status.is_ready() {
         config.items.clear();
         config.expanded_index = None;
-        config.title = super::format_title(&unread_title(&config.title));
+        config.title = super::format_title(&super::title::unread(&config.title));
     }
     // Between reads the columns keep the widths of the rows shown last.
     if let Some(scroll) = scroll {
@@ -123,34 +98,6 @@ mod tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn an_unread_title_holds_the_place_of_its_count() {
-        for (title, unread) in [
-            ("─ Clusters (0) ─", "─ Clusters (_) ─"),
-            ("Resources (2+)", "Resources (_)"),
-            ("Resources (2/9+)", "Resources (_)"),
-            ("─ Clusters (0/3) ─", "─ Clusters (_) ─"),
-            // Titles that differ from the loading label keep their words.
-            (
-                "─ Private repositories (14) ─",
-                "─ Private repositories (_) ─",
-            ),
-            ("─ File Systems (0) ─", "─ File Systems (_) ─"),
-            (" Resources (7) ", " Resources (_) "),
-            // No count, no place: kept as it is.
-            ("─ CloudTrail Events ─", "─ CloudTrail Events ─"),
-            (
-                "General purpose buckets (All AWS Regions)",
-                "General purpose buckets (All AWS Regions)",
-            ),
-            ("Empty ()", "Empty ()"),
-            ("Open (", "Open ("),
-            ("Split (a/3)", "Split (a/3)"),
-        ] {
-            assert_eq!(unread_title(title), unread, "{title}");
-        }
-    }
 
     #[test]
     fn indicators_distinguish_idle_loading_success_and_failure() {

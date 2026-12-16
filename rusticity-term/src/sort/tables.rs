@@ -446,6 +446,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::VpcRouteTables => spec_dyn(crate::vpc::route_tables::table(app)),
         Service::VpcInternetGateways => spec_dyn(crate::vpc::internet_gateways::table(app)),
         Service::VpcEndpoints => spec_dyn(crate::vpc::endpoints::table(app)),
+        Service::VpcTransitGateways => spec_dyn(crate::vpc::transit_gateways::table(app)),
         Service::SsmParameters => spec_dyn(crate::ssm::table(app)),
         Service::CloudFrontDistributions => spec_dyn(crate::cloudfront::table(app)),
         Service::CodeConnectionsConnections => spec_dyn(crate::codeconnections::table(app)),
@@ -718,6 +719,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::VpcRouteTables
         | Service::VpcInternetGateways
         | Service::VpcEndpoints
+        | Service::VpcTransitGateways
         | Service::SsmParameters
         | Service::CloudFrontDistributions
         | Service::CodeConnectionsConnections
@@ -766,6 +768,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
                 Service::VpcInternetGateways => Some(crate::vpc::internet_gateways::table_mut(app)),
                 Service::VpcEndpoints => Some(crate::vpc::endpoints::table_mut(app)),
+                Service::VpcTransitGateways => Some(crate::vpc::transit_gateways::table_mut(app)),
                 Service::SsmParameters => Some(crate::ssm::table_mut(app)),
                 Service::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
                 Service::CodeConnectionsConnections => Some(crate::codeconnections::table_mut(app)),

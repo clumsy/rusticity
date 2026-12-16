@@ -70,6 +70,7 @@ fn loaded(app: &mut App) {
     crate::vpc::nat_gateways::mark_loaded(app);
     crate::vpc::network_acls::mark_loaded(app);
     crate::vpc::endpoints::mark_loaded(app);
+    crate::vpc::transit_gateways::mark_loaded(app);
     crate::ssm::mark_loaded(app);
     crate::cloudfront::mark_loaded(app);
     crate::codeconnections::mark_loaded(app);

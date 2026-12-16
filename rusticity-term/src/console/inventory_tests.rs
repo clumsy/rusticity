@@ -178,6 +178,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::VpcRouteTables => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#RouteTables:"),
         Service::VpcInternetGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#igws:"),
         Service::VpcEndpoints => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#Endpoints:"),
+        Service::VpcTransitGateways => format!("https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#TransitGateways:"),
         Service::SsmParameters => format!("https://{region}.console.aws.amazon.com/systems-manager/parameters?region={region}"),
         Service::SsmManagedNodes => format!("https://{region}.console.aws.amazon.com/systems-manager/fleet-manager/managed-nodes?region={region}"),
         Service::CloudFrontDistributions => "https://console.aws.amazon.com/cloudfront/v4/home#/distributions".into(),
@@ -275,6 +276,9 @@ impl App {
                 self.internet_gateways_state.list.rows.selected = selected
             }
             Service::VpcEndpoints => self.vpc_endpoints_state.list.rows.selected = selected,
+            Service::VpcTransitGateways => {
+                self.transit_gateways_state.list.rows.selected = selected
+            }
             Service::SsmParameters => self.ssm_state.list.rows.selected = selected,
             Service::CloudFrontDistributions => self.cloudfront_state.list.rows.selected = selected,
             Service::CodeConnectionsConnections => {
@@ -674,6 +678,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
+        Service::VpcTransitGateways,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
         Service::CodeConnectionsConnections,
@@ -807,6 +812,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::VpcRouteTables,
         Service::VpcInternetGateways,
         Service::VpcEndpoints,
+        Service::VpcTransitGateways,
         Service::SsmParameters,
         Service::CloudFrontDistributions,
         Service::CodeConnectionsConnections,

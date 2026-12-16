@@ -47,6 +47,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
         | Service::BedrockFoundationModels
+        | Service::VpcTransitGateways
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(

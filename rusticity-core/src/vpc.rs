@@ -15,6 +15,7 @@ mod network_acl;
 mod route_table;
 mod security_group;
 mod subnet;
+mod transit_gateway;
 pub use elastic_ip::{ElasticIp, ElasticIpDetail};
 pub use endpoint::{EndpointInterface, EndpointNotification, VpcEndpoint, VpcEndpointDetail};
 pub use flow_log::FlowLog;
@@ -24,6 +25,9 @@ pub use network_acl::{NetworkAcl, NetworkAclDetail};
 pub use route_table::{AssociatedSubnet, EdgeAssociation, Propagation, Route, RouteTableDetail};
 pub use security_group::{SecurityGroupDetail, VpcAssociation};
 pub use subnet::{CidrReservation, NetworkAclRule, SubnetDetail};
+pub use transit_gateway::{
+    TransitGateway, TransitGatewayAttachment, TransitGatewayDetail, TransitGatewayRouteTable,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Vpc {

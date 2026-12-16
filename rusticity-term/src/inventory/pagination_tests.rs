@@ -210,6 +210,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.vpc_endpoints_state.list.rows.selected,
         ),
         (
+            Service::VpcTransitGateways,
+            |a| fill(&mut a.transit_gateways_state.list.rows),
+            |a| a.transit_gateways_state.list.rows.selected,
+        ),
+        (
             Service::SsmParameters,
             |a| fill(&mut a.ssm_state.list.rows),
             |a| a.ssm_state.list.rows.selected,

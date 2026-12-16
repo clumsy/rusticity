@@ -11,6 +11,7 @@ pub(crate) mod page;
 pub mod route_tables;
 pub mod security_groups;
 pub mod subnets;
+pub mod transit_gateways;
 
 use crate::console::{component, ConsoleUrl};
 use ratatui::style::Color;
@@ -23,6 +24,7 @@ pub(crate) fn state_label(raw: &str) -> (String, Color) {
         "available" => ("✅ Available".into(), Color::Green),
         "pending" => ("⏳ Pending".into(), Color::Yellow),
         "pendingacceptance" => ("⏳ Pending acceptance".into(), Color::Yellow),
+        "modifying" => ("⏳ Modifying".into(), Color::Yellow),
         "deleting" => ("⏳ Deleting".into(), Color::Yellow),
         "deleted" => ("Deleted".into(), Color::White),
         "expired" => ("Expired".into(), Color::White),
@@ -105,3 +107,5 @@ mod security_group_tests;
 mod subnet_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transit_gateway_tests;

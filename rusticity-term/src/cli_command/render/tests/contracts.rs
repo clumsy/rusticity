@@ -417,6 +417,7 @@ fn view_targets() -> Vec<Target> {
             "ec2 describe-flow-logs" => json!({"Filter":[{"Name":"resource-id","Values":["subnet-0123456789abcdef0"]}]}),
             "ec2 get-subnet-cidr-reservations" => json!({"SubnetId":"subnet-0123456789abcdef0"}),
             "ec2 describe-vpc-endpoint-connection-notifications" => json!({"Filters":[{"Name":"vpc-endpoint-id","Values":["vpce-0123456789abcdef0"]}]}),
+            "ec2 describe-transit-gateway-attachments" | "ec2 describe-transit-gateway-route-tables" => json!({"Filters":[{"Name":"transit-gateway-id","Values":["tgw-0123456789abcdef0"]}]}),
             "ec2 describe-vpn-gateways" => json!({"Filters":[{"Name":"attachment.vpc-id","Values":["vpc-0123456789abcdef0"]}]}),
             "elbv2 describe-rules" => json!({"ListenerArn":"arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2"}),
             "elbv2 describe-listeners" | "elbv2 describe-load-balancer-attributes" => json!({"LoadBalancerArn":"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/50dc6c495c0c9188"}),

@@ -178,6 +178,10 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::VpcInternetGateways => "internet gateways",
         Service::VpcEndpoints if app.vpc_endpoints_state.view.is_some() => "VPC endpoint details",
         Service::VpcEndpoints => "VPC endpoints",
+        Service::VpcTransitGateways if app.transit_gateways_state.view.is_some() => {
+            "transit gateway details"
+        }
+        Service::VpcTransitGateways => "transit gateways",
         Service::SsmParameters if app.ssm_state.view.is_some() => "parameter details",
         Service::SsmParameters => "parameters",
         Service::CloudFrontDistributions if app.cloudfront_state.view.is_some() => {
@@ -561,6 +565,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::vpc::elastic_ips::detail_active(app)
             || crate::vpc::internet_gateways::detail_active(app)
             || crate::vpc::endpoints::detail_active(app)
+            || crate::vpc::transit_gateways::detail_active(app)
             || crate::eks::detail_active(app)
             || crate::ecs::detail_active(app)
             || crate::route53::detail_active(app)
@@ -699,6 +704,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::VpcRouteTables
                 | Service::VpcInternetGateways
                 | Service::VpcEndpoints
+                | Service::VpcTransitGateways
                 | Service::SsmParameters
                 | Service::CloudFrontDistributions
                 | Service::CodeConnectionsConnections

@@ -86,6 +86,7 @@ enum Snapshot {
     VpcRouteTables(Box<crate::vpc::route_tables::State>, ViewMode),
     VpcInternetGateways(Box<crate::vpc::internet_gateways::State>, ViewMode),
     VpcEndpoints(Box<crate::vpc::endpoints::State>, ViewMode),
+    VpcTransitGateways(Box<crate::vpc::transit_gateways::State>, ViewMode),
     SsmParameters(Box<crate::ssm::State>, ViewMode),
     CloudFrontDistributions(Box<crate::cloudfront::State>, ViewMode),
     CodeConnectionsConnections(Box<crate::codeconnections::State>, ViewMode),
@@ -167,6 +168,7 @@ impl Snapshot {
             Snapshot::VpcRouteTables(..) => Service::VpcRouteTables,
             Snapshot::VpcInternetGateways(..) => Service::VpcInternetGateways,
             Snapshot::VpcEndpoints(..) => Service::VpcEndpoints,
+            Snapshot::VpcTransitGateways(..) => Service::VpcTransitGateways,
             Snapshot::SsmParameters(..) => Service::SsmParameters,
             Snapshot::CloudFrontDistributions(..) => Service::CloudFrontDistributions,
             Snapshot::CodeConnectionsConnections(..) => Service::CodeConnectionsConnections,
@@ -298,6 +300,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         ),
         Service::VpcEndpoints => Snapshot::VpcEndpoints(
             Box::new(std::mem::take(&mut app.vpc_endpoints_state)),
+            view_mode,
+        ),
+        Service::VpcTransitGateways => Snapshot::VpcTransitGateways(
+            Box::new(std::mem::take(&mut app.transit_gateways_state)),
             view_mode,
         ),
         Service::SsmParameters => {
@@ -570,6 +576,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::VpcEndpoints(s, vm) => {
             app.vpc_endpoints_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::VpcTransitGateways(s, vm) => {
+            app.transit_gateways_state = *s;
             app.view_mode = vm;
         }
         Snapshot::SsmParameters(s, vm) => {
@@ -1039,6 +1049,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::VpcRouteTables => crate::vpc::route_tables::request(app),
         Service::VpcInternetGateways => crate::vpc::internet_gateways::request(app),
         Service::VpcEndpoints => crate::vpc::endpoints::request(app),
+        Service::VpcTransitGateways => crate::vpc::transit_gateways::request(app),
         Service::SsmParameters => crate::ssm::request(app),
         Service::CloudFrontDistributions => crate::cloudfront::request(app),
         Service::CodeConnectionsConnections => crate::codeconnections::request(app),
@@ -1196,6 +1207,7 @@ fn is_managed(service: Service) -> bool {
             | Service::VpcRouteTables
             | Service::VpcInternetGateways
             | Service::VpcEndpoints
+            | Service::VpcTransitGateways
             | Service::SsmParameters
             | Service::CloudFrontDistributions
             | Service::CodeConnectionsConnections
@@ -1301,6 +1313,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::VpcRouteTables => app.route_tables_state.load_status(),
         Service::VpcInternetGateways => app.internet_gateways_state.load_status(),
         Service::VpcEndpoints => app.vpc_endpoints_state.load_status(),
+        Service::VpcTransitGateways => app.transit_gateways_state.load_status(),
         Service::SsmParameters => app.ssm_state.load_status(),
         Service::CloudFrontDistributions => app.cloudfront_state.load_status(),
         Service::CodeConnectionsConnections => app.codeconnections_state.load_status(),
@@ -1384,6 +1397,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::VpcRouteTables(s, _) => s.load_status(),
         Snapshot::VpcInternetGateways(s, _) => s.load_status(),
         Snapshot::VpcEndpoints(s, _) => s.load_status(),
+        Snapshot::VpcTransitGateways(s, _) => s.load_status(),
         Snapshot::SsmParameters(s, _) => s.load_status(),
         Snapshot::CloudFrontDistributions(s, _) => s.load_status(),
         Snapshot::CodeConnectionsConnections(s, _) => s.load_status(),
@@ -1694,6 +1708,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::VpcRouteTables => crate::vpc::route_tables::poll(app).await,
         Service::VpcInternetGateways => crate::vpc::internet_gateways::poll(app).await,
         Service::VpcEndpoints => crate::vpc::endpoints::poll(app).await,
+        Service::VpcTransitGateways => crate::vpc::transit_gateways::poll(app).await,
         Service::SsmParameters => crate::ssm::poll(app).await,
         Service::CloudFrontDistributions => crate::cloudfront::poll(app).await,
         Service::CodeConnectionsConnections => crate::codeconnections::poll(app).await,

@@ -55,6 +55,7 @@ enum Source {
     VpcRouteTables,
     VpcInternetGateways,
     VpcEndpoints,
+    VpcTransitGateways,
     SsmParameters,
     CloudFrontDistributions,
     CodeConnectionsConnections,
@@ -268,6 +269,7 @@ impl Source {
             Service::VpcRouteTables => Self::VpcRouteTables,
             Service::VpcInternetGateways => Self::VpcInternetGateways,
             Service::VpcEndpoints => Self::VpcEndpoints,
+            Service::VpcTransitGateways => Self::VpcTransitGateways,
             Service::SsmParameters => Self::SsmParameters,
             Service::CloudFrontDistributions => Self::CloudFrontDistributions,
             Service::CodeConnectionsConnections => Self::CodeConnectionsConnections,
@@ -513,6 +515,7 @@ impl Source {
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
             | Self::VpcEndpoints
+            | Self::VpcTransitGateways
             | Self::SsmParameters
             | Self::CloudFrontDistributions
             | Self::CodeConnectionsConnections
@@ -678,6 +681,7 @@ impl Source {
             Self::VpcRouteTables => crate::vpc::route_tables::table(app).page_size(),
             Self::VpcInternetGateways => crate::vpc::internet_gateways::table(app).page_size(),
             Self::VpcEndpoints => crate::vpc::endpoints::table(app).page_size(),
+            Self::VpcTransitGateways => crate::vpc::transit_gateways::table(app).page_size(),
             Self::SsmParameters => crate::ssm::table(app).page_size(),
             Self::CloudFrontDistributions => crate::cloudfront::table(app).page_size(),
             Self::CodeConnectionsConnections => crate::codeconnections::table(app).page_size(),
@@ -795,6 +799,7 @@ impl Source {
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
             | Self::VpcEndpoints
+            | Self::VpcTransitGateways
             | Self::SsmParameters
             | Self::CloudFrontDistributions
             | Self::CodeConnectionsConnections
@@ -904,6 +909,7 @@ impl Source {
             | Self::VpcRouteTables
             | Self::VpcInternetGateways
             | Self::VpcEndpoints
+            | Self::VpcTransitGateways
             | Self::SsmParameters
             | Self::CloudFrontDistributions
             | Self::CodeConnectionsConnections
@@ -968,6 +974,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table(app)),
         Source::VpcInternetGateways => Some(crate::vpc::internet_gateways::table(app)),
         Source::VpcEndpoints => Some(crate::vpc::endpoints::table(app)),
+        Source::VpcTransitGateways => Some(crate::vpc::transit_gateways::table(app)),
         Source::SsmParameters => Some(crate::ssm::table(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table(app)),
         Source::CodeConnectionsConnections => Some(crate::codeconnections::table(app)),
@@ -1026,6 +1033,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::VpcRouteTables => Some(crate::vpc::route_tables::table_mut(app)),
         Source::VpcInternetGateways => Some(crate::vpc::internet_gateways::table_mut(app)),
         Source::VpcEndpoints => Some(crate::vpc::endpoints::table_mut(app)),
+        Source::VpcTransitGateways => Some(crate::vpc::transit_gateways::table_mut(app)),
         Source::SsmParameters => Some(crate::ssm::table_mut(app)),
         Source::CloudFrontDistributions => Some(crate::cloudfront::table_mut(app)),
         Source::CodeConnectionsConnections => Some(crate::codeconnections::table_mut(app)),

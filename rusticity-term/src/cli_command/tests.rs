@@ -293,6 +293,11 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "describe-internet-gateways",
         ),
         (Service::VpcEndpoints, "ec2", "describe-vpc-endpoints"),
+        (
+            Service::VpcTransitGateways,
+            "ec2",
+            "describe-transit-gateways",
+        ),
         (Service::SsmParameters, "ssm", "describe-parameters"),
         (
             Service::CloudFrontDistributions,

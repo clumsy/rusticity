@@ -157,6 +157,7 @@ pub struct App {
     pub route_tables_state: crate::vpc::route_tables::State,
     pub internet_gateways_state: crate::vpc::internet_gateways::State,
     pub vpc_endpoints_state: crate::vpc::endpoints::State,
+    pub transit_gateways_state: crate::vpc::transit_gateways::State,
     pub ssm_state: crate::ssm::State,
     pub cloudfront_state: crate::cloudfront::State,
     pub codeconnections_state: crate::codeconnections::State,
@@ -449,6 +450,7 @@ pub enum Service {
     VpcRouteTables,
     VpcInternetGateways,
     VpcEndpoints,
+    VpcTransitGateways,
     SsmParameters,
     CloudFrontDistributions,
     CodeConnectionsConnections,
@@ -528,6 +530,7 @@ impl Service {
             Service::VpcRouteTables => "VPC › Route tables",
             Service::VpcInternetGateways => "VPC › Internet gateways",
             Service::VpcEndpoints => "VPC › Endpoints",
+            Service::VpcTransitGateways => "VPC › Transit gateways",
             Service::SsmParameters => "Systems Manager › Parameter Store",
             Service::CloudFrontDistributions => "CloudFront › Distributions",
             Service::CodeConnectionsConnections => "CodeConnections › Connections",
@@ -808,6 +811,7 @@ impl App {
             route_tables_state: Default::default(),
             internet_gateways_state: Default::default(),
             vpc_endpoints_state: Default::default(),
+            transit_gateways_state: Default::default(),
             ssm_state: Default::default(),
             cloudfront_state: Default::default(),
             codeconnections_state: Default::default(),
@@ -1176,6 +1180,7 @@ impl App {
             || crate::vpc::route_tables::handle_action(self, &action)
             || crate::vpc::internet_gateways::handle_action(self, &action)
             || crate::vpc::endpoints::handle_action(self, &action)
+            || crate::vpc::transit_gateways::handle_action(self, &action)
             || crate::ssm::handle_action(self, &action)
             || crate::cloudfront::handle_action(self, &action)
             || crate::codeconnections::handle_action(self, &action)
@@ -3146,6 +3151,9 @@ impl App {
                 parts.extend(crate::vpc::internet_gateways::breadcrumb(self))
             }
             Service::VpcEndpoints => parts.extend(crate::vpc::endpoints::breadcrumb(self)),
+            Service::VpcTransitGateways => {
+                parts.extend(crate::vpc::transit_gateways::breadcrumb(self))
+            }
             Service::SsmParameters => parts.extend(crate::ssm::breadcrumb(self)),
             Service::CloudFrontDistributions => parts.extend(crate::cloudfront::breadcrumb(self)),
             Service::CodeConnectionsConnections => {
@@ -3297,6 +3305,7 @@ impl App {
             Service::VpcRouteTables => crate::vpc::route_tables::console_url(self),
             Service::VpcInternetGateways => crate::vpc::internet_gateways::console_url(self),
             Service::VpcEndpoints => crate::vpc::endpoints::console_url(self),
+            Service::VpcTransitGateways => crate::vpc::transit_gateways::console_url(self),
             Service::SsmParameters => crate::ssm::console_url(self),
             Service::CloudFrontDistributions => crate::cloudfront::console_url(self),
             Service::CodeConnectionsConnections => crate::codeconnections::console_url(self),
@@ -4431,6 +4440,7 @@ impl App {
                     "VPC › Route tables" => Service::VpcRouteTables,
                     "VPC › Internet gateways" => Service::VpcInternetGateways,
                     "VPC › Endpoints" => Service::VpcEndpoints,
+                    "VPC › Transit gateways" => Service::VpcTransitGateways,
                     "Systems Manager › Parameter Store" => Service::SsmParameters,
                     "CloudFront › Distributions" => Service::CloudFrontDistributions,
                     "CodeConnections › Connections" => Service::CodeConnectionsConnections,
@@ -5565,6 +5575,7 @@ impl ServicePickerState {
                 "VPC › Network ACLs",
                 "VPC › Security groups",
                 "VPC › Endpoints",
+                "VPC › Transit gateways",
                 "WAF › Web ACLs",
             ],
         }
@@ -5600,6 +5611,7 @@ fn session_service(name: &str) -> Option<Service> {
         "VpcRouteTables" => Some(Service::VpcRouteTables),
         "VpcInternetGateways" => Some(Service::VpcInternetGateways),
         "VpcEndpoints" => Some(Service::VpcEndpoints),
+        "VpcTransitGateways" => Some(Service::VpcTransitGateways),
         "SsmParameters" => Some(Service::SsmParameters),
         "CloudFrontDistributions" => Some(Service::CloudFrontDistributions),
         "CodeConnectionsConnections" => Some(Service::CodeConnectionsConnections),

@@ -84,6 +84,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::VpcRouteTables => Ok(Some(route_tables(app))),
         Service::VpcInternetGateways => Ok(Some(internet_gateways(app))),
         Service::VpcEndpoints => Ok(Some(vpc_endpoints(app))),
+        Service::VpcTransitGateways => Ok(Some(transit_gateways(app))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::SsmManagedNodes => Ok(Some(ssm_managed_nodes(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
@@ -609,6 +610,38 @@ fn vpc_endpoints(app: &App) -> Target {
         _ => view(
             "ec2 describe-vpc-endpoints",
             json!({ "VpcEndpointIds": [endpoint.source.vpc_endpoint_id] }),
+            None,
+            None,
+        ),
+    }
+}
+
+// Transit gateways table → describe-transit-gateways. Entered gateway:
+// Attachments → its attachments, Route tables → its route tables; Tags →
+// the gateway itself.
+fn transit_gateways(app: &App) -> Target {
+    use crate::vpc::transit_gateways::Tab;
+    let Some(gateway) = app.transit_gateways_state.view.as_ref() else {
+        return view("ec2 describe-transit-gateways", json!({}), None, None);
+    };
+    let id = &gateway.source.transit_gateway_id;
+    let of_gateway = json!({ "Filters": [{ "Name": "transit-gateway-id", "Values": [id] }] });
+    match gateway.tab {
+        Tab::Attachments => view(
+            "ec2 describe-transit-gateway-attachments",
+            of_gateway,
+            None,
+            None,
+        ),
+        Tab::RouteTables => view(
+            "ec2 describe-transit-gateway-route-tables",
+            of_gateway,
+            None,
+            None,
+        ),
+        Tab::Tags => view(
+            "ec2 describe-transit-gateways",
+            json!({ "TransitGatewayIds": [id] }),
             None,
             None,
         ),

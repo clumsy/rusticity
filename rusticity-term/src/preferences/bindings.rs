@@ -66,6 +66,7 @@ enum Source {
     EmrClusters,
     MqBrokers,
     AppRunnerServices,
+    AppSyncApis,
     BatchJobQueues,
     IamPolicies,
     LambdaLayers,
@@ -287,6 +288,7 @@ impl Source {
             Service::EmrClusters => Self::EmrClusters,
             Service::MqBrokers => Self::MqBrokers,
             Service::AppRunnerServices => Self::AppRunnerServices,
+            Service::AppSyncApis => Self::AppSyncApis,
             Service::BatchJobQueues => Self::BatchJobQueues,
             Service::IamPolicies => Self::IamPolicies,
             Service::LambdaLayers => Self::LambdaLayers,
@@ -540,6 +542,7 @@ impl Source {
             | Self::EmrClusters
             | Self::MqBrokers
             | Self::AppRunnerServices
+            | Self::AppSyncApis
             | Self::BatchJobQueues
             | Self::IamPolicies
             | Self::LambdaLayers
@@ -713,6 +716,7 @@ impl Source {
             Self::EmrClusters => crate::emr::table(app).page_size(),
             Self::MqBrokers => crate::mq::table(app).page_size(),
             Self::AppRunnerServices => crate::apprunner::table(app).page_size(),
+            Self::AppSyncApis => crate::appsync::table(app).page_size(),
             Self::BatchJobQueues => crate::batch::table(app).page_size(),
             Self::IamPolicies => crate::iam::policies::table(app).page_size(),
             Self::LambdaLayers => crate::lambda::layers::table(app).page_size(),
@@ -838,6 +842,7 @@ impl Source {
             | Self::EmrClusters
             | Self::MqBrokers
             | Self::AppRunnerServices
+            | Self::AppSyncApis
             | Self::BatchJobQueues
             | Self::IamPolicies
             | Self::LambdaLayers
@@ -955,6 +960,7 @@ impl Source {
             | Self::EmrClusters
             | Self::MqBrokers
             | Self::AppRunnerServices
+            | Self::AppSyncApis
             | Self::BatchJobQueues
             | Self::IamPolicies
             | Self::LambdaLayers
@@ -1027,6 +1033,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::EmrClusters => Some(crate::emr::table(app)),
         Source::MqBrokers => Some(crate::mq::table(app)),
         Source::AppRunnerServices => Some(crate::apprunner::table(app)),
+        Source::AppSyncApis => Some(crate::appsync::table(app)),
         Source::BatchJobQueues => Some(crate::batch::table(app)),
         Source::IamPolicies => Some(crate::iam::policies::table(app)),
         Source::LambdaLayers => Some(crate::lambda::layers::table(app)),
@@ -1093,6 +1100,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::EmrClusters => Some(crate::emr::table_mut(app)),
         Source::MqBrokers => Some(crate::mq::table_mut(app)),
         Source::AppRunnerServices => Some(crate::apprunner::table_mut(app)),
+        Source::AppSyncApis => Some(crate::appsync::table_mut(app)),
         Source::BatchJobQueues => Some(crate::batch::table_mut(app)),
         Source::IamPolicies => Some(crate::iam::policies::table_mut(app)),
         Source::LambdaLayers => Some(crate::lambda::layers::table_mut(app)),

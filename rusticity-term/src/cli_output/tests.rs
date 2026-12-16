@@ -298,6 +298,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::EmrClusters,
         Service::MqBrokers,
         Service::AppRunnerServices,
+        Service::AppSyncApis,
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::LambdaLayers,

@@ -46,6 +46,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
+        | Service::AppSyncApis
         | Service::BedrockFoundationModels
         | Service::CloudWatchMetrics
         | Service::ResourceExplorerResources => None,

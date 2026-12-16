@@ -168,6 +168,7 @@ pub struct App {
     pub emr_state: crate::emr::State,
     pub mq_state: crate::mq::State,
     pub apprunner_state: crate::apprunner::State,
+    pub appsync_state: crate::appsync::State,
     pub batch_state: crate::batch::State,
     /// The job to open once its queue's page is in, from an ARN.
     pub batch_open_job: Option<String>,
@@ -468,6 +469,7 @@ pub enum Service {
     EmrClusters,
     MqBrokers,
     AppRunnerServices,
+    AppSyncApis,
     BatchJobQueues,
     IamPolicies,
     LambdaLayers,
@@ -554,6 +556,7 @@ impl Service {
             Service::MskClusters => "MSK › Clusters",
             Service::MqBrokers => "Amazon MQ › Brokers",
             Service::AppRunnerServices => "App Runner › Services",
+            Service::AppSyncApis => "AppSync › APIs",
             Service::BatchJobQueues => "Batch › Job queues",
             Service::IamPolicies => "IAM › Policies",
             Service::LambdaLayers => "Lambda › Layers",
@@ -843,6 +846,7 @@ impl App {
             emr_state: Default::default(),
             mq_state: Default::default(),
             apprunner_state: Default::default(),
+            appsync_state: Default::default(),
             batch_state: Default::default(),
             batch_open_job: None,
             iam_policies_state: Default::default(),
@@ -1219,6 +1223,7 @@ impl App {
             || crate::emr::handle_action(self, &action)
             || crate::mq::handle_action(self, &action)
             || crate::apprunner::handle_action(self, &action)
+            || crate::appsync::handle_action(self, &action)
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
             || crate::lambda::layers::handle_action(self, &action)
@@ -3203,6 +3208,7 @@ impl App {
             Service::EmrClusters => parts.extend(crate::emr::breadcrumb(self)),
             Service::MqBrokers => parts.extend(crate::mq::breadcrumb(self)),
             Service::AppRunnerServices => parts.extend(crate::apprunner::breadcrumb(self)),
+            Service::AppSyncApis => parts.extend(crate::appsync::breadcrumb(self)),
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
             Service::LambdaLayers => parts.extend(crate::lambda::layers::breadcrumb(self)),
@@ -3358,6 +3364,7 @@ impl App {
             Service::EmrClusters => crate::emr::console_url(self),
             Service::MqBrokers => crate::mq::console_url(self),
             Service::AppRunnerServices => crate::apprunner::console_url(self),
+            Service::AppSyncApis => crate::appsync::console_url(self),
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
             Service::LambdaLayers => crate::lambda::layers::console_url(self),
@@ -4500,6 +4507,7 @@ impl App {
                     "EMR › Clusters" => Service::EmrClusters,
                     "Amazon MQ › Brokers" => Service::MqBrokers,
                     "App Runner › Services" => Service::AppRunnerServices,
+                    "AppSync › APIs" => Service::AppSyncApis,
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
                     "Lambda › Layers" => Service::LambdaLayers,
@@ -5564,6 +5572,7 @@ impl ServicePickerState {
                 "Amazon MQ › Brokers",
                 "API Gateway › APIs",
                 "App Runner › Services",
+                "AppSync › APIs",
                 "Athena › Workgroups",
                 "Batch › Job queues",
                 "Bedrock › Foundation models",
@@ -5685,6 +5694,7 @@ fn session_service(name: &str) -> Option<Service> {
         "EmrClusters" => Some(Service::EmrClusters),
         "MqBrokers" => Some(Service::MqBrokers),
         "AppRunnerServices" => Some(Service::AppRunnerServices),
+        "AppSyncApis" => Some(Service::AppSyncApis),
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
         "LambdaLayers" => Some(Service::LambdaLayers),

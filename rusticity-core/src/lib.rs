@@ -3,6 +3,7 @@ pub mod alarms;
 pub mod ami;
 pub mod apig;
 pub mod apprunner;
+pub mod appsync;
 pub mod arn;
 pub mod athena;
 pub mod autoscaling;
@@ -80,6 +81,7 @@ pub use alarms::{AlarmData, AlarmHistoryItem, AlarmsClient, MetricStatsRequest, 
 pub use ami::AmiClient;
 pub use apig::ApiGatewayClient;
 pub use apprunner::AppRunnerClient;
+pub use appsync::AppSyncClient;
 pub use athena::AthenaClient;
 pub use autoscaling::{AutoScalingClient, AutoScalingGroup};
 pub use batch::BatchClient;

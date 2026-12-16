@@ -97,6 +97,7 @@ enum Snapshot {
     EmrClusters(Box<crate::emr::State>, ViewMode),
     MqBrokers(Box<crate::mq::State>, ViewMode),
     AppRunnerServices(Box<crate::apprunner::State>, ViewMode),
+    AppSyncApis(Box<crate::appsync::State>, ViewMode),
     BatchJobQueues(Box<crate::batch::State>, ViewMode),
     IamPolicies(Box<crate::iam::policies::State>, ViewMode),
     LambdaLayers(Box<crate::lambda::layers::State>, ViewMode),
@@ -186,6 +187,7 @@ impl Snapshot {
             Snapshot::EmrClusters(..) => Service::EmrClusters,
             Snapshot::MqBrokers(..) => Service::MqBrokers,
             Snapshot::AppRunnerServices(..) => Service::AppRunnerServices,
+            Snapshot::AppSyncApis(..) => Service::AppSyncApis,
             Snapshot::BatchJobQueues(..) => Service::BatchJobQueues,
             Snapshot::IamPolicies(..) => Service::IamPolicies,
             Snapshot::LambdaLayers(..) => Service::LambdaLayers,
@@ -356,6 +358,9 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
             Box::new(std::mem::take(&mut app.apprunner_state)),
             view_mode,
         ),
+        Service::AppSyncApis => {
+            Snapshot::AppSyncApis(Box::new(std::mem::take(&mut app.appsync_state)), view_mode)
+        }
         Service::BatchJobQueues => {
             Snapshot::BatchJobQueues(Box::new(std::mem::take(&mut app.batch_state)), view_mode)
         }
@@ -660,6 +665,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::AppRunnerServices(s, vm) => {
             app.apprunner_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::AppSyncApis(s, vm) => {
+            app.appsync_state = *s;
             app.view_mode = vm;
         }
         Snapshot::BatchJobQueues(s, vm) => {
@@ -1128,6 +1137,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::EmrClusters => crate::emr::request(app),
         Service::MqBrokers => crate::mq::request(app),
         Service::AppRunnerServices => crate::apprunner::request(app),
+        Service::AppSyncApis => crate::appsync::request(app),
         Service::BatchJobQueues => crate::batch::request(app),
         Service::IamPolicies => crate::iam::policies::request(app),
         Service::LambdaLayers => crate::lambda::layers::request(app),
@@ -1293,6 +1303,7 @@ fn is_managed(service: Service) -> bool {
             | Service::EmrClusters
             | Service::MqBrokers
             | Service::AppRunnerServices
+            | Service::AppSyncApis
             | Service::BatchJobQueues
             | Service::IamPolicies
             | Service::LambdaLayers
@@ -1406,6 +1417,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::EmrClusters => app.emr_state.load_status(),
         Service::MqBrokers => app.mq_state.load_status(),
         Service::AppRunnerServices => app.apprunner_state.load_status(),
+        Service::AppSyncApis => app.appsync_state.load_status(),
         Service::BatchJobQueues => app.batch_state.load_status(),
         Service::IamPolicies => app.iam_policies_state.load_status(),
         Service::LambdaLayers => app.lambda_layers_state.load_status(),
@@ -1497,6 +1509,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::EmrClusters(s, _) => s.load_status(),
         Snapshot::MqBrokers(s, _) => s.load_status(),
         Snapshot::AppRunnerServices(s, _) => s.load_status(),
+        Snapshot::AppSyncApis(s, _) => s.load_status(),
         Snapshot::BatchJobQueues(s, _) => s.load_status(),
         Snapshot::IamPolicies(s, _) => s.load_status(),
         Snapshot::LambdaLayers(s, _) => s.load_status(),
@@ -1815,6 +1828,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::EmrClusters => crate::emr::poll(app).await,
         Service::MqBrokers => crate::mq::poll(app).await,
         Service::AppRunnerServices => crate::apprunner::poll(app).await,
+        Service::AppSyncApis => crate::appsync::poll(app).await,
         Service::BatchJobQueues => crate::batch::poll(app).await,
         Service::IamPolicies => crate::iam::policies::poll(app).await,
         Service::LambdaLayers => crate::lambda::layers::poll(app).await,

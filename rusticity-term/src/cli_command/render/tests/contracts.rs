@@ -546,6 +546,9 @@ fn view_targets() -> Vec<Target> {
             "emr describe-cluster" | "emr list-instance-fleets" | "emr list-steps" => json!({"ClusterId":"j-2AXXXXXXGAPLF"}),
             "apprunner list-operations" | "apprunner describe-custom-domains" => json!({"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/web/abc123"}),
             "apprunner list-tags-for-resource" => json!({"ResourceArn":"arn:aws:apprunner:us-east-1:123456789012:service/web/abc123"}),
+            "appsync list-data-sources" | "appsync list-functions" => json!({"apiId":"abc123"}),
+            // An API ID is 26 characters; the ARN has a 70-character minimum.
+            "appsync list-tags-for-resource" => json!({"resourceArn":"arn:aws:appsync:us-east-1:123456789012:apis/abcdefghijklmnopqrstuvwxyz"}),
             "kafka describe-cluster-v2" | "kafka list-nodes" | "kafka get-bootstrap-brokers" | "kafka list-cluster-operations-v2" => json!({"ClusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/web/abc-1"}),
             "kafka list-tags-for-resource" => json!({"ResourceArn":"arn:aws:kafka:us-east-1:123456789012:cluster/web/abc-1"}),
             "mq describe-broker" | "mq list-users" => json!({"BrokerId":"b-1234a5b6-78cd-901e-2fgh-3i45j6k178l9"}),

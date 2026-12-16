@@ -245,6 +245,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.codecommit_state.list.rows.selected,
         ),
         (
+            Service::AppSyncApis,
+            |a| fill(&mut a.appsync_state.list.rows),
+            |a| a.appsync_state.list.rows.selected,
+        ),
+        (
             Service::MskClusters,
             |a| fill(&mut a.msk_state.list.rows),
             |a| a.msk_state.list.rows.selected,

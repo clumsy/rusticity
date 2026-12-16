@@ -81,6 +81,7 @@ fn loaded(app: &mut App) {
     crate::emr::mark_loaded(app);
     crate::mq::mark_loaded(app);
     crate::apprunner::mark_loaded(app);
+    crate::appsync::mark_loaded(app);
     crate::batch::mark_loaded(app);
     crate::iam::policies::mark_loaded(app);
     crate::lambda::layers::mark_loaded(app);

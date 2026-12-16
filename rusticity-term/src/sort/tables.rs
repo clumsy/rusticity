@@ -457,6 +457,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::EmrClusters => spec_dyn(crate::emr::table(app)),
         Service::MqBrokers => spec_dyn(crate::mq::table(app)),
         Service::AppRunnerServices => spec_dyn(crate::apprunner::table(app)),
+        Service::AppSyncApis => spec_dyn(crate::appsync::table(app)),
         Service::BatchJobQueues => spec_dyn(crate::batch::table(app)),
         Service::IamPolicies => spec_dyn(crate::iam::policies::table(app)),
         Service::LambdaLayers => spec_dyn(crate::lambda::layers::table(app)),
@@ -737,6 +738,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::EmrClusters
         | Service::MqBrokers
         | Service::AppRunnerServices
+        | Service::AppSyncApis
         | Service::BatchJobQueues
         | Service::IamPolicies
         | Service::LambdaLayers
@@ -793,6 +795,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::EmrClusters => Some(crate::emr::table_mut(app)),
                 Service::MqBrokers => Some(crate::mq::table_mut(app)),
                 Service::AppRunnerServices => Some(crate::apprunner::table_mut(app)),
+                Service::AppSyncApis => Some(crate::appsync::table_mut(app)),
                 Service::BatchJobQueues => Some(crate::batch::table_mut(app)),
                 Service::IamPolicies => Some(crate::iam::policies::table_mut(app)),
                 Service::LambdaLayers => Some(crate::lambda::layers::table_mut(app)),

@@ -102,6 +102,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::HyperPodClusters => Ok(Some(hyperpod_clusters(app))),
         Service::CodeArtifactRepositories => Ok(Some(codeartifact_repositories(app))),
         Service::CodeCommitRepositories => Ok(Some(codecommit_repositories(app))),
+        Service::AppSyncApis => Ok(Some(appsync_apis(app))),
         Service::MskClusters => Ok(Some(msk_clusters(app))),
         Service::EmrClusters => Ok(Some(emr_clusters(app))),
         Service::MqBrokers => Ok(Some(mq_brokers(app))),
@@ -1350,6 +1351,28 @@ fn mq_brokers(app: &App) -> Target {
             }
         }
         Tab::Tags => ("mq list-tags", json!({ "ResourceArn": broker.source.arn })),
+    };
+    view(operation, input, None, None)
+}
+
+// APIs table → list-graphql-apis. Entered API: Data sources → its data
+// sources, Functions → its functions, Tags → its tags. Never an API key,
+// a schema or a resolver read.
+fn appsync_apis(app: &App) -> Target {
+    use crate::appsync::Tab;
+    let Some(api) = app.appsync_state.view.as_ref() else {
+        return view("appsync list-graphql-apis", json!({}), None, None);
+    };
+    let (operation, input) = match api.tab {
+        Tab::DataSources => (
+            "appsync list-data-sources",
+            json!({ "apiId": api.source.id }),
+        ),
+        Tab::Functions => ("appsync list-functions", json!({ "apiId": api.source.id })),
+        Tab::Tags => (
+            "appsync list-tags-for-resource",
+            json!({ "resourceArn": api.source.arn }),
+        ),
     };
     view(operation, input, None, None)
 }

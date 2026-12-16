@@ -3,6 +3,7 @@ pub mod ami;
 pub mod apig;
 pub mod app;
 pub mod apprunner;
+pub mod appsync;
 mod async_read;
 pub mod athena;
 pub mod autoscaling;

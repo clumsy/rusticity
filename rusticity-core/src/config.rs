@@ -432,6 +432,10 @@ impl AwsConfig {
         aws_sdk_apprunner::Client::new(&self.sdk_config)
     }
 
+    pub fn appsync_client(&self) -> aws_sdk_appsync::Client {
+        aws_sdk_appsync::Client::new(&self.sdk_config)
+    }
+
     pub fn kafka_client(&self) -> aws_sdk_kafka::Client {
         aws_sdk_kafka::Client::new(&self.sdk_config)
     }

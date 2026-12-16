@@ -118,6 +118,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// An AppSync API, by its API ID.
+    AppSyncApi,
     /// A Lambda layer, by its name; a version ARN opens the layer too.
     LambdaLayer,
     /// An App Runner service, by ARN: the ARN ends in a random ID after the
@@ -178,7 +180,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 53] = [
+    pub const LINKED: [Self; 54] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -217,6 +219,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::AppSyncApi,
         Self::LambdaLayer,
         Self::AppRunnerService,
         Self::CloudWatchDashboard,
@@ -286,6 +289,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::AppSyncApi => "appsync",
             Self::LambdaLayer => "lambda",
             Self::AppRunnerService => "apprunner",
             Self::CloudWatchDashboard => "cloudwatch",
@@ -362,6 +366,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::AppSyncApi => "AppSync API",
             Self::LambdaLayer => "Lambda layer",
             Self::AppRunnerService => "App Runner service",
             Self::CloudWatchDashboard => "CloudWatch dashboard",
@@ -443,6 +448,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::AppSyncApi => "appsync:apis",
             Self::LambdaLayer => "lambda:layer",
             Self::AppRunnerService => "apprunner:service",
             Self::CloudWatchDashboard => "cloudwatch:dashboard",
@@ -708,6 +714,16 @@ impl Resource {
                 Some(ResourceKind::SecurityHubFinding)
             }
             "securityhub" => None,
+            // `apis/<id>`; a type, resolver or data source of an API is no
+            // target.
+            "appsync"
+                if tail
+                    .strip_prefix("apis/")
+                    .is_some_and(|id| !id.is_empty() && !id.contains('/')) =>
+            {
+                Some(ResourceKind::AppSyncApi)
+            }
+            "appsync" => None,
             // `connection/<id>`, under the old service name too.
             "codeconnections" | "codestar-connections"
                 if tail.starts_with("connection/") && tail.matches('/').count() == 1 =>

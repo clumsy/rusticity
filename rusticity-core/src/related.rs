@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::AppSyncApi => {
+                            appsync_api_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::LambdaLayer => {
                             lambda_layer_inner(config, source, tx.clone()).await
                         }
@@ -327,6 +330,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::AppSyncApi
             | ResourceKind::LambdaLayer
             | ResourceKind::AppRunnerService
             | ResourceKind::CloudWatchDashboard
@@ -1867,6 +1871,21 @@ async fn lambda_layer_inner(
         })
         .filter(|arn| arn.starts_with("arn:"))
         .collect();
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an AppSync API runs with and calls: its data sources' resources and
+/// roles, its web ACL, log and merged API roles, user pools and Lambda
+/// authorizers, by ARN only. No API key or schema is read.
+async fn appsync_api_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let (_, arns) = crate::AppSyncClient::new(config)
+        .references(&source.id)
+        .await?;
     push_arns(&tx, arns).await;
     Ok(false)
 }

@@ -1551,3 +1551,8 @@ fn apprunner_services_have_related_resources() {
 fn lambda_layers_have_related_resources() {
     assert!(supported(ResourceKind::LambdaLayer));
 }
+
+#[test]
+fn appsync_apis_have_related_resources() {
+    assert!(supported(ResourceKind::AppSyncApi));
+}

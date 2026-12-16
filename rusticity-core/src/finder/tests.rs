@@ -1505,3 +1505,26 @@ fn finder_lambda_layer_arns_open_the_layer_by_name() {
     );
     assert!(!ResourceKind::ALL.contains(&ResourceKind::LambdaLayer));
 }
+
+#[test]
+fn finder_appsync_api_arns_open_by_their_id() {
+    let arn = "arn:aws:appsync:us-east-2:123456789012:apis/abc123";
+    let api = Resource::from_arn(arn).unwrap();
+    assert_eq!(api.kind, ResourceKind::AppSyncApi);
+    assert_eq!(
+        (api.id.as_str(), api.name.as_str(), api.region.as_str()),
+        ("abc123", "abc123", "us-east-2")
+    );
+    let indexed = Resource::from_index("appsync:apis", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        api,
+        "a Resource Explorer row opens the same"
+    );
+    let source = "arn:aws:appsync:us-east-2:123456789012:apis/abc123/datasources/Posts";
+    assert_eq!(
+        Resource::from_arn(source).unwrap().kind,
+        ResourceKind::Reference
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::AppSyncApi));
+}

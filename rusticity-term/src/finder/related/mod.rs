@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::AppSyncApis
         | Service::BedrockFoundationModels
         | Service::CloudWatchMetrics
         | Service::ResourceExplorerResources => None,
@@ -161,6 +160,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered API, else the selected row: by its ID, as AppSync takes
+        // it.
+        Service::AppSyncApis => vpc_row(
+            ResourceKind::AppSyncApi,
+            page::selected::<crate::appsync::Tables>(app),
+            |a| (&a.id, &a.name, &a.arn),
             region,
         ),
         // The entered layer, else the selected row: by its name.

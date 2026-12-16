@@ -27,7 +27,11 @@ use crate::{
     spec_table::{AnyTable, Keys, Table, Texts},
 };
 use ratatui::prelude::*;
-use rusticity_core::{pagination::Capped, AwsConfig};
+use rusticity_core::{
+    finder::{Resource, ResourceKind},
+    pagination::Capped,
+    AwsConfig,
+};
 use std::future::Future;
 use std::ops::{Deref, DerefMut};
 
@@ -89,6 +93,15 @@ pub(crate) trait Page: Sized + 'static {
     /// names it otherwise, such as a hosted zone by its domain name.
     fn label(row: &Self::Row) -> String {
         Self::id(row).to_string()
+    }
+
+    /// What Ctrl+L, bookmarks and history call the page, when it has a finder
+    /// kind of its own.
+    const FINDER: Option<ResourceKind> = None;
+    /// The ID, name and ARN of a row as the finder knows it: the page's
+    /// `id`, `label` and `arn` unless overridden.
+    fn identity(row: &Self::Row) -> (&str, String, &str) {
+        (Self::id(row), Self::label(row), Self::arn(row))
     }
 
     fn read_list(
@@ -505,6 +518,20 @@ pub(crate) fn selected<P: Page>(app: &App) -> Option<&P::Row> {
         Some(view) => Some(&view.source),
         None => state.list.filtered().get(state.list.rows.selected).copied(),
     }
+}
+
+/// The entered resource, else the selected row, as the finder names it.
+/// None for a page without a finder kind or a row without an ID.
+pub(crate) fn finder_resource<P: Page>(app: &App, region: &str) -> Option<Resource> {
+    let kind = P::FINDER?;
+    let (id, name, arn) = P::identity(selected::<P>(app)?);
+    (!id.is_empty()).then(|| Resource {
+        kind,
+        id: id.to_string(),
+        name,
+        arn: arn.to_string(),
+        region: region.to_string(),
+    })
 }
 
 /// The ARN `y` copies: the entered resource, else the selected row.

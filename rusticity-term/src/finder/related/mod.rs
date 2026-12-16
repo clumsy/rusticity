@@ -156,12 +156,7 @@ pub fn selected(app: &App) -> Option<Resource> {
         ),
         // The entered cluster, else the selected row: by ARN, as MSK takes
         // it.
-        Service::MskClusters => vpc_row(
-            ResourceKind::MskCluster,
-            page::selected::<crate::msk::Tables>(app),
-            |c| (&c.arn, &c.name, &c.arn),
-            region,
-        ),
+        Service::MskClusters => page::finder_resource::<crate::msk::Tables>(app, region),
         // The entered family, else the selected row: by its family, the ARN
         // of its latest revision.
         Service::EcsTaskDefinitions => vpc_row(

@@ -22,6 +22,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
+    finder::ResourceKind,
     msk::{BootstrapServers, Broker, Cluster, ClusterDetail, Operation},
     AwsConfig, MskClient,
 };
@@ -142,6 +143,7 @@ impl page::Page for Tables {
         placeholder: "Search clusters",
         no_items: "No MSK clusters in this Region.",
     };
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::MskCluster);
     const LIST_READ: &'static str = "MSK clusters read";
     const PAGE_READ: &'static str = "MSK cluster read failed";
 

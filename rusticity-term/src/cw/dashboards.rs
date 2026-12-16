@@ -18,6 +18,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     cw::dashboards::{Dashboard, DashboardDetail, DashboardsClient, Widget},
     AwsConfig,
@@ -104,6 +105,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "CloudWatch dashboards read";
     const PAGE_READ: &'static str = "CloudWatch dashboard read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::CloudWatchDashboard);
 
     /// The console, or the page of `entered`.
     fn console(region: &str, entered: Option<&Dashboard>) -> String {

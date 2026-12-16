@@ -21,6 +21,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     appsync::{Api, ApiDetail, DataSource, Function},
     AppSyncClient, AwsConfig,
@@ -143,6 +144,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "AppSync APIs read";
     const PAGE_READ: &'static str = "AppSync API read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::AppSyncApi);
 
     /// The console, or the page of `entered`.
     fn console(region: &str, entered: Option<&Api>) -> String {

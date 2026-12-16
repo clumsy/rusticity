@@ -238,6 +238,8 @@ impl page::Page for Tables {
         placeholder: "Search clusters",
         no_items: "No Redshift clusters in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::RedshiftCluster);
     const LIST_READ: &'static str = "Redshift clusters read";
     const PAGE_READ: &'static str = "Redshift cluster read failed";
 

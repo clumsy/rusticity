@@ -108,6 +108,8 @@ impl page::Page for Tables {
         placeholder: "Filter network ACLs",
         no_items: "No network ACLs in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::NetworkAcl);
     const LIST_READ: &'static str = "Network ACLs read";
     const PAGE_READ: &'static str = "Network ACL read failed";
     const CONSOLE_LIST: &'static str = "acls:";
@@ -128,6 +130,10 @@ impl page::Page for Tables {
     fn list_table() -> Table<NetworkAcl> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::table(COLUMNS, &all, "Network ACL ID").searching(|a| a.name.clone())
+    }
+
+    fn identity(row: &NetworkAcl) -> (&str, String, &str) {
+        (&row.network_acl_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &NetworkAcl) -> &str {

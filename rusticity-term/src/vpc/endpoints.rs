@@ -178,6 +178,8 @@ impl page::Page for Tables {
         placeholder: "Filter endpoints",
         no_items: "No VPC endpoints in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::VpcEndpoint);
     const LIST_READ: &'static str = "VPC endpoints read";
     const PAGE_READ: &'static str = "VPC endpoint read failed";
     const CONSOLE_LIST: &'static str = "Endpoints:";
@@ -200,6 +202,10 @@ impl page::Page for Tables {
         list::table(COLUMNS, &all, "VPC endpoint ID")
             .marked()
             .searching(|e| e.name.clone())
+    }
+
+    fn identity(row: &VpcEndpoint) -> (&str, String, &str) {
+        (&row.vpc_endpoint_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &VpcEndpoint) -> &str {

@@ -6,7 +6,7 @@
 //! "current_*" pointers. When a detail view is open the detail parent takes
 //! precedence over any sub-table selection.
 use crate::app::{App, Service};
-use crate::vpc::{self, page};
+use crate::vpc::page;
 use rusticity_core::finder::{Resource, ResourceKind};
 
 #[cfg(test)]
@@ -50,75 +50,33 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::CloudWatchMetrics
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
-        Service::VpcSubnets => vpc_row(
-            ResourceKind::Subnet,
-            page::selected::<vpc::subnets::Tables>(app),
-            |s| (&s.subnet_id, &s.name, &s.arn),
-            region,
-        ),
-        Service::VpcSecurityGroups => vpc_row(
-            ResourceKind::SecurityGroup,
-            page::selected::<vpc::security_groups::Tables>(app),
-            // The Name tag, else the group name, as the related reads name it.
-            |g| {
-                let name = if g.name.is_empty() {
-                    &g.group_name
-                } else {
-                    &g.name
-                };
-                (&g.group_id, name, &g.arn)
-            },
-            region,
-        ),
-        Service::VpcRouteTables => vpc_row(
-            ResourceKind::RouteTable,
-            page::selected::<vpc::route_tables::Tables>(app),
-            |t| (&t.route_table_id, &t.name, &t.arn),
-            region,
-        ),
-        Service::VpcNatGateways => vpc_row(
-            ResourceKind::NatGateway,
-            page::selected::<vpc::nat_gateways::Tables>(app),
-            |n| (&n.nat_gateway_id, &n.name, &n.arn),
-            region,
-        ),
-        Service::VpcNetworkAcls => vpc_row(
-            ResourceKind::NetworkAcl,
-            page::selected::<vpc::network_acls::Tables>(app),
-            |a| (&a.network_acl_id, &a.name, &a.arn),
-            region,
-        ),
-        Service::VpcTransitGateways => vpc_row(
-            ResourceKind::TransitGateway,
-            page::selected::<vpc::transit_gateways::Tables>(app),
-            |g| (&g.transit_gateway_id, &g.name, &g.arn),
-            region,
-        ),
-        Service::VpcInternetGateways => vpc_row(
-            ResourceKind::InternetGateway,
-            page::selected::<vpc::internet_gateways::Tables>(app),
-            |g| (&g.internet_gateway_id, &g.name, &g.arn),
-            region,
-        ),
-        Service::VpcEndpoints => vpc_row(
-            ResourceKind::VpcEndpoint,
-            page::selected::<vpc::endpoints::Tables>(app),
-            |e| (&e.vpc_endpoint_id, &e.name, &e.arn),
-            region,
-        ),
-        Service::VpcElasticIps => vpc_row(
-            ResourceKind::ElasticIp,
-            page::selected::<vpc::elastic_ips::Tables>(app),
-            |a| (&a.allocation_id, &a.name, &a.arn),
-            region,
-        ),
+        Service::VpcSubnets => page::finder_resource::<crate::vpc::subnets::Tables>(app, region),
+        Service::VpcTransitGateways => {
+            page::finder_resource::<crate::vpc::transit_gateways::Tables>(app, region)
+        }
+        Service::VpcSecurityGroups => {
+            page::finder_resource::<crate::vpc::security_groups::Tables>(app, region)
+        }
+        Service::VpcRouteTables => {
+            page::finder_resource::<crate::vpc::route_tables::Tables>(app, region)
+        }
+        Service::VpcNatGateways => {
+            page::finder_resource::<crate::vpc::nat_gateways::Tables>(app, region)
+        }
+        Service::VpcNetworkAcls => {
+            page::finder_resource::<crate::vpc::network_acls::Tables>(app, region)
+        }
+        Service::VpcInternetGateways => {
+            page::finder_resource::<crate::vpc::internet_gateways::Tables>(app, region)
+        }
+        Service::VpcEndpoints => {
+            page::finder_resource::<crate::vpc::endpoints::Tables>(app, region)
+        }
+        Service::VpcElasticIps => {
+            page::finder_resource::<crate::vpc::elastic_ips::Tables>(app, region)
+        }
         // The entered cluster, else the selected row.
-        Service::EksClusters => vpc_row(
-            ResourceKind::EksCluster,
-            page::selected::<crate::eks::Tables>(app),
-            |c| (&c.name, &c.name, &c.arn),
-            region,
-        ),
+        Service::EksClusters => page::finder_resource::<crate::eks::Tables>(app, region),
         // The entered target group, else the selected row; its ID is the ARN.
         Service::Ec2TargetGroups => vpc_row(
             ResourceKind::TargetGroup,
@@ -127,141 +85,51 @@ pub fn selected(app: &App) -> Option<Resource> {
             region,
         ),
         // The entered volume, else the selected row; its ID opens it.
-        Service::Ec2Volumes => vpc_row(
-            ResourceKind::Volume,
-            page::selected::<crate::ebs::Tables>(app),
-            |v| (&v.id, &v.name, &v.arn),
-            region,
-        ),
+        Service::Ec2Volumes => page::finder_resource::<crate::ebs::Tables>(app, region),
         // The entered AMI, else the selected row; its ID opens it.
-        Service::Ec2Images => vpc_row(
-            ResourceKind::Image,
-            page::selected::<crate::ami::Tables>(app),
-            |i| (&i.id, &i.name, &i.arn),
-            region,
-        ),
+        Service::Ec2Images => page::finder_resource::<crate::ami::Tables>(app, region),
         // The entered snapshot, else the selected row; its ID opens it.
-        Service::Ec2Snapshots => vpc_row(
-            ResourceKind::Snapshot,
-            page::selected::<crate::snapshots::Tables>(app),
-            |s| (&s.id, &s.name, &s.arn),
-            region,
-        ),
+        Service::Ec2Snapshots => page::finder_resource::<crate::snapshots::Tables>(app, region),
         // The entered endpoint, else the selected row.
-        Service::SageMakerEndpoints => vpc_row(
-            ResourceKind::SageMakerEndpoint,
-            page::selected::<crate::sagemaker::Tables>(app),
-            |e| (&e.name, &e.name, &e.arn),
-            region,
-        ),
+        Service::SageMakerEndpoints => {
+            page::finder_resource::<crate::sagemaker::Tables>(app, region)
+        }
         // The entered cluster, else the selected row: by ARN, as MSK takes
         // it.
         Service::MskClusters => page::finder_resource::<crate::msk::Tables>(app, region),
-        // The entered family, else the selected row: by its family, the ARN
-        // of its latest revision.
-        Service::EcsTaskDefinitions => vpc_row(
-            ResourceKind::EcsTaskDefinition,
-            page::selected::<crate::ecs::task_definitions::Tables>(app),
-            |t| (&t.family, &t.family, &t.latest_arn),
-            region,
-        ),
-        // The entered API, else the selected row: by its ID, as AppSync takes
-        // it.
-        Service::AppSyncApis => vpc_row(
-            ResourceKind::AppSyncApi,
-            page::selected::<crate::appsync::Tables>(app),
-            |a| (&a.id, &a.name, &a.arn),
-            region,
-        ),
-        // The entered layer, else the selected row: by its name.
-        Service::LambdaLayers => vpc_row(
-            ResourceKind::LambdaLayer,
-            page::selected::<crate::lambda::layers::Tables>(app),
-            |l| (&l.name, &l.name, &l.arn),
-            region,
-        ),
-        // The entered service, else the selected row: by ARN, as App Runner
-        // takes it.
-        Service::AppRunnerServices => vpc_row(
-            ResourceKind::AppRunnerService,
-            page::selected::<crate::apprunner::Tables>(app),
-            |s| (&s.arn, &s.name, &s.arn),
-            region,
-        ),
-        // The entered dashboard, else the selected row: by its name, as
-        // CloudWatch takes it.
-        Service::CloudWatchDashboards => vpc_row(
-            ResourceKind::CloudWatchDashboard,
-            page::selected::<crate::cw::dashboards::Tables>(app),
-            |d| (&d.name, &d.name, &d.arn),
-            region,
-        ),
-        // The entered broker, else the selected row: by its ID, as Amazon MQ
-        // takes it.
-        Service::MqBrokers => vpc_row(
-            ResourceKind::MqBroker,
-            page::selected::<crate::mq::Tables>(app),
-            |b| (&b.id, &b.name, &b.arn),
-            region,
-        ),
-        // The entered snapshot, else the selected row: by its identifier.
-        Service::RdsSnapshots => vpc_row(
-            ResourceKind::RdsSnapshot,
-            page::selected::<crate::rds::snapshots::Tables>(app),
-            |s| (&s.id, &s.id, &s.arn),
-            region,
-        ),
-        // The entered cluster, else the selected row: by its ID, as EMR
-        // takes it.
-        Service::EmrClusters => vpc_row(
-            ResourceKind::EmrCluster,
-            page::selected::<crate::emr::Tables>(app),
-            |c| (&c.id, &c.name, &c.arn),
-            region,
-        ),
+        Service::EcsTaskDefinitions => {
+            page::finder_resource::<crate::ecs::task_definitions::Tables>(app, region)
+        }
+        Service::AppSyncApis => page::finder_resource::<crate::appsync::Tables>(app, region),
+        Service::LambdaLayers => {
+            page::finder_resource::<crate::lambda::layers::Tables>(app, region)
+        }
+        Service::AppRunnerServices => {
+            page::finder_resource::<crate::apprunner::Tables>(app, region)
+        }
+        Service::CloudWatchDashboards => {
+            page::finder_resource::<crate::cw::dashboards::Tables>(app, region)
+        }
+        Service::MqBrokers => page::finder_resource::<crate::mq::Tables>(app, region),
+        Service::RdsSnapshots => {
+            page::finder_resource::<crate::rds::snapshots::Tables>(app, region)
+        }
+        Service::EmrClusters => page::finder_resource::<crate::emr::Tables>(app, region),
         // The entered cluster, else the selected row: by ARN, which ends
         // in the cluster ID, not the name.
-        Service::HyperPodClusters => vpc_row(
-            ResourceKind::HyperPodCluster,
-            page::selected::<crate::hyperpod::Tables>(app),
-            |c| (&c.arn, &c.name, &c.arn),
-            region,
-        ),
+        Service::HyperPodClusters => page::finder_resource::<crate::hyperpod::Tables>(app, region),
         // The entered identity, else the selected row.
-        Service::SesIdentities => vpc_row(
-            ResourceKind::SesIdentity,
-            page::selected::<crate::ses::Tables>(app),
-            |i| (&i.name, &i.name, &i.arn),
-            region,
-        ),
+        Service::SesIdentities => page::finder_resource::<crate::ses::Tables>(app, region),
         // The entered cluster, else the selected row.
-        Service::RedshiftClusters => vpc_row(
-            ResourceKind::RedshiftCluster,
-            page::selected::<crate::redshift::Tables>(app),
-            |c| (&c.id, &c.id, &c.arn),
-            region,
-        ),
+        Service::RedshiftClusters => page::finder_resource::<crate::redshift::Tables>(app, region),
         // The entered job, else the selected row.
-        Service::GlueJobs => vpc_row(
-            ResourceKind::GlueJob,
-            page::selected::<crate::glue::Tables>(app),
-            |j| (&j.name, &j.name, &j.arn),
-            region,
-        ),
+        Service::GlueJobs => page::finder_resource::<crate::glue::Tables>(app, region),
         // The entered workgroup, else the selected row.
-        Service::AthenaWorkgroups => vpc_row(
-            ResourceKind::Workgroup,
-            page::selected::<crate::athena::Tables>(app),
-            |w| (&w.name, &w.name, &w.arn),
-            region,
-        ),
+        Service::AthenaWorkgroups => page::finder_resource::<crate::athena::Tables>(app, region),
         // The entered domain, else the selected row.
-        Service::OpenSearchDomains => vpc_row(
-            ResourceKind::OpenSearchDomain,
-            page::selected::<crate::opensearch::Tables>(app),
-            |d| (&d.name, &d.name, &d.arn),
-            region,
-        ),
+        Service::OpenSearchDomains => {
+            page::finder_resource::<crate::opensearch::Tables>(app, region)
+        }
         // The entered web ACL, else the selected row; a CloudFront one lives
         // in us-east-1.
         Service::WafWebAcls => {
@@ -279,120 +147,59 @@ pub fn selected(app: &App) -> Option<Resource> {
             )
         }
         // The entered stream, else the selected row.
-        Service::FirehoseStreams => vpc_row(
-            ResourceKind::DeliveryStream,
-            page::selected::<crate::firehose::Tables>(app),
-            |s| (&s.name, &s.name, &s.arn),
-            region,
-        ),
+        Service::FirehoseStreams => page::finder_resource::<crate::firehose::Tables>(app, region),
         // The entered project, else the selected row.
-        Service::CodeBuildProjects => vpc_row(
-            ResourceKind::BuildProject,
-            page::selected::<crate::codebuild::Tables>(app),
-            |p| (&p.name, &p.name, &p.arn),
-            region,
-        ),
+        Service::CodeBuildProjects => {
+            page::finder_resource::<crate::codebuild::Tables>(app, region)
+        }
         // The entered job, else the entered queue, else the selected row.
         Service::BatchJobQueues => crate::batch::resource(app, region),
         // The entered connection, else the selected row: by ARN.
-        Service::CodeConnectionsConnections => vpc_row(
-            ResourceKind::CodeConnection,
-            page::selected::<crate::codeconnections::Tables>(app),
-            |c| (&c.arn, &c.name, &c.arn),
-            region,
-        ),
+        Service::CodeConnectionsConnections => {
+            page::finder_resource::<crate::codeconnections::Tables>(app, region)
+        }
         // The entered repository, else the selected row: by `domain/name`.
-        Service::CodeArtifactRepositories => vpc_row(
-            ResourceKind::CodeArtifactRepository,
-            page::selected::<crate::codeartifact::Tables>(app),
-            |r| (&r.id, &r.id, &r.arn),
-            region,
-        ),
+        Service::CodeArtifactRepositories => {
+            page::finder_resource::<crate::codeartifact::Tables>(app, region)
+        }
         // The entered application, else the selected row.
         // The entered node, else the selected row. An EC2 node has no
         // Systems Manager ARN: it goes by its instance ID alone.
-        Service::SsmManagedNodes => vpc_row(
-            ResourceKind::ManagedNode,
-            page::selected::<crate::ssm::nodes::Tables>(app),
-            |n| {
-                let arn = if n.is_managed_instance() {
-                    &n.arn[..]
-                } else {
-                    ""
-                };
-                (&n.id, &n.id, arn)
-            },
-            region,
-        ),
-        Service::CodeDeployApplications => vpc_row(
-            ResourceKind::CodeDeployApplication,
-            page::selected::<crate::codedeploy::Tables>(app),
-            |a| (&a.name, &a.name, &a.arn),
-            region,
-        ),
+        Service::SsmManagedNodes => page::finder_resource::<crate::ssm::nodes::Tables>(app, region),
+        Service::CodeDeployApplications => {
+            page::finder_resource::<crate::codedeploy::Tables>(app, region)
+        }
         // The entered finding, else the selected row.
-        Service::GuardDutyFindings => vpc_row(
-            ResourceKind::GuardDutyFinding,
-            page::selected::<crate::guardduty::Tables>(app),
-            |f| (&f.arn, &f.id, &f.arn),
-            region,
-        ),
-        // The entered finding, else the selected row: by its ID, an ARN.
-        Service::SecurityHubFindings => vpc_row(
-            ResourceKind::SecurityHubFinding,
-            page::selected::<crate::securityhub::Tables>(app),
-            |f| (&f.id, f.id.rsplit('/').next().unwrap_or_default(), &f.id),
-            region,
-        ),
+        Service::GuardDutyFindings => {
+            page::finder_resource::<crate::guardduty::Tables>(app, region)
+        }
+        Service::SecurityHubFindings => {
+            page::finder_resource::<crate::securityhub::Tables>(app, region)
+        }
         // The entered repository, else the selected row.
-        Service::CodeCommitRepositories => vpc_row(
-            ResourceKind::CodeCommitRepository,
-            page::selected::<crate::codecommit::Tables>(app),
-            |r| (&r.name, &r.name, &r.arn),
-            region,
-        ),
+        Service::CodeCommitRepositories => {
+            page::finder_resource::<crate::codecommit::Tables>(app, region)
+        }
         // The entered policy, else the selected row.
-        Service::IamPolicies => vpc_row(
-            ResourceKind::IamPolicy,
-            page::selected::<crate::iam::policies::Tables>(app),
-            |p| (&p.arn, &p.name, &p.arn),
-            "global",
-        ),
+        Service::IamPolicies => {
+            page::finder_resource::<crate::iam::policies::Tables>(app, "global")
+        }
         // The entered pipeline, else the selected row.
-        Service::CodePipelinePipelines => vpc_row(
-            ResourceKind::Pipeline,
-            page::selected::<crate::codepipeline::Tables>(app),
-            |p| (&p.name, &p.name, &p.arn),
-            region,
-        ),
+        Service::CodePipelinePipelines => {
+            page::finder_resource::<crate::codepipeline::Tables>(app, region)
+        }
         // The entered stream, else the selected row.
-        Service::KinesisDataStreams => vpc_row(
-            ResourceKind::DataStream,
-            page::selected::<crate::kinesis::Tables>(app),
-            |s| (&s.name, &s.name, &s.arn),
-            region,
-        ),
+        Service::KinesisDataStreams => page::finder_resource::<crate::kinesis::Tables>(app, region),
         // The entered pool, else the selected row; its ID opens it.
-        Service::CognitoUserPools => vpc_row(
-            ResourceKind::UserPool,
-            page::selected::<crate::cognito::Tables>(app),
-            |p| (&p.id, &p.name, &p.arn),
-            region,
-        ),
+        Service::CognitoUserPools => page::finder_resource::<crate::cognito::Tables>(app, region),
         // The entered cache, else the selected row.
-        Service::ElastiCacheCaches => vpc_row(
-            ResourceKind::Cache,
-            page::selected::<crate::elasticache::Tables>(app),
-            |c| (&c.name, &c.name, &c.arn),
-            region,
-        ),
+        Service::ElastiCacheCaches => {
+            page::finder_resource::<crate::elasticache::Tables>(app, region)
+        }
         // The entered group, else the selected row.
-        Service::Ec2AutoScalingGroups => vpc_row(
-            ResourceKind::AutoScalingGroup,
-            page::selected::<crate::autoscaling::Tables>(app),
-            |g| (&g.name, &g.name, &g.arn),
-            region,
-        ),
+        Service::Ec2AutoScalingGroups => {
+            page::finder_resource::<crate::autoscaling::Tables>(app, region)
+        }
         // The entered load balancer, else the selected row; its ID is the ARN.
         Service::Ec2LoadBalancers => vpc_row(
             ResourceKind::LoadBalancer,
@@ -400,24 +207,9 @@ pub fn selected(app: &App) -> Option<Resource> {
             |l| (&l.arn, &l.name, &l.arn),
             region,
         ),
-        Service::AcmCertificates => vpc_row(
-            ResourceKind::Certificate,
-            page::selected::<crate::acm::Tables>(app),
-            |c| (&c.id, &c.domain_name, &c.arn),
-            region,
-        ),
-        Service::SsmParameters => vpc_row(
-            ResourceKind::Parameter,
-            page::selected::<crate::ssm::Tables>(app),
-            |p| (&p.name, &p.name, &p.arn),
-            region,
-        ),
-        Service::EcsClusters => vpc_row(
-            ResourceKind::EcsCluster,
-            page::selected::<crate::ecs::Tables>(app),
-            |c| (&c.name, &c.name, &c.arn),
-            region,
-        ),
+        Service::AcmCertificates => page::finder_resource::<crate::acm::Tables>(app, region),
+        Service::SsmParameters => page::finder_resource::<crate::ssm::Tables>(app, region),
+        Service::EcsClusters => page::finder_resource::<crate::ecs::Tables>(app, region),
         // A global distribution: its ID opens it, its domain name beside it.
         Service::CloudFrontDistributions => {
             let d = page::selected::<crate::cloudfront::Tables>(app)?;

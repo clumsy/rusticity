@@ -72,6 +72,8 @@ impl page::Page for Tables {
         placeholder: "Filter Elastic IP addresses",
         no_items: "No Elastic IP addresses in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::ElasticIp);
     const LIST_READ: &'static str = "Elastic IP addresses read";
     const PAGE_READ: &'static str = "Elastic IP address read failed";
     const CONSOLE_LIST: &'static str = "Addresses:";
@@ -92,6 +94,10 @@ impl page::Page for Tables {
     fn list_table() -> Table<ElasticIp> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::table(COLUMNS, &all, "Allocated IPv4 address").searching(|a| a.name.clone())
+    }
+
+    fn identity(row: &ElasticIp) -> (&str, String, &str) {
+        (&row.allocation_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &ElasticIp) -> &str {

@@ -160,6 +160,8 @@ impl page::Page for Tables {
         placeholder: "Filter policies by property or policy name",
         no_items: "No policies in this account.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::IamPolicy);
     const LIST_READ: &'static str = "IAM policies read";
     const PAGE_READ: &'static str = "IAM policy read failed";
 

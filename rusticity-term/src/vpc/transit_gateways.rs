@@ -18,6 +18,7 @@ use crate::{
     ui::{flag, words},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     vpc::{
         TransitGateway, TransitGatewayAttachment, TransitGatewayDetail, TransitGatewayRouteTable,
@@ -166,6 +167,11 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "Transit gateways read";
     const PAGE_READ: &'static str = "Transit gateway read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::TransitGateway);
+
+    fn identity(row: &TransitGateway) -> (&str, String, &str) {
+        (&row.transit_gateway_id, row.name.clone(), &row.arn)
+    }
     const CONSOLE_LIST: &'static str = "TransitGateways:";
     const CONSOLE_PAGE: &'static str = "TransitGatewayDetails:transitGatewayId=";
 

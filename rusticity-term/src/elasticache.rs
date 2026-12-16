@@ -308,6 +308,8 @@ impl page::Page for Tables {
         placeholder: "Search caches",
         no_items: "No node-based caches in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Cache);
     const LIST_READ: &'static str = "ElastiCache caches read";
     const PAGE_READ: &'static str = "ElastiCache cache read failed";
 

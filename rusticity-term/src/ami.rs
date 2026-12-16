@@ -184,6 +184,8 @@ impl page::Page for Tables {
         placeholder: "Search AMIs",
         no_items: "No AMIs owned by this account in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Image);
     const LIST_READ: &'static str = "EC2 AMIs read";
     const PAGE_READ: &'static str = "EC2 AMI read failed";
 
@@ -212,6 +214,10 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<Image> {
         list::table(COLUMNS, SHOWN, "Name")
+    }
+
+    fn identity(row: &Image) -> (&str, String, &str) {
+        (&row.id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &Image) -> &str {

@@ -250,6 +250,8 @@ impl page::Page for Tables {
         placeholder: "Search volumes",
         no_items: "No volumes in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Volume);
     const LIST_READ: &'static str = "EBS volumes read";
     const PAGE_READ: &'static str = "EBS volume read failed";
 
@@ -282,6 +284,10 @@ impl page::Page for Tables {
             .sorting("Size", |v| crate::ui::number::sort_key(v.size))
             .sorting("IOPS", |v| crate::ui::number::sort_key(v.iops))
             .sorting("Throughput", |v| crate::ui::number::sort_key(v.throughput))
+    }
+
+    fn identity(row: &Volume) -> (&str, String, &str) {
+        (&row.id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &Volume) -> &str {

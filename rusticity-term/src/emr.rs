@@ -21,6 +21,7 @@ use crate::{
     vpc::page,
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     emr::{BootstrapAction, Cluster, ClusterDetail, InstanceGroup, Step},
     AwsConfig, EmrClient,
@@ -151,6 +152,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "EMR clusters read";
     const PAGE_READ: &'static str = "EMR cluster read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::EmrCluster);
 
     /// The console, or the page of `entered`.
     fn console(region: &str, entered: Option<&Cluster>) -> String {

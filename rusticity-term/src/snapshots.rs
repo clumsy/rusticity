@@ -142,6 +142,8 @@ impl page::Page for Tables {
         placeholder: "Search snapshots",
         no_items: "No snapshots owned by this account in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Snapshot);
     const LIST_READ: &'static str = "EC2 snapshots read";
     const PAGE_READ: &'static str = "EC2 snapshot read failed";
 
@@ -177,6 +179,10 @@ impl page::Page for Tables {
             .sorting("Volume size", |s| {
                 crate::ui::number::sort_key(s.volume_size)
             })
+    }
+
+    fn identity(row: &Snapshot) -> (&str, String, &str) {
+        (&row.id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &Snapshot) -> &str {

@@ -142,6 +142,8 @@ impl page::Page for Tables {
         placeholder: "Filter security groups",
         no_items: "No security groups in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::SecurityGroup);
     const LIST_READ: &'static str = "Security groups read";
     const PAGE_READ: &'static str = "Security group read failed";
     const CONSOLE_LIST: &'static str = "SecurityGroups:";
@@ -162,6 +164,16 @@ impl page::Page for Tables {
     fn list_table() -> Table<SecurityGroup> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::table(COLUMNS, &all, "Security group ID").searching(|g| g.name.clone())
+    }
+
+    fn identity(row: &SecurityGroup) -> (&str, String, &str) {
+        // The Name tag, else the group name, as the related reads name it.
+        let name = if row.name.is_empty() {
+            &row.group_name
+        } else {
+            &row.name
+        };
+        (&row.group_id, name.clone(), &row.arn)
     }
 
     fn id(row: &SecurityGroup) -> &str {

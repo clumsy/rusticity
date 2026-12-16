@@ -111,6 +111,8 @@ impl page::Page for Tables {
         placeholder: "Search identities",
         no_items: "No SES identities in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::SesIdentity);
     const LIST_READ: &'static str = "SES identities read";
     const PAGE_READ: &'static str = "SES identity read failed";
 

@@ -138,6 +138,8 @@ impl page::Page for Tables {
         placeholder: "Search findings",
         no_items: "No findings in this Region. If GuardDuty is not turned on here, there are none.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::GuardDutyFinding);
     const LIST_READ: &'static str = "GuardDuty findings read";
     const PAGE_READ: &'static str = "GuardDuty finding read failed";
 

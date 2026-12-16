@@ -21,6 +21,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     apprunner::{AppService, CustomDomain, Operation, ServiceDetail},
     AppRunnerClient, AwsConfig,
@@ -135,6 +136,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "App Runner services read";
     const PAGE_READ: &'static str = "App Runner service read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::AppRunnerService);
 
     /// The console, or the page of `entered`.
     fn console(region: &str, entered: Option<&AppService>) -> String {

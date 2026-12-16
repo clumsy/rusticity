@@ -122,6 +122,8 @@ impl page::Page for Tables {
         placeholder: "Search by domain, certificate ID, status, type, or date",
         no_items: "No certificates in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Certificate);
     const LIST_READ: &'static str = "ACM certificates read";
     const PAGE_READ: &'static str = "ACM certificate read failed";
 
@@ -152,6 +154,10 @@ impl page::Page for Tables {
         list::table(columns::COLUMNS, columns::VISIBLE, "Domain name")
             .searching(|c| c.arn.clone())
             .labeled(columns::LABELS)
+    }
+
+    fn identity(row: &Certificate) -> (&str, String, &str) {
+        (&row.id, row.domain_name.clone(), &row.arn)
     }
 
     fn id(row: &Certificate) -> &str {

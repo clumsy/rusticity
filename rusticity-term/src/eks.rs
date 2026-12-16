@@ -375,6 +375,8 @@ impl page::Page for Tables {
         placeholder: "Filter clusters",
         no_items: "No clusters in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::EksCluster);
     const LIST_READ: &'static str = "EKS clusters read";
     const PAGE_READ: &'static str = "EKS cluster read failed";
 

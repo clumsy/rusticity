@@ -19,6 +19,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     pagination::Capped,
     securityhub::{Finding, FindingNetwork, FindingResource},
@@ -183,6 +184,13 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "Security Hub findings read";
     const PAGE_READ: &'static str = "Security Hub finding read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::SecurityHubFinding);
+
+    /// By its ID, an ARN, named by its last part.
+    fn identity(row: &Finding) -> (&str, String, &str) {
+        let name = row.id.rsplit('/').next().unwrap_or_default().to_string();
+        (&row.id, name, &row.id)
+    }
 
     /// The console Findings page, for the list and a finding alike.
     fn console(region: &str, _entered: Option<&Finding>) -> String {

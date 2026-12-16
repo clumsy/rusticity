@@ -163,6 +163,8 @@ impl page::Page for Tables {
         placeholder: "Search workgroups",
         no_items: "No Athena workgroups in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Workgroup);
     const LIST_READ: &'static str = "Athena workgroups read";
     const PAGE_READ: &'static str = "Athena workgroup read failed";
 

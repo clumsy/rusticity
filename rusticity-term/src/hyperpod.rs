@@ -182,6 +182,8 @@ impl page::Page for Tables {
         placeholder: "Search clusters",
         no_items: "No HyperPod clusters in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::HyperPodCluster);
     const LIST_READ: &'static str = "HyperPod clusters read";
     const PAGE_READ: &'static str = "HyperPod cluster read failed";
 
@@ -211,6 +213,10 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<HyperPodCluster> {
         list::table(COLUMNS, SHOWN, "Name")
+    }
+
+    fn identity(row: &HyperPodCluster) -> (&str, String, &str) {
+        (&row.arn, row.name.clone(), &row.arn)
     }
 
     /// The ARN, as a cluster opened from its ARN goes by: the ARN ends in

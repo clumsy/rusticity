@@ -278,6 +278,8 @@ impl page::Page for Tables {
         placeholder: "Filter subnets",
         no_items: "No subnets in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Subnet);
     const LIST_READ: &'static str = "Subnets read";
     const PAGE_READ: &'static str = "Subnet read failed";
     const CONSOLE_LIST: &'static str = "subnets:";
@@ -299,6 +301,10 @@ impl page::Page for Tables {
         list::table(COLUMNS, VISIBLE, "Subnet ID")
             .marked()
             .searching(|s| s.name.clone())
+    }
+
+    fn identity(row: &Subnet) -> (&str, String, &str) {
+        (&row.subnet_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &Subnet) -> &str {

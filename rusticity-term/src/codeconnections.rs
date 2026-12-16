@@ -95,6 +95,8 @@ impl page::Page for Tables {
         placeholder: "Search connections",
         no_items: "No connections in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::CodeConnection);
     const LIST_READ: &'static str = "CodeConnections connections read";
     const PAGE_READ: &'static str = "CodeConnections connection read failed";
 
@@ -120,6 +122,10 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<Connection> {
         list::table(COLUMNS, SHOWN, "Name")
+    }
+
+    fn identity(row: &Connection) -> (&str, String, &str) {
+        (&row.arn, row.name.clone(), &row.arn)
     }
 
     /// The ARN: connection names repeat.

@@ -247,6 +247,8 @@ impl page::Page for Tables {
         placeholder: "Search your Auto Scaling groups",
         no_items: "No Auto Scaling groups in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::AutoScalingGroup);
     const LIST_READ: &'static str = "Auto Scaling groups read";
     const PAGE_READ: &'static str = "Auto Scaling group read failed";
 

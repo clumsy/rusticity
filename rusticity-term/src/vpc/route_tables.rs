@@ -185,6 +185,8 @@ impl page::Page for Tables {
         placeholder: "Filter route tables",
         no_items: "No route tables in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::RouteTable);
     const LIST_READ: &'static str = "Route tables read";
     const PAGE_READ: &'static str = "Route table read failed";
     const CONSOLE_LIST: &'static str = "RouteTables:";
@@ -205,6 +207,10 @@ impl page::Page for Tables {
     fn list_table() -> Table<RouteTable> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
         list::table(COLUMNS, &all, "Route table ID").searching(|r| r.name.clone())
+    }
+
+    fn identity(row: &RouteTable) -> (&str, String, &str) {
+        (&row.route_table_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &RouteTable) -> &str {

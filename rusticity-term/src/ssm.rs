@@ -90,6 +90,8 @@ impl page::Page for Tables {
         placeholder: "Filter parameters",
         no_items: "No parameters in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Parameter);
     const LIST_READ: &'static str = "SSM parameters read";
     const PAGE_READ: &'static str = "SSM parameter read failed";
 

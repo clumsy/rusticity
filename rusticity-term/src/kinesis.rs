@@ -149,6 +149,8 @@ impl page::Page for Tables {
         placeholder: "Search data streams",
         no_items: "No data streams in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::DataStream);
     const LIST_READ: &'static str = "Kinesis data streams read";
     const PAGE_READ: &'static str = "Kinesis data stream read failed";
 

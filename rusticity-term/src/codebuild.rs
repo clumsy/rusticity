@@ -638,6 +638,8 @@ impl page::Page for Tables {
         placeholder: "Search build projects",
         no_items: "No build projects in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::BuildProject);
     const LIST_READ: &'static str = "CodeBuild projects read";
     const PAGE_READ: &'static str = "CodeBuild project read failed";
 

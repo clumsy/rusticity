@@ -159,6 +159,8 @@ impl page::Page for Tables {
         placeholder: "Search repositories",
         no_items: "No repositories in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::CodeCommitRepository);
     const LIST_READ: &'static str = "CodeCommit repositories read";
     const PAGE_READ: &'static str = "CodeCommit repository read failed";
 

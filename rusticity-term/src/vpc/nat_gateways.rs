@@ -114,6 +114,8 @@ impl page::Page for Tables {
         placeholder: "Filter NAT gateways",
         no_items: "No NAT gateways in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::NatGateway);
     const LIST_READ: &'static str = "NAT gateways read";
     const PAGE_READ: &'static str = "NAT gateway read failed";
     const CONSOLE_LIST: &'static str = "NatGateways:";
@@ -136,6 +138,10 @@ impl page::Page for Tables {
         list::table(COLUMNS, &all, "NAT gateway ID")
             .marked()
             .searching(|n| n.name.clone())
+    }
+
+    fn identity(row: &NatGateway) -> (&str, String, &str) {
+        (&row.nat_gateway_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &NatGateway) -> &str {

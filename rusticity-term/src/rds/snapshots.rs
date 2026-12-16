@@ -18,6 +18,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::rds::snapshots::{RdsSnapshot, RdsSnapshotClient};
 use rusticity_core::AwsConfig;
 
@@ -113,6 +114,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "RDS snapshots read";
     const PAGE_READ: &'static str = "RDS snapshot read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::RdsSnapshot);
 
     /// The RDS console Snapshots list, or the page of `entered`.
     // shortcut: the page link of a DB cluster snapshot is built like the one

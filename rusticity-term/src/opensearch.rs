@@ -181,6 +181,8 @@ impl page::Page for Tables {
         placeholder: "Search domains",
         no_items: "No OpenSearch domains in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::OpenSearchDomain);
     const LIST_READ: &'static str = "OpenSearch domains read";
     const PAGE_READ: &'static str = "OpenSearch domain read failed";
 

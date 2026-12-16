@@ -401,6 +401,8 @@ impl page::Page for Tables {
         placeholder: "Search pipelines",
         no_items: "No pipelines in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::Pipeline);
     const LIST_READ: &'static str = "CodePipeline pipelines read";
     const PAGE_READ: &'static str = "CodePipeline pipeline read failed";
 

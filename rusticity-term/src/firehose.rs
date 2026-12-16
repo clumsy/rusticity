@@ -190,6 +190,8 @@ impl page::Page for Tables {
         placeholder: "Search Firehose streams",
         no_items: "No Firehose streams in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::DeliveryStream);
     const LIST_READ: &'static str = "Firehose streams read";
     const PAGE_READ: &'static str = "Firehose stream read failed";
 

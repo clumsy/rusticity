@@ -21,6 +21,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     mq::{Broker, BrokerDetail, Revision, User},
     AwsConfig, MqClient,
@@ -128,6 +129,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "Amazon MQ brokers read";
     const PAGE_READ: &'static str = "Amazon MQ broker read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::MqBroker);
 
     /// The console, or the page of `entered`.
     fn console(region: &str, entered: Option<&Broker>) -> String {

@@ -92,6 +92,8 @@ impl page::Page for Tables {
         placeholder: "Search repositories",
         no_items: "No repositories in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::CodeArtifactRepository);
     const LIST_READ: &'static str = "CodeArtifact repositories read";
     const PAGE_READ: &'static str = "CodeArtifact repository read failed";
 
@@ -125,6 +127,10 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<Repository> {
         list::table(COLUMNS, SHOWN, "Name")
+    }
+
+    fn identity(row: &Repository) -> (&str, String, &str) {
+        (&row.id, row.id.clone(), &row.arn)
     }
 
     /// `domain/name`, as a repository opened from its ARN goes by.

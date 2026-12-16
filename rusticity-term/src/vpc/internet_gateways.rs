@@ -55,6 +55,8 @@ impl page::Page for Tables {
         placeholder: "Filter internet gateways",
         no_items: "No internet gateways in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::InternetGateway);
     const LIST_READ: &'static str = "Internet gateways read";
     const PAGE_READ: &'static str = "Internet gateway read failed";
     const CONSOLE_LIST: &'static str = "igws:";
@@ -77,6 +79,10 @@ impl page::Page for Tables {
         list::table(COLUMNS, &all, "Internet gateway ID")
             .marked()
             .searching(|g| g.name.clone())
+    }
+
+    fn identity(row: &InternetGateway) -> (&str, String, &str) {
+        (&row.internet_gateway_id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &InternetGateway) -> &str {

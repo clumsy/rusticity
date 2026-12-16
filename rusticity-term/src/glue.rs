@@ -155,6 +155,8 @@ impl page::Page for Tables {
         placeholder: "Search jobs",
         no_items: "No Glue jobs in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::GlueJob);
     const LIST_READ: &'static str = "Glue jobs read";
     const PAGE_READ: &'static str = "Glue job read failed";
 

@@ -145,6 +145,8 @@ impl page::Page for Tables {
         placeholder: "Search endpoints",
         no_items: "No SageMaker endpoints in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::SageMakerEndpoint);
     const LIST_READ: &'static str = "SageMaker endpoints read";
     const PAGE_READ: &'static str = "SageMaker endpoint read failed";
 

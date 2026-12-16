@@ -216,6 +216,8 @@ impl page::Page for Tables {
         placeholder: "Search user pools",
         no_items: "No user pools in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::UserPool);
     const LIST_READ: &'static str = "Cognito user pools read";
     const PAGE_READ: &'static str = "Cognito user pool read failed";
 
@@ -244,6 +246,10 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<UserPool> {
         list::table(COLUMNS, SHOWN, "User pool name")
+    }
+
+    fn identity(row: &UserPool) -> (&str, String, &str) {
+        (&row.id, row.name.clone(), &row.arn)
     }
 
     fn id(row: &UserPool) -> &str {

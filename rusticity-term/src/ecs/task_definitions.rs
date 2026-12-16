@@ -21,6 +21,7 @@ use crate::{
     vpc::{list, page},
 };
 use ratatui::prelude::*;
+use rusticity_core::finder::ResourceKind;
 use rusticity_core::{
     ecs::task_definitions::{Container, Revision, TaskDefinitionDetail, TaskDefinitionFamily},
     AwsConfig, EcsClient,
@@ -122,6 +123,7 @@ impl page::Page for Tables {
     };
     const LIST_READ: &'static str = "ECS task definitions read";
     const PAGE_READ: &'static str = "ECS task definition read failed";
+    const FINDER: Option<ResourceKind> = Some(ResourceKind::EcsTaskDefinition);
 
     /// The console Task definitions page, or the family of `entered`.
     fn console(region: &str, entered: Option<&TaskDefinitionFamily>) -> String {

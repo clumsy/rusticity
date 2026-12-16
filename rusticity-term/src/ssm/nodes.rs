@@ -191,6 +191,8 @@ impl page::Page for Tables {
         placeholder: "Filter managed nodes",
         no_items: "No managed nodes in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::ManagedNode);
     const LIST_READ: &'static str = "SSM managed nodes read";
     const PAGE_READ: &'static str = "SSM managed node read failed";
 
@@ -222,6 +224,17 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<ManagedNode> {
         list::table(COLUMNS, SHOWN, "Node ID")
+    }
+
+    fn identity(row: &ManagedNode) -> (&str, String, &str) {
+        // An EC2 node has no Systems Manager ARN: it goes by its instance ID
+        // alone.
+        let arn = if row.is_managed_instance() {
+            &row.arn[..]
+        } else {
+            ""
+        };
+        (&row.id, row.id.clone(), arn)
     }
 
     /// A node goes by its `i-…` or `mi-…` ID in every call.

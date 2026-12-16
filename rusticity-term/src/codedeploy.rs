@@ -144,6 +144,8 @@ impl page::Page for Tables {
         placeholder: "Search applications",
         no_items: "No applications in this Region.",
     };
+    const FINDER: Option<rusticity_core::finder::ResourceKind> =
+        Some(rusticity_core::finder::ResourceKind::CodeDeployApplication);
     const LIST_READ: &'static str = "CodeDeploy applications read";
     const PAGE_READ: &'static str = "CodeDeploy application read failed";
 

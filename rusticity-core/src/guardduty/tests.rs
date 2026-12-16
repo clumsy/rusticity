@@ -229,3 +229,55 @@ async fn references_are_the_arn_of_the_affected_resource() {
     let arns = Box::pin(guardduty.references("d1", "f1")).await.unwrap();
     assert_eq!(arns, ["arn:aws:ec2:us-east-2:999999999999:instance/i-0abc"]);
 }
+
+/// `finding` with members the SDK models as strings sent as other JSON:
+/// GuardDuty adds and changes members, and the SDK fails the whole answer
+/// on one it types differently.
+fn odd(id: &str) -> String {
+    finding(id, "2023-11-15T01:00:00.000Z", INSTANCE)
+        .replace(r#""schemaVersion":"2.0""#, r#""schemaVersion":2.0"#)
+        .replace(
+            r#""serviceName":"guardduty""#,
+            r#""serviceName":"guardduty","additionalInfo":{"value":{"unusual":true},"type":"default"}"#,
+        )
+}
+
+fn odd_answer(route: &str, body: &str) -> (u16, String) {
+    match route {
+        "POST /detector/d1/findings/get" => (200, format!(r#"{{"findings":[{}]}}"#, odd("f1"))),
+        "POST /detector/d1/findings" => (200, r#"{"findingIds":["f1"]}"#.into()),
+        _ => answer(route, body),
+    }
+}
+
+#[tokio::test]
+async fn a_finding_the_sdk_cannot_type_still_reads() {
+    let (guardduty, _) = client(odd_answer);
+    let findings = guardduty.list_findings().await.unwrap();
+    assert_eq!(findings.len(), 1);
+    let f = &findings[0];
+    assert_eq!((f.id.as_str(), f.title.as_str()), ("f1", "Title f1"));
+    assert_eq!(f.severity, Some(8.9));
+    assert_eq!(f.count, Some(3));
+    assert_eq!(f.resource_id, "i-0abc");
+    assert_eq!(f.last_seen, "2023-11-15 01:00:00 (UTC)");
+    let detail = guardduty.finding_details("d1", "f1").await.unwrap();
+    assert_eq!(detail.finding.id, "f1");
+    let resource = detail.resource.unwrap();
+    assert!(resource.contains(&("instanceDetails.instanceId".into(), "i-0abc".into())));
+    let refs = guardduty.references("d1", "f1").await.unwrap();
+    assert_eq!(refs, ["arn:aws:ec2:us-east-2:999999999999:instance/i-0abc"]);
+}
+
+#[tokio::test]
+async fn a_denied_get_findings_still_fails_and_names_the_call() {
+    let (guardduty, _) = client(|route, body| match route {
+        "POST /detector/d1/findings/get" => (
+            403,
+            r#"{"__type":"AccessDeniedException","message":"not authorized"}"#.into(),
+        ),
+        _ => answer(route, body),
+    });
+    let error = guardduty.list_findings().await.unwrap_err().to_string();
+    assert!(error.starts_with("GuardDuty GetFindings"), "{error}");
+}

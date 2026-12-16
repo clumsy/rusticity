@@ -3,19 +3,23 @@
 //! the findings not archived, newest update first, at most [`PAGES`] pages,
 //! and GetFindings in batches of [`BATCH`], one read for the whole list. A
 //! finding's page reads it again with GetFindings and shows its resource
-//! and action as the API wrote them. Nothing is ever archived, marked or
-//! changed.
+//! and action as the API wrote them. Findings are read from the JSON of
+//! the answer, not the SDK types: GuardDuty adds and changes members, and
+//! the SDK fails a whole answer on one it types differently. Nothing is
+//! ever archived, marked or changed.
 use crate::call::bounded;
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
-use crate::text::text;
 use crate::time::utc_text;
 use anyhow::{anyhow, Result};
 use aws_sdk_guardduty::config::{
     interceptors::FinalizerInterceptorContextMut, ConfigBag, Intercept, RuntimeComponents,
 };
 use aws_sdk_guardduty::error::BoxError;
-use aws_sdk_guardduty::types::{Condition, FindingCriteria, OrderBy, Resource, SortCriteria};
+use aws_sdk_guardduty::operation::get_findings::GetFindingsOutput;
+use aws_sdk_guardduty::types::{Condition, FindingCriteria, OrderBy, SortCriteria};
+use aws_smithy_runtime_api::client::interceptors::context::Output;
+use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
 /// The pages of finding IDs read before a list stops. shortcut: the list
@@ -64,15 +68,25 @@ pub struct FindingDetail {
     pub action: std::result::Result<Vec<(String, String)>, String>,
 }
 
+/// The text at `path` under `value`; empty when it is not a string.
+fn at(value: &Value, path: &[&str]) -> String {
+    path.iter()
+        .try_fold(value, |v, key| v.get(key))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// The resource a finding names: type, ID and ARN.
-fn resource(r: Option<&Resource>, partition: &str, region: &str, account: &str) -> [String; 3] {
+fn resource(r: Option<&Value>, partition: &str, region: &str, account: &str) -> [String; 3] {
     let Some(r) = r else {
         return Default::default();
     };
-    let kind = text(r.resource_type());
+    let kind = at(r, &["resourceType"]);
+    let pair = |details: &str, id: &str, arn: &str| (at(r, &[details, id]), at(r, &[details, arn]));
     let (id, arn) = match kind.as_str() {
         "Instance" => {
-            let id = text(r.instance_details().and_then(|i| i.instance_id()));
+            let id = at(r, &["instanceDetails", "instanceId"]);
             let arn = if id.is_empty() {
                 String::new()
             } else {
@@ -81,82 +95,74 @@ fn resource(r: Option<&Resource>, partition: &str, region: &str, account: &str) 
             (id, arn)
         }
         "AccessKey" => {
-            let key = r.access_key_details();
-            let name = text(key.and_then(|k| k.user_name()));
-            let arn = match key.and_then(|k| k.user_type()) {
-                Some("IAMUser") if !name.is_empty() => {
+            let name = at(r, &["accessKeyDetails", "userName"]);
+            let arn = match at(r, &["accessKeyDetails", "userType"]).as_str() {
+                "IAMUser" if !name.is_empty() => {
                     format!("arn:{partition}:iam::{account}:user/{name}")
                 }
-                Some("Role" | "AssumedRole") if !name.is_empty() => {
+                "Role" | "AssumedRole" if !name.is_empty() => {
                     format!("arn:{partition}:iam::{account}:role/{name}")
                 }
                 _ => String::new(),
             };
-            (text(key.and_then(|k| k.access_key_id())), arn)
+            (at(r, &["accessKeyDetails", "accessKeyId"]), arn)
         }
         "S3Bucket" => {
-            let bucket = r.s3_bucket_details().first();
-            (
-                text(bucket.and_then(|b| b.name())),
-                text(bucket.and_then(|b| b.arn())),
-            )
+            let bucket = r
+                .get("s3BucketDetails")
+                .and_then(|b| b.get(0))
+                .cloned()
+                .unwrap_or_default();
+            (at(&bucket, &["name"]), at(&bucket, &["arn"]))
         }
-        "EKSCluster" => {
-            let cluster = r.eks_cluster_details();
-            (
-                text(cluster.and_then(|c| c.name())),
-                text(cluster.and_then(|c| c.arn())),
-            )
-        }
-        "Lambda" => {
-            let function = r.lambda_details();
-            (
-                text(function.and_then(|f| f.function_name())),
-                text(function.and_then(|f| f.function_arn())),
-            )
-        }
-        "RDSDBInstance" => {
-            let db = r.rds_db_instance_details();
-            (
-                text(db.and_then(|d| d.db_instance_identifier())),
-                text(db.and_then(|d| d.db_instance_arn())),
-            )
-        }
-        "ECSCluster" => {
-            let cluster = r.ecs_cluster_details();
-            (
-                text(cluster.and_then(|c| c.name())),
-                text(cluster.and_then(|c| c.arn())),
-            )
-        }
+        "EKSCluster" => pair("eksClusterDetails", "name", "arn"),
+        "Lambda" => pair("lambdaDetails", "functionName", "functionArn"),
+        "RDSDBInstance" => pair(
+            "rdsDbInstanceDetails",
+            "dbInstanceIdentifier",
+            "dbInstanceArn",
+        ),
+        "ECSCluster" => pair("ecsClusterDetails", "name", "arn"),
         _ => Default::default(),
     };
     [kind, id, arn]
 }
 
-fn finding(f: &aws_sdk_guardduty::types::Finding) -> Finding {
-    let service = f.service();
-    let partition = f.partition().filter(|p| !p.is_empty()).unwrap_or("aws");
-    let (account, region) = (text(f.account_id()), text(f.region()));
+/// One finding of a GetFindings answer, as the list shows it.
+fn finding(f: &Value) -> Finding {
+    let service = f.get("service").cloned().unwrap_or_default();
+    let partition = Some(at(f, &["partition"]))
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| "aws".into());
+    let (account, region) = (at(f, &["accountId"]), at(f, &["region"]));
     let [resource_type, resource_id, resource_arn] =
-        resource(f.resource(), partition, &region, &account);
-    let when = |t: Option<&str>| t.map(utc_text).unwrap_or_default();
+        resource(f.get("resource"), &partition, &region, &account);
+    let when = |t: String| {
+        if t.is_empty() {
+            t
+        } else {
+            utc_text(&t)
+        }
+    };
     Finding {
-        id: text(f.id()),
-        arn: text(f.arn()),
-        detector_id: text(service.and_then(|s| s.detector_id())),
-        finding_type: text(f.r#type()),
-        title: text(f.title()),
-        description: text(f.description()),
-        severity: f.severity(),
+        id: at(f, &["id"]),
+        arn: at(f, &["arn"]),
+        detector_id: at(&service, &["detectorId"]),
+        finding_type: at(f, &["type"]),
+        title: at(f, &["title"]),
+        description: at(f, &["description"]),
+        severity: f.get("severity").and_then(Value::as_f64),
         account_id: account,
         region,
-        created: when(f.created_at()),
-        updated: when(f.updated_at()),
-        first_seen: when(service.and_then(|s| s.event_first_seen())),
-        last_seen: when(service.and_then(|s| s.event_last_seen())),
-        count: service.and_then(|s| s.count()),
-        archived: service.and_then(|s| s.archived()),
+        created: when(at(f, &["createdAt"])),
+        updated: when(at(f, &["updatedAt"])),
+        first_seen: when(at(&service, &["eventFirstSeen"])),
+        last_seen: when(at(&service, &["eventLastSeen"])),
+        count: service
+            .get("count")
+            .and_then(Value::as_i64)
+            .and_then(|n| i32::try_from(n).ok()),
+        archived: service.get("archived").and_then(Value::as_bool),
         resource_type,
         resource_id,
         resource_arn,
@@ -166,9 +172,10 @@ fn finding(f: &aws_sdk_guardduty::types::Finding) -> Finding {
 /// The body of the answer, kept by [`KeepBody`].
 type Body = Arc<Mutex<Vec<u8>>>;
 
-/// Keeps the JSON of a GetFindings answer: the SDK types name a finding's
-/// resource and action field by field, and the page shows them as the API
-/// wrote them, whatever the finding type. The answer is read once.
+/// Keeps the JSON of a GetFindings answer, which the findings are read
+/// from. An answer the service sent but the SDK could not type is not a
+/// failure: the SDK's output is left empty and the JSON is read instead.
+/// The answer is read once.
 #[derive(Debug)]
 struct KeepBody(Body);
 
@@ -183,9 +190,16 @@ impl Intercept for KeepBody {
         _: &RuntimeComponents,
         _: &mut ConfigBag,
     ) -> std::result::Result<(), BoxError> {
+        let answered = context.response().is_some_and(|r| r.status().is_success());
         if let Some(body) = context.response().and_then(|r| r.body().bytes()) {
             if let Ok(mut kept) = self.0.lock() {
                 *kept = body.to_vec();
+            }
+        }
+        let untyped = matches!(context.output_or_error(), Some(Err(e)) if !e.is_operation_error());
+        if answered && untyped {
+            if let Some(read) = context.output_or_error_mut() {
+                *read = Ok(Output::erase(GetFindingsOutput::builder().build()));
             }
         }
         Ok(())
@@ -296,54 +310,57 @@ impl GuardDutyClient {
         }
         let mut findings = Vec::with_capacity(ids.len());
         for batch in ids.chunks(BATCH) {
-            let call = client
-                .get_findings()
-                .detector_id(&detector)
-                .set_finding_ids(Some(batch.to_vec()))
-                .send();
-            let out = bounded("GuardDuty GetFindings", call).await?;
-            findings.extend(out.findings().iter().map(finding));
+            let raw = self.get_findings(&detector, batch.to_vec()).await?;
+            findings.extend(raw.iter().map(finding));
         }
         // The newest update first; the text sorts as the time does.
         findings.sort_by(|a, b| b.updated.cmp(&a.updated));
         Ok(findings)
     }
 
-    /// The finding `id` of `detector`, read fresh, with its resource and
-    /// action as the API wrote them.
-    pub async fn finding_details(&self, detector: &str, id: &str) -> Result<FindingDetail> {
+    /// The findings `ids` of `detector`, as the JSON of the answer.
+    async fn get_findings(&self, detector: &str, ids: Vec<String>) -> Result<Vec<Value>> {
         let kept = Body::default();
         let call = self
             .config
             .guardduty_client()
             .get_findings()
             .detector_id(detector)
-            .finding_ids(id)
+            .set_finding_ids(Some(ids))
             .customize()
             .interceptor(KeepBody(kept.clone()))
             .send();
-        let out = bounded("GuardDuty GetFindings", call).await?;
-        // The SDK fills in a response the API left out: one with no ID is
-        // none.
-        let found = out
-            .findings()
-            .iter()
-            .find(|f| f.id().is_some_and(|i| !i.is_empty()))
-            .ok_or_else(|| anyhow!("GuardDuty finding not found or not accessible: {id}"))?;
+        bounded("GuardDuty GetFindings", call).await?;
         let body = kept.lock().map(|b| b.clone()).unwrap_or_default();
-        let raw: std::result::Result<serde_json::Value, String> =
-            serde_json::from_slice::<serde_json::Value>(&body)
-                .ok()
-                .and_then(|answer| answer.get("findings")?.get(0).cloned())
-                .ok_or_else(|| "GuardDuty GetFindings: the answer could not be read".into());
+        let answer: Value = serde_json::from_slice(&body)
+            .map_err(|e| anyhow!("GuardDuty GetFindings: the answer is not JSON: {e}"))?;
+        Ok(answer
+            .get("findings")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// The finding `id` of `detector` as the JSON of the answer; an error
+    /// when it is not returned.
+    async fn one(&self, detector: &str, id: &str) -> Result<Value> {
+        self.get_findings(detector, vec![id.to_string()])
+            .await?
+            .into_iter()
+            .find(|f| !at(f, &["id"]).is_empty())
+            .ok_or_else(|| anyhow!("GuardDuty finding not found or not accessible: {id}"))
+    }
+
+    /// The finding `id` of `detector`, read fresh, with its resource and
+    /// action as the API wrote them.
+    pub async fn finding_details(&self, detector: &str, id: &str) -> Result<FindingDetail> {
+        let raw = self.one(detector, id).await?;
         let part = |path: &[&str]| {
-            raw.as_ref().map_err(String::clone).map(|finding| {
-                let value = path.iter().try_fold(finding, |v, key| v.get(key));
-                rows_of(value)
-            })
+            let value = path.iter().try_fold(&raw, |v, key| v.get(key));
+            Ok(rows_of(value))
         };
         Ok(FindingDetail {
-            finding: finding(found),
+            finding: finding(&raw),
             resource: part(&["resource"]),
             action: part(&["service", "action"]),
         })
@@ -351,20 +368,8 @@ impl GuardDutyClient {
 
     /// The ARN of the resource the finding `id` names, when it has one.
     pub async fn references(&self, detector: &str, id: &str) -> Result<Vec<String>> {
-        let call = self
-            .config
-            .guardduty_client()
-            .get_findings()
-            .detector_id(detector)
-            .finding_ids(id)
-            .send();
-        let out = bounded("GuardDuty GetFindings", call).await?;
-        let found = out
-            .findings()
-            .first()
-            .filter(|f| f.id().is_some_and(|i| !i.is_empty()))
-            .ok_or_else(|| anyhow!("GuardDuty finding not found or not accessible: {id}"))?;
-        Ok(Some(finding(found).resource_arn)
+        let raw = self.one(detector, id).await?;
+        Ok(Some(finding(&raw).resource_arn)
             .filter(|a| !a.is_empty())
             .into_iter()
             .collect())

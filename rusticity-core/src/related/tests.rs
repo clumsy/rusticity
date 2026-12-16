@@ -1517,6 +1517,7 @@ mod guardduty;
 mod hyperpod;
 mod iam;
 mod kinesis;
+mod mq;
 mod msk;
 mod opensearch;
 mod pagination;

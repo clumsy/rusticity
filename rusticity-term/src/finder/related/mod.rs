@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::MqBrokers
         | Service::BedrockFoundationModels
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
@@ -160,6 +159,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered broker, else the selected row: by its ID, as Amazon MQ
+        // takes it.
+        Service::MqBrokers => vpc_row(
+            ResourceKind::MqBroker,
+            page::selected::<crate::mq::Tables>(app),
+            |b| (&b.id, &b.name, &b.arn),
             region,
         ),
         // The entered snapshot, else the selected row: by its identifier.

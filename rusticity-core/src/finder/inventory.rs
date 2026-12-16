@@ -425,6 +425,7 @@ pub(super) async fn fetch(config: &AwsConfig, kind: ResourceKind) -> Result<(Vec
         | ResourceKind::CodeArtifactRepository
         | ResourceKind::CodeDeployApplication
         | ResourceKind::MskCluster
+        | ResourceKind::MqBroker
         | ResourceKind::RdsSnapshot
         | ResourceKind::EmrCluster
         | ResourceKind::ManagedNode

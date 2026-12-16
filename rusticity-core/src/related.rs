@@ -151,6 +151,7 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::MqBroker => mq_broker_inner(config, source, tx.clone()).await,
                         ResourceKind::RdsSnapshot => {
                             rds_snapshot_inner(config, source, tx.clone()).await
                         }
@@ -317,6 +318,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::MqBroker
             | ResourceKind::RdsSnapshot
             | ResourceKind::EmrCluster
             | ResourceKind::ManagedNode
@@ -1778,6 +1780,26 @@ async fn rds_snapshot_inner(
         String::new()
     };
     let arns: Vec<String> = [from, key].into_iter().filter(|a| !a.is_empty()).collect();
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an Amazon MQ broker runs in and with: its subnets and security
+/// groups, its KMS key and the log groups it writes to, by ARN only. No
+/// user, password, message or queue is read.
+async fn mq_broker_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let (detail, arns) = crate::MqClient::new(config.clone())
+        .references(&source.id)
+        .await?;
+    let subnets = detail.subnets.iter().map(String::as_str);
+    let groups = detail.security_groups.iter().map(String::as_str);
+    for r in network(&config, None, subnets, groups) {
+        push(&tx, r).await;
+    }
     push_arns(&tx, arns).await;
     Ok(false)
 }

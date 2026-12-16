@@ -1406,3 +1406,30 @@ fn finder_rds_snapshot_arns_open_by_their_identifier() {
     assert_eq!(db.kind, ResourceKind::Database, "a DB instance stays one");
     assert!(!ResourceKind::ALL.contains(&ResourceKind::RdsSnapshot));
 }
+
+#[test]
+fn finder_mq_broker_arns_open_by_their_id_and_show_the_name() {
+    let arn = "arn:aws:mq:us-east-2:123456789012:broker:orders:b-1234a5b6";
+    let broker = Resource::from_arn(arn).unwrap();
+    assert_eq!(broker.kind, ResourceKind::MqBroker);
+    assert_eq!(
+        (
+            broker.id.as_str(),
+            broker.name.as_str(),
+            broker.region.as_str()
+        ),
+        ("b-1234a5b6", "orders", "us-east-2")
+    );
+    let indexed = Resource::from_index("mq:broker", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        broker,
+        "a Resource Explorer row opens the same"
+    );
+    let configuration = "arn:aws:mq:us-east-2:123456789012:configuration:c-1";
+    assert_ne!(
+        Resource::from_arn(configuration).unwrap().kind,
+        ResourceKind::MqBroker
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::MqBroker));
+}

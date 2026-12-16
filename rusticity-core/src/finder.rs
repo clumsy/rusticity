@@ -118,6 +118,9 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// An Amazon MQ broker, by its ID `b-…`: its ARN ends in the ID after
+    /// the name.
+    MqBroker,
     /// An RDS DB snapshot or DB cluster snapshot, by its identifier.
     RdsSnapshot,
     /// An EMR cluster, by its ID `j-…`.
@@ -168,7 +171,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 49] = [
+    pub const LINKED: [Self; 50] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -207,6 +210,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::MqBroker,
         Self::RdsSnapshot,
         Self::EmrCluster,
         Self::ManagedNode,
@@ -272,6 +276,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::MqBroker => "mq",
             Self::RdsSnapshot => "rds",
             Self::EmrCluster => "elasticmapreduce",
             Self::Volume | Self::Image | Self::Snapshot => "ec2",
@@ -344,6 +349,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::MqBroker => "MQ broker",
             Self::RdsSnapshot => "RDS snapshot",
             Self::EmrCluster => "EMR cluster",
             Self::ManagedNode => "Managed node",
@@ -421,6 +427,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::MqBroker => "mq:broker",
             Self::RdsSnapshot => "rds:snapshot,rds:cluster-snapshot",
             Self::EmrCluster => "elasticmapreduce:cluster",
             Self::GuardDutyFinding => "guardduty:finding",
@@ -555,6 +562,8 @@ impl Resource {
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
             // `cluster/<name>/<uuid>`: the name is the second.
             ResourceKind::MskCluster => tail.split('/').nth(1)?,
+            // `broker:<name>:<id>`: the name is the second part.
+            ResourceKind::MqBroker => tail.split(':').nth(1)?,
             // `snapshot:<id>` or `cluster-snapshot:<id>`; an automated
             // snapshot's ID holds a `:` too.
             ResourceKind::RdsSnapshot => tail.split_once(':')?.1,
@@ -597,6 +606,8 @@ impl Resource {
             | ResourceKind::GuardDutyFinding
             | ResourceKind::SecurityHubFinding => arn,
             ResourceKind::WebAcl => tail.split('/').nth(3).filter(|id| !id.is_empty())?,
+            // `broker:<name>:<id>`: Amazon MQ takes the ID.
+            ResourceKind::MqBroker => tail.split(':').nth(2).filter(|id| !id.is_empty())?,
             _ => id,
         };
         Some(Self {

@@ -74,7 +74,9 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<InternetGateway> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::table(COLUMNS, &all, "Internet gateway ID").searching(|g| g.name.clone())
+        list::table(COLUMNS, &all, "Internet gateway ID")
+            .marked()
+            .searching(|g| g.name.clone())
     }
 
     fn id(row: &InternetGateway) -> &str {

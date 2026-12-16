@@ -128,6 +128,10 @@ fn endpoints_show_service_type_and_status_ordered_by_id() {
         !text.contains("PendingAcceptance"),
         "the API state is not shown raw"
     );
+    assert!(
+        !text.contains(crate::ui::palette::DOT),
+        "the icon marks the state, so no dot goes before it: {text}"
+    );
     assert_eq!(ids(&app), ["vpce-a", "vpce-b", "vpce-c"]);
 }
 

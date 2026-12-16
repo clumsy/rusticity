@@ -133,7 +133,9 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<NatGateway> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::table(COLUMNS, &all, "NAT gateway ID").searching(|n| n.name.clone())
+        list::table(COLUMNS, &all, "NAT gateway ID")
+            .marked()
+            .searching(|n| n.name.clone())
     }
 
     fn id(row: &NatGateway) -> &str {

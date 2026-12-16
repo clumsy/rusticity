@@ -152,6 +152,17 @@ fn screen(app: &App) -> String {
 }
 
 #[test]
+fn the_state_icon_has_no_dot_before_it() {
+    let text = screen(&app());
+    // The emoji takes two cells on screen.
+    assert!(text.contains("✅") && text.contains("Available"), "{text}");
+    assert!(
+        !text.contains(crate::ui::palette::DOT),
+        "the icon marks the state: {text}"
+    );
+}
+
+#[test]
 fn enter_opens_the_subnet_and_shows_only_what_is_read() {
     let mut app = app();
     press(&mut app, KeyCode::Enter);

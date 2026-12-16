@@ -47,6 +47,9 @@ pub(crate) struct Table<T: 'static> {
     dropdowns: Vec<Dropdown>,
     /// The rows are the first part of a larger result.
     pub(crate) partial: bool,
+    /// The cells mark their own states (`✅ Active`, `⏳ Updating`), so no
+    /// state dot goes before them.
+    marked: bool,
     /// Columns that sort by a key other than the text they show.
     sort_keys: Vec<Cell<T>>,
     /// (column id, config key) of columns whose names can be customized
@@ -79,6 +82,7 @@ impl<T: 'static> Table<T> {
             query: false,
             dropdowns: Vec::new(),
             partial: false,
+            marked: false,
             sort_keys: Vec::new(),
             labels: &[],
             spec,
@@ -112,6 +116,13 @@ impl<T: 'static> Table<T> {
     /// default network ACL rule `*`, which comes after every number.
     pub(crate) fn sorting(mut self, column: &'static str, key: fn(&T) -> String) -> Self {
         self.sort_keys.push((column, key));
+        self
+    }
+
+    /// The cells mark their own states with an icon, so the table puts no
+    /// state dot before them.
+    pub(crate) fn marked(mut self) -> Self {
+        self.marked = true;
         self
     }
 
@@ -584,6 +595,7 @@ pub(crate) fn render<T: 'static>(
         },
     );
     let spec = table.spec();
+    let dots = !table.marked;
     let columns: Vec<Box<dyn Column<T>>> = spec
         .iter()
         .filter(|(id, ..)| table.visible.contains(id))
@@ -598,7 +610,11 @@ pub(crate) fn render<T: 'static>(
                 move |row: &T| {
                     let text = value(&cell(row));
                     let color = style(&text);
-                    (ui::palette::dotted(text, color), color)
+                    if dots {
+                        (ui::palette::dotted(text, color), color)
+                    } else {
+                        (text, color)
+                    }
                 },
             )) as Box<dyn Column<T>>
         })

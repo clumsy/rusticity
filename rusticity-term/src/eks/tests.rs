@@ -248,6 +248,17 @@ fn cells_read_only_what_the_api_returned() {
 }
 
 #[test]
+fn a_state_with_its_own_icon_has_no_dot_before_it() {
+    let text = screen(&app());
+    // The emoji takes two cells on screen.
+    assert!(text.contains("✅") && text.contains("Active"), "{text}");
+    assert!(
+        !text.contains(crate::ui::palette::DOT),
+        "the icon marks the state: {text}"
+    );
+}
+
+#[test]
 fn the_filter_matches_every_column() {
     let mut app = app();
     press(&mut app, KeyCode::Char('i'));

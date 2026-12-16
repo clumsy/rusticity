@@ -197,7 +197,9 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<VpcEndpoint> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::table(COLUMNS, &all, "VPC endpoint ID").searching(|e| e.name.clone())
+        list::table(COLUMNS, &all, "VPC endpoint ID")
+            .marked()
+            .searching(|e| e.name.clone())
     }
 
     fn id(row: &VpcEndpoint) -> &str {

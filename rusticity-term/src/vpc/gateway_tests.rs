@@ -170,6 +170,10 @@ fn internet_gateways_show_attached_and_detached_gateways() {
     // The emoji is two cells wide, so the screen text is checked word by word.
     assert!(text.contains("Attached") && text.contains("Detached"));
     assert!(
+        !text.contains(crate::ui::palette::DOT),
+        "the icon marks the state, so no dot goes before it: {text}"
+    );
+    assert!(
         !text.contains("available"),
         "the API state is not shown raw"
     );

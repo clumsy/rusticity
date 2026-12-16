@@ -404,7 +404,7 @@ impl page::Page for Tables {
 
     fn list_table() -> Table<EksCluster> {
         let all: Vec<&'static str> = COLUMNS.iter().map(|(id, ..)| *id).collect();
-        list::table(COLUMNS, &all, "Cluster name")
+        list::table(COLUMNS, &all, "Cluster name").marked()
     }
 
     fn id(row: &EksCluster) -> &str {
@@ -431,12 +431,12 @@ impl page::Page for Tables {
         Self {
             tab: Tab::default(),
             compute: Compute::default(),
-            node_groups: Table::new(NODE_GROUP_COLUMNS),
-            fargate: Table::new(FARGATE_COLUMNS),
-            addons: Table::new(ADDON_COLUMNS),
+            node_groups: Table::new(NODE_GROUP_COLUMNS).marked(),
+            fargate: Table::new(FARGATE_COLUMNS).marked(),
+            addons: Table::new(ADDON_COLUMNS).marked(),
             access: Table::new(ACCESS_COLUMNS),
             pod_identities: Table::new(POD_IDENTITY_COLUMNS),
-            insights: Table::new(INSIGHT_COLUMNS),
+            insights: Table::new(INSIGHT_COLUMNS).marked(),
             updates: Table::new(UPDATE_COLUMNS).sorted_by(crate::sort::SortOrder::new(
                 "Created",
                 crate::common::SortDirection::Desc,

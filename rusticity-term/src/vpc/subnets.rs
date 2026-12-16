@@ -296,7 +296,9 @@ impl page::Page for Tables {
     }
 
     fn list_table() -> Table<Subnet> {
-        list::table(COLUMNS, VISIBLE, "Subnet ID").searching(|s| s.name.clone())
+        list::table(COLUMNS, VISIBLE, "Subnet ID")
+            .marked()
+            .searching(|s| s.name.clone())
     }
 
     fn id(row: &Subnet) -> &str {

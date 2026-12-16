@@ -47,6 +47,7 @@ impl State {
         Self {
             // The console's columns; the rest are in preferences.
             list: Table::new(api::COLUMNS)
+                .marked()
                 .showing(api::VISIBLE)
                 .labeled(api::LABELS),
             inventory: Default::default(),

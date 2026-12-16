@@ -94,6 +94,11 @@ fn every_column_shows_by_name_order_with_console_labels() {
     };
     // The emoji takes two cells on screen.
     assert!(row("billing").contains("✅") && row("billing").contains("Available"));
+    assert!(
+        !row("billing").contains(crate::ui::palette::DOT),
+        "the icon marks the state, so no dot goes before it: {}",
+        row("billing")
+    );
     for name in ["chat", "orders"] {
         assert!(!row(name).contains("Available"), "{name}: none read");
     }

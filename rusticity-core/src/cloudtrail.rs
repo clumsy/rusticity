@@ -266,7 +266,8 @@ pub fn history_names(resource: &Resource, account: &str) -> Vec<String> {
     let names: Vec<Option<String>> = match resource.kind {
         // The ID is what EC2, EFS, FSx and API Gateway calls take.
         Instance | Vpc | Subnet | SecurityGroup | RouteTable | InternetGateway | VpcEndpoint
-        | ElasticIp | NatGateway | NetworkAcl | Volume | Image | Snapshot | Efs | Fsx | Api => {
+        | ElasticIp | NatGateway | NetworkAcl | TransitGateway | Volume | Image | Snapshot
+        | Efs | Fsx | Api => {
             vec![Some(resource.id.clone())]
         }
         Bucket | Group => vec![Some(resource.id.clone())],

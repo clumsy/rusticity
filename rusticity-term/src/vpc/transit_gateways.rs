@@ -316,7 +316,7 @@ impl page::Page for Tables {
     }
 }
 
-crate::vpc::page::surface!(Tables, handle_action);
+crate::vpc::page::surface!(Tables, scope, handle_action);
 
 /// The Details pane, in console order: the gateway ID from the entered row,
 /// every other field only from the fresh read.

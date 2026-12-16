@@ -62,6 +62,36 @@ fn ec2_body(body: &str) -> String {
             "<addressesSet><item><allocationId>eipalloc-1</allocationId><instanceId>i-1</instanceId>\
              <networkInterfaceId>eni-1</networkInterfaceId></item></addressesSet>"
         }
+        "DescribeTransitGatewayAttachments" => {
+            "<transitGatewayAttachments>\
+             <item><transitGatewayAttachmentId>tgw-attach-1</transitGatewayAttachmentId>\
+             <transitGatewayId>tgw-1</transitGatewayId><resourceType>vpc</resourceType>\
+             <resourceId>vpc-1</resourceId></item>\
+             <item><transitGatewayAttachmentId>tgw-attach-2</transitGatewayAttachmentId>\
+             <transitGatewayId>tgw-1</transitGatewayId><resourceType>vpn</resourceType>\
+             <resourceId>vpn-1</resourceId></item>\
+             <item><transitGatewayAttachmentId>tgw-attach-3</transitGatewayAttachmentId>\
+             <transitGatewayId>tgw-1</transitGatewayId><resourceType>peering</resourceType>\
+             <resourceId>tgw-9</resourceId></item>\
+             <item><transitGatewayAttachmentId>tgw-attach-4</transitGatewayAttachmentId>\
+             <transitGatewayId>tgw-1</transitGatewayId><resourceType>direct-connect-gateway</resourceType>\
+             <resourceId>11111111-2222-3333-4444-555555555555</resourceId></item>\
+             </transitGatewayAttachments>"
+        }
+        "DescribeTransitGatewayPeeringAttachments" => {
+            "<transitGatewayPeeringAttachments><item>\
+             <transitGatewayAttachmentId>tgw-attach-3</transitGatewayAttachmentId>\
+             <requesterTgwInfo><transitGatewayId>tgw-1</transitGatewayId>\
+             <ownerId>123456789012</ownerId><region>us-east-1</region></requesterTgwInfo>\
+             <accepterTgwInfo><transitGatewayId>tgw-9</transitGatewayId>\
+             <ownerId>999999999999</ownerId><region>eu-west-1</region></accepterTgwInfo>\
+             </item></transitGatewayPeeringAttachments>"
+        }
+        "DescribeTransitGatewayRouteTables" => {
+            "<transitGatewayRouteTables><item>\
+             <transitGatewayRouteTableId>tgw-rtb-1</transitGatewayRouteTableId>\
+             <transitGatewayId>tgw-1</transitGatewayId></item></transitGatewayRouteTables>"
+        }
         other => panic!("Unexpected EC2 action {other}: {body}"),
     };
     format!("<{action}Response>{inner}</{action}Response>")
@@ -262,4 +292,66 @@ fn stack_resources_of_these_types_resolve_to_their_kinds() {
     // An Elastic IP physical ID is its address: kept as the stack names it.
     let eip = super::super::cfn_resource("AWS::EC2::EIP", "203.0.113.7", &config).unwrap();
     assert_eq!(eip.kind, ResourceKind::Reference);
+}
+
+#[tokio::test]
+async fn a_transit_gateway_names_what_it_attaches_and_its_route_tables() {
+    use ResourceKind::*;
+    let (resources, requests) = related(TransitGateway, "tgw-1").await;
+    let found: Vec<(ResourceKind, &str, &str, &str)> = resources
+        .iter()
+        .map(|r| (r.kind, r.id.as_str(), r.region.as_str(), r.arn.as_str()))
+        .collect();
+    assert!(
+        found.contains(&(
+            Vpc,
+            "vpc-1",
+            "us-east-1",
+            "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-1"
+        )),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&(
+            TransitGateway,
+            "tgw-9",
+            "eu-west-1",
+            "arn:aws:ec2:eu-west-1:999999999999:transit-gateway/tgw-9"
+        )),
+        "the peer, in its own Region and account: {found:?}"
+    );
+    for (id, resource_type) in [
+        ("vpn-1", "vpn-connection"),
+        ("tgw-rtb-1", "transit-gateway-route-table"),
+    ] {
+        let arn = format!("arn:aws:ec2:us-east-1:123456789012:{resource_type}/{id}");
+        assert!(
+            resources
+                .iter()
+                .any(|r| r.kind == Reference && r.arn == arn),
+            "{arn}: {found:?}"
+        );
+    }
+    assert_eq!(resources.len(), 4, "no Direct Connect gateway: {found:?}");
+    assert_eq!(requests.len(), 3);
+    for body in &requests {
+        assert!(body.contains("Action=DescribeTransitGateway"), "{body}");
+        assert!(
+            body.contains("tgw-1") || body.contains("tgw-attach-3"),
+            "scoped: {body}"
+        );
+    }
+}
+
+#[test]
+fn route_table_and_attachment_ids_are_no_transit_gateways() {
+    let mut config = crate::config::AwsConfig::dummy(Some("us-east-1".into()));
+    config.account_id = "123456789012".into();
+    let route_table = super::super::vpc::ec2_id(&config, "tgw-rtb-1").unwrap();
+    assert_eq!(route_table.kind, ResourceKind::Reference);
+    assert!(route_table
+        .arn
+        .ends_with(":transit-gateway-route-table/tgw-rtb-1"));
+    let gateway = super::super::vpc::ec2_id(&config, "tgw-1").unwrap();
+    assert_eq!(gateway.kind, ResourceKind::TransitGateway);
 }

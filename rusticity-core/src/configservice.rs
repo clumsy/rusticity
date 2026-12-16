@@ -40,6 +40,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         ElasticIp => &["AWS::EC2::EIP"],
         NatGateway => &["AWS::EC2::NatGateway"],
         NetworkAcl => &["AWS::EC2::NetworkAcl"],
+        TransitGateway => &["AWS::EC2::TransitGateway"],
         Efs => &["AWS::EFS::FileSystem"],
         // A REST API, else an HTTP or WebSocket API.
         Api => &["AWS::ApiGateway::RestApi", "AWS::ApiGatewayV2::Api"],

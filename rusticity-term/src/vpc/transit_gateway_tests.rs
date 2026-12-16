@@ -1,6 +1,7 @@
 //! App-level tests for one transit gateway: the Details pane and the
-//! Attachments, Route tables and Tags tabs. The detail read is injected; no
-//! test makes an AWS request.
+//! Attachments, Route tables and Tags tabs; then bookmarks, Event history,
+//! related resources and an ARN open. The reads are injected; no test makes
+//! an AWS request.
 use super::transit_gateways::{self, Tab};
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
@@ -8,6 +9,7 @@ use crate::keymap::{handle_key, Mode};
 use crate::spec_table::AnyTable;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::vpc::{
     TransitGateway, TransitGatewayAttachment, TransitGatewayDetail, TransitGatewayRouteTable,
 };
@@ -274,4 +276,110 @@ async fn an_aws_context_change_closes_the_gateway() {
     app.aws.config.region = "eu-west-1".into();
     assert!(transit_gateways::poll(&mut app).await);
     assert!(app.transit_gateways_state.view.is_none());
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+const TGW_A: &str = "arn:aws:ec2:us-east-2:123456789012:transit-gateway/tgw-a";
+
+#[tokio::test]
+async fn gateways_are_bookmarkable_targets_of_event_history_by_id() {
+    let mut list = app();
+    press(&mut list, KeyCode::Down);
+    let page = entered(Ok(detail())).await;
+    for (app, id) in [(&list, "tgw-b"), (&page, "tgw-a")] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.clone(),
+                selected.region.as_str()
+            ),
+            (
+                ResourceKind::TransitGateway,
+                id,
+                format!("{id}-name"),
+                "us-east-2"
+            ),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, names, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(names, [id], "EC2 calls name the ID");
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_gateway_attaches() {
+    let list = app();
+    let page = entered(Ok(detail())).await;
+    for mut app in [list, page] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, "tgw-a");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[test]
+fn a_gateway_found_by_its_arn_copies_describe_transit_gateways() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(TGW_A).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws ec2 describe-transit-gateways ")
+            && line.contains(r#""TransitGatewayIds":["tgw-a"]"#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_gateway_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(TGW_A).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::TransitGateway, "tgw-a")
+    );
+    let mut app = App::new_without_client("beta".into(), Some("eu-west-1".into()));
+    app.aws.config.account_id = "123456789012".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::VpcTransitGateways);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.transit_gateways_state.pending.as_deref(), Some("tgw-a"));
+    let scope = transit_gateways::scope(&app);
+    let state = &mut app.transit_gateways_state;
+    let what = "Transit gateways read";
+    state
+        .drive(&scope, what, async {
+            Ok(vec![gateway("tgw-b"), gateway("tgw-a")])
+        })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<transit_gateways::Tables>(&mut app);
+    let view = app.transit_gateways_state.view.as_ref().expect("its page");
+    assert_eq!(view.source.transit_gateway_id, "tgw-a");
+    assert_eq!(
+        app.transit_gateways_state.list.rows.items.len(),
+        1,
+        "only its row"
+    );
 }

@@ -201,7 +201,8 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         | ResourceKind::VpcEndpoint
                         | ResourceKind::ElasticIp
                         | ResourceKind::NatGateway
-                        | ResourceKind::NetworkAcl => {
+                        | ResourceKind::NetworkAcl
+                        | ResourceKind::TransitGateway => {
                             vpc_resource_inner(config, source, tx.clone()).await
                         }
                         _ => Ok(false),
@@ -335,6 +336,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::ElasticIp
             | ResourceKind::NatGateway
             | ResourceKind::NetworkAcl
+            | ResourceKind::TransitGateway
     )
 }
 
@@ -583,6 +585,7 @@ fn cfn_resource(resource_type: &str, physical_id: &str, config: &AwsConfig) -> O
         | "AWS::EC2::VPCEndpoint"
         | "AWS::EC2::NatGateway"
         | "AWS::EC2::NetworkAcl"
+        | "AWS::EC2::TransitGateway"
             if vpc::ec2_id(config, physical_id).is_some() =>
         {
             vpc::ec2_id(config, physical_id)

@@ -50,6 +50,8 @@ pub enum ResourceKind {
     ElasticIp,
     NatGateway,
     NetworkAcl,
+    /// A transit gateway: its ID is `tgw-…`.
+    TransitGateway,
     EksCluster,
     EcsCluster,
     HostedZone,
@@ -162,7 +164,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 46] = [
+    pub const LINKED: [Self; 47] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -171,6 +173,7 @@ impl ResourceKind {
         Self::ElasticIp,
         Self::NatGateway,
         Self::NetworkAcl,
+        Self::TransitGateway,
         Self::EksCluster,
         Self::EcsCluster,
         Self::HostedZone,
@@ -229,7 +232,8 @@ impl ResourceKind {
             | Self::VpcEndpoint
             | Self::ElasticIp
             | Self::NatGateway
-            | Self::NetworkAcl => "vpc",
+            | Self::NetworkAcl
+            | Self::TransitGateway => "vpc",
             Self::Table => "dynamodb",
             Self::Repository => "ecr",
             Self::PublicRepository => "ecr-public",
@@ -309,6 +313,7 @@ impl ResourceKind {
             Self::ElasticIp => "Elastic IP",
             Self::NatGateway => "NAT gateway",
             Self::NetworkAcl => "Network ACL",
+            Self::TransitGateway => "Transit gateway",
             Self::EksCluster | Self::EcsCluster => "Cluster",
             Self::HostedZone => "Hosted zone",
             Self::Parameter => "Parameter",
@@ -381,6 +386,7 @@ impl ResourceKind {
             Self::ElasticIp => "ec2:elastic-ip",
             Self::NatGateway => "ec2:natgateway",
             Self::NetworkAcl => "ec2:network-acl",
+            Self::TransitGateway => "ec2:transit-gateway",
             Self::EksCluster => "eks:cluster",
             Self::EcsCluster => "ecs:cluster",
             Self::HostedZone => "route53:hostedzone",

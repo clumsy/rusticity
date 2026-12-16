@@ -47,7 +47,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
         | Service::BedrockFoundationModels
-        | Service::VpcTransitGateways
         | Service::ResourceExplorerResources => None,
         // ── VPC lists: the entered page, else the selected row ──
         Service::VpcSubnets => vpc_row(
@@ -86,6 +85,12 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::NetworkAcl,
             page::selected::<vpc::network_acls::Tables>(app),
             |a| (&a.network_acl_id, &a.name, &a.arn),
+            region,
+        ),
+        Service::VpcTransitGateways => vpc_row(
+            ResourceKind::TransitGateway,
+            page::selected::<vpc::transit_gateways::Tables>(app),
+            |g| (&g.transit_gateway_id, &g.name, &g.arn),
             region,
         ),
         Service::VpcInternetGateways => vpc_row(

@@ -16,8 +16,15 @@ pub(super) const VPC_PARTS: usize = 7;
 /// The EC2 resource an ID names, by its prefix; None for a `local` route
 /// target and for IDs of kinds this does not know.
 pub(super) fn ec2_id(config: &AwsConfig, id: &str) -> Option<Resource> {
-    let (prefix, _) = id.split_once('-')?;
+    // Two-part prefixes first: `tgw-rtb-…` is no transit gateway.
+    let prefix = ["tgw-rtb", "tgw-attach"]
+        .into_iter()
+        .find(|p| id.strip_prefix(p).is_some_and(|rest| rest.starts_with('-')))
+        .or_else(|| id.split_once('-').map(|(prefix, _)| prefix))?;
     let resource_type = match prefix {
+        "tgw-rtb" => "transit-gateway-route-table",
+        "tgw-attach" => "transit-gateway-attachment",
+        "vpn" => "vpn-connection",
         "vpc" => "vpc",
         "subnet" => "subnet",
         "sg" => "security-group",
@@ -343,6 +350,71 @@ pub(super) async fn vpc_resource_inner(
                 for address in gateway.nat_gateway_addresses() {
                     found.push(id(address.allocation_id()));
                     found.push(id(address.network_interface_id()));
+                }
+            }
+        }
+        // The console shows a transit gateway with its attachments (the VPC,
+        // VPN connection or peer gateway of each) and its route tables.
+        ResourceKind::TransitGateway => {
+            let of_gateway = || filter("transit-gateway-id", source_id);
+            let mut attachments = client
+                .describe_transit_gateway_attachments()
+                .filters(of_gateway())
+                .into_paginator()
+                .items()
+                .send();
+            let mut peerings = Vec::new();
+            let mut count = 0;
+            while let Some(attachment) = attachments.next().await {
+                let attachment = attachment?;
+                match attachment.resource_type().map(|t| t.as_str()) {
+                    Some("peering") => peerings
+                        .extend(attachment.transit_gateway_attachment_id().map(String::from)),
+                    Some("vpc" | "vpn") => found.push(id(attachment.resource_id())),
+                    _ => {}
+                }
+                count += 1;
+                if count >= RESULT_LIMIT {
+                    break;
+                }
+            }
+            if !peerings.is_empty() {
+                let resp = client
+                    .describe_transit_gateway_peering_attachments()
+                    .set_transit_gateway_attachment_ids(Some(peerings))
+                    .send()
+                    .await?;
+                for peering in resp.transit_gateway_peering_attachments() {
+                    // The side that is not this gateway, in its own Region
+                    // and account.
+                    let peer = [peering.requester_tgw_info(), peering.accepter_tgw_info()]
+                        .into_iter()
+                        .flatten()
+                        .find(|info| info.transit_gateway_id() != Some(source_id));
+                    let Some(peer) = peer else { continue };
+                    let (Some(gateway), Some(region), Some(owner)) =
+                        (peer.transit_gateway_id(), peer.region(), peer.owner_id())
+                    else {
+                        continue;
+                    };
+                    found.push(Resource::from_arn(&format!(
+                        "arn:{}:ec2:{region}:{owner}:transit-gateway/{gateway}",
+                        crate::arn::partition(&config)
+                    )));
+                }
+            }
+            let mut tables = client
+                .describe_transit_gateway_route_tables()
+                .filters(of_gateway())
+                .into_paginator()
+                .items()
+                .send();
+            let mut count = 0;
+            while let Some(table) = tables.next().await {
+                found.push(id(table?.transit_gateway_route_table_id()));
+                count += 1;
+                if count >= RESULT_LIMIT {
+                    break;
                 }
             }
         }

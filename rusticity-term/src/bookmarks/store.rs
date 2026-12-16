@@ -200,7 +200,8 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         | ResourceKind::VpcEndpoint
         | ResourceKind::ElasticIp
         | ResourceKind::NatGateway
-        | ResourceKind::NetworkAcl => "ec2",
+        | ResourceKind::NetworkAcl
+        | ResourceKind::TransitGateway => "ec2",
         ResourceKind::Api => "apigateway",
         ResourceKind::Stack => "cloudformation",
         ResourceKind::Alarm => "cloudwatch",
@@ -289,6 +290,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::RouteTable => "route_table",
         ResourceKind::NatGateway => "nat_gateway",
         ResourceKind::NetworkAcl => "network_acl",
+        ResourceKind::TransitGateway => "transit_gateway",
         ResourceKind::ElasticIp => "elastic_ip",
         ResourceKind::InternetGateway => "internet_gateway",
         ResourceKind::VpcEndpoint => "vpc_endpoint",
@@ -365,6 +367,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "route_table" => ResourceKind::RouteTable,
         "nat_gateway" => ResourceKind::NatGateway,
         "network_acl" => ResourceKind::NetworkAcl,
+        "transit_gateway" => ResourceKind::TransitGateway,
         "elastic_ip" => ResourceKind::ElasticIp,
         "internet_gateway" => ResourceKind::InternetGateway,
         "vpc_endpoint" => ResourceKind::VpcEndpoint,
@@ -944,6 +947,12 @@ mod tests {
                 "arn:aws:ec2:us-east-2:123456789012:network-acl/acl-0abc",
                 "us-east-2",
             ),
+            ResourceKind::TransitGateway => (
+                "tgw-0abc",
+                "core",
+                "arn:aws:ec2:us-east-2:123456789012:transit-gateway/tgw-0abc",
+                "us-east-2",
+            ),
             ResourceKind::ElasticIp => (
                 "eipalloc-0abc",
                 "web-ip",
@@ -1211,10 +1220,10 @@ mod tests {
             .filter(|kind| crate::finder::navigation::has_detail(*kind))
             .map(sample)
             .collect();
-        // 22 inventories, the 8 VPC lists with a page, EKS and ECS clusters,
+        // 22 inventories, the 9 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 68);
+        assert_eq!(all.len(), 69);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

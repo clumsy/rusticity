@@ -90,7 +90,8 @@ pub fn has_detail(kind: ResourceKind) -> bool {
         | ResourceKind::SecurityGroup
         | ResourceKind::RouteTable
         | ResourceKind::NatGateway
-        | ResourceKind::NetworkAcl => true,
+        | ResourceKind::NetworkAcl
+        | ResourceKind::TransitGateway => true,
         ResourceKind::Database
         | ResourceKind::Secret
         | ResourceKind::Api
@@ -213,6 +214,7 @@ pub fn service(kind: ResourceKind) -> Service {
         ResourceKind::HostedZone => Service::Route53HostedZones,
         ResourceKind::NatGateway => Service::VpcNatGateways,
         ResourceKind::NetworkAcl => Service::VpcNetworkAcls,
+        ResourceKind::TransitGateway => Service::VpcTransitGateways,
     }
 }
 
@@ -644,6 +646,9 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
         ResourceKind::NetworkAcl => {
             vpc::page::request_focus::<vpc::network_acls::Tables>(app, &resource.id)
         }
+        ResourceKind::TransitGateway => {
+            vpc::page::request_focus::<vpc::transit_gateways::Tables>(app, &resource.id)
+        }
         ResourceKind::InternetGateway => {
             vpc::page::request_focus::<vpc::internet_gateways::Tables>(app, &resource.id)
         }
@@ -778,6 +783,7 @@ pub async fn open_resource(app: &mut App, resource: Resource) -> Result<bool> {
                 | ResourceKind::RouteTable
                 | ResourceKind::NatGateway
                 | ResourceKind::NetworkAcl
+                | ResourceKind::TransitGateway
                 | ResourceKind::ElasticIp
                 | ResourceKind::InternetGateway
                 | ResourceKind::VpcEndpoint

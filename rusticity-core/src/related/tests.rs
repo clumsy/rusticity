@@ -895,6 +895,7 @@ fn from_arn_resolves_every_vpc_resource_with_a_list() {
         ("elastic-ip", "eipalloc-1", ResourceKind::ElasticIp),
         ("natgateway", "nat-1", ResourceKind::NatGateway),
         ("network-acl", "acl-1", ResourceKind::NetworkAcl),
+        ("transit-gateway", "tgw-1", ResourceKind::TransitGateway),
     ] {
         let arn = format!("arn:aws:ec2:us-east-1:123456789012:{resource_type}/{id}");
         let r = Resource::from_arn(&arn).unwrap();

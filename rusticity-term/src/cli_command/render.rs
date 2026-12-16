@@ -685,6 +685,10 @@ fn resource_command(
         ),
         NatGateway => ("ec2 describe-nat-gateways", json!({"NatGatewayIds":[id]})),
         NetworkAcl => ("ec2 describe-network-acls", json!({"NetworkAclIds":[id]})),
+        TransitGateway => (
+            "ec2 describe-transit-gateways",
+            json!({"TransitGatewayIds":[id]}),
+        ),
         Table => ("dynamodb describe-table", json!({"TableName":id})),
         User => ("iam get-user", json!({"UserName":id})),
         Role => ("iam get-role", json!({"RoleName":id})),

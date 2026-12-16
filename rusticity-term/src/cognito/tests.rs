@@ -273,7 +273,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         "Deletion protection: Active",
         "Domain: https://web-login.auth.us-east-2.amazoncognito.com",
         "Custom domain: -",
-        "Token signing key URL: https://cognito-idp.us-east-2.amazonaws.com/us-east-2_Web123/.well-known/jwks.json",
+        // Too long for two columns, so it goes on the row below.
+        "Token signing key URL:",
+        "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_Web123/.well-known/jwks.json",
         "Case sensitivity of user names: Case insensitive",
         "Required attributes: email",
         "Custom attributes: custom:team",

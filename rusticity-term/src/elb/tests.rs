@@ -379,7 +379,10 @@ async fn details_show_only_identity_until_the_fresh_read() {
     let mut app = app(Service::Ec2LoadBalancers);
     press(&mut app, KeyCode::Enter);
     let text = screen(&app);
-    assert!(text.contains("Details") && text.contains(LB));
+    // The ARN is too long for its column, so it goes on the row below.
+    let (head, tail) = LB.split_at(LB.find(":123456789012:").unwrap() + 1);
+    assert!(text.contains("Details") && text.contains(head), "{text}");
+    assert!(text.contains(tail), "{text}");
     assert!(text.contains("Loading…") && !text.contains("list-snapshot"));
     finish_lb(&mut app, Ok(lb_detail())).await;
     let text = screen(&app);

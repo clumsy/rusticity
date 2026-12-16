@@ -323,25 +323,203 @@ pub fn block_with_style(title: &str, style: Style) -> Block<'_> {
     titled_block(title).border_style(style)
 }
 
+/// A Details field wider than this many cells, and too wide for two columns,
+/// does not set how many columns the pane has: it goes on as many rows of
+/// its column as it needs.
+pub const WRAP_FIELD_WIDTH: usize = 100;
+
+/// Where the fields of a Details pane go: the fields of each column, in
+/// order, and each field cut into the rows it takes.
+struct FieldLayout<'a> {
+    columns: Vec<Vec<Line<'a>>>,
+    height: u16,
+}
+
 /// One layout calculation shared by measurement and rendering. Widths are
 /// terminal display cells (not UTF-8 byte lengths).
-fn field_layout(fields: &[Line], width: u16) -> (usize, u16) {
+///
+/// The widest field sets the number of columns, unless it is wider than
+/// [`WRAP_FIELD_WIDTH`] and too wide for two columns. A field wider than its
+/// column goes on under itself, in the same column, and the fields are split
+/// so the tallest column is as short as it can be.
+fn field_layout<'a>(fields: &[Line<'a>], width: u16) -> FieldLayout<'a> {
     if fields.is_empty() {
-        return (0, 0);
+        return FieldLayout {
+            columns: Vec::new(),
+            height: 0,
+        };
     }
-    let max_width = fields
+    let widest = fields
         .iter()
-        .map(|line| line.width().saturating_add(2))
-        .max()
-        .unwrap_or(2)
-        .max(1);
-    let columns = (width as usize / max_width)
-        .clamp(1, MAX_DETAIL_COLUMNS)
-        .min(fields.len());
-    (
+        .map(Line::width)
+        .filter(|w| *w <= WRAP_FIELD_WIDTH || w.saturating_add(2) <= width as usize / 2)
+        .max();
+    let columns = match widest {
+        Some(widest) => (width as usize / widest.saturating_add(2).max(1))
+            .clamp(1, MAX_DETAIL_COLUMNS)
+            .min(fields.len()),
+        None => 1,
+    };
+    // Two cells between columns; a single column has all of the width.
+    let room = if columns == 1 {
+        width as usize
+    } else {
+        (width as usize / columns).saturating_sub(2)
+    }
+    .max(1);
+    let rows: Vec<Vec<Line<'a>>> = fields.iter().map(|f| wrap_line(f, room)).collect();
+    let heights: Vec<usize> = rows.iter().map(Vec::len).collect();
+    let sizes = split_by_rows(&heights, columns);
+    let mut rows = rows.into_iter();
+    let columns: Vec<Vec<Line<'a>>> = sizes
+        .iter()
+        .map(|size| rows.by_ref().take(*size).flatten().collect())
+        .collect();
+    let height = columns.iter().map(Vec::len).max().unwrap_or(0);
+    FieldLayout {
         columns,
-        fields.len().div_ceil(columns).min(u16::MAX as usize) as u16,
-    )
+        height: height.min(u16::MAX as usize) as u16,
+    }
+}
+
+/// How many fields go in each of `columns` columns, in order, when field
+/// `i` takes `heights[i]` rows: the tallest column as short as it can be,
+/// and the rows spread as evenly as they can be (one row per field gives
+/// the first columns one field more than the rest).
+fn split_by_rows(heights: &[usize], columns: usize) -> Vec<usize> {
+    let columns = columns.max(1);
+    let total: usize = heights.iter().sum();
+    let fits = |heights: &[usize], columns: usize, cap: usize| {
+        let mut needed = usize::from(!heights.is_empty());
+        let mut used = 0;
+        for &h in heights {
+            if used + h > cap {
+                needed += 1;
+                used = 0;
+            }
+            used += h;
+        }
+        needed <= columns
+    };
+    let tallest = heights.iter().copied().max().unwrap_or(0);
+    let mut cap = tallest.max(total.div_ceil(columns));
+    while !fits(heights, columns, cap) {
+        cap += 1;
+    }
+    let mut sizes = Vec::with_capacity(columns);
+    let mut next = 0;
+    let mut left = total;
+    for column in 0..columns {
+        let after = columns - column - 1;
+        let target = left.div_ceil(after + 1);
+        let start = next;
+        let mut used = 0;
+        while next < heights.len() && (next == start || used + heights[next] <= target) {
+            used += heights[next];
+            next += 1;
+        }
+        while next < heights.len()
+            && used + heights[next] <= cap
+            && !fits(&heights[next..], after, cap)
+        {
+            used += heights[next];
+            next += 1;
+        }
+        sizes.push(next - start);
+        left -= used;
+    }
+    sizes
+}
+
+/// `line` cut into rows of at most `room` cells, each span keeping its
+/// style. A row ends after a space where it can; a word wider than a row is
+/// cut where the row ends.
+fn wrap_line<'a>(line: &Line<'a>, room: usize) -> Vec<Line<'a>> {
+    if line.width() <= room {
+        return vec![line.clone()];
+    }
+    let mut rows: Vec<Vec<Span<'a>>> = vec![Vec::new()];
+    let mut used = 0;
+    let push = |rows: &mut Vec<Vec<Span<'a>>>, text: String, style: Style| {
+        let row = rows.last_mut().expect("one row");
+        match row.last_mut() {
+            Some(last) if last.style == style => last.content.to_mut().push_str(&text),
+            _ => row.push(Span::styled(text, style)),
+        }
+    };
+    for span in &line.spans {
+        // Each word with the spaces after it.
+        let mut words: Vec<&str> = Vec::new();
+        let mut start = 0;
+        let text = span.content.as_ref();
+        let mut chars = text.char_indices().peekable();
+        while let Some((_, c)) = chars.next() {
+            let at_end = chars.peek().is_none_or(|(_, n)| c == ' ' && *n != ' ');
+            if at_end {
+                let end = chars.peek().map_or(text.len(), |(i, _)| *i);
+                words.push(&text[start..end]);
+                start = end;
+            }
+        }
+        for word in words {
+            let width = Span::raw(word).width();
+            let bare = Span::raw(word.trim_end_matches(' ')).width();
+            if used > 0 && used + bare > room && bare <= room {
+                rows.push(Vec::new());
+                used = 0;
+            }
+            if used + bare <= room {
+                push(&mut rows, word.to_string(), span.style);
+                used += width;
+                continue;
+            }
+            // A word wider than a row: cut after its last `/` or `:` that
+            // fits (an ARN or a URL keeps its parts), else where the row
+            // ends.
+            let mut rest = word;
+            while !rest.is_empty() {
+                let mut fit = 0;
+                let mut cells = used;
+                for (i, c) in rest.char_indices() {
+                    let w = Span::raw(&rest[i..i + c.len_utf8()]).width();
+                    if cells + w > room {
+                        break;
+                    }
+                    cells += w;
+                    fit = i + c.len_utf8();
+                }
+                if fit == rest.len() {
+                    push(&mut rows, rest.to_string(), span.style);
+                    used = cells;
+                    break;
+                }
+                let cut = rest[..fit]
+                    .rfind(['/', ':'])
+                    .map(|i| i + 1)
+                    .filter(|at| *at * 2 >= fit)
+                    .unwrap_or(fit);
+                if cut == 0 && used == 0 {
+                    // Not even one character fits: it goes alone.
+                    let one = rest.chars().next().map_or(rest.len(), char::len_utf8);
+                    push(&mut rows, rest[..one].to_string(), span.style);
+                    rest = &rest[one..];
+                } else if cut > 0 {
+                    push(&mut rows, rest[..cut].to_string(), span.style);
+                    rest = &rest[cut..];
+                }
+                rows.push(Vec::new());
+                used = 0;
+            }
+        }
+    }
+    rows.into_iter()
+        .filter(|row| !row.is_empty())
+        .map(|spans| {
+            let mut row = Line::from(spans).style(line.style);
+            row.alignment = line.alignment;
+            row
+        })
+        .collect()
 }
 
 pub fn render_fields_with_dynamic_columns(frame: &mut Frame, area: Rect, fields: Vec<Line>) -> u16 {
@@ -356,28 +534,20 @@ pub fn render_fields_scrolled(
     fields: Vec<Line>,
     scroll: u16,
 ) -> u16 {
-    let (columns, height) = field_layout(&fields, area.width);
-    if columns == 0 {
+    let FieldLayout { columns, height } = field_layout(&fields, area.width);
+    if columns.is_empty() {
         return 0;
     }
-    let layout = Layout::horizontal((0..columns).map(|_| Constraint::Fill(1))).split(area);
-    let base = fields.len() / columns;
-    let extra = fields.len() % columns;
-    let mut start = 0;
-    for (index, column_area) in layout.iter().enumerate() {
-        let end = start + base + usize::from(index < extra);
-        frame.render_widget(
-            Paragraph::new(fields[start..end].to_vec()).scroll((scroll, 0)),
-            *column_area,
-        );
-        start = end;
+    let layout = Layout::horizontal(columns.iter().map(|_| Constraint::Fill(1))).split(area);
+    for (lines, column_area) in columns.into_iter().zip(layout.iter()) {
+        frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), *column_area);
     }
     height
 }
 
 /// Content height without borders; Summary owns the bordered height calculation.
 pub fn calculate_dynamic_height(fields: &[Line], width: u16) -> u16 {
-    field_layout(fields, width).1
+    field_layout(fields, width).height
 }
 
 /// The ` ⋮ ` between tabs and between filter bar controls, dim as the
@@ -6041,6 +6211,141 @@ mod tests {
         // But with MAX_DETAIL_COLUMNS=3, columns = min(5, 3, 10) = 3
         // 10 fields / 3 columns = 3 base, 1 extra = 4 rows
         assert_eq!(result, 4);
+    }
+
+    /// The text of each row of `lines`.
+    fn texts(lines: &[Line]) -> Vec<String> {
+        lines.iter().map(|l| l.to_string()).collect()
+    }
+
+    #[test]
+    fn a_long_field_wraps_after_a_space_and_keeps_its_styles() {
+        let label = Style::default().fg(Color::Cyan);
+        let line = Line::from(vec![
+            Span::styled("DNS names: ", label),
+            Span::raw("a.example.com, b.example.com, c.example.com"),
+        ]);
+        let rows = wrap_line(&line, 30);
+        assert_eq!(
+            texts(&rows),
+            ["DNS names: a.example.com, ", "b.example.com, c.example.com"]
+        );
+        assert_eq!(rows[0].spans[0].style, label, "the label keeps its style");
+        assert_eq!(rows[1].spans[0].style, Style::default());
+        assert_eq!(
+            wrap_line(&line, 200),
+            std::slice::from_ref(&line),
+            "a short one stays"
+        );
+    }
+
+    #[test]
+    fn a_word_wider_than_the_row_is_cut_where_the_row_ends() {
+        let rows = wrap_line(&Line::from("ID: abcdefghij"), 6);
+        assert_eq!(texts(&rows), ["ID: ab", "cdefgh", "ij"]);
+    }
+
+    #[test]
+    fn one_row_per_field_splits_as_before() {
+        for (n, columns) in [(7, 3), (8, 3), (10, 3), (4, 3), (5, 2), (3, 1)] {
+            let base = n / columns;
+            let extra = n % columns;
+            let before: Vec<usize> = (0..columns)
+                .map(|i| base + usize::from(i < extra))
+                .collect();
+            assert_eq!(split_by_rows(&vec![1; n], columns), before, "{n}/{columns}");
+        }
+    }
+
+    #[test]
+    fn a_tall_field_moves_the_split_so_the_tallest_column_is_short() {
+        assert_eq!(split_by_rows(&[1, 1, 4, 1, 1, 1, 1], 3), [2, 1, 4]);
+        assert_eq!(split_by_rows(&[3, 3, 3, 1], 2), [2, 2]);
+        assert_eq!(split_by_rows(&[5, 1], 3), [1, 1, 0]);
+    }
+
+    #[test]
+    fn a_long_field_keeps_the_columns_and_goes_on_below_itself() {
+        let names: String = (1..=8)
+            .map(|i| format!("vpce-{i}.kms.us-east-2.vpce.amazonaws.com"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut fields: Vec<Line> = (1..=6)
+            .map(|i| Line::from(format!("Field {i}: value {i}")))
+            .collect();
+        fields.insert(1, Line::from(format!("DNS names: {names}")));
+        let layout = field_layout(&fields, 180);
+        assert_eq!(layout.columns.len(), 3, "the long field sets no width");
+        let columns: Vec<Vec<String>> = layout.columns.iter().map(|c| texts(c)).collect();
+        let column = columns
+            .iter()
+            .find(|c| c.iter().any(|r| r.starts_with("DNS names: ")))
+            .expect("one column has it");
+        let at = column
+            .iter()
+            .position(|r| r.starts_with("DNS names: "))
+            .unwrap();
+        assert!(column[at].starts_with("DNS names: vpce-1."), "{column:?}");
+        let below = column[at + 1..].join("");
+        assert!(below.starts_with("vpce-2."), "right below it: {column:?}");
+        assert!(below.ends_with("vpce-8.kms.us-east-2.vpce.amazonaws.com"));
+        assert_eq!(layout.height, 8, "the DNS names are the tallest column");
+        assert_eq!(calculate_dynamic_height(&fields, 180), layout.height);
+        let starts: Vec<&str> = columns
+            .iter()
+            .flatten()
+            .filter_map(|r| r.split(':').next().filter(|l| !l.starts_with("vpce")))
+            .collect();
+        assert_eq!(
+            starts,
+            [
+                "Field 1",
+                "DNS names",
+                "Field 2",
+                "Field 3",
+                "Field 4",
+                "Field 5",
+                "Field 6"
+            ],
+            "the fields keep their order"
+        );
+        for row in columns.iter().flatten() {
+            assert!(row.trim_end().len() <= 58, "{row}");
+        }
+    }
+
+    #[test]
+    fn a_long_field_on_screen_goes_on_in_the_same_column() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let fields = vec![
+            Line::from("Endpoint ID: vpce-1"),
+            Line::from(format!("DNS names: {}", "x.example.com, ".repeat(12))),
+            Line::from("Status: Available"),
+            Line::from("VPC ID: vpc-1"),
+        ];
+        let mut terminal = Terminal::new(TestBackend::new(90, 14)).unwrap();
+        let mut height = 0;
+        terminal
+            .draw(|f| height = render_fields_with_dynamic_columns(f, f.area(), fields))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String { (0..90).map(|x| buffer[(x, y)].symbol()).collect() };
+        assert!(row(0).starts_with("Endpoint ID: vpce-1"), "{}", row(0));
+        assert!(
+            row(0)[30..].starts_with("DNS names: x.example.com,"),
+            "{}",
+            row(0)
+        );
+        for y in 1..12 {
+            assert!(
+                row(y)[30..].starts_with("x.example.com,"),
+                "{y}: {}",
+                row(y)
+            );
+        }
+        assert!(row(0)[60..].starts_with("Status: Available"), "{}", row(0));
+        assert!(row(1)[60..].starts_with("VPC ID: vpc-1"), "{}", row(1));
+        assert_eq!(height, 12);
     }
 
     #[test]

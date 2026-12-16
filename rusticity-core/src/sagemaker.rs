@@ -257,7 +257,7 @@ impl SageMakerClient {
     ) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.sagemaker_client();
         let what = "SageMaker ListTags";
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |token| {
+        crate::tags::read(what, |token| {
             let call = client
                 .list_tags()
                 .resource_arn(arn)
@@ -274,8 +274,7 @@ impl SageMakerClient {
                 Ok((tags, page.next_token().map(str::to_string)))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// The endpoint `name`, read fresh, with what its configuration says of

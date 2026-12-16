@@ -281,7 +281,7 @@ impl AthenaClient {
         }
         let client = self.config.athena_client();
         let what = "Athena ListTagsForResource";
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |token| {
+        crate::tags::read(what, |token| {
             let call = client
                 .list_tags_for_resource()
                 .resource_arn(arn)
@@ -297,8 +297,7 @@ impl AthenaClient {
                 Ok((tags, page.next_token().map(str::to_string)))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// The workgroup `name` and its settings, read fresh.

@@ -392,7 +392,7 @@ impl FirehoseClient {
         let client = self.config.firehose_client();
         let what = "Firehose ListTagsForDeliveryStream";
         // A later page starts after the last key of the one before.
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |after| {
+        crate::tags::read(what, |after| {
             let call = client
                 .list_tags_for_delivery_stream()
                 .delivery_stream_name(name)
@@ -417,8 +417,7 @@ impl FirehoseClient {
                 Ok((tags, next))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// The page of the stream `name`: the stream, read again, and its tags

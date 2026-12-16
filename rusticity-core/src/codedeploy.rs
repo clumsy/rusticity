@@ -357,7 +357,7 @@ impl CodeDeployClient {
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.codedeploy_client();
         let what = "CodeDeploy ListTagsForResource";
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |token| {
+        crate::tags::read(what, |token| {
             let call = client
                 .list_tags_for_resource()
                 .resource_arn(arn)
@@ -373,8 +373,7 @@ impl CodeDeployClient {
                 Ok((tags, page.next_token().map(str::to_string)))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// The ARN of the application `name` in the session's account and Region.

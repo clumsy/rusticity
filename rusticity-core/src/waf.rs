@@ -309,7 +309,7 @@ impl WafClient {
     async fn tags(&self, acl: &WebAcl) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.client(&acl.scope);
         let what = "WAF ListTagsForResource";
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |marker| {
+        crate::tags::read(what, |marker| {
             let call = client
                 .list_tags_for_resource()
                 .resource_arn(&acl.arn)
@@ -328,8 +328,7 @@ impl WafClient {
                 Ok((tags, page.next_marker().map(str::to_string)))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// Where `acl` logs and what it logs: all empty when it does not log.

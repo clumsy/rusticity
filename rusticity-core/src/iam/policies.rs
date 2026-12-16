@@ -270,7 +270,7 @@ impl IamClient {
     async fn policy_tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.iam_client();
         let what = "IAM ListPolicyTags";
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |marker| {
+        crate::tags::read(what, |marker| {
             let call = client
                 .list_policy_tags()
                 .policy_arn(arn)
@@ -290,8 +290,7 @@ impl IamClient {
                 Ok((tags, next))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// The page of the policy `arn`: the policy, then its statements,

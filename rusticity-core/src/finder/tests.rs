@@ -1451,3 +1451,34 @@ fn finder_cloudwatch_dashboard_arns_open_by_name_in_no_region() {
     assert_eq!(Resource::from_arn(alarm).unwrap().kind, ResourceKind::Alarm);
     assert!(!ResourceKind::ALL.contains(&ResourceKind::CloudWatchDashboard));
 }
+
+#[test]
+fn finder_apprunner_service_arns_open_by_arn_and_show_the_name() {
+    let arn = "arn:aws:apprunner:us-east-2:123456789012:service/web/8fe1e10304f84fd2";
+    let service = Resource::from_arn(arn).unwrap();
+    assert_eq!(service.kind, ResourceKind::AppRunnerService);
+    assert_eq!(
+        (
+            service.id.as_str(),
+            service.name.as_str(),
+            service.region.as_str()
+        ),
+        (arn, "web", "us-east-2")
+    );
+    let indexed = Resource::from_index("apprunner:service", arn, "us-east-2");
+    assert_eq!(
+        indexed.unwrap(),
+        service,
+        "a Resource Explorer row opens the same"
+    );
+    for other in [
+        "arn:aws:apprunner:us-east-2:123456789012:connection/gh/c1",
+        "arn:aws:apprunner:us-east-2:123456789012:vpcconnector/vc/1/y",
+    ] {
+        assert_ne!(
+            Resource::from_arn(other).unwrap().kind,
+            ResourceKind::AppRunnerService
+        );
+    }
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::AppRunnerService));
+}

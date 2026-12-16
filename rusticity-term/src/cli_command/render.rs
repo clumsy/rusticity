@@ -679,6 +679,7 @@ fn resource_command(
         Pipeline => ("codepipeline get-pipeline", json!({"name":id})),
         CodeDeployApplication => ("deploy get-application", json!({"applicationName":id})),
         MskCluster => ("kafka describe-cluster-v2", json!({"ClusterArn":id})),
+        AppRunnerService => ("apprunner describe-service", json!({"ServiceArn":id})),
         CloudWatchDashboard => ("cloudwatch get-dashboard", json!({"DashboardName":id})),
         MqBroker => ("mq describe-broker", json!({"BrokerId":id})),
         RdsSnapshot => {

@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::AppRunnerServices
         | Service::BedrockFoundationModels
         | Service::CloudWatchMetrics
         | Service::ResourceExplorerResources => None,
@@ -161,6 +160,14 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered service, else the selected row: by ARN, as App Runner
+        // takes it.
+        Service::AppRunnerServices => vpc_row(
+            ResourceKind::AppRunnerService,
+            page::selected::<crate::apprunner::Tables>(app),
+            |s| (&s.arn, &s.name, &s.arn),
             region,
         ),
         // The entered dashboard, else the selected row: by its name, as

@@ -137,6 +137,24 @@ fn names(map: Option<&HashMap<String, String>>) -> Vec<String> {
     names
 }
 
+/// The ARN of the private ECR repository an image identifier
+/// (`<account>.dkr.ecr.<region>.amazonaws.com/<name>:<tag>`) names; none
+/// for any other image.
+fn ecr_repository(config: &AwsConfig, image: &str) -> Option<String> {
+    let (host, path) = image.split_once('/')?;
+    let mut parts = host.split('.');
+    let account = parts.next().filter(|a| a.len() == 12)?;
+    let (dkr, ecr, region) = (parts.next()?, parts.next()?, parts.next()?);
+    if dkr != "dkr" || ecr != "ecr" || region.is_empty() {
+        return None;
+    }
+    let name = path.split(['@', ':']).next().filter(|n| !n.is_empty())?;
+    Some(format!(
+        "arn:{}:ecr:{region}:{account}:repository/{name}",
+        crate::arn::partition(config)
+    ))
+}
+
 fn detail(s: &SdkService) -> ServiceDetail {
     let mut d = ServiceDetail {
         service: row(
@@ -314,6 +332,29 @@ impl AppRunnerClient {
             .filter(|s| !s.service_arn().is_empty())
             .map(detail)
             .ok_or_else(|| anyhow!("App Runner service not found or not accessible: {arn}"))
+    }
+
+    /// What the service `arn` runs with, by ARN: its ECR repository, its
+    /// connection, instance and access roles, VPC connector and KMS key.
+    /// Only the service is described.
+    pub async fn references(&self, arn: &str) -> Result<Vec<String>> {
+        let d = self.service(arn).await?;
+        let mut arns = Vec::new();
+        if d.image_repository_type == "ECR" {
+            arns.extend(ecr_repository(&self.config, &d.repository));
+        }
+        for linked in [
+            &d.connection_arn,
+            &d.instance_role,
+            &d.access_role,
+            &d.vpc_connector,
+            &d.kms_key,
+        ] {
+            if linked.starts_with("arn:") {
+                arns.push(linked.clone());
+            }
+        }
+        Ok(arns)
     }
 
     /// The page of the service `arn`: the service, then its operations,

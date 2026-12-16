@@ -1538,3 +1538,8 @@ mod waf;
 fn cloudwatch_dashboards_have_related_resources() {
     assert!(supported(ResourceKind::CloudWatchDashboard));
 }
+
+#[test]
+fn apprunner_services_have_related_resources() {
+    assert!(supported(ResourceKind::AppRunnerService));
+}

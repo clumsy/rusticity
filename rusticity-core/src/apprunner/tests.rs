@@ -300,3 +300,43 @@ async fn failed_sections_keep_the_page_and_a_failed_service_fails_it() {
         .to_string();
     assert!(error.starts_with("App Runner DescribeService"), "{error}");
 }
+
+#[tokio::test]
+async fn references_are_what_the_service_runs_with_by_arn_and_only_describe() {
+    let (client, seen) = client(answer);
+    let code = client.references(ARN).await.unwrap();
+    assert_eq!(
+        code,
+        [
+            "arn:aws:apprunner:us-east-2:999999999999:connection/gh/c1",
+            "arn:aws:iam::999999999999:role/web-instance",
+            "arn:aws:apprunner:us-east-2:999999999999:vpcconnector/vc/1/y",
+            "arn:aws:kms:us-east-2:999999999999:key/k-1",
+        ]
+    );
+    let image = client.references(IMAGE_ARN).await.unwrap();
+    assert_eq!(
+        image,
+        [
+            "arn:aws:ecr:us-east-2:999999999999:repository/api",
+            "arn:aws:iam::999999999999:role/ecr-access",
+        ]
+    );
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter().all(|t| t == "POST AppRunner.DescribeService"),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn only_a_private_ecr_image_names_a_repository() {
+    let config = AwsConfig::dummy(Some("us-east-2".into()));
+    let repo = |image: &str| super::ecr_repository(&config, image);
+    assert_eq!(
+        repo("999999999999.dkr.ecr.eu-west-1.amazonaws.com/team/api@sha256:abc").as_deref(),
+        Some("arn:aws:ecr:eu-west-1:999999999999:repository/team/api")
+    );
+    assert_eq!(repo("public.ecr.aws/nginx/nginx:latest"), None);
+    assert_eq!(repo("nginx"), None);
+}

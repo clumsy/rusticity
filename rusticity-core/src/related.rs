@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::AppRunnerService => {
+                            apprunner_service_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::CloudWatchDashboard => {
                             cloudwatch_dashboard_inner(config, source, tx.clone()).await
                         }
@@ -321,6 +324,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::AppRunnerService
             | ResourceKind::CloudWatchDashboard
             | ResourceKind::MqBroker
             | ResourceKind::RdsSnapshot
@@ -1816,6 +1820,22 @@ async fn cloudwatch_dashboard_inner(
     tx: mpsc::Sender<SearchUpdate>,
 ) -> Result<bool> {
     let arns = crate::cw::dashboards::DashboardsClient::new(config)
+        .references(&source.id)
+        .await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What an App Runner service runs with: its ECR repository, connection,
+/// roles, VPC connector and KMS key, by ARN only. No environment value is
+/// read.
+async fn apprunner_service_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    // The id is the ARN, as App Runner takes it.
+    let arns = crate::AppRunnerClient::new(config)
         .references(&source.id)
         .await?;
     push_arns(&tx, arns).await;

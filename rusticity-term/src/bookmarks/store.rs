@@ -242,6 +242,7 @@ fn arn_service(kind: ResourceKind) -> &'static str {
         ResourceKind::CodeArtifactRepository => "codeartifact",
         ResourceKind::CodeDeployApplication => "codedeploy",
         ResourceKind::MskCluster => "kafka",
+        ResourceKind::AppRunnerService => "apprunner",
         ResourceKind::CloudWatchDashboard => "cloudwatch",
         ResourceKind::MqBroker => "mq",
         ResourceKind::RdsSnapshot => "rds",
@@ -321,6 +322,7 @@ fn encode_kind(kind: ResourceKind) -> Option<&'static str> {
         ResourceKind::CodeArtifactRepository => "codeartifact_repository",
         ResourceKind::CodeDeployApplication => "codedeploy_application",
         ResourceKind::MskCluster => "msk_cluster",
+        ResourceKind::AppRunnerService => "apprunner_service",
         ResourceKind::CloudWatchDashboard => "cloudwatch_dashboard",
         ResourceKind::MqBroker => "mq_broker",
         ResourceKind::RdsSnapshot => "rds_snapshot",
@@ -402,6 +404,7 @@ fn decode_kind(raw: &str) -> Result<ResourceKind> {
         "codeartifact_repository" => ResourceKind::CodeArtifactRepository,
         "codedeploy_application" => ResourceKind::CodeDeployApplication,
         "msk_cluster" => ResourceKind::MskCluster,
+        "apprunner_service" => ResourceKind::AppRunnerService,
         "cloudwatch_dashboard" => ResourceKind::CloudWatchDashboard,
         "mq_broker" => ResourceKind::MqBroker,
         "rds_snapshot" => ResourceKind::RdsSnapshot,
@@ -1175,6 +1178,12 @@ mod tests {
                 "arn:aws:kafka:us-east-2:123456789012:cluster/web/abc-1",
                 "us-east-2",
             ),
+            ResourceKind::AppRunnerService => (
+                "arn:aws:apprunner:us-east-2:123456789012:service/web/8fe1e10304f84fd2b0df550fe98a71fa",
+                "web",
+                "arn:aws:apprunner:us-east-2:123456789012:service/web/8fe1e10304f84fd2b0df550fe98a71fa",
+                "us-east-2",
+            ),
             ResourceKind::CloudWatchDashboard => (
                 "web",
                 "web",
@@ -1259,7 +1268,7 @@ mod tests {
         // 22 inventories, the 9 VPC lists with a page, EKS and ECS clusters,
         // Route 53 hosted zones, Systems Manager parameters, ACM certificates,
         // load balancers, CloudFront distributions and target groups.
-        assert_eq!(all.len(), 73);
+        assert_eq!(all.len(), 74);
         for bookmark in &all {
             assert!(toggle(&file, bookmark).unwrap(), "first toggle should add");
         }

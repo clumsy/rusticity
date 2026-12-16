@@ -428,6 +428,10 @@ impl AwsConfig {
         aws_sdk_emr::Client::new(&self.sdk_config)
     }
 
+    pub fn apprunner_client(&self) -> aws_sdk_apprunner::Client {
+        aws_sdk_apprunner::Client::new(&self.sdk_config)
+    }
+
     pub fn kafka_client(&self) -> aws_sdk_kafka::Client {
         aws_sdk_kafka::Client::new(&self.sdk_config)
     }

@@ -541,6 +541,8 @@ fn view_targets() -> Vec<Target> {
             "codecommit list-pull-requests" => json!({"repositoryName":"web","pullRequestStatus":"OPEN"}),
             "codecommit list-tags-for-resource" => json!({"resourceArn":"arn:aws:codecommit:us-east-1:123456789012:web"}),
             "emr describe-cluster" | "emr list-instance-fleets" | "emr list-steps" => json!({"ClusterId":"j-2AXXXXXXGAPLF"}),
+            "apprunner list-operations" | "apprunner describe-custom-domains" => json!({"ServiceArn":"arn:aws:apprunner:us-east-1:123456789012:service/web/abc123"}),
+            "apprunner list-tags-for-resource" => json!({"ResourceArn":"arn:aws:apprunner:us-east-1:123456789012:service/web/abc123"}),
             "kafka describe-cluster-v2" | "kafka list-nodes" | "kafka get-bootstrap-brokers" | "kafka list-cluster-operations-v2" => json!({"ClusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/web/abc-1"}),
             "kafka list-tags-for-resource" => json!({"ResourceArn":"arn:aws:kafka:us-east-1:123456789012:cluster/web/abc-1"}),
             "mq describe-broker" | "mq list-users" => json!({"BrokerId":"b-1234a5b6-78cd-901e-2fgh-3i45j6k178l9"}),

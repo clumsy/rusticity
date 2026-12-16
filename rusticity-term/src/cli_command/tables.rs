@@ -105,6 +105,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::MskClusters => Ok(Some(msk_clusters(app))),
         Service::EmrClusters => Ok(Some(emr_clusters(app))),
         Service::MqBrokers => Ok(Some(mq_brokers(app))),
+        Service::AppRunnerServices => Ok(Some(apprunner_services(app))),
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
         Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
@@ -1404,6 +1405,29 @@ fn batch_job_queues(app: &App) -> Target {
             json!({ "jobQueue": name, "jobStatus": "RUNNING" }),
         ),
         Tab::Tags => ("batch describe-job-queues", json!({ "jobQueues": [name] })),
+    };
+    view(operation, input, None, None)
+}
+
+// Services table → list-services. Entered service: Operations → its
+// operations, Custom domains → its custom domains, Tags → its tags. Never a
+// deployment, a pause or a change.
+fn apprunner_services(app: &App) -> Target {
+    use crate::apprunner::Tab;
+    let Some(service) = app.apprunner_state.view.as_ref() else {
+        return view("apprunner list-services", json!({}), None, None);
+    };
+    let arn = &service.source.arn;
+    let (operation, input) = match service.tab {
+        Tab::Operations => ("apprunner list-operations", json!({ "ServiceArn": arn })),
+        Tab::CustomDomains => (
+            "apprunner describe-custom-domains",
+            json!({ "ServiceArn": arn }),
+        ),
+        Tab::Tags => (
+            "apprunner list-tags-for-resource",
+            json!({ "ResourceArn": arn }),
+        ),
     };
     view(operation, input, None, None)
 }

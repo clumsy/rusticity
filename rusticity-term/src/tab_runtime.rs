@@ -96,6 +96,7 @@ enum Snapshot {
     MskClusters(Box<crate::msk::State>, ViewMode),
     EmrClusters(Box<crate::emr::State>, ViewMode),
     MqBrokers(Box<crate::mq::State>, ViewMode),
+    AppRunnerServices(Box<crate::apprunner::State>, ViewMode),
     BatchJobQueues(Box<crate::batch::State>, ViewMode),
     IamPolicies(Box<crate::iam::policies::State>, ViewMode),
     GuardDutyFindings(Box<crate::guardduty::State>, ViewMode),
@@ -183,6 +184,7 @@ impl Snapshot {
             Snapshot::MskClusters(..) => Service::MskClusters,
             Snapshot::EmrClusters(..) => Service::EmrClusters,
             Snapshot::MqBrokers(..) => Service::MqBrokers,
+            Snapshot::AppRunnerServices(..) => Service::AppRunnerServices,
             Snapshot::BatchJobQueues(..) => Service::BatchJobQueues,
             Snapshot::IamPolicies(..) => Service::IamPolicies,
             Snapshot::GuardDutyFindings(..) => Service::GuardDutyFindings,
@@ -348,6 +350,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         Service::MqBrokers => {
             Snapshot::MqBrokers(Box::new(std::mem::take(&mut app.mq_state)), view_mode)
         }
+        Service::AppRunnerServices => Snapshot::AppRunnerServices(
+            Box::new(std::mem::take(&mut app.apprunner_state)),
+            view_mode,
+        ),
         Service::BatchJobQueues => {
             Snapshot::BatchJobQueues(Box::new(std::mem::take(&mut app.batch_state)), view_mode)
         }
@@ -644,6 +650,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::MqBrokers(s, vm) => {
             app.mq_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::AppRunnerServices(s, vm) => {
+            app.apprunner_state = *s;
             app.view_mode = vm;
         }
         Snapshot::BatchJobQueues(s, vm) => {
@@ -1107,6 +1117,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::MskClusters => crate::msk::request(app),
         Service::EmrClusters => crate::emr::request(app),
         Service::MqBrokers => crate::mq::request(app),
+        Service::AppRunnerServices => crate::apprunner::request(app),
         Service::BatchJobQueues => crate::batch::request(app),
         Service::IamPolicies => crate::iam::policies::request(app),
         Service::GuardDutyFindings => crate::guardduty::request(app),
@@ -1270,6 +1281,7 @@ fn is_managed(service: Service) -> bool {
             | Service::MskClusters
             | Service::EmrClusters
             | Service::MqBrokers
+            | Service::AppRunnerServices
             | Service::BatchJobQueues
             | Service::IamPolicies
             | Service::GuardDutyFindings
@@ -1381,6 +1393,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::MskClusters => app.msk_state.load_status(),
         Service::EmrClusters => app.emr_state.load_status(),
         Service::MqBrokers => app.mq_state.load_status(),
+        Service::AppRunnerServices => app.apprunner_state.load_status(),
         Service::BatchJobQueues => app.batch_state.load_status(),
         Service::IamPolicies => app.iam_policies_state.load_status(),
         Service::GuardDutyFindings => app.guardduty_state.load_status(),
@@ -1470,6 +1483,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::MskClusters(s, _) => s.load_status(),
         Snapshot::EmrClusters(s, _) => s.load_status(),
         Snapshot::MqBrokers(s, _) => s.load_status(),
+        Snapshot::AppRunnerServices(s, _) => s.load_status(),
         Snapshot::BatchJobQueues(s, _) => s.load_status(),
         Snapshot::IamPolicies(s, _) => s.load_status(),
         Snapshot::GuardDutyFindings(s, _) => s.load_status(),
@@ -1786,6 +1800,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::MskClusters => crate::msk::poll(app).await,
         Service::EmrClusters => crate::emr::poll(app).await,
         Service::MqBrokers => crate::mq::poll(app).await,
+        Service::AppRunnerServices => crate::apprunner::poll(app).await,
         Service::BatchJobQueues => crate::batch::poll(app).await,
         Service::IamPolicies => crate::iam::policies::poll(app).await,
         Service::GuardDutyFindings => crate::guardduty::poll(app).await,

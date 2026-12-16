@@ -167,6 +167,7 @@ pub struct App {
     pub msk_state: crate::msk::State,
     pub emr_state: crate::emr::State,
     pub mq_state: crate::mq::State,
+    pub apprunner_state: crate::apprunner::State,
     pub batch_state: crate::batch::State,
     /// The job to open once its queue's page is in, from an ARN.
     pub batch_open_job: Option<String>,
@@ -465,6 +466,7 @@ pub enum Service {
     MskClusters,
     EmrClusters,
     MqBrokers,
+    AppRunnerServices,
     BatchJobQueues,
     IamPolicies,
     GuardDutyFindings,
@@ -549,6 +551,7 @@ impl Service {
             Service::CodeCommitRepositories => "CodeCommit › Repositories",
             Service::MskClusters => "MSK › Clusters",
             Service::MqBrokers => "Amazon MQ › Brokers",
+            Service::AppRunnerServices => "App Runner › Services",
             Service::BatchJobQueues => "Batch › Job queues",
             Service::IamPolicies => "IAM › Policies",
             Service::GuardDutyFindings => "GuardDuty › Findings",
@@ -836,6 +839,7 @@ impl App {
             msk_state: Default::default(),
             emr_state: Default::default(),
             mq_state: Default::default(),
+            apprunner_state: Default::default(),
             batch_state: Default::default(),
             batch_open_job: None,
             iam_policies_state: Default::default(),
@@ -1210,6 +1214,7 @@ impl App {
             || crate::msk::handle_action(self, &action)
             || crate::emr::handle_action(self, &action)
             || crate::mq::handle_action(self, &action)
+            || crate::apprunner::handle_action(self, &action)
             || crate::batch::handle_action(self, &action)
             || crate::iam::policies::handle_action(self, &action)
             || crate::guardduty::handle_action(self, &action)
@@ -3192,6 +3197,7 @@ impl App {
             Service::MskClusters => parts.extend(crate::msk::breadcrumb(self)),
             Service::EmrClusters => parts.extend(crate::emr::breadcrumb(self)),
             Service::MqBrokers => parts.extend(crate::mq::breadcrumb(self)),
+            Service::AppRunnerServices => parts.extend(crate::apprunner::breadcrumb(self)),
             Service::BatchJobQueues => parts.extend(crate::batch::breadcrumb(self)),
             Service::IamPolicies => parts.extend(crate::iam::policies::breadcrumb(self)),
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
@@ -3345,6 +3351,7 @@ impl App {
             Service::MskClusters => crate::msk::console_url(self),
             Service::EmrClusters => crate::emr::console_url(self),
             Service::MqBrokers => crate::mq::console_url(self),
+            Service::AppRunnerServices => crate::apprunner::console_url(self),
             Service::BatchJobQueues => crate::batch::console_url(self),
             Service::IamPolicies => crate::iam::policies::console_url(self),
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
@@ -4485,6 +4492,7 @@ impl App {
                     "MSK › Clusters" => Service::MskClusters,
                     "EMR › Clusters" => Service::EmrClusters,
                     "Amazon MQ › Brokers" => Service::MqBrokers,
+                    "App Runner › Services" => Service::AppRunnerServices,
                     "Batch › Job queues" => Service::BatchJobQueues,
                     "IAM › Policies" => Service::IamPolicies,
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
@@ -5547,6 +5555,7 @@ impl ServicePickerState {
                 "ACM › Certificates",
                 "Amazon MQ › Brokers",
                 "API Gateway › APIs",
+                "App Runner › Services",
                 "Athena › Workgroups",
                 "Batch › Job queues",
                 "Bedrock › Foundation models",
@@ -5666,6 +5675,7 @@ fn session_service(name: &str) -> Option<Service> {
         "MskClusters" => Some(Service::MskClusters),
         "EmrClusters" => Some(Service::EmrClusters),
         "MqBrokers" => Some(Service::MqBrokers),
+        "AppRunnerServices" => Some(Service::AppRunnerServices),
         "BatchJobQueues" => Some(Service::BatchJobQueues),
         "IamPolicies" => Some(Service::IamPolicies),
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),

@@ -456,6 +456,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::MskClusters => spec_dyn(crate::msk::table(app)),
         Service::EmrClusters => spec_dyn(crate::emr::table(app)),
         Service::MqBrokers => spec_dyn(crate::mq::table(app)),
+        Service::AppRunnerServices => spec_dyn(crate::apprunner::table(app)),
         Service::BatchJobQueues => spec_dyn(crate::batch::table(app)),
         Service::IamPolicies => spec_dyn(crate::iam::policies::table(app)),
         Service::GuardDutyFindings => spec_dyn(crate::guardduty::table(app)),
@@ -734,6 +735,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::MskClusters
         | Service::EmrClusters
         | Service::MqBrokers
+        | Service::AppRunnerServices
         | Service::BatchJobQueues
         | Service::IamPolicies
         | Service::GuardDutyFindings
@@ -788,6 +790,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::MskClusters => Some(crate::msk::table_mut(app)),
                 Service::EmrClusters => Some(crate::emr::table_mut(app)),
                 Service::MqBrokers => Some(crate::mq::table_mut(app)),
+                Service::AppRunnerServices => Some(crate::apprunner::table_mut(app)),
                 Service::BatchJobQueues => Some(crate::batch::table_mut(app)),
                 Service::IamPolicies => Some(crate::iam::policies::table_mut(app)),
                 Service::GuardDutyFindings => Some(crate::guardduty::table_mut(app)),

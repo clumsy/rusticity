@@ -206,10 +206,12 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::MskClusters if app.msk_state.view.is_some() => "cluster details",
         Service::EmrClusters if app.emr_state.view.is_some() => "cluster details",
         Service::MqBrokers if app.mq_state.view.is_some() => "broker details",
+        Service::AppRunnerServices if app.apprunner_state.view.is_some() => "service details",
         Service::CodeCommitRepositories => "repositories",
         Service::MskClusters => "clusters",
         Service::EmrClusters => "clusters",
         Service::MqBrokers => "brokers",
+        Service::AppRunnerServices => "services",
         Service::BatchJobQueues
             if app
                 .batch_state
@@ -590,6 +592,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::msk::detail_active(app)
             || crate::emr::detail_active(app)
             || crate::mq::detail_active(app)
+            || crate::apprunner::detail_active(app)
             || crate::batch::detail_active(app)
             || crate::iam::policies::detail_active(app)
             || crate::guardduty::detail_active(app)
@@ -731,6 +734,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::MskClusters
                 | Service::EmrClusters
                 | Service::MqBrokers
+                | Service::AppRunnerServices
                 | Service::BatchJobQueues
                 | Service::IamPolicies
                 | Service::GuardDutyFindings

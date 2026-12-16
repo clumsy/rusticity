@@ -2,6 +2,7 @@ pub mod acm;
 pub mod ami;
 pub mod apig;
 pub mod app;
+pub mod apprunner;
 mod async_read;
 pub mod athena;
 pub mod autoscaling;

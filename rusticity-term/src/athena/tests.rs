@@ -79,11 +79,11 @@ fn cell(column: &str, workgroup: &Workgroup) -> String {
 }
 
 #[test]
-fn the_list_follows_api_gateway_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_app_runner_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
-    assert_eq!(at("Athena › Workgroups"), at("API Gateway › APIs") + 1);
+    assert_eq!(at("Athena › Workgroups"), at("App Runner › Services") + 1);
     assert_eq!(Service::AthenaWorkgroups.name(), "Athena › Workgroups");
 
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));

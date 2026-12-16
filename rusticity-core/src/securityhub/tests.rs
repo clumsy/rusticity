@@ -99,7 +99,9 @@ fn client(respond: Respond) -> (SecurityHubClient, Arc<Mutex<Vec<String>>>) {
 #[tokio::test]
 async fn findings_are_the_active_new_or_notified_ones_every_page_newest_update_first() {
     let (hub, seen) = client(answer);
-    let findings = Box::pin(hub.list_findings()).await.unwrap();
+    let read = Box::pin(hub.list_findings()).await.unwrap();
+    assert!(read.complete, "the last page has no token");
+    let findings = read.rows;
     let ids: Vec<&str> = findings.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids, ["f1", "f2", "f3"], "the order the API returns");
     assert_eq!(
@@ -174,8 +176,9 @@ async fn a_list_stops_at_ten_pages_without_failing() {
             ),
         )
     });
-    let findings = Box::pin(hub.list_findings()).await.unwrap();
-    assert_eq!(findings.len(), 10);
+    let read = Box::pin(hub.list_findings()).await.unwrap();
+    assert_eq!(read.rows.len(), 10);
+    assert!(!read.complete, "it stopped with pages left");
     assert_eq!(seen.lock().unwrap().len(), 10);
 }
 
@@ -187,7 +190,8 @@ async fn security_hub_not_turned_on_is_an_empty_list() {
             r#"{"__type":"InvalidAccessException","message":"Account 999999999999 is not subscribed to AWS Security Hub"}"#.into(),
         )
     });
-    assert!(Box::pin(hub.list_findings()).await.unwrap().is_empty());
+    let read = Box::pin(hub.list_findings()).await.unwrap();
+    assert!(read.rows.is_empty() && read.complete);
 }
 
 #[tokio::test]

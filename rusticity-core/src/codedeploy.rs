@@ -7,7 +7,7 @@
 //! deployed, stopped, rolled back or deleted.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::every_page;
+use crate::pagination::{every_page, Capped};
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
@@ -98,9 +98,9 @@ pub struct ApplicationDetail {
     /// The error alone when the read failed.
     pub groups: std::result::Result<Vec<DeploymentGroup>, String>,
     /// Last used first; the error alone when the read failed.
-    pub revisions: std::result::Result<Vec<Revision>, String>,
+    pub revisions: std::result::Result<Capped<Revision>, String>,
     /// Newest first; the error alone when the read failed.
-    pub deployments: std::result::Result<Vec<Deployment>, String>,
+    pub deployments: std::result::Result<Capped<Deployment>, String>,
     /// Sorted by key; the error alone when the read failed.
     pub tags: std::result::Result<Vec<(String, String)>, String>,
 }
@@ -295,18 +295,20 @@ impl CodeDeployClient {
         Ok(groups)
     }
 
-    async fn deployments(&self, name: &str) -> std::result::Result<Vec<Deployment>, String> {
+    async fn deployments(&self, name: &str) -> std::result::Result<Capped<Deployment>, String> {
         let client = self.config.codedeploy_client();
         let call = client.list_deployments().application_name(name).send();
-        let ids = section("CodeDeploy ListDeployments", call).await?;
-        let ids: Vec<String> = ids
+        let listed = section("CodeDeploy ListDeployments", call).await?;
+        let complete = listed.deployments().len() <= DEPLOYMENTS
+            && listed.next_token().is_none_or(str::is_empty);
+        let ids: Vec<String> = listed
             .deployments()
             .iter()
             .take(DEPLOYMENTS)
             .cloned()
             .collect();
         if ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Capped::default());
         }
         let call = client
             .batch_get_deployments()
@@ -316,12 +318,12 @@ impl CodeDeployClient {
         let mut rows: Vec<Deployment> = out.deployments_info().iter().map(deployment).collect();
         // The ISO-like created text sorts as time, newest first.
         rows.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)));
-        Ok(rows)
+        Ok(Capped { rows, complete })
     }
 
     /// The latest registered revisions of the application `name`, last used
     /// first: where each is, never what it holds.
-    async fn revisions(&self, name: &str) -> std::result::Result<Vec<Revision>, String> {
+    async fn revisions(&self, name: &str) -> std::result::Result<Capped<Revision>, String> {
         let client = self.config.codedeploy_client();
         let call = client
             .list_application_revisions()
@@ -330,10 +332,12 @@ impl CodeDeployClient {
             .sort_order(SortOrder::Descending)
             .send();
         let out = section("CodeDeploy ListApplicationRevisions", call).await?;
+        let complete =
+            out.revisions().len() <= DEPLOYMENTS && out.next_token().is_none_or(str::is_empty);
         let found: Vec<RevisionLocation> =
             out.revisions().iter().take(DEPLOYMENTS).cloned().collect();
         if found.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Capped::default());
         }
         let call = client
             .batch_get_application_revisions()
@@ -347,7 +351,7 @@ impl CodeDeployClient {
                 .cmp(&a.last_used)
                 .then_with(|| a.location.cmp(&b.location))
         });
-        Ok(rows)
+        Ok(Capped { rows, complete })
     }
 
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {

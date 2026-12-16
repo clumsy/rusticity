@@ -6,7 +6,7 @@
 //! cancelled or terminated, and no queue or environment changed.
 use crate::call::{bounded, section};
 use crate::config::AwsConfig;
-use crate::pagination::every_page;
+use crate::pagination::{every_page, Capped};
 use crate::text::text;
 use crate::time::utc;
 use anyhow::{anyhow, Result};
@@ -114,7 +114,7 @@ pub struct JobQueueDetail {
     /// In the queue's order; the error alone when the read failed.
     pub compute_environments: std::result::Result<Vec<ComputeEnvironment>, String>,
     /// Newest first; the error alone when the read failed.
-    pub jobs: std::result::Result<Vec<Job>, String>,
+    pub jobs: std::result::Result<Capped<Job>, String>,
 }
 
 /// One attempt of a job.
@@ -417,8 +417,9 @@ impl BatchClient {
         Ok(ordered)
     }
 
-    /// The latest jobs of every status of the queue, newest first.
-    async fn jobs(&self, queue: &str) -> std::result::Result<Vec<Job>, String> {
+    /// The latest jobs of every status of the queue, newest first, and
+    /// whether they are all of them.
+    async fn jobs(&self, queue: &str) -> std::result::Result<Capped<Job>, String> {
         let client = self.config.batch_client();
         let reads = STATUSES.iter().map(|status| {
             let call = client
@@ -429,16 +430,24 @@ impl BatchClient {
                 .send();
             async move {
                 let out = section("Batch ListJobs", call).await?;
-                Ok::<_, String>(out.job_summary_list().iter().map(job).collect::<Vec<_>>())
+                let more = out.next_token().is_some_and(|t| !t.is_empty());
+                let rows = out.job_summary_list().iter().map(job).collect::<Vec<_>>();
+                Ok::<_, String>((rows, more))
             }
         });
         let mut jobs = Vec::new();
+        let mut complete = true;
         for read in futures::future::join_all(reads).await {
-            jobs.extend(read?);
+            let (rows, more) = read?;
+            jobs.extend(rows);
+            complete &= !more;
         }
         // Timestamps read as text sort in time order.
         jobs.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)));
-        Ok(jobs)
+        Ok(Capped {
+            rows: jobs,
+            complete,
+        })
     }
 
     /// The page of the queue `name`: the queue, its compute environments and

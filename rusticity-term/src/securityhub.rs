@@ -20,6 +20,7 @@ use crate::{
 };
 use ratatui::prelude::*;
 use rusticity_core::{
+    pagination::Capped,
     securityhub::{Finding, FindingNetwork, FindingResource},
     AwsConfig, SecurityHubClient,
 };
@@ -228,6 +229,11 @@ impl page::Page for Tables {
     }
 
     async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<Finding>> {
+        Ok(Self::read_capped(config).await?.rows)
+    }
+
+    /// At most 1000 findings: the title shows `(1000+)` when there are more.
+    async fn read_capped(config: AwsConfig) -> anyhow::Result<Capped<Finding>> {
         SecurityHubClient::new(config).list_findings().await
     }
 

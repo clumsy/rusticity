@@ -246,6 +246,8 @@ async fn a_node_page_reads_each_tab_for_that_node() {
         })
     );
     let commands = detail.commands.unwrap();
+    assert!(commands.complete);
+    let commands = commands.rows;
     assert_eq!(
         commands[0],
         NodeCommand {

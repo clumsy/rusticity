@@ -2,6 +2,7 @@
 //! encoded with `crate::test_cbor`.
 use super::{Application, Deployment, DeploymentGroup};
 use crate::config::AwsConfig;
+use crate::pagination::Capped;
 use crate::test_cbor::{cbor, ts};
 use crate::CodeDeployClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -188,8 +189,9 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
         }
     );
     let deployments = detail.deployments.unwrap();
+    assert!(deployments.complete);
     assert_eq!(
-        deployments,
+        deployments.rows,
         [
             Deployment {
                 id: "d-2".into(),
@@ -211,6 +213,8 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
         "newest first"
     );
     let revisions = detail.revisions.unwrap();
+    assert!(revisions.complete);
+    let revisions = revisions.rows;
     let found: Vec<(&str, &str)> = revisions
         .iter()
         .map(|r| (r.kind.as_str(), r.location.as_str()))
@@ -321,8 +325,22 @@ async fn no_deployments_is_no_batch_read() {
             .await
             .unwrap()
             .deployments,
-        Ok(vec![])
+        Ok(Capped::default())
     );
     let seen = seen.lock().unwrap().clone();
     assert!(!seen.iter().any(|(op, _)| op == "BatchGetDeployments"));
+}
+
+#[tokio::test]
+async fn more_deployments_than_are_read_say_they_are_not_all() {
+    let (codedeploy, _) = client(|operation, body| match operation {
+        "ListDeployments" => {
+            let ids: Vec<String> = (1..=30).map(|i| format!("d-{i}")).collect();
+            (200, json!({ "deployments": ids }))
+        }
+        _ => answer(operation, body),
+    });
+    let detail = codedeploy.application_details("web").await.unwrap();
+    assert!(!detail.deployments.unwrap().complete, "30 listed, 25 read");
+    assert!(detail.revisions.unwrap().complete);
 }

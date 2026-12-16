@@ -173,6 +173,8 @@ async fn a_queue_page_holds_its_environments_in_order_and_its_jobs_newest_first(
     assert_eq!(ondemand.launch_template_id, "lt-1");
     assert_eq!(ondemand.subnets, ["subnet-1"]);
     let jobs = page.jobs.unwrap();
+    assert!(jobs.complete, "no status has a next page");
+    let jobs = jobs.rows;
     let ids: Vec<&str> = jobs.iter().map(|j| j.id.as_str()).collect();
     assert_eq!(ids, ["r1", "f1", "s1"]);
     // A running job has no end and no duration.
@@ -221,7 +223,7 @@ async fn each_part_of_a_queue_page_fails_on_its_own() {
     let (batch, _) = client(no_environments);
     let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
     assert!(page.compute_environments.is_err());
-    assert_eq!(page.jobs.unwrap().len(), 3);
+    assert_eq!(page.jobs.unwrap().rows.len(), 3);
 }
 
 #[tokio::test]
@@ -272,4 +274,32 @@ async fn a_job_not_yet_started_reads_with_the_default_log_group() {
     assert_eq!(job.job.started, "");
     assert_eq!(job.log_group, "/aws/batch/job");
     assert!(job.attempts.is_empty());
+}
+
+#[tokio::test]
+async fn jobs_of_a_status_with_a_next_page_say_they_are_not_all() {
+    fn more(operation: &str, body: &str) -> (u16, String) {
+        match operation {
+            "listjobs" if body.contains("RUNNING") => (
+                200,
+                format!(
+                    r#"{{"jobSummaryList":[{}],"nextToken":"t2"}}"#,
+                    summary("r1", "RUNNING", 1700000500000)
+                ),
+            ),
+            other => answer(other, body),
+        }
+    }
+    let (batch, seen) = client(more);
+    let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
+    let jobs = page.jobs.unwrap();
+    assert!(!jobs.complete, "RUNNING has more than the latest page");
+    assert!(jobs.rows.iter().any(|j| j.id == "r1"));
+    let lists = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.starts_with("listjobs") && s.contains("RUNNING"))
+        .count();
+    assert_eq!(lists, 1, "the next page is never read");
 }

@@ -219,8 +219,8 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ApplicationDetail) {
         self.groups.rows.items = d.groups.clone().unwrap_or_default().into();
-        self.deployments.rows.items = d.deployments.clone().unwrap_or_default().into();
-        self.revisions.rows.items = d.revisions.clone().unwrap_or_default().into();
+        self.deployments.show_capped(&d.deployments);
+        self.revisions.show_capped(&d.revisions);
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }

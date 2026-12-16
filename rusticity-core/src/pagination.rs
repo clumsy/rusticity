@@ -149,6 +149,13 @@ impl<T> Capped<T> {
     }
 }
 
+/// No rows, and nothing more to read.
+impl<T> Default for Capped<T> {
+    fn default() -> Self {
+        Self::complete(Vec::new())
+    }
+}
+
 impl<T> From<Vec<T>> for Capped<T> {
     fn from(rows: Vec<T>) -> Self {
         Self::complete(rows)

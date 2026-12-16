@@ -183,7 +183,8 @@ fn detail() -> ApplicationDetail {
             config: "CodeDeployDefault.OneAtATime".into(),
             created: "2026-12-03 10:00:00 (UTC)".into(),
             completed: String::new(),
-        }]),
+        }]
+        .into()),
         revisions: Ok(vec![Revision {
             kind: "S3".into(),
             location: "s3://builds/web.zip".into(),
@@ -192,7 +193,8 @@ fn detail() -> ApplicationDetail {
             registered: "2026-12-01 10:00:00 (UTC)".into(),
             first_used: "2026-12-02 10:00:00 (UTC)".into(),
             last_used: "2026-12-03 10:00:00 (UTC)".into(),
-        }]),
+        }]
+        .into()),
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }
@@ -408,4 +410,27 @@ async fn ctrl_l_reads_what_the_application_uses() {
         assert_eq!(app.mode, Mode::ResourceFinder);
         assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
     }
+}
+
+#[tokio::test]
+async fn deployments_read_up_to_their_cap_show_a_plus_after_the_count() {
+    let full = detail();
+    let rows = full.deployments.clone().unwrap().rows;
+    let mut app = entered(Ok(ApplicationDetail {
+        deployments: Ok(rusticity_core::pagination::Capped {
+            rows,
+            complete: false,
+        }),
+        ..full
+    }))
+    .await;
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(text.contains("Deployments (1+)"), "{text}");
+    press(&mut app, KeyCode::Tab);
+    let text = screen(&app);
+    assert!(
+        text.contains("Revisions (1)") && !text.contains("Revisions (1+)"),
+        "{text}"
+    );
 }

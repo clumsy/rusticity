@@ -7,6 +7,7 @@
 //! no command output is read.
 use super::SsmClient;
 use crate::call::{bounded, section, TIMEOUT};
+use crate::pagination::Capped;
 use anyhow::{anyhow, Result};
 use aws_sdk_ssm::types::{
     CommandInvocation, InstanceAssociationStatusInfo, InstanceInformation,
@@ -220,7 +221,7 @@ pub struct ManagedNodeDetail {
     /// None when the node has never reported a patch state.
     pub patch: Result<Option<PatchState>, String>,
     /// The latest [`COMMANDS`], newest first.
-    pub commands: Result<Vec<NodeCommand>, String>,
+    pub commands: Result<Capped<NodeCommand>, String>,
     /// Sorted by key.
     pub tags: Result<Vec<(String, String)>, String>,
 }
@@ -232,7 +233,7 @@ impl Default for ManagedNodeDetail {
             node: ManagedNode::default(),
             associations: Ok(Vec::new()),
             patch: Ok(None),
-            commands: Ok(Vec::new()),
+            commands: Ok(Capped::default()),
             tags: Ok(Vec::new()),
         }
     }
@@ -432,7 +433,7 @@ impl SsmClient {
     }
 
     /// The latest [`COMMANDS`] invocations on node `id`, newest first.
-    async fn commands(&self, id: &str) -> Result<Vec<NodeCommand>, String> {
+    async fn commands(&self, id: &str) -> Result<Capped<NodeCommand>, String> {
         let out = section(
             "SSM ListCommandInvocations",
             self.config
@@ -450,7 +451,10 @@ impl SsmClient {
             .collect();
         // The times sort as text: `2024-01-02 03:04:05 (UTC)`.
         commands.sort_by(|a, b| b.requested.cmp(&a.requested));
-        Ok(commands)
+        Ok(Capped {
+            rows: commands,
+            complete: out.next_token().is_none_or(str::is_empty),
+        })
     }
 
     /// The tags of node `id`: ListTagsForResource for a managed instance,

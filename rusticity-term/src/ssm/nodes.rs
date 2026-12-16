@@ -267,7 +267,7 @@ impl page::Page for Tables {
         self.associations.rows.items = d.associations.clone().unwrap_or_default().into();
         let patch = d.patch.as_ref().ok().and_then(Option::as_ref);
         settings::fill(&mut self.patch, patch_rows(patch));
-        self.commands.rows.items = d.commands.clone().unwrap_or_default().into();
+        self.commands.show_capped(&d.commands);
         let tags = d.tags.as_deref().unwrap_or_default();
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }

@@ -229,7 +229,8 @@ fn detail() -> ManagedNodeDetail {
             status: "TimedOut".into(),
             requested: "2026-12-01 07:00:00 (UTC)".into(),
             comment: "nightly".into(),
-        }]),
+        }]
+        .into()),
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }

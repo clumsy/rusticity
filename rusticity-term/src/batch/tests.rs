@@ -228,7 +228,8 @@ fn detail() -> JobQueueDetail {
         jobs: Ok(vec![
             job("j2", "FAILED", "2026-12-01 10:00:00 (UTC)"),
             job("j1", "SUCCEEDED", "2026-11-30 10:00:00 (UTC)"),
-        ]),
+        ]
+        .into()),
     }
 }
 

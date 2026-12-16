@@ -7,6 +7,7 @@
 //! Nothing is ever updated: not a finding, not its workflow.
 use crate::call::bounded;
 use crate::config::AwsConfig;
+use crate::pagination::Capped;
 use crate::text::text;
 use crate::time::utc_text;
 use anyhow::{anyhow, Result};
@@ -172,8 +173,9 @@ impl SecurityHubClient {
     }
 
     /// The active findings not yet resolved or suppressed, newest update
-    /// first. Security Hub not turned on here (InvalidAccessException): none.
-    pub async fn list_findings(&self) -> Result<Vec<Finding>> {
+    /// first, and whether they are all of them. Security Hub not turned on
+    /// here (InvalidAccessException): none.
+    pub async fn list_findings(&self) -> Result<Capped<Finding>> {
         let client = self.config.securityhub_client();
         let what = "Security Hub GetFindings";
         let filters = AwsSecurityFindingFilters::builder()
@@ -208,7 +210,7 @@ impl SecurityHubClient {
             })
             .await?;
             let Some(page) = page else {
-                return Ok(Vec::new());
+                return Ok(Capped::default());
             };
             rows.extend(findings(&page));
             token = page
@@ -219,7 +221,10 @@ impl SecurityHubClient {
                 break;
             }
         }
-        Ok(rows)
+        Ok(Capped {
+            rows,
+            complete: token.is_none(),
+        })
     }
 
     /// The finding `id`, whatever its state, read fresh.

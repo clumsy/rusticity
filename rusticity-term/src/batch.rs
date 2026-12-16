@@ -379,7 +379,7 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &JobQueueDetail) {
         self.environments.rows.items = d.compute_environments.clone().unwrap_or_default().into();
-        self.jobs.rows.items = d.jobs.clone().unwrap_or_default().into();
+        self.jobs.show_capped(&d.jobs);
         self.tags.rows.items = crate::elb::tag_rows(&d.queue.tags).into();
     }
 

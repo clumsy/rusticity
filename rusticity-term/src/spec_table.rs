@@ -20,6 +20,7 @@ use crate::{
     },
 };
 use ratatui::prelude::*;
+use rusticity_core::pagination::Capped;
 
 /// A column: (id and header, cell). Its width fits the header and the rows
 /// on screen; the last visible column takes the remaining space.
@@ -117,6 +118,20 @@ impl<T: 'static> Table<T> {
     pub(crate) fn sorting(mut self, column: &'static str, key: fn(&T) -> String) -> Self {
         self.sort_keys.push((column, key));
         self
+    }
+
+    /// The rows of a tab read that may stop at a cap, none when it failed;
+    /// the title shows `+` after the count when it stopped early.
+    pub(crate) fn show_capped(&mut self, read: &Result<Capped<T>, String>)
+    where
+        T: Clone,
+    {
+        let (rows, complete) = match read {
+            Ok(found) => (found.rows.clone(), found.complete),
+            Err(_) => (Vec::new(), true),
+        };
+        self.partial = !complete;
+        self.rows.items = rows.into();
     }
 
     /// The cells mark their own states with an icon, so the table puts no

@@ -304,7 +304,7 @@ impl CodeCommitClient {
     async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.codecommit_client();
         let what = "CodeCommit ListTagsForResource";
-        let tags: Vec<(String, String)> = every_page(what, PAGES, String::from, |token| {
+        crate::tags::read(what, |token| {
             let call = client
                 .list_tags_for_resource()
                 .resource_arn(arn)
@@ -319,8 +319,7 @@ impl CodeCommitClient {
                 Ok((tags, page.next_token().map(str::to_string)))
             }
         })
-        .await?;
-        Ok(crate::tags::sorted(tags.iter().map(|(k, v)| (k, v))))
+        .await
     }
 
     /// What the repository `name` encrypts with and notifies: its KMS key

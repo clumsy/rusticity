@@ -266,7 +266,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Compute environments (2) ⋮ Jobs (2) ⋮ Tags (1)"),
+        text.contains("Compute environments ⋮ Jobs ⋮ Tags"),
         "{text}"
     );
     let spot = text.find("spot").expect("spot");

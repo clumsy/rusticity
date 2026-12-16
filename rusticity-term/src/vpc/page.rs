@@ -137,11 +137,6 @@ pub(crate) trait Page: Sized + 'static {
     fn tables(&self) -> Option<(&'static [&'static str], usize)> {
         None
     }
-    /// False on the tab on screen when its table only steps through what it
-    /// shows (charts), not rows: its ribbon name then has no count.
-    fn counted(&self) -> bool {
-        true
-    }
     /// `f` and `F`: false on a tab with one table.
     fn move_table(&mut self, _forward: bool) -> bool {
         false
@@ -197,9 +192,6 @@ pub struct View<P: Page> {
     pub source: P::Row,
     pub(crate) read: DetailRead<P::Detail>,
     page: P,
-    /// The rows of each tab's table once the read is in; none for a tab
-    /// that failed or holds two tables, and all none before the read.
-    counts: Vec<Option<usize>>,
 }
 
 impl<P: Page> Deref for View<P> {
@@ -501,7 +493,6 @@ fn open<P: Page>(app: &mut App) {
         source: row,
         read: DetailRead::requested(scope),
         page: P::new(),
-        counts: Vec::new(),
     });
     app.update_current_tab_breadcrumb();
 }
@@ -707,14 +698,10 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
         })
         .await;
     if arrived {
-        let View {
-            read, page, counts, ..
-        } = view;
+        let View { read, page, .. } = view;
         page.clear();
-        *counts = Vec::new();
         if let Some(detail) = read.detail() {
             page.fill(detail);
-            *counts = tab_counts::<P>(detail);
         }
     }
     let View { source, page, .. } = view;
@@ -723,32 +710,6 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
         crate::more::show_error(app, error);
     }
     changed | moved | more
-}
-
-/// The rows of each tab's table, read on a fresh page walked through its
-/// tabs, so the page on screen keeps its tab and its second table. A tab
-/// whose section failed, that holds two tables, whose table lists settings
-/// (the shared `crate::ui::settings` table) or that is not `counted` has
-/// none.
-fn tab_counts<P: Page>(detail: &P::Detail) -> Vec<Option<usize>> {
-    let mut probe = P::new();
-    probe.fill(detail);
-    let mut counts = vec![None; probe.tabs().0.len()];
-    for _ in 0..counts.len() {
-        let (_, at) = probe.tabs();
-        // A table of settings, one field per row, has no count worth showing.
-        let headers = probe.table().columns().0;
-        let settings = crate::ui::settings::is_settings(&headers);
-        if probe.tables().is_none()
-            && probe.section_error(detail).is_none()
-            && !settings
-            && probe.counted()
-        {
-            counts[at] = Some(probe.table().len());
-        }
-        probe.move_tab(true);
-    }
-    counts
 }
 
 pub(crate) fn breadcrumb<P: Page>(app: &App) -> Vec<String> {
@@ -804,20 +765,9 @@ pub(crate) fn render<P: Page>(frame: &mut Frame, app: &App, area: Rect) {
         P::SUMMARY,
         P::fields(&view.source, view.read.detail(), status),
     );
+    // Tab names alone: a count would mean reading every tab up front.
     let (names, selected) = view.page.tabs();
-    let labels: Vec<String> = names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| match view.counts.get(i) {
-            Some(Some(rows)) => format!("{name} ({rows})"),
-            _ => name.to_string(),
-        })
-        .collect();
-    let tabs: Vec<(&str, usize)> = labels
-        .iter()
-        .enumerate()
-        .map(|(i, label)| (label.as_str(), i))
-        .collect();
+    let tabs: Vec<(&str, usize)> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
     let mut body = frame_detail(frame, header, &tabs, selected, area);
     if let Some((names, selected)) = view.page.tables() {
         let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(body);

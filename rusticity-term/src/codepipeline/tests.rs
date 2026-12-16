@@ -277,9 +277,8 @@ async fn the_details_and_tabs_show_the_fresh_read_in_pipeline_order() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains(
-            "Stages (3) ⋮ Executions (2) ⋮ Triggers (1) ⋮ Variables (1) ⋮ Settings ⋮ Tags (1)"
-        ) && text.contains("Stages (3)"),
+        text.contains("Stages ⋮ Executions ⋮ Triggers ⋮ Variables ⋮ Settings ⋮ Tags")
+            && text.contains("Stages (3)"),
         "{text}"
     );
     let view = app.codepipeline_state.view.as_ref().unwrap();

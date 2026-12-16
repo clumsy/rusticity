@@ -263,10 +263,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(
-        text.contains("Storage (2) ⋮ Permissions (2) ⋮ Tags (2)"),
-        "{text}"
-    );
+    assert!(text.contains("Storage ⋮ Permissions ⋮ Tags"), "{text}");
     assert!(
         text.contains("/dev/xvda") && text.contains("snap-0root") && text.contains("8 GiB"),
         "{text}"

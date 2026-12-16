@@ -169,7 +169,11 @@ async fn the_details_and_every_tab_show_their_fresh_rows() {
     assert!(text.contains("VPN ECMP support: Disable"), "{text}");
     assert!(text.contains("Association route table ID: tgw-rtb-1"));
     assert!(text.contains("CIDR blocks: 10.8.0.0/24, 10.9.0.0/24"));
-    assert!(text.contains("Attachments (2)") && text.contains("Route tables (1)"));
+    assert!(text.contains("Attachments ⋮ Route tables ⋮ Tags"), "{text}");
+    assert!(
+        text.contains("Attachments (2)"),
+        "the table title counts: {text}"
+    );
     assert!(text.contains("tgw-attach-1") && text.contains("vpc-77") && text.contains("VPC"));
     assert!(text.contains("Direct Connect Gateway") && text.contains("111111111111"));
     assert!(!text.contains(crate::ui::palette::DOT), "{text}");

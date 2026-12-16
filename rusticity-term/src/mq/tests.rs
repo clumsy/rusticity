@@ -250,10 +250,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(
-        text.contains("Users (1) ⋮ Configurations (1) ⋮ Tags (1)"),
-        "{text}"
-    );
+    assert!(text.contains("Users ⋮ Configurations ⋮ Tags"), "{text}");
     assert!(text.contains("admin") && text.contains("Update"), "{text}");
     press(&mut app, KeyCode::Tab);
     let text = screen(&app);

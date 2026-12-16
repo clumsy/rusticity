@@ -262,7 +262,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Runs (2) ⋮ Schedules (1) ⋮ Tags (1)") && text.contains("Runs (2)"),
+        text.contains("Runs ⋮ Schedules ⋮ Tags") && text.contains("Runs (2)"),
         "{text}"
     );
     let view = app.glue_state.view.as_ref().unwrap();

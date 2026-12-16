@@ -230,10 +230,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(
-        text.contains("Containers (1) ⋮ Revisions (2) ⋮ Tags (1)"),
-        "{text}"
-    );
+    assert!(text.contains("Containers ⋮ Revisions ⋮ Tags"), "{text}");
     for cell in [
         "app",
         "512 / 256",

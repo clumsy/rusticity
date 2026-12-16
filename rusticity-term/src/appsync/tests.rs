@@ -239,10 +239,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(
-        text.contains("Data sources (1) ⋮ Functions (1) ⋮ Tags (1)"),
-        "{text}"
-    );
+    assert!(text.contains("Data sources ⋮ Functions ⋮ Tags"), "{text}");
     for cell in ["Posts", "Amazon DynamoDB table", "posts-table", "role/ddb"] {
         assert!(text.contains(cell), "{cell}: {text}");
     }

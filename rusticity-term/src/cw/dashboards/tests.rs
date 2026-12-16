@@ -200,7 +200,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(text.contains("Widgets (1) ⋮ Source"), "{text}");
+    assert!(text.contains("Widgets ⋮ Source"), "{text}");
     for cell in ["metric", "CPU", "CPUUtilization, NetworkIn"] {
         assert!(text.contains(cell), "{cell}: {text}");
     }

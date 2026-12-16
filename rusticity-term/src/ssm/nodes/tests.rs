@@ -269,7 +269,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Associations (1) ⋮ Patch ⋮ Run Command (1) ⋮ Tags (1)"),
+        text.contains("Associations ⋮ Patch ⋮ Run Command ⋮ Tags"),
         "{text}"
     );
     assert!(text.contains("AWS-GatherSoftwareInventory"), "{text}");

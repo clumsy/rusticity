@@ -278,7 +278,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Permissions (1) ⋮ Entities attached (2) ⋮ Tags (1) ⋮ Policy versions (2)")
+        text.contains("Permissions ⋮ Entities attached ⋮ Tags ⋮ Policy versions")
             && text.contains("Permissions defined in this policy (1)"),
         "{text}"
     );

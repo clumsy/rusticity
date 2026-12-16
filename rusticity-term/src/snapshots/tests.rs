@@ -244,7 +244,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Permissions (1) ⋮ Tags (2)") && text.contains("210987654321"),
+        text.contains("Permissions ⋮ Tags") && text.contains("210987654321"),
         "{text}"
     );
     let line = crate::cli_command::invocation(&app).unwrap().display;

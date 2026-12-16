@@ -264,7 +264,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Recent queries (2) ⋮ Saved queries (1) ⋮ Tags (1)")
+        text.contains("Recent queries ⋮ Saved queries ⋮ Tags")
             && text.contains("Recent queries (2)"),
         "{text}"
     );
@@ -488,29 +488,17 @@ fn the_other_query_columns_are_in_preferences_only() {
 }
 
 #[tokio::test]
-async fn the_ribbon_counts_the_rows_of_each_tab_read() {
+async fn the_ribbon_names_each_tab_with_no_count() {
     let app = Box::pin(entered(Ok(detail()))).await;
     let text = screen(&app);
     let ribbon = text
         .lines()
         .find(|line| line.contains("Saved queries"))
         .unwrap();
-    assert!(ribbon.contains("Recent queries (2)"), "{ribbon}");
-    assert!(ribbon.contains("Saved queries (1)"), "{ribbon}");
-    assert!(ribbon.contains("Tags (1)"), "{ribbon}");
-
-    let app = Box::pin(entered(Ok(WorkgroupDetail {
-        queries: Err("AccessDenied".into()),
-        ..detail()
-    })))
-    .await;
-    let text = screen(&app);
-    let ribbon = text
-        .lines()
-        .find(|line| line.contains("Saved queries"))
-        .unwrap();
-    assert!(!ribbon.contains("Recent queries ("), "{ribbon}");
-    assert!(ribbon.contains("Saved queries (1)"), "{ribbon}");
+    assert!(
+        ribbon.contains("Recent queries ⋮ Saved queries ⋮ Tags") && !ribbon.contains('('),
+        "{ribbon}"
+    );
     assert_eq!(app.athena_state.view.as_ref().unwrap().tab, Tab::Queries);
 }
 

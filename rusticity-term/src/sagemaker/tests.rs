@@ -254,8 +254,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Variants (2) ⋮ Shadow variants (1) ⋮ Tags (1)")
-            && text.contains("Variants (2)"),
+        text.contains("Variants ⋮ Shadow variants ⋮ Tags") && text.contains("Variants (2)"),
         "{text}"
     );
     assert!(

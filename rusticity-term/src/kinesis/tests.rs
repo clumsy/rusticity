@@ -264,7 +264,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Shards (2) ⋮ Enhanced fan-out (1) ⋮ Data stream sharing (1) ⋮ Tags (1)")
+        text.contains("Shards ⋮ Enhanced fan-out ⋮ Data stream sharing ⋮ Tags")
             && text.contains("Shards (2)"),
         "{text}"
     );

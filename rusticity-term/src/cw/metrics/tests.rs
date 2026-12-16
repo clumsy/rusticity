@@ -234,7 +234,7 @@ async fn the_details_graph_and_datapoints_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Graph ⋮ Datapoints (2)"),
+        text.contains("Graph ⋮ Datapoints"),
         "charts are no rows to count: {text}"
     );
     assert!(

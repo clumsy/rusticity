@@ -236,7 +236,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Branches (2) ⋮ Pull requests (1) ⋮ Triggers (1) ⋮ Approval rule templates (1) ⋮ Tags (1)")
+        text.contains("Branches ⋮ Pull requests ⋮ Triggers ⋮ Approval rule templates ⋮ Tags")
             && text.contains("Branches (2)"),
         "{text}"
     );

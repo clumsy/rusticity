@@ -265,7 +265,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Brokers (1) ⋮ Bootstrap servers (1) ⋮ Operations (1) ⋮ Tags (1)"),
+        text.contains("Brokers ⋮ Bootstrap servers ⋮ Operations ⋮ Tags"),
         "{text}"
     );
     assert!(

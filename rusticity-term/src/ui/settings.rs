@@ -78,15 +78,6 @@ pub(crate) fn columns<T: 'static>(
         .collect()
 }
 
-/// Whether a table with these column ids is a settings table.
-pub(crate) fn is_settings(columns: &[&str]) -> bool {
-    columns.len() == SETTING_COLUMNS.len()
-        && columns
-            .iter()
-            .zip(SETTING_COLUMNS)
-            .all(|(a, (b, ..))| a == b)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,11 +111,5 @@ mod tests {
         assert_eq!(names, ["Field", "Value"]);
         assert_eq!(columns[1].render(&("a", "")).0, "-");
         assert_eq!(columns[0].render(&("a", "b")).0, "a");
-    }
-
-    #[test]
-    fn recognises_its_own_columns() {
-        assert!(is_settings(&["Section", "Field", "Value"]));
-        assert!(!is_settings(&["Key", "Value"]));
     }
 }

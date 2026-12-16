@@ -312,10 +312,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(
-        text.contains("Resources (1) ⋮ Remediation ⋮ Network"),
-        "{text}"
-    );
+    assert!(text.contains("Resources ⋮ Remediation ⋮ Network"), "{text}");
     for cell in ["AwsS3Bucket", "arn:aws:s3:::logs", "aws", "us-east-2"] {
         assert!(text.contains(cell), "{cell}: {text}");
     }

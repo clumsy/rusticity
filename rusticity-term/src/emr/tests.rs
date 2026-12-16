@@ -275,7 +275,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
         assert!(text.contains(field), "{field}: {text}");
     }
     assert!(
-        text.contains("Instances (1) ⋮ Steps (1) ⋮ Bootstrap actions (1) ⋮ Tags (1)"),
+        text.contains("Instances ⋮ Steps ⋮ Bootstrap actions ⋮ Tags"),
         "{text}"
     );
     for cell in ["m5.2xlarge", "Spot", "Resizing"] {

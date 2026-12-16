@@ -242,7 +242,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
     ] {
         assert!(text.contains(field), "{field}: {text}");
     }
-    assert!(text.contains("Versions (2) ⋮ Permissions (1)"), "{text}");
+    assert!(text.contains("Versions ⋮ Permissions"), "{text}");
     for cell in ["newest", "older", "2026-11-15 10:00:00 (UTC)"] {
         assert!(text.contains(cell), "{cell}: {text}");
     }

@@ -250,11 +250,6 @@ impl page::Page for Tables {
         self.tab = self.tab.step(forward);
     }
 
-    /// The Graph tab's rows are its charts: no count.
-    fn counted(&self) -> bool {
-        self.tab != Tab::Graph
-    }
-
     fn section_error<'a>(&self, d: &'a MetricDetail) -> Option<&'a str> {
         d.points.as_ref().err().map(String::as_str)
     }

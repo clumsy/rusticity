@@ -320,6 +320,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::MskClusters, "kafka", "list-clusters-v2"),
         (Service::BatchJobQueues, "batch", "describe-job-queues"),
         (Service::GuardDutyFindings, "guardduty", "list-detectors"),
+        (Service::SecurityHubFindings, "securityhub", "get-findings"),
         (
             Service::SsmManagedNodes,
             "ssm",

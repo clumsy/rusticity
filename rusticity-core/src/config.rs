@@ -395,6 +395,10 @@ impl AwsConfig {
         aws_sdk_guardduty::Client::new(&self.sdk_config)
     }
 
+    pub fn securityhub_client(&self) -> aws_sdk_securityhub::Client {
+        aws_sdk_securityhub::Client::new(&self.sdk_config)
+    }
+
     pub fn glue_client(&self) -> aws_sdk_glue::Client {
         aws_sdk_glue::Client::new(&self.sdk_config)
     }

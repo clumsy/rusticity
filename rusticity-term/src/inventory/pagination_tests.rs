@@ -260,6 +260,11 @@ pub(crate) fn cases() -> Vec<(Service, Seed, Selected)> {
             |a| a.guardduty_state.list.rows.selected,
         ),
         (
+            Service::SecurityHubFindings,
+            |a| fill(&mut a.securityhub_state.list.rows),
+            |a| a.securityhub_state.list.rows.selected,
+        ),
+        (
             Service::SsmManagedNodes,
             |a| fill(&mut a.ssm_nodes_state.list.rows),
             |a| a.ssm_nodes_state.list.rows.selected,

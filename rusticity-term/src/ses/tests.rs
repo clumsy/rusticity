@@ -74,11 +74,11 @@ fn cell(column: &str, identity: &Identity) -> String {
 }
 
 #[test]
-fn the_list_follows_secrets_manager_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_security_hub_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
-    assert_eq!(at("SES › Identities"), at("Secrets Manager › Secrets") + 1);
+    assert_eq!(at("SES › Identities"), at("Security Hub › Findings") + 1);
     assert_eq!(Service::SesIdentities.name(), "SES › Identities");
 
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));

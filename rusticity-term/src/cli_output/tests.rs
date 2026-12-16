@@ -297,6 +297,7 @@ fn every_service_opens_an_independent_output_tab_or_explicit_unsupported_result(
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::GuardDutyFindings,
+        Service::SecurityHubFindings,
         Service::SsmManagedNodes,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,

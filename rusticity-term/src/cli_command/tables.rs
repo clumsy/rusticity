@@ -102,6 +102,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::BatchJobQueues => Ok(Some(batch_job_queues(app))),
         Service::IamPolicies => Ok(Some(iam_policies(app))),
         Service::GuardDutyFindings => Ok(Some(guardduty_findings(app))),
+        Service::SecurityHubFindings => Ok(Some(securityhub_findings(app))),
         Service::CodeConnectionsConnections => Ok(Some(codeconnections_connections(app))),
         Service::CodeDeployApplications => Ok(Some(codedeploy_applications(app))),
         Service::OrganizationsAccounts => Ok(Some(organizations_accounts(app))),
@@ -1353,6 +1354,34 @@ fn guardduty_findings(app: &App) -> Target {
         ),
         None => view("guardduty list-detectors", json!({}), None, None),
     }
+}
+
+// Findings table → get-findings with the console's default filters. Entered
+// finding: Resources, Remediation and Network → the finding itself by its ID.
+// Never an update of a finding or its workflow.
+fn securityhub_findings(app: &App) -> Target {
+    let equals = |value: &str| json!({ "Value": value, "Comparison": "EQUALS" });
+    if let Some(finding) = app.securityhub_state.view.as_ref() {
+        return view(
+            "securityhub get-findings",
+            json!({ "Filters": { "Id": [equals(&finding.source.id)] }, "MaxResults": 1 }),
+            None,
+            None,
+        );
+    }
+    view(
+        "securityhub get-findings",
+        json!({
+            "Filters": {
+                "RecordState": [equals("ACTIVE")],
+                "WorkflowStatus": [equals("NEW"), equals("NOTIFIED")]
+            },
+            "SortCriteria": [{ "Field": "UpdatedAt", "SortOrder": "desc" }],
+            "MaxResults": 100
+        }),
+        None,
+        None,
+    )
 }
 
 // Applications table → list-applications. Entered application: Deployment

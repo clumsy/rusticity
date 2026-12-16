@@ -244,6 +244,7 @@ const VIEW_OPERATIONS: &[&str] = &[
     "guardduty list-detectors",
     "guardduty list-findings",
     "guardduty get-findings",
+    "securityhub get-findings",
     "deploy get-application",
     "deploy list-applications",
     "deploy list-deployment-groups",

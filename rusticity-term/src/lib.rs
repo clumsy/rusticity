@@ -66,6 +66,7 @@ pub mod route53;
 pub mod s3;
 pub mod sagemaker;
 pub mod secretsmanager;
+pub mod securityhub;
 pub mod ses;
 pub mod session;
 pub mod snapshots;

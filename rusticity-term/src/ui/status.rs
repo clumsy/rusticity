@@ -216,7 +216,9 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::IamPolicies if app.iam_policies_state.view.is_some() => "policy details",
         Service::IamPolicies => "policies",
         Service::GuardDutyFindings if app.guardduty_state.view.is_some() => "finding details",
+        Service::SecurityHubFindings if app.securityhub_state.view.is_some() => "finding details",
         Service::GuardDutyFindings => "findings",
+        Service::SecurityHubFindings => "findings",
         Service::SsmManagedNodes if app.ssm_nodes_state.view.is_some() => "node details",
         Service::SsmManagedNodes => "managed nodes",
         Service::OrganizationsAccounts if app.organizations_state.view.is_some() => {
@@ -572,6 +574,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::batch::detail_active(app)
             || crate::iam::policies::detail_active(app)
             || crate::guardduty::detail_active(app)
+            || crate::securityhub::detail_active(app)
             || crate::ssm::nodes::detail_active(app)
             || crate::organizations::detail_active(app)
             || crate::hyperpod::detail_active(app)
@@ -706,6 +709,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::BatchJobQueues
                 | Service::IamPolicies
                 | Service::GuardDutyFindings
+                | Service::SecurityHubFindings
                 | Service::SsmManagedNodes
                 | Service::OrganizationsAccounts
                 | Service::HyperPodClusters

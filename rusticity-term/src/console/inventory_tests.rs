@@ -188,6 +188,7 @@ fn expected_list_url(service: Service, region: &str) -> String {
         Service::MskClusters => format!("https://{region}.console.aws.amazon.com/msk/home?region={region}#/clusters"),
         Service::BatchJobQueues => format!("https://{region}.console.aws.amazon.com/batch/home?region={region}#queues"),
         Service::GuardDutyFindings => format!("https://{region}.console.aws.amazon.com/guardduty/home?region={region}#/findings"),
+        Service::SecurityHubFindings => format!("https://{region}.console.aws.amazon.com/securityhub/home?region={region}#/findings"),
         Service::CodeDeployApplications => format!("https://{region}.console.aws.amazon.com/codesuite/codedeploy/applications?region={region}"),
         Service::CodeArtifactRepositories => format!("https://{region}.console.aws.amazon.com/codesuite/codeartifact/repositories?region={region}"),
         Service::CodeConnectionsConnections => format!("https://{region}.console.aws.amazon.com/codesuite/settings/connections?region={region}"),
@@ -288,6 +289,7 @@ impl App {
             Service::BatchJobQueues => self.batch_state.list.rows.selected = selected,
             Service::IamPolicies => self.iam_policies_state.list.rows.selected = selected,
             Service::GuardDutyFindings => self.guardduty_state.list.rows.selected = selected,
+            Service::SecurityHubFindings => self.securityhub_state.list.rows.selected = selected,
             Service::SsmManagedNodes => self.ssm_nodes_state.list.rows.selected = selected,
             Service::OrganizationsAccounts => {
                 self.organizations_state.list.rows.selected = selected
@@ -682,6 +684,7 @@ fn simple_inventories_route_to_list_in_both_regions() {
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::GuardDutyFindings,
+        Service::SecurityHubFindings,
         Service::SsmManagedNodes,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,
@@ -814,6 +817,7 @@ fn list_route_matrix_covers_every_service_picker_entry() {
         Service::BatchJobQueues,
         Service::IamPolicies,
         Service::GuardDutyFindings,
+        Service::SecurityHubFindings,
         Service::SsmManagedNodes,
         Service::OrganizationsAccounts,
         Service::HyperPodClusters,

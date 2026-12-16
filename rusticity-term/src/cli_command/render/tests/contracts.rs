@@ -520,6 +520,7 @@ fn view_targets() -> Vec<Target> {
             "codecommit get-repository" => json!({"repositoryName":"web"}),
             "guardduty list-findings" => json!({"DetectorId":"d1","FindingCriteria":{"Criterion":{"service.archived":{"Equals":["false"]}}},"SortCriteria":{"AttributeName":"updatedAt","OrderBy":"DESC"}}),
             "guardduty get-findings" => json!({"DetectorId":"d1","FindingIds":["f1"]}),
+            "securityhub get-findings" => json!({"Filters":{"RecordState":[{"Value":"ACTIVE","Comparison":"EQUALS"}],"WorkflowStatus":[{"Value":"NEW","Comparison":"EQUALS"},{"Value":"NOTIFIED","Comparison":"EQUALS"}]},"SortCriteria":[{"Field":"UpdatedAt","SortOrder":"desc"}],"MaxResults":100}),
             "ssm describe-instance-associations-status" => json!({"InstanceId":"i-0123456789abcdef0"}),
             "ssm describe-instance-patch-states" => json!({"InstanceIds":["i-0123456789abcdef0"]}),
             "ssm list-command-invocations" => json!({"InstanceId":"i-0123456789abcdef0","MaxResults":25}),

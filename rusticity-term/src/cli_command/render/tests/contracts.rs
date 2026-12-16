@@ -409,6 +409,8 @@ fn view_targets() -> Vec<Target> {
             "events describe-rule" => json!({"Name":"nightly","EventBusName":"orders"}),
             "events list-targets-by-rule" => json!({"Rule":"nightly","EventBusName":"orders"}),
             "events list-tags-for-resource" => json!({"ResourceARN":"arn:aws:events:us-east-1:123456789012:rule/orders/nightly"}),
+            "rds describe-db-snapshots" => json!({"DBSnapshotIdentifier":"orders-2024"}),
+            "rds describe-db-cluster-snapshots" => json!({"DBClusterSnapshotIdentifier":"rds:shop-2024"}),
             "rds list-tags-for-resource" => json!({"ResourceName":"arn:aws:rds:us-east-1:123456789012:db:orders"}),
             "secretsmanager describe-secret" | "secretsmanager list-secret-version-ids" => json!({"SecretId":"arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf"}),
             "efs describe-access-points" | "efs describe-mount-targets" | "efs describe-lifecycle-configuration" => json!({"FileSystemId":"fs-0123456789abcdef0"}),

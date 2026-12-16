@@ -114,6 +114,7 @@ enum Snapshot {
     Ec2Volumes(Box<crate::ebs::State>, ViewMode),
     Ec2Images(Box<crate::ami::State>, ViewMode),
     Ec2Snapshots(Box<crate::snapshots::State>, ViewMode),
+    RdsSnapshots(Box<crate::rds::snapshots::State>, ViewMode),
     CodePipelinePipelines(Box<crate::codepipeline::State>, ViewMode),
     KinesisDataStreams(Box<crate::kinesis::State>, ViewMode),
     CognitoUserPools(Box<crate::cognito::State>, ViewMode),
@@ -197,6 +198,7 @@ impl Snapshot {
             Snapshot::Ec2Volumes(..) => Service::Ec2Volumes,
             Snapshot::Ec2Images(..) => Service::Ec2Images,
             Snapshot::Ec2Snapshots(..) => Service::Ec2Snapshots,
+            Snapshot::RdsSnapshots(..) => Service::RdsSnapshots,
             Snapshot::CodePipelinePipelines(..) => Service::CodePipelinePipelines,
             Snapshot::KinesisDataStreams(..) => Service::KinesisDataStreams,
             Snapshot::CognitoUserPools(..) => Service::CognitoUserPools,
@@ -401,6 +403,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         }
         Service::Ec2Snapshots => Snapshot::Ec2Snapshots(
             Box::new(std::mem::take(&mut app.snapshots_state)),
+            view_mode,
+        ),
+        Service::RdsSnapshots => Snapshot::RdsSnapshots(
+            Box::new(std::mem::take(&mut app.rds_snapshots_state)),
             view_mode,
         ),
         Service::CodePipelinePipelines => Snapshot::CodePipelinePipelines(
@@ -693,6 +699,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::Ec2Snapshots(s, vm) => {
             app.snapshots_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::RdsSnapshots(s, vm) => {
+            app.rds_snapshots_state = *s;
             app.view_mode = vm;
         }
         Snapshot::CodePipelinePipelines(s, vm) => {
@@ -1086,6 +1096,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::Ec2Volumes => crate::ebs::request(app),
         Service::Ec2Images => crate::ami::request(app),
         Service::Ec2Snapshots => crate::snapshots::request(app),
+        Service::RdsSnapshots => crate::rds::snapshots::request(app),
         Service::CodePipelinePipelines => crate::codepipeline::request(app),
         Service::KinesisDataStreams => crate::kinesis::request(app),
         Service::CognitoUserPools => crate::cognito::request(app),
@@ -1245,6 +1256,7 @@ fn is_managed(service: Service) -> bool {
             | Service::Ec2Volumes
             | Service::Ec2Images
             | Service::Ec2Snapshots
+            | Service::RdsSnapshots
             | Service::CodePipelinePipelines
             | Service::KinesisDataStreams
             | Service::CognitoUserPools
@@ -1352,6 +1364,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::Ec2Volumes => app.ebs_state.load_status(),
         Service::Ec2Images => app.ami_state.load_status(),
         Service::Ec2Snapshots => app.snapshots_state.load_status(),
+        Service::RdsSnapshots => app.rds_snapshots_state.load_status(),
         Service::CodePipelinePipelines => app.codepipeline_state.load_status(),
         Service::KinesisDataStreams => app.kinesis_state.load_status(),
         Service::CognitoUserPools => app.cognito_state.load_status(),
@@ -1437,6 +1450,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::Ec2Volumes(s, _) => s.load_status(),
         Snapshot::Ec2Images(s, _) => s.load_status(),
         Snapshot::Ec2Snapshots(s, _) => s.load_status(),
+        Snapshot::RdsSnapshots(s, _) => s.load_status(),
         Snapshot::CodePipelinePipelines(s, _) => s.load_status(),
         Snapshot::KinesisDataStreams(s, _) => s.load_status(),
         Snapshot::CognitoUserPools(s, _) => s.load_status(),
@@ -1749,6 +1763,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::Ec2Volumes => crate::ebs::poll(app).await,
         Service::Ec2Images => crate::ami::poll(app).await,
         Service::Ec2Snapshots => crate::snapshots::poll(app).await,
+        Service::RdsSnapshots => crate::rds::snapshots::poll(app).await,
         Service::CodePipelinePipelines => crate::codepipeline::poll(app).await,
         Service::KinesisDataStreams => crate::kinesis::poll(app).await,
         Service::CognitoUserPools => crate::cognito::poll(app).await,

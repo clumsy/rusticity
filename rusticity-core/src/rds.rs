@@ -5,6 +5,7 @@ use aws_smithy_types::{date_time::Format, DateTime};
 
 pub mod detail;
 mod enrichment;
+pub mod snapshots;
 pub use enrichment::InventoryOptions;
 
 /// Read-only database inventory. Rows are DB instances; cluster metadata enriches

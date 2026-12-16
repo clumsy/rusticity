@@ -367,6 +367,7 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
         (Service::Ec2Volumes, "ec2", "describe-volumes"),
         (Service::Ec2Images, "ec2", "describe-images"),
         (Service::Ec2Snapshots, "ec2", "describe-snapshots"),
+        (Service::RdsSnapshots, "rds", "describe-db-snapshots"),
         (
             Service::Ec2AutoScalingGroups,
             "autoscaling",

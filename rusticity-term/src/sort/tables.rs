@@ -474,6 +474,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::Ec2Volumes => spec_dyn(crate::ebs::table(app)),
         Service::Ec2Images => spec_dyn(crate::ami::table(app)),
         Service::Ec2Snapshots => spec_dyn(crate::snapshots::table(app)),
+        Service::RdsSnapshots => spec_dyn(crate::rds::snapshots::table(app)),
         Service::CodePipelinePipelines => spec_dyn(crate::codepipeline::table(app)),
         Service::KinesisDataStreams => spec_dyn(crate::kinesis::table(app)),
         Service::CognitoUserPools => spec_dyn(crate::cognito::table(app)),
@@ -748,6 +749,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::Ec2Volumes
         | Service::Ec2Images
         | Service::Ec2Snapshots
+        | Service::RdsSnapshots
         | Service::CodePipelinePipelines
         | Service::KinesisDataStreams
         | Service::CognitoUserPools
@@ -798,6 +800,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::Ec2Volumes => Some(crate::ebs::table_mut(app)),
                 Service::Ec2Images => Some(crate::ami::table_mut(app)),
                 Service::Ec2Snapshots => Some(crate::snapshots::table_mut(app)),
+                Service::RdsSnapshots => Some(crate::rds::snapshots::table_mut(app)),
                 Service::CodePipelinePipelines => Some(crate::codepipeline::table_mut(app)),
                 Service::KinesisDataStreams => Some(crate::kinesis::table_mut(app)),
                 Service::CognitoUserPools => Some(crate::cognito::table_mut(app)),

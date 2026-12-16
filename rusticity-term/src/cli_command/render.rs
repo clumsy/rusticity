@@ -363,6 +363,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "events list-targets-by-rule",
     "events list-tags-for-resource",
     "rds describe-db-instances",
+    "rds describe-db-snapshots",
+    "rds describe-db-cluster-snapshots",
     "rds list-tags-for-resource",
     "ec2 describe-vpcs",
     "ec2 describe-subnets",

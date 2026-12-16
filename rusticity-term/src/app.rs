@@ -187,6 +187,7 @@ pub struct App {
     pub ebs_state: crate::ebs::State,
     pub ami_state: crate::ami::State,
     pub snapshots_state: crate::snapshots::State,
+    pub rds_snapshots_state: crate::rds::snapshots::State,
     pub codepipeline_state: crate::codepipeline::State,
     pub kinesis_state: crate::kinesis::State,
     pub cognito_state: crate::cognito::State,
@@ -479,6 +480,7 @@ pub enum Service {
     Ec2Volumes,
     Ec2Images,
     Ec2Snapshots,
+    RdsSnapshots,
     CodePipelinePipelines,
     KinesisDataStreams,
     CognitoUserPools,
@@ -559,6 +561,7 @@ impl Service {
             Service::Ec2Volumes => "EC2 › Volumes",
             Service::Ec2Images => "EC2 › AMIs",
             Service::Ec2Snapshots => "EC2 › Snapshots",
+            Service::RdsSnapshots => "RDS › Snapshots",
             Service::CodePipelinePipelines => "CodePipeline › Pipelines",
             Service::KinesisDataStreams => "Kinesis › Data streams",
             Service::CognitoUserPools => "Cognito › User pools",
@@ -843,6 +846,7 @@ impl App {
             ebs_state: Default::default(),
             ami_state: Default::default(),
             snapshots_state: Default::default(),
+            rds_snapshots_state: Default::default(),
             codepipeline_state: Default::default(),
             kinesis_state: Default::default(),
             cognito_state: Default::default(),
@@ -1214,6 +1218,7 @@ impl App {
             || crate::ebs::handle_action(self, &action)
             || crate::ami::handle_action(self, &action)
             || crate::snapshots::handle_action(self, &action)
+            || crate::rds::snapshots::handle_action(self, &action)
             || crate::codepipeline::handle_action(self, &action)
             || crate::kinesis::handle_action(self, &action)
             || crate::cognito::handle_action(self, &action)
@@ -3190,6 +3195,7 @@ impl App {
             Service::Ec2Volumes => parts.extend(crate::ebs::breadcrumb(self)),
             Service::Ec2Images => parts.extend(crate::ami::breadcrumb(self)),
             Service::Ec2Snapshots => parts.extend(crate::snapshots::breadcrumb(self)),
+            Service::RdsSnapshots => parts.extend(crate::rds::snapshots::breadcrumb(self)),
             Service::CodePipelinePipelines => parts.extend(crate::codepipeline::breadcrumb(self)),
             Service::KinesisDataStreams => parts.extend(crate::kinesis::breadcrumb(self)),
             Service::CognitoUserPools => parts.extend(crate::cognito::breadcrumb(self)),
@@ -3339,6 +3345,7 @@ impl App {
             Service::Ec2Volumes => crate::ebs::console_url(self),
             Service::Ec2Images => crate::ami::console_url(self),
             Service::Ec2Snapshots => crate::snapshots::console_url(self),
+            Service::RdsSnapshots => crate::rds::snapshots::console_url(self),
             Service::CodePipelinePipelines => crate::codepipeline::console_url(self),
             Service::KinesisDataStreams => crate::kinesis::console_url(self),
             Service::CognitoUserPools => crate::cognito::console_url(self),
@@ -4475,6 +4482,7 @@ impl App {
                     "EC2 › Volumes" => Service::Ec2Volumes,
                     "EC2 › AMIs" => Service::Ec2Images,
                     "EC2 › Snapshots" => Service::Ec2Snapshots,
+                    "RDS › Snapshots" => Service::RdsSnapshots,
                     "CodePipeline › Pipelines" => Service::CodePipelinePipelines,
                     "Kinesis › Data streams" => Service::KinesisDataStreams,
                     "Cognito › User pools" => Service::CognitoUserPools,
@@ -5561,6 +5569,7 @@ impl ServicePickerState {
                 "OpenSearch › Domains",
                 "Organizations › AWS accounts",
                 "RDS › Databases",
+                "RDS › Snapshots",
                 "Redshift › Clusters",
                 "Resource Explorer › Resources",
                 "Route 53 › Hosted zones",
@@ -5648,6 +5657,7 @@ fn session_service(name: &str) -> Option<Service> {
         "Ec2Volumes" => Some(Service::Ec2Volumes),
         "Ec2Images" => Some(Service::Ec2Images),
         "Ec2Snapshots" => Some(Service::Ec2Snapshots),
+        "RdsSnapshots" => Some(Service::RdsSnapshots),
         "CodePipelinePipelines" => Some(Service::CodePipelinePipelines),
         "KinesisDataStreams" => Some(Service::KinesisDataStreams),
         "CognitoUserPools" => Some(Service::CognitoUserPools),

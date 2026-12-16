@@ -69,6 +69,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::AcmCertificates => Ok(Some(acm_certificates(app))),
         Service::EventBridgeEventBuses => Ok(Some(eventbridge(app))),
         Service::RdsInstances => rds(app),
+        Service::RdsSnapshots => Ok(Some(rds_snapshots(app))),
         Service::VpcVpcs => vpc(app),
         Service::Ec2Instances => ec2(app),
         Service::Ec2LoadBalancers => Ok(load_balancers(app)),
@@ -299,6 +300,27 @@ fn secrets(app: &App) -> Result<Option<Target>, String> {
 // Databases table → describe-db-instances with no DBInstanceIdentifier (the whole
 // collection). Entered database: the Tags tab → list-tags-for-resource scoped by
 // the full ARN; the summary tabs → None (the row command describes the instance).
+// Snapshots table → describe-db-snapshots of the Region (the list also reads
+// the cluster snapshots, which one command cannot). Entered snapshot: that
+// snapshot by its kind; its Tags come with it.
+fn rds_snapshots(app: &App) -> Target {
+    match app.rds_snapshots_state.view.as_ref().map(|v| &v.source) {
+        Some(s) if s.cluster => view(
+            "rds describe-db-cluster-snapshots",
+            json!({ "DBClusterSnapshotIdentifier": s.id }),
+            None,
+            None,
+        ),
+        Some(s) => view(
+            "rds describe-db-snapshots",
+            json!({ "DBSnapshotIdentifier": s.id }),
+            None,
+            None,
+        ),
+        None => view("rds describe-db-snapshots", json!({}), None, None),
+    }
+}
+
 fn rds(app: &App) -> Result<Option<Target>, String> {
     use crate::rds::detail::Tab;
     let detail = &app.rds_state.detail;

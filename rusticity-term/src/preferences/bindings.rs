@@ -83,6 +83,7 @@ enum Source {
     Ec2Volumes,
     Ec2Images,
     Ec2Snapshots,
+    RdsSnapshots,
     CodePipelinePipelines,
     KinesisDataStreams,
     CognitoUserPools,
@@ -298,6 +299,7 @@ impl Source {
             Service::Ec2Volumes => Self::Ec2Volumes,
             Service::Ec2Images => Self::Ec2Images,
             Service::Ec2Snapshots => Self::Ec2Snapshots,
+            Service::RdsSnapshots => Self::RdsSnapshots,
             Service::CodePipelinePipelines => Self::CodePipelinePipelines,
             Service::KinesisDataStreams => Self::KinesisDataStreams,
             Service::CognitoUserPools => Self::CognitoUserPools,
@@ -545,6 +547,7 @@ impl Source {
             | Self::Ec2Volumes
             | Self::Ec2Images
             | Self::Ec2Snapshots
+            | Self::RdsSnapshots
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
             | Self::CognitoUserPools
@@ -712,6 +715,7 @@ impl Source {
             Self::Ec2Volumes => crate::ebs::table(app).page_size(),
             Self::Ec2Images => crate::ami::table(app).page_size(),
             Self::Ec2Snapshots => crate::snapshots::table(app).page_size(),
+            Self::RdsSnapshots => crate::rds::snapshots::table(app).page_size(),
             Self::CwFilters => crate::cw::filters::table(app)
                 .map(|t| t.page_size())
                 .expect("cw filters source"),
@@ -831,6 +835,7 @@ impl Source {
             | Self::Ec2Volumes
             | Self::Ec2Images
             | Self::Ec2Snapshots
+            | Self::RdsSnapshots
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
             | Self::CognitoUserPools
@@ -942,6 +947,7 @@ impl Source {
             | Self::Ec2Volumes
             | Self::Ec2Images
             | Self::Ec2Snapshots
+            | Self::RdsSnapshots
             | Self::CodePipelinePipelines
             | Self::KinesisDataStreams
             | Self::CognitoUserPools
@@ -1008,6 +1014,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::Ec2Volumes => Some(crate::ebs::table(app)),
         Source::Ec2Images => Some(crate::ami::table(app)),
         Source::Ec2Snapshots => Some(crate::snapshots::table(app)),
+        Source::RdsSnapshots => Some(crate::rds::snapshots::table(app)),
         Source::SfnMachineTab => crate::stepfunctions::machine::table(app),
         Source::CwFilters => crate::cw::filters::table(app),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table(app)),
@@ -1068,6 +1075,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::Ec2Volumes => Some(crate::ebs::table_mut(app)),
         Source::Ec2Images => Some(crate::ami::table_mut(app)),
         Source::Ec2Snapshots => Some(crate::snapshots::table_mut(app)),
+        Source::RdsSnapshots => Some(crate::rds::snapshots::table_mut(app)),
         Source::SfnMachineTab => crate::stepfunctions::machine::table_mut(app),
         Source::CwFilters => crate::cw::filters::table_mut(app),
         Source::CodePipelinePipelines => Some(crate::codepipeline::table_mut(app)),

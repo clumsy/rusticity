@@ -81,11 +81,11 @@ fn cell(column: &str, cluster: &RedshiftCluster) -> String {
 }
 
 #[test]
-fn the_list_follows_rds_in_the_picker_and_opens_a_reading_tab() {
+fn the_list_follows_rds_snapshots_in_the_picker_and_opens_a_reading_tab() {
     let app = App::new_without_client("beta".into(), None);
     let services = &app.service_picker.services;
     let at = |name: &str| services.iter().position(|s| *s == name).unwrap();
-    assert_eq!(at("Redshift › Clusters"), at("RDS › Databases") + 1);
+    assert_eq!(at("Redshift › Clusters"), at("RDS › Snapshots") + 1);
     assert_eq!(Service::RedshiftClusters.name(), "Redshift › Clusters");
 
     let mut app = App::new_without_client("beta".into(), Some("us-east-2".into()));

@@ -2,6 +2,7 @@ pub mod actions;
 pub mod detail;
 pub mod instance;
 pub mod inventory;
+pub mod snapshots;
 
 use crate::console::{component, ConsoleUrl};
 use std::collections::HashMap;

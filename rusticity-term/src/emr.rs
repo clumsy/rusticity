@@ -394,11 +394,11 @@ pub(crate) fn fields(
         ),
         (
             "Additional primary node security groups",
-            f(|d| d.additional_primary_security_groups.join(", ")),
+            f(|d| crate::ui::network::join(&d.additional_primary_security_groups)),
         ),
         (
             "Additional core and task nodes security groups",
-            f(|d| d.additional_core_security_groups.join(", ")),
+            f(|d| crate::ui::network::join(&d.additional_core_security_groups)),
         ),
     ]
 }

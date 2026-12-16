@@ -425,8 +425,11 @@ pub(crate) fn fields(
             "Configuration revision",
             f(|d| number::count(d.configuration_revision)),
         ),
-        ("Subnets", f(|d| d.subnets.join(", "))),
-        ("Security groups", f(|d| d.security_groups.join(", "))),
+        ("Subnets", f(|d| crate::ui::network::join(&d.subnets))),
+        (
+            "Security groups",
+            f(|d| crate::ui::network::join(&d.security_groups)),
+        ),
         ("Active operation", f(|d| d.active_operation.clone())),
     ]
 }

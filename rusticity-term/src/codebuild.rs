@@ -279,11 +279,17 @@ pub(crate) fn settings(p: &Project) -> Vec<Setting> {
                 "Queued timeout",
                 number::unit(p.queued_timeout_minutes, "minutes"),
             ),
-            ("VPC", c.vpc_id.clone()),
-            ("Subnets", list(&c.subnets)),
-            ("Security groups", list(&c.security_groups)),
-            ("File systems", list(&c.file_systems)),
-        ],
+        ]
+        .into_iter()
+        .chain(
+            crate::ui::network::Network::new()
+                .vpc(&c.vpc_id)
+                .subnets(&c.subnets)
+                .security_groups(&c.security_groups)
+                .fields(),
+        )
+        .chain([("File systems", list(&c.file_systems))])
+        .collect(),
     ));
     rows.extend(section("Buildspec", vec![("Buildspec", buildspec)]));
     if c.batch {

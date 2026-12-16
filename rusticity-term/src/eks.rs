@@ -679,14 +679,14 @@ pub(crate) fn fields(
             c(|c| scaling_tier(&c.scaling_tier)),
         ),
         ("VPC", c(|c| c.vpc_id.clone())),
-        ("Subnets", f(|d| d.subnet_ids.join(", "))),
+        ("Subnets", f(|d| crate::ui::network::join(&d.subnet_ids))),
         (
             "Cluster security group",
             f(|d| d.cluster_security_group_id.clone()),
         ),
         (
             "Additional security groups",
-            f(|d| d.security_group_ids.join(", ")),
+            f(|d| crate::ui::network::join(&d.security_group_ids)),
         ),
         ("API server endpoint access", f(endpoint_access)),
         (

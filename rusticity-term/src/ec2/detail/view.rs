@@ -365,7 +365,7 @@ pub(super) fn rows(d: &Ec2InstanceDetail, slot: Slot) -> Vec<Vec<String>> {
                     n.vpc_id.clone(),
                     n.subnet_id.clone(),
                     value(&crate::ui::flag::yes_no(n.delete_on_termination)),
-                    n.security_groups.join(", "),
+                    crate::ui::network::join(&n.security_groups),
                     n.interface_type.clone(),
                 ]
             })

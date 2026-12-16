@@ -385,8 +385,11 @@ pub(crate) fn fields(
             f(|d| words::sentence(&d.ip_address_type)),
         ),
         ("VPC", f(|d| d.vpc_id.clone())),
-        ("Subnets", f(|d| d.subnets.join(", "))),
-        ("Security groups", f(|d| d.security_groups.join(", "))),
+        ("Subnets", f(|d| crate::ui::network::join(&d.subnets))),
+        (
+            "Security groups",
+            f(|d| crate::ui::network::join(&d.security_groups)),
+        ),
         ("Instance type", f(|d| d.instance_type.clone())),
         ("Data nodes", f(|d| number::count(d.instance_count))),
         ("Storage", f(storage)),

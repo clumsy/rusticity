@@ -33,7 +33,9 @@ pub(crate) const LIST_COLUMNS: Spec<LoadBalancer> = &[
     ("IP address type", |l| {
         super::ip_type_name(&l.ip_address_type)
     }),
-    ("Security groups", |l| l.security_groups.join(", ")),
+    ("Security groups", |l| {
+        crate::ui::network::join(&l.security_groups)
+    }),
     ("Hosted zone", |l| l.hosted_zone.clone()),
     ("ARN", |l| l.arn.clone()),
 ];

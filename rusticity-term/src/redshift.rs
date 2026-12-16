@@ -455,7 +455,10 @@ pub(crate) fn fields(
         ("VPC", f(|c| c.vpc_id.clone())),
         ("Subnet group", f(|c| c.subnet_group.clone())),
         ("Availability Zone", f(|c| c.zone.clone())),
-        ("Security groups", f(|c| c.security_groups.join(", "))),
+        (
+            "Security groups",
+            f(|c| crate::ui::network::join(&c.security_groups)),
+        ),
         ("Publicly accessible", f(|c| flag::yes_no(c.public))),
         ("Encrypted", f(|c| flag::yes_no(c.encrypted))),
         ("KMS key", f(|c| c.kms_key.clone())),

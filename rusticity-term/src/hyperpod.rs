@@ -388,8 +388,11 @@ pub(crate) fn fields(
         ),
         ("Autoscaling", f(auto_scaling)),
         ("Cluster role", f(|d| d.cluster_role.clone())),
-        ("Subnets", f(|d| d.subnets.join(", "))),
-        ("Security groups", f(|d| d.security_groups.join(", "))),
+        ("Subnets", f(|d| crate::ui::network::join(&d.subnets))),
+        (
+            "Security groups",
+            f(|d| crate::ui::network::join(&d.security_groups)),
+        ),
         (
             "Instances",
             f(|d| {

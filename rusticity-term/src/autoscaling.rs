@@ -34,7 +34,7 @@ pub(crate) const COLUMNS: Spec<AutoScalingGroup> = &[
     ("Availability Zones", |g| g.zones.join(", ")),
     ("ARN", |g| g.arn.clone()),
     ("Health check type", |g| g.health_check_type.clone()),
-    ("Subnets", |g| g.subnets.join(", ")),
+    ("Subnets", |g| crate::ui::network::join(&g.subnets)),
     ("Date created", |g| g.created.clone()),
     ("Default cooldown", |g| {
         crate::ui::number::unit(g.default_cooldown, "seconds")
@@ -525,7 +525,7 @@ pub(crate) fn fields(
             "Impaired zone health check behavior",
             f(|d| words(&d.impaired_zone_health_check, crate::ui::words::camel)),
         ),
-        ("Subnets", f(|d| d.subnets.join(", "))),
+        ("Subnets", f(|d| crate::ui::network::join(&d.subnets))),
         (
             "Load balancer target groups",
             f(|d| target_groups(&d.target_groups)),

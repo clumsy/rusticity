@@ -328,8 +328,11 @@ pub(crate) fn fields(
             "Network isolation",
             c(|c| flag::enabled(c.network_isolation)),
         ),
-        ("Subnets", c(|c| c.subnets.join(", "))),
-        ("Security groups", c(|c| c.security_groups.join(", "))),
+        ("Subnets", c(|c| crate::ui::network::join(&c.subnets))),
+        (
+            "Security groups",
+            c(|c| crate::ui::network::join(&c.security_groups)),
+        ),
         ("Data capture", f(|d| flag::enabled(d.data_capture))),
         ("Capture destination", f(|d| d.capture_destination.clone())),
         ("Capture status", f(|d| words::sentence(&d.capture_status))),

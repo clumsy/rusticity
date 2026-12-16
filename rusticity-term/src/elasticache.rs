@@ -136,8 +136,14 @@ fn network_settings(d: &CacheDetail) -> Vec<Setting> {
             ("IP discovery", ip_version(&c.ip_discovery)),
             ("VPC ID", group(|g| g.vpc_id.clone())),
             ("Subnet group", c.subnet_group.clone()),
-            ("Subnets", group(|g| g.subnet_ids.join(", "))),
-            ("Security groups", c.security_groups.join(", ")),
+            (
+                "Subnets",
+                group(|g| crate::ui::network::join(&g.subnet_ids)),
+            ),
+            (
+                "Security groups",
+                crate::ui::network::join(&c.security_groups),
+            ),
             (
                 "Transit encryption mode",
                 crate::ui::words::capitalize(&c.transit_encryption_mode),

@@ -82,6 +82,7 @@ pub fn config_types(kind: ResourceKind) -> &'static [&'static str] {
         GlueJob => &["AWS::Glue::Job"],
         RedshiftCluster => &["AWS::Redshift::Cluster"],
         MskCluster => &["AWS::MSK::Cluster"],
+        LambdaLayer => &[],
         AppRunnerService => &["AWS::AppRunner::Service"],
         CloudWatchDashboard => &["AWS::CloudWatch::Dashboard"],
         MqBroker => &["AWS::AmazonMQ::Broker"],

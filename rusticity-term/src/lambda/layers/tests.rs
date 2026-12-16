@@ -1,14 +1,16 @@
 //! App-level tests for Lambda › Layers: registration, the console columns,
 //! filter, fresh-only refresh and failure, console and CLI; then the layer
 //! page: Details from the newest version's fresh read only, the Versions
-//! and Permissions tabs, and a failed section or page read. No test makes
-//! an AWS request.
+//! and Permissions tabs, a failed section or page read, bookmarks, Event
+//! history, related resources and an ARN open. No test makes an AWS
+//! request.
 use super::*;
 use crate::app::{App, Service};
 use crate::async_read::ReadStatus;
 use crate::keymap::{handle_key, Action, Mode};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
+use rusticity_core::finder::{Resource, ResourceKind};
 use rusticity_core::lambda::layers::VersionContent;
 
 const DEPS_ARN: &str = "arn:aws:lambda:us-east-2:999999999999:layer:deps";
@@ -300,4 +302,103 @@ async fn ctrl_o_y_and_ctrl_y_point_at_the_entered_layer() {
             && text.contains(r#""VersionNumber":3"#),
         "{text}"
     );
+}
+
+fn press_ctrl(app: &mut App, c: char) {
+    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let action = handle_key(key, app.mode).unwrap();
+    app.handle_action(action);
+}
+
+#[tokio::test]
+async fn layers_are_bookmarkable_targets_of_event_history() {
+    let mut list = Box::new(app());
+    press(&mut list, KeyCode::Down);
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (app, id, name, names) in [
+        (&list, "tools", "tools", ["tools", TOOLS_ARN]),
+        (&page, "deps", "deps", ["deps", DEPS_ARN]),
+    ] {
+        let selected = crate::finder::related::selected(app).unwrap();
+        assert_eq!(
+            (
+                selected.kind,
+                selected.id.as_str(),
+                selected.name.as_str(),
+                selected.region.as_str()
+            ),
+            (ResourceKind::LambdaLayer, id, name, "us-east-2"),
+            "the entered page, else the selected row"
+        );
+        assert!(crate::bookmarks::available(app));
+        let (_, found, region) = crate::cloudtrail::history::target(app).unwrap();
+        assert_eq!(found, names);
+        assert_eq!(region, "us-east-2");
+    }
+}
+
+#[tokio::test]
+async fn ctrl_l_reads_what_the_layer_uses() {
+    let list = Box::new(app());
+    let page = Box::pin(entered(Ok(detail()))).await;
+    for (mut app, id) in [(list, "deps"), (page, "deps")] {
+        let selected = crate::finder::related::selected(&app).unwrap();
+        assert_eq!(selected.id, id, "the entered page, else the selected row");
+        assert!(crate::finder::State::related_available(&app));
+        assert!(
+            screen(&app).contains("^l related"),
+            "the status bar says so"
+        );
+        press_ctrl(&mut app, 'l');
+        assert_eq!(app.mode, Mode::ResourceFinder);
+        assert_eq!(app.resource_finder.related_source.as_ref(), Some(&selected));
+    }
+}
+
+#[test]
+fn a_layer_found_by_its_arn_copies_its_describe_call() {
+    let mut app = app();
+    app.mode = Mode::ResourceFinder;
+    app.resource_finder.focus = crate::finder::Focus::Table;
+    app.resource_finder.rows = vec![Resource::from_arn(DEPS_ARN).unwrap()];
+    let line = crate::cli_command::invocation(&app).unwrap().display;
+    assert!(
+        line.starts_with("aws lambda list-layer-versions ")
+            && line.contains(r#""LayerName":"deps""#)
+            && line.contains("--region='us-east-2'"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_layer_arn_opens_its_page_once_the_list_is_in() {
+    let target = Resource::from_arn(DEPS_ARN).unwrap();
+    assert_eq!(
+        (target.kind, target.id.as_str()),
+        (ResourceKind::LambdaLayer, "deps")
+    );
+    let mut app = Box::new(App::new_without_client(
+        "beta".into(),
+        Some("eu-west-1".into()),
+    ));
+    app.aws.config.account_id = "999999999999".into();
+    let enter = crate::finder::navigation::open_resource(&mut app, target)
+        .await
+        .unwrap();
+    assert!(!enter, "the page opens on its own once the list is in");
+    assert_eq!(app.current_service, Service::LambdaLayers);
+    assert_eq!(app.aws.config.region, "us-east-2", "the Region of its ARN");
+    assert_eq!(app.lambda_layers_state.pending.as_deref(), Some("deps"));
+    let scope = scope(&app);
+    let state = &mut app.lambda_layers_state;
+    let what = "Lambda layers read";
+    state
+        .drive(&scope, what, async { Ok(vec![tools(), deps()]) })
+        .await;
+    tokio::task::yield_now().await;
+    state.drive(&scope, what, std::future::pending()).await;
+    crate::vpc::page::open_pending::<Tables>(&mut app);
+    let view = app.lambda_layers_state.view.as_ref().expect("its page");
+    assert_eq!(<Tables as crate::vpc::page::Page>::id(&view.source), "deps");
+    assert_eq!(app.breadcrumbs(), "Lambda > Layers > deps");
 }

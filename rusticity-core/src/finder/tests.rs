@@ -1482,3 +1482,26 @@ fn finder_apprunner_service_arns_open_by_arn_and_show_the_name() {
     }
     assert!(!ResourceKind::ALL.contains(&ResourceKind::AppRunnerService));
 }
+
+#[test]
+fn finder_lambda_layer_arns_open_the_layer_by_name() {
+    for arn in [
+        "arn:aws:lambda:us-east-2:123456789012:layer:deps",
+        "arn:aws:lambda:us-east-2:123456789012:layer:deps:3",
+    ] {
+        let layer = Resource::from_arn(arn).unwrap();
+        assert_eq!(layer.kind, ResourceKind::LambdaLayer, "{arn}");
+        assert_eq!(
+            (layer.id.as_str(), layer.name.as_str(), layer.arn.as_str()),
+            ("deps", "deps", arn)
+        );
+    }
+    let function =
+        Resource::from_arn("arn:aws:lambda:us-east-2:123456789012:function:web").unwrap();
+    assert_eq!(
+        function.kind,
+        ResourceKind::Function,
+        "a function stays one"
+    );
+    assert!(!ResourceKind::ALL.contains(&ResourceKind::LambdaLayer));
+}

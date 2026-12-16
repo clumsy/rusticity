@@ -1054,7 +1054,10 @@ async fn lambda_discover_extracts_role_loggroup_vpc_layers_kms_dlq_efs() {
     assert!(ids.contains(&ResourceKind::Role));
     assert!(ids.contains(&ResourceKind::LogGroup));
     assert!(ids.contains(&ResourceKind::Vpc));
-    assert!(ids.contains(&ResourceKind::Reference));
+    assert!(
+        ids.contains(&ResourceKind::LambdaLayer),
+        "a layer version opens its layer"
+    );
 
     let role = resources
         .iter()
@@ -1542,4 +1545,9 @@ fn cloudwatch_dashboards_have_related_resources() {
 #[test]
 fn apprunner_services_have_related_resources() {
     assert!(supported(ResourceKind::AppRunnerService));
+}
+
+#[test]
+fn lambda_layers_have_related_resources() {
+    assert!(supported(ResourceKind::LambdaLayer));
 }

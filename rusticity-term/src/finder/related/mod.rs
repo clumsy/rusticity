@@ -46,7 +46,6 @@ pub fn selected(app: &App) -> Option<Resource> {
         | Service::ConfigTimeline
         | Service::EventBridgeEventBuses
         | Service::OrganizationsAccounts
-        | Service::LambdaLayers
         | Service::BedrockFoundationModels
         | Service::CloudWatchMetrics
         | Service::ResourceExplorerResources => None,
@@ -161,6 +160,13 @@ pub fn selected(app: &App) -> Option<Resource> {
             ResourceKind::MskCluster,
             page::selected::<crate::msk::Tables>(app),
             |c| (&c.arn, &c.name, &c.arn),
+            region,
+        ),
+        // The entered layer, else the selected row: by its name.
+        Service::LambdaLayers => vpc_row(
+            ResourceKind::LambdaLayer,
+            page::selected::<crate::lambda::layers::Tables>(app),
+            |l| (&l.name, &l.name, &l.arn),
             region,
         ),
         // The entered service, else the selected row: by ARN, as App Runner

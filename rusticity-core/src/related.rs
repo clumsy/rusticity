@@ -151,6 +151,9 @@ pub async fn discover(config: AwsConfig, source: Resource, tx: mpsc::Sender<Sear
                         ResourceKind::MskCluster => {
                             msk_cluster_inner(config, source, tx.clone()).await
                         }
+                        ResourceKind::LambdaLayer => {
+                            lambda_layer_inner(config, source, tx.clone()).await
+                        }
                         ResourceKind::AppRunnerService => {
                             apprunner_service_inner(config, source, tx.clone()).await
                         }
@@ -324,6 +327,7 @@ fn has_resolver(kind: ResourceKind) -> bool {
             | ResourceKind::CodeArtifactRepository
             | ResourceKind::CodeDeployApplication
             | ResourceKind::MskCluster
+            | ResourceKind::LambdaLayer
             | ResourceKind::AppRunnerService
             | ResourceKind::CloudWatchDashboard
             | ResourceKind::MqBroker
@@ -1838,6 +1842,31 @@ async fn apprunner_service_inner(
     let arns = crate::AppRunnerClient::new(config)
         .references(&source.id)
         .await?;
+    push_arns(&tx, arns).await;
+    Ok(false)
+}
+
+/// What a Lambda layer is signed with: the signing profile version and job
+/// of its newest version, by ARN. Its content is never downloaded.
+async fn lambda_layer_inner(
+    config: AwsConfig,
+    source: Resource,
+    tx: mpsc::Sender<SearchUpdate>,
+) -> Result<bool> {
+    let detail = crate::LambdaClient::new(config)
+        .layer_details(&source.id)
+        .await?;
+    let arns: Vec<String> = detail
+        .content
+        .iter()
+        .flat_map(|c| {
+            [
+                c.signing_profile_version_arn.clone(),
+                c.signing_job_arn.clone(),
+            ]
+        })
+        .filter(|arn| arn.starts_with("arn:"))
+        .collect();
     push_arns(&tx, arns).await;
     Ok(false)
 }

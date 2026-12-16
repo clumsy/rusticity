@@ -118,6 +118,8 @@ pub enum ResourceKind {
     /// An Amazon MSK cluster, by ARN: the ARN ends in a random ID after the
     /// name, and MSK calls take the ARN only.
     MskCluster,
+    /// A Lambda layer, by its name; a version ARN opens the layer too.
+    LambdaLayer,
     /// An App Runner service, by ARN: the ARN ends in a random ID after the
     /// name, and App Runner calls take the ARN only.
     AppRunnerService,
@@ -176,7 +178,7 @@ impl ResourceKind {
     ];
     /// Kinds an explicit ARN or ID resolves to besides `ALL`: they open in
     /// Rusticity but are not searched as inventories.
-    pub const LINKED: [Self; 52] = [
+    pub const LINKED: [Self; 53] = [
         Self::Subnet,
         Self::SecurityGroup,
         Self::RouteTable,
@@ -215,6 +217,7 @@ impl ResourceKind {
         Self::CodeCommitRepository,
         Self::CodeDeployApplication,
         Self::MskCluster,
+        Self::LambdaLayer,
         Self::AppRunnerService,
         Self::CloudWatchDashboard,
         Self::MqBroker,
@@ -283,6 +286,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact",
             Self::CodeDeployApplication => "codedeploy",
             Self::MskCluster => "kafka",
+            Self::LambdaLayer => "lambda",
             Self::AppRunnerService => "apprunner",
             Self::CloudWatchDashboard => "cloudwatch",
             Self::MqBroker => "mq",
@@ -358,6 +362,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "CodeArtifact repository",
             Self::CodeDeployApplication => "CodeDeploy application",
             Self::MskCluster => "MSK cluster",
+            Self::LambdaLayer => "Lambda layer",
             Self::AppRunnerService => "App Runner service",
             Self::CloudWatchDashboard => "CloudWatch dashboard",
             Self::MqBroker => "MQ broker",
@@ -438,6 +443,7 @@ impl ResourceKind {
             Self::CodeArtifactRepository => "codeartifact:repository",
             Self::CodeDeployApplication => "codedeploy:application",
             Self::MskCluster => "kafka:cluster",
+            Self::LambdaLayer => "lambda:layer",
             Self::AppRunnerService => "apprunner:service",
             Self::CloudWatchDashboard => "cloudwatch:dashboard",
             Self::MqBroker => "mq:broker",
@@ -575,6 +581,9 @@ impl Resource {
             ResourceKind::TargetGroup => tail.split('/').nth(1)?,
             // `cluster/<name>/<uuid>`: the name is the second.
             ResourceKind::MskCluster => tail.split('/').nth(1)?,
+            // `layer:<name>` or `layer:<name>:<version>`: the name is the
+            // second part.
+            ResourceKind::LambdaLayer => tail.split(':').nth(1)?,
             // `service/<name>/<id>`: the name is the second.
             ResourceKind::AppRunnerService => tail.split('/').nth(1)?,
             // `broker:<name>:<id>`: the name is the second part.

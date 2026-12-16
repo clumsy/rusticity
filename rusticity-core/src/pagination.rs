@@ -123,6 +123,76 @@ where
     }
 }
 
+/// The rows of a read that may stop at a cap, and whether it read them all.
+/// `complete` is false when the read stopped early: the source holds more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capped<T> {
+    pub rows: Vec<T>,
+    pub complete: bool,
+}
+
+impl<T> Capped<T> {
+    /// A read that reached the end of its source.
+    pub fn complete(rows: Vec<T>) -> Self {
+        Self {
+            rows,
+            complete: true,
+        }
+    }
+
+    /// The same read with its rows changed one by one, the flag kept.
+    pub fn map<U>(self, change: impl FnMut(T) -> U) -> Capped<U> {
+        Capped {
+            rows: self.rows.into_iter().map(change).collect(),
+            complete: self.complete,
+        }
+    }
+}
+
+impl<T> From<Vec<T>> for Capped<T> {
+    fn from(rows: Vec<T>) -> Self {
+        Self::complete(rows)
+    }
+}
+
+/// At most `max_pages` pages of a read paged by hand, in order, like
+/// [`every_page`] but a read that reaches the bound with pages left is not
+/// an error: it returns the rows read and `complete: false`. A token seen
+/// before is still an error.
+pub(crate) async fn capped_pages<T, E, F, Fut>(
+    what: &str,
+    max_pages: usize,
+    fail: fn(String) -> E,
+    mut page: F,
+) -> Result<Capped<T>, E>
+where
+    F: FnMut(Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(Vec<T>, Option<String>), E>>,
+{
+    let mut pagination = Pagination::new(max_pages);
+    let mut token = None;
+    let mut rows = Vec::new();
+    loop {
+        let (mut more, next) = page(token.take()).await?;
+        rows.append(&mut more);
+        match pagination.advance(next) {
+            Ok(Some(next)) => token = Some(next),
+            Ok(None) => return Ok(Capped::complete(rows)),
+            Err(StopReason::RepeatedToken) => {
+                return Err(fail(format!(
+                    "{what} returned a repeated pagination token; aborting"
+                )))
+            }
+            Err(_) => {
+                return Ok(Capped {
+                    rows,
+                    complete: false,
+                })
+            }
+        }
+    }
+}
+
 /// Cap accumulated rows, reporting whether data was omitted or more pages remain.
 /// Exactly `limit` rows on a final page are complete; `limit + 1` is not.
 /// Callers may collect one extra row to distinguish those cases cheaply.
@@ -236,6 +306,33 @@ mod tests {
             })
             .await;
         assert_eq!(failed, Err("Test List: AccessDenied".into()));
+    }
+
+    #[tokio::test]
+    async fn capped_pages_say_when_pages_were_left_and_not_when_the_bound_was_the_end() {
+        let read = |tokens: &'static [Option<&'static str>], max_pages| async move {
+            let mut at = 0;
+            capped_pages("Test List", max_pages, String::from, |_| {
+                let page = (vec![at], tokens[at].map(str::to_string));
+                at += 1;
+                async move { Ok(page) }
+            })
+            .await
+        };
+        static MORE: [Option<&str>; 3] = [Some("a"), Some("b"), None];
+        static LOOP: [Option<&str>; 2] = [Some("a"), Some("a")];
+        assert_eq!(
+            read(&MORE, 2).await,
+            Ok(Capped {
+                rows: vec![0, 1],
+                complete: false
+            })
+        );
+        assert_eq!(read(&MORE, 3).await, Ok(Capped::complete(vec![0, 1, 2])));
+        assert_eq!(
+            read(&LOOP, 5).await,
+            Err("Test List returned a repeated pagination token; aborting".to_string())
+        );
     }
 
     #[test]

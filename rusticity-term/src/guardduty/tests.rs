@@ -193,6 +193,41 @@ fn the_filter_matches_every_column_and_column_terms() {
 }
 
 #[tokio::test]
+async fn a_read_that_stops_at_its_cap_shows_a_plus_after_the_count() {
+    use rusticity_core::pagination::Capped;
+    let mut app = app();
+    app.handle_action(Action::Refresh);
+    let scope = scope(&app);
+    let state = &mut app.guardduty_state;
+    let what = "GuardDuty findings read";
+    let capped = |complete| async move {
+        Ok(Capped {
+            rows: vec![probe(), leak()],
+            complete,
+        })
+    };
+    state.drive_capped(&scope, what, capped(false)).await;
+    tokio::task::yield_now().await;
+    state
+        .drive_capped(&scope, what, std::future::pending())
+        .await;
+    assert!(screen(&app).contains("Findings (2+)"), "{}", screen(&app));
+
+    app.handle_action(Action::Refresh);
+    let state = &mut app.guardduty_state;
+    state.drive_capped(&scope, what, capped(true)).await;
+    tokio::task::yield_now().await;
+    state
+        .drive_capped(&scope, what, std::future::pending())
+        .await;
+    let text = screen(&app);
+    assert!(
+        text.contains("Findings (2)") && !text.contains("(2+)"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn refresh_clears_rows_and_a_failed_read_never_restores_them() {
     let mut app = app();
     app.handle_action(Action::Refresh);

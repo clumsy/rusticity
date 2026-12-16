@@ -1,4 +1,4 @@
-use super::Finding;
+use super::{Finding, PAGES};
 use crate::config::AwsConfig;
 use crate::GuardDutyClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -102,7 +102,9 @@ fn client(respond: Respond) -> (GuardDutyClient, Arc<Mutex<Vec<String>>>) {
 #[tokio::test]
 async fn findings_are_every_page_newest_update_first_read_in_one_batch_call() {
     let (guardduty, seen) = client(answer);
-    let findings = Box::pin(guardduty.list_findings()).await.unwrap();
+    let read = Box::pin(guardduty.list_findings()).await.unwrap();
+    assert!(read.complete);
+    let findings = read.rows;
     let ids: Vec<&str> = findings.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(ids, ["f2", "f1", "f3", "f4"], "by update, newest first");
     assert_eq!(
@@ -155,12 +157,43 @@ async fn findings_are_every_page_newest_update_first_read_in_one_batch_call() {
         .all(|s| s.starts_with("GET") || s.starts_with("POST")));
 }
 
+/// Every page of finding IDs has one more behind it.
+fn endless(route: &str, body: &str) -> (u16, String) {
+    static PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    match route {
+        "POST /detector/d1/findings" => {
+            let page = PAGE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (
+                200,
+                format!(r#"{{"findingIds":["f1"],"nextToken":"t{page}"}}"#),
+            )
+        }
+        "POST /detector/d1/findings/get" => (200, r#"{"findings":[]}"#.into()),
+        other => answer(other, body),
+    }
+}
+
+#[tokio::test]
+async fn a_list_that_stops_at_its_page_bound_says_it_is_not_complete() {
+    let (guardduty, seen) = client(endless);
+    let read = Box::pin(guardduty.list_findings()).await.unwrap();
+    assert!(!read.complete);
+    let lists = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.starts_with("POST") && s.contains("/findings") && !s.contains("get"))
+        .count();
+    assert_eq!(lists, PAGES);
+}
+
 #[tokio::test]
 async fn no_detector_is_an_empty_list_and_reads_no_findings() {
     let (guardduty, seen) = client(no_detector);
     assert!(Box::pin(guardduty.list_findings())
         .await
         .unwrap()
+        .rows
         .is_empty());
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
@@ -253,7 +286,7 @@ fn odd_answer(route: &str, body: &str) -> (u16, String) {
 #[tokio::test]
 async fn a_finding_the_sdk_cannot_type_still_reads() {
     let (guardduty, _) = client(odd_answer);
-    let findings = guardduty.list_findings().await.unwrap();
+    let findings = guardduty.list_findings().await.unwrap().rows;
     assert_eq!(findings.len(), 1);
     let f = &findings[0];
     assert_eq!((f.id.as_str(), f.title.as_str()), ("f1", "Title f1"));

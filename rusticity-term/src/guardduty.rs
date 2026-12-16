@@ -22,6 +22,7 @@ use crate::{
 use ratatui::prelude::*;
 use rusticity_core::{
     guardduty::{Finding, FindingDetail},
+    pagination::Capped,
     AwsConfig, GuardDutyClient,
 };
 
@@ -193,6 +194,11 @@ impl page::Page for Tables {
     }
 
     async fn read_list(config: AwsConfig) -> anyhow::Result<Vec<Finding>> {
+        Ok(Self::read_capped(config).await?.rows)
+    }
+
+    /// At most 500 findings: the title shows `(500+)` when there are more.
+    async fn read_capped(config: AwsConfig) -> anyhow::Result<Capped<Finding>> {
         GuardDutyClient::new(config).list_findings().await
     }
 

@@ -5,10 +5,14 @@
 //! superseded read never leaves older rows on screen.
 use crate::async_read::{AsyncRead, ReadScope, ReadStatus};
 use crate::table::TableState;
+use rusticity_core::pagination::Capped;
 use std::future::Future;
 
 pub(crate) struct ListRead<T> {
-    read: AsyncRead<Vec<T>>,
+    read: AsyncRead<Capped<T>>,
+    /// The rows are the first part of a larger result: the read stopped at
+    /// its cap. False until a capped read says so.
+    partial: bool,
     /// Inline error from the latest read; never an ErrorModal focus steal.
     error: Option<String>,
 }
@@ -17,6 +21,7 @@ impl<T> Default for ListRead<T> {
     fn default() -> Self {
         Self {
             read: AsyncRead::default(),
+            partial: false,
             error: None,
         }
     }
@@ -32,6 +37,11 @@ fn clean(message: String) -> String {
 impl<T: Send + 'static> ListRead<T> {
     pub(crate) fn error(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+
+    /// The rows read are the first part of a larger result.
+    pub(crate) fn partial(&self) -> bool {
+        self.partial
     }
 
     /// Only a fresh successful read is Ready; nothing loaded yet stays Idle.
@@ -53,6 +63,7 @@ impl<T: Send + 'static> ListRead<T> {
         table.items.clear();
         table.reset();
         self.error = None;
+        self.partial = false;
         self.read.request(scope);
     }
 
@@ -68,6 +79,7 @@ impl<T: Send + 'static> ListRead<T> {
         self.read.cancel();
         table.items.clear();
         table.reset();
+        self.partial = false;
         self.error = Some("Cancelled — Ctrl+R to retry".into());
     }
 
@@ -76,6 +88,7 @@ impl<T: Send + 'static> ListRead<T> {
     pub(crate) fn fail(&mut self, table: &mut TableState<T>, message: String) {
         table.items.clear();
         table.reset();
+        self.partial = false;
         self.error = Some(clean(message));
     }
 
@@ -91,11 +104,31 @@ impl<T: Send + 'static> ListRead<T> {
     where
         F: Future<Output = Result<Vec<T>, String>> + Send + 'static,
     {
+        self.drive_capped(table, scope, what, || {
+            let read = start();
+            async move { read.await.map(Capped::complete) }
+        })
+        .await
+    }
+
+    /// Like `drive`, for a read that may stop at a cap: the rows then count
+    /// as the first part of a larger result (`partial`).
+    pub(crate) async fn drive_capped<F>(
+        &mut self,
+        table: &mut TableState<T>,
+        scope: &ReadScope,
+        what: &str,
+        start: impl FnOnce() -> F,
+    ) -> bool
+    where
+        F: Future<Output = Result<Capped<T>, String>> + Send + 'static,
+    {
         // A profile/Region/account/role change drops the rows with no late repaint.
         if self.read.invalidate_if_changed(scope) {
             table.items.clear();
             table.reset();
             self.error = None;
+            self.partial = false;
             return true;
         }
         let mut changed = false;
@@ -105,9 +138,11 @@ impl<T: Send + 'static> ListRead<T> {
         if let Some(result) = self.read.take_ready(scope).await {
             table.items.clear();
             table.reset();
+            self.partial = false;
             match result {
-                Ok(rows) => {
-                    table.items = rows.into();
+                Ok(found) => {
+                    table.items = found.rows.into();
+                    self.partial = !found.complete;
                     self.error = None;
                 }
                 Err(error) => self.error = Some(clean(error.into_message(what))),

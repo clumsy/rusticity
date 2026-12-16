@@ -9,7 +9,7 @@
 //! ever archived, marked or changed.
 use crate::call::bounded;
 use crate::config::AwsConfig;
-use crate::pagination::every_page;
+use crate::pagination::{capped_pages, every_page, Capped};
 use crate::time::utc_text;
 use anyhow::{anyhow, Result};
 use aws_sdk_guardduty::config::{
@@ -272,10 +272,11 @@ impl GuardDutyClient {
         Ok(ids.into_iter().next())
     }
 
-    /// The findings not archived, newest update first. No detector: none.
-    pub async fn list_findings(&self) -> Result<Vec<Finding>> {
+    /// The findings not archived, newest update first, and whether they are
+    /// all of them. No detector: none.
+    pub async fn list_findings(&self) -> Result<Capped<Finding>> {
         let Some(detector) = self.detector().await? else {
-            return Ok(Vec::new());
+            return Ok(Capped::complete(Vec::new()));
         };
         let client = self.config.guardduty_client();
         let what = "GuardDuty ListFindings";
@@ -287,35 +288,35 @@ impl GuardDutyClient {
             .attribute_name("updatedAt")
             .order_by(OrderBy::Desc)
             .build();
-        let mut ids: Vec<String> = Vec::new();
-        let mut token = None;
-        for _ in 0..PAGES {
+        let ids = capped_pages(what, PAGES, anyhow::Error::msg, |token| {
             let call = client
                 .list_findings()
                 .detector_id(&detector)
                 .finding_criteria(criteria.clone())
                 .sort_criteria(sort.clone())
                 .max_results(BATCH as i32)
-                .set_next_token(token.take())
+                .set_next_token(token)
                 .send();
-            let page = bounded(what, call).await?;
-            ids.extend(page.finding_ids().iter().cloned());
-            token = page
-                .next_token()
-                .filter(|t| !t.is_empty())
-                .map(str::to_string);
-            if token.is_none() {
-                break;
+            async move {
+                let page = bounded(what, call).await?;
+                Ok((
+                    page.finding_ids().to_vec(),
+                    page.next_token().map(str::to_string),
+                ))
             }
-        }
-        let mut findings = Vec::with_capacity(ids.len());
-        for batch in ids.chunks(BATCH) {
+        })
+        .await?;
+        let mut findings = Vec::with_capacity(ids.rows.len());
+        for batch in ids.rows.chunks(BATCH) {
             let raw = self.get_findings(&detector, batch.to_vec()).await?;
             findings.extend(raw.iter().map(finding));
         }
         // The newest update first; the text sorts as the time does.
         findings.sort_by(|a, b| b.updated.cmp(&a.updated));
-        Ok(findings)
+        Ok(Capped {
+            rows: findings,
+            complete: ids.complete,
+        })
     }
 
     /// The findings `ids` of `detector`, as the JSON of the answer.

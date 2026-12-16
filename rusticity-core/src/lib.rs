@@ -45,7 +45,7 @@ pub mod metrics;
 pub mod msk;
 pub mod opensearch;
 pub mod organizations;
-mod pagination;
+pub mod pagination;
 pub mod policy;
 pub mod securityhub;
 pub use pagination::Page;

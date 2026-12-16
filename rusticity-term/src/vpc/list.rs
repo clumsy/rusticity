@@ -7,6 +7,7 @@ use crate::{
     spec_table::{Spec, Table},
 };
 use ratatui::style::{Color, Style};
+use rusticity_core::pagination::Capped;
 use std::{future::Future, time::Duration};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -44,16 +45,36 @@ pub(crate) async fn drive<T: Send + 'static, F>(
 where
     F: Future<Output = anyhow::Result<Vec<T>>> + Send + 'static,
 {
+    drive_capped(inventory, list, scope, what, async move {
+        read.await.map(Capped::complete)
+    })
+    .await
+}
+
+/// Like `drive`, for a read that may stop at a cap: the table is marked
+/// partial, so its title shows `+`.
+pub(crate) async fn drive_capped<T: Send + 'static, F>(
+    inventory: &mut ListRead<T>,
+    list: &mut Table<T>,
+    scope: &ReadScope,
+    what: &str,
+    read: F,
+) -> bool
+where
+    F: Future<Output = anyhow::Result<Capped<T>>> + Send + 'static,
+{
     let timeout = format!("{what} timed out after {READ_TIMEOUT:?}");
     let failed = format!("{what} failed");
-    inventory
-        .drive(&mut list.rows, scope, &failed, || async move {
+    let changed = inventory
+        .drive_capped(&mut list.rows, scope, &failed, || async move {
             match tokio::time::timeout(READ_TIMEOUT, read).await {
                 Ok(result) => result.map_err(|e| format!("{e:#}")),
                 Err(_) => Err(timeout),
             }
         })
-        .await
+        .await;
+    list.partial = inventory.partial();
+    changed
 }
 
 /// A list that opens on the given columns, ordered by `column` ascending.

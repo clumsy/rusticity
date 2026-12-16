@@ -27,7 +27,7 @@ use crate::{
     spec_table::{AnyTable, Keys, Table, Texts},
 };
 use ratatui::prelude::*;
-use rusticity_core::AwsConfig;
+use rusticity_core::{pagination::Capped, AwsConfig};
 use std::future::Future;
 use std::ops::{Deref, DerefMut};
 
@@ -94,6 +94,14 @@ pub(crate) trait Page: Sized + 'static {
     fn read_list(
         config: AwsConfig,
     ) -> impl Future<Output = anyhow::Result<Vec<Self::Row>>> + Send + 'static;
+    /// The list read and whether it read every row. A page whose read stops
+    /// at a cap says so here, and its title shows `+` after the count.
+    fn read_capped(
+        config: AwsConfig,
+    ) -> impl Future<Output = anyhow::Result<Capped<Self::Row>>> + Send + 'static {
+        let read = Self::read_list(config);
+        async move { read.await.map(Capped::complete) }
+    }
     fn read_page(
         config: AwsConfig,
         row: &Self::Row,
@@ -225,6 +233,15 @@ impl<P: Page> State<P> {
         F: Future<Output = anyhow::Result<Vec<P::Row>>> + Send + 'static,
     {
         list::drive(&mut self.inventory, &mut self.list, scope, what, read).await
+    }
+
+    /// Tests: drive a list read that may stop at a cap, as the poll does.
+    #[cfg(test)]
+    pub(crate) async fn drive_capped<F>(&mut self, scope: &ReadScope, what: &str, read: F) -> bool
+    where
+        F: Future<Output = anyhow::Result<Capped<P::Row>>> + Send + 'static,
+    {
+        list::drive_capped(&mut self.inventory, &mut self.list, scope, what, read).await
     }
 }
 
@@ -627,9 +644,9 @@ pub(crate) async fn poll<P: Page>(app: &mut App) -> bool {
     let scope = scope::<P>(app);
     // Both reads are boxed: an SDK read future can take tens of KiB, and
     // inline it would grow every poll future that awaits this one.
-    let list_read = Box::pin(P::read_list(app.aws.config.clone()));
+    let list_read = Box::pin(P::read_capped(app.aws.config.clone()));
     let state = P::state_mut(app);
-    let changed = list::drive(
+    let changed = list::drive_capped(
         &mut state.inventory,
         &mut state.list,
         &scope,

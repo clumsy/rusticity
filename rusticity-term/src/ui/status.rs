@@ -229,6 +229,10 @@ fn tab_loading_message(app: &App) -> Option<Line<'static>> {
         Service::SecurityHubFindings => "findings",
         Service::SsmManagedNodes if app.ssm_nodes_state.view.is_some() => "node details",
         Service::SsmManagedNodes => "managed nodes",
+        Service::CloudWatchDashboards if app.cw_dashboards_state.view.is_some() => {
+            "dashboard details"
+        }
+        Service::CloudWatchDashboards => "dashboards",
         Service::OrganizationsAccounts if app.organizations_state.view.is_some() => {
             "account details"
         }
@@ -589,6 +593,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
             || crate::guardduty::detail_active(app)
             || crate::securityhub::detail_active(app)
             || crate::ssm::nodes::detail_active(app)
+            || crate::cw::dashboards::detail_active(app)
             || crate::organizations::detail_active(app)
             || crate::hyperpod::detail_active(app)
             || crate::sagemaker::detail_active(app)
@@ -728,6 +733,7 @@ pub fn render_bottom_bar(frame: &mut Frame, app: &App, area: Rect) {
                 | Service::GuardDutyFindings
                 | Service::SecurityHubFindings
                 | Service::SsmManagedNodes
+                | Service::CloudWatchDashboards
                 | Service::OrganizationsAccounts
                 | Service::HyperPodClusters
                 | Service::SageMakerEndpoints

@@ -37,7 +37,8 @@ fn rds_service_registration_and_picker_selection() {
     assert_eq!(Service::RdsInstances.name(), "RDS › Databases");
     assert!(app.service_picker.services.contains(&"RDS › Databases"));
     app.mode = Mode::ServicePicker;
-    app.service_picker.filter = "rds".into();
+    // `rds` alone also matches CloudWatch › Dashboards.
+    app.service_picker.filter = "rds › data".into();
     app.service_picker.filter_active = false;
     app.handle_action(Action::Select);
     assert_eq!(app.current_service, Service::RdsInstances);

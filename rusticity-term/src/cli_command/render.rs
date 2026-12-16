@@ -222,6 +222,8 @@ const VIEW_OPERATIONS: &[&str] = &[
     "secretsmanager list-secrets",
     "secretsmanager describe-secret",
     "secretsmanager list-secret-version-ids",
+    "cloudwatch list-dashboards",
+    "cloudwatch get-dashboard",
     "ssm describe-parameters",
     "ssm describe-instance-information",
     "ssm describe-instance-associations-status",

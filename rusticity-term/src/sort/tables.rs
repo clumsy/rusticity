@@ -461,6 +461,7 @@ fn describe(app: &App, service: Service) -> Option<Described> {
         Service::GuardDutyFindings => spec_dyn(crate::guardduty::table(app)),
         Service::SecurityHubFindings => spec_dyn(crate::securityhub::table(app)),
         Service::SsmManagedNodes => spec_dyn(crate::ssm::nodes::table(app)),
+        Service::CloudWatchDashboards => spec_dyn(crate::cw::dashboards::table(app)),
         Service::OrganizationsAccounts => spec_dyn(crate::organizations::table(app)),
         Service::HyperPodClusters => spec_dyn(crate::hyperpod::table(app)),
         Service::SageMakerEndpoints => spec_dyn(crate::sagemaker::table(app)),
@@ -737,6 +738,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
         | Service::GuardDutyFindings
         | Service::SecurityHubFindings
         | Service::SsmManagedNodes
+        | Service::CloudWatchDashboards
         | Service::OrganizationsAccounts
         | Service::HyperPodClusters
         | Service::SageMakerEndpoints
@@ -789,6 +791,7 @@ pub(crate) fn choose(app: &mut App, service: Service, value: &'static str) -> bo
                 Service::GuardDutyFindings => Some(crate::guardduty::table_mut(app)),
                 Service::SecurityHubFindings => Some(crate::securityhub::table_mut(app)),
                 Service::SsmManagedNodes => Some(crate::ssm::nodes::table_mut(app)),
+                Service::CloudWatchDashboards => Some(crate::cw::dashboards::table_mut(app)),
                 Service::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),
                 Service::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),
                 Service::SageMakerEndpoints => Some(crate::sagemaker::table_mut(app)),

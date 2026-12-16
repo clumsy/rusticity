@@ -334,6 +334,11 @@ fn table_commands_exist_without_a_selected_row_and_copy_matches_execution() {
             "describe-instance-information",
         ),
         (
+            Service::CloudWatchDashboards,
+            "cloudwatch",
+            "list-dashboards",
+        ),
+        (
             Service::CodeConnectionsConnections,
             "codeconnections",
             "list-connections",

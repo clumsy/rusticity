@@ -174,6 +174,7 @@ pub struct App {
     pub guardduty_state: crate::guardduty::State,
     pub securityhub_state: crate::securityhub::State,
     pub ssm_nodes_state: crate::ssm::nodes::State,
+    pub cw_dashboards_state: crate::cw::dashboards::State,
     pub organizations_state: crate::organizations::State,
     pub hyperpod_state: crate::hyperpod::State,
     pub sagemaker_state: crate::sagemaker::State,
@@ -468,6 +469,7 @@ pub enum Service {
     GuardDutyFindings,
     SecurityHubFindings,
     SsmManagedNodes,
+    CloudWatchDashboards,
     OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
@@ -550,6 +552,7 @@ impl Service {
             Service::GuardDutyFindings => "GuardDuty › Findings",
             Service::SecurityHubFindings => "Security Hub › Findings",
             Service::SsmManagedNodes => "Systems Manager › Managed nodes",
+            Service::CloudWatchDashboards => "CloudWatch › Dashboards",
             Service::OrganizationsAccounts => "Organizations › AWS accounts",
             Service::HyperPodClusters => "SageMaker › HyperPod clusters",
             Service::SageMakerEndpoints => "SageMaker › Endpoints",
@@ -836,6 +839,7 @@ impl App {
             guardduty_state: Default::default(),
             securityhub_state: Default::default(),
             ssm_nodes_state: Default::default(),
+            cw_dashboards_state: Default::default(),
             organizations_state: Default::default(),
             hyperpod_state: Default::default(),
             sagemaker_state: Default::default(),
@@ -1207,6 +1211,7 @@ impl App {
             || crate::guardduty::handle_action(self, &action)
             || crate::securityhub::handle_action(self, &action)
             || crate::ssm::nodes::handle_action(self, &action)
+            || crate::cw::dashboards::handle_action(self, &action)
             || crate::cw::filters::handle_action(self, &action)
             || crate::cw::alarm_tabs::handle_action(self, &action)
             || crate::organizations::handle_action(self, &action)
@@ -3187,6 +3192,7 @@ impl App {
             Service::GuardDutyFindings => parts.extend(crate::guardduty::breadcrumb(self)),
             Service::SecurityHubFindings => parts.extend(crate::securityhub::breadcrumb(self)),
             Service::SsmManagedNodes => parts.extend(crate::ssm::nodes::breadcrumb(self)),
+            Service::CloudWatchDashboards => parts.extend(crate::cw::dashboards::breadcrumb(self)),
             Service::OrganizationsAccounts => parts.extend(crate::organizations::breadcrumb(self)),
             Service::HyperPodClusters => parts.extend(crate::hyperpod::breadcrumb(self)),
             Service::SageMakerEndpoints => parts.extend(crate::sagemaker::breadcrumb(self)),
@@ -3338,6 +3344,7 @@ impl App {
             Service::GuardDutyFindings => crate::guardduty::console_url(self),
             Service::SecurityHubFindings => crate::securityhub::console_url(self),
             Service::SsmManagedNodes => crate::ssm::nodes::console_url(self),
+            Service::CloudWatchDashboards => crate::cw::dashboards::console_url(self),
             Service::OrganizationsAccounts => crate::organizations::console_url(self),
             Service::HyperPodClusters => crate::hyperpod::console_url(self),
             Service::SageMakerEndpoints => crate::sagemaker::console_url(self),
@@ -4476,6 +4483,7 @@ impl App {
                     "GuardDuty › Findings" => Service::GuardDutyFindings,
                     "Security Hub › Findings" => Service::SecurityHubFindings,
                     "Systems Manager › Managed nodes" => Service::SsmManagedNodes,
+                    "CloudWatch › Dashboards" => Service::CloudWatchDashboards,
                     "Organizations › AWS accounts" => Service::OrganizationsAccounts,
                     "SageMaker › HyperPod clusters" => Service::HyperPodClusters,
                     "SageMaker › Endpoints" => Service::SageMakerEndpoints,
@@ -5538,6 +5546,7 @@ impl ServicePickerState {
                 "CloudWatch › Log Groups",
                 "CloudWatch › Logs Insights",
                 "CloudWatch › Alarms",
+                "CloudWatch › Dashboards",
                 "CloudTrail › Event History",
                 "CloudFormation › Stacks",
                 "CloudFront › Distributions",
@@ -5653,6 +5662,7 @@ fn session_service(name: &str) -> Option<Service> {
         "GuardDutyFindings" => Some(Service::GuardDutyFindings),
         "SecurityHubFindings" => Some(Service::SecurityHubFindings),
         "SsmManagedNodes" => Some(Service::SsmManagedNodes),
+        "CloudWatchDashboards" => Some(Service::CloudWatchDashboards),
         "OrganizationsAccounts" => Some(Service::OrganizationsAccounts),
         "HyperPodClusters" => Some(Service::HyperPodClusters),
         "SageMakerEndpoints" => Some(Service::SageMakerEndpoints),

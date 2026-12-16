@@ -101,6 +101,7 @@ enum Snapshot {
     GuardDutyFindings(Box<crate::guardduty::State>, ViewMode),
     SecurityHubFindings(Box<crate::securityhub::State>, ViewMode),
     SsmManagedNodes(Box<crate::ssm::nodes::State>, ViewMode),
+    CloudWatchDashboards(Box<crate::cw::dashboards::State>, ViewMode),
     OrganizationsAccounts(Box<crate::organizations::State>, ViewMode),
     HyperPodClusters(Box<crate::hyperpod::State>, ViewMode),
     SageMakerEndpoints(Box<crate::sagemaker::State>, ViewMode),
@@ -186,6 +187,7 @@ impl Snapshot {
             Snapshot::GuardDutyFindings(..) => Service::GuardDutyFindings,
             Snapshot::SecurityHubFindings(..) => Service::SecurityHubFindings,
             Snapshot::SsmManagedNodes(..) => Service::SsmManagedNodes,
+            Snapshot::CloudWatchDashboards(..) => Service::CloudWatchDashboards,
             Snapshot::OrganizationsAccounts(..) => Service::OrganizationsAccounts,
             Snapshot::HyperPodClusters(..) => Service::HyperPodClusters,
             Snapshot::SageMakerEndpoints(..) => Service::SageMakerEndpoints,
@@ -361,6 +363,10 @@ fn take_live(app: &mut App, service: Service) -> Option<Snapshot> {
         ),
         Service::SsmManagedNodes => Snapshot::SsmManagedNodes(
             Box::new(std::mem::take(&mut app.ssm_nodes_state)),
+            view_mode,
+        ),
+        Service::CloudWatchDashboards => Snapshot::CloudWatchDashboards(
+            Box::new(std::mem::take(&mut app.cw_dashboards_state)),
             view_mode,
         ),
         Service::OrganizationsAccounts => Snapshot::OrganizationsAccounts(
@@ -652,6 +658,10 @@ fn hydrate(app: &mut App, snap: Snapshot) {
         }
         Snapshot::SsmManagedNodes(s, vm) => {
             app.ssm_nodes_state = *s;
+            app.view_mode = vm;
+        }
+        Snapshot::CloudWatchDashboards(s, vm) => {
+            app.cw_dashboards_state = *s;
             app.view_mode = vm;
         }
         Snapshot::OrganizationsAccounts(s, vm) => {
@@ -1092,6 +1102,7 @@ fn request_fresh_managed(app: &mut App, service: Service) {
         Service::GuardDutyFindings => crate::guardduty::request(app),
         Service::SecurityHubFindings => crate::securityhub::request(app),
         Service::SsmManagedNodes => crate::ssm::nodes::request(app),
+        Service::CloudWatchDashboards => crate::cw::dashboards::request(app),
         Service::OrganizationsAccounts => crate::organizations::request(app),
         Service::HyperPodClusters => crate::hyperpod::request(app),
         Service::SageMakerEndpoints => crate::sagemaker::request(app),
@@ -1253,6 +1264,7 @@ fn is_managed(service: Service) -> bool {
             | Service::GuardDutyFindings
             | Service::SecurityHubFindings
             | Service::SsmManagedNodes
+            | Service::CloudWatchDashboards
             | Service::OrganizationsAccounts
             | Service::HyperPodClusters
             | Service::SageMakerEndpoints
@@ -1362,6 +1374,7 @@ fn live_status(app: &App, service: Service) -> ReadStatus {
         Service::GuardDutyFindings => app.guardduty_state.load_status(),
         Service::SecurityHubFindings => app.securityhub_state.load_status(),
         Service::SsmManagedNodes => app.ssm_nodes_state.load_status(),
+        Service::CloudWatchDashboards => app.cw_dashboards_state.load_status(),
         Service::OrganizationsAccounts => app.organizations_state.load_status(),
         Service::HyperPodClusters => app.hyperpod_state.load_status(),
         Service::SageMakerEndpoints => app.sagemaker_state.load_status(),
@@ -1449,6 +1462,7 @@ fn snapshot_status(snap: &Snapshot) -> ReadStatus {
         Snapshot::GuardDutyFindings(s, _) => s.load_status(),
         Snapshot::SecurityHubFindings(s, _) => s.load_status(),
         Snapshot::SsmManagedNodes(s, _) => s.load_status(),
+        Snapshot::CloudWatchDashboards(s, _) => s.load_status(),
         Snapshot::OrganizationsAccounts(s, _) => s.load_status(),
         Snapshot::HyperPodClusters(s, _) => s.load_status(),
         Snapshot::SageMakerEndpoints(s, _) => s.load_status(),
@@ -1763,6 +1777,7 @@ async fn poll_managed(app: &mut App, service: Service) -> bool {
         Service::GuardDutyFindings => crate::guardduty::poll(app).await,
         Service::SecurityHubFindings => crate::securityhub::poll(app).await,
         Service::SsmManagedNodes => crate::ssm::nodes::poll(app).await,
+        Service::CloudWatchDashboards => crate::cw::dashboards::poll(app).await,
         Service::OrganizationsAccounts => crate::organizations::poll(app).await,
         Service::HyperPodClusters => crate::hyperpod::poll(app).await,
         Service::SageMakerEndpoints => crate::sagemaker::poll(app).await,

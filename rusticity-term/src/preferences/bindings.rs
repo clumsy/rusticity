@@ -70,6 +70,7 @@ enum Source {
     GuardDutyFindings,
     SecurityHubFindings,
     SsmManagedNodes,
+    CloudWatchDashboards,
     OrganizationsAccounts,
     HyperPodClusters,
     SageMakerEndpoints,
@@ -287,6 +288,7 @@ impl Source {
             Service::GuardDutyFindings => Self::GuardDutyFindings,
             Service::SecurityHubFindings => Self::SecurityHubFindings,
             Service::SsmManagedNodes => Self::SsmManagedNodes,
+            Service::CloudWatchDashboards => Self::CloudWatchDashboards,
             Service::OrganizationsAccounts => Self::OrganizationsAccounts,
             Service::HyperPodClusters => Self::HyperPodClusters,
             Service::SageMakerEndpoints => Self::SageMakerEndpoints,
@@ -536,6 +538,7 @@ impl Source {
             | Self::GuardDutyFindings
             | Self::SecurityHubFindings
             | Self::SsmManagedNodes
+            | Self::CloudWatchDashboards
             | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
@@ -705,6 +708,7 @@ impl Source {
             Self::GuardDutyFindings => crate::guardduty::table(app).page_size(),
             Self::SecurityHubFindings => crate::securityhub::table(app).page_size(),
             Self::SsmManagedNodes => crate::ssm::nodes::table(app).page_size(),
+            Self::CloudWatchDashboards => crate::cw::dashboards::table(app).page_size(),
             Self::OrganizationsAccounts => crate::organizations::table(app).page_size(),
             Self::HyperPodClusters => crate::hyperpod::table(app).page_size(),
             Self::SageMakerEndpoints => crate::sagemaker::table(app).page_size(),
@@ -826,6 +830,7 @@ impl Source {
             | Self::GuardDutyFindings
             | Self::SecurityHubFindings
             | Self::SsmManagedNodes
+            | Self::CloudWatchDashboards
             | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
@@ -939,6 +944,7 @@ impl Source {
             | Self::GuardDutyFindings
             | Self::SecurityHubFindings
             | Self::SsmManagedNodes
+            | Self::CloudWatchDashboards
             | Self::OrganizationsAccounts
             | Self::HyperPodClusters
             | Self::SageMakerEndpoints
@@ -1007,6 +1013,7 @@ fn spec_table_of(app: &App, source: Source) -> Option<&dyn crate::spec_table::An
         Source::GuardDutyFindings => Some(crate::guardduty::table(app)),
         Source::SecurityHubFindings => Some(crate::securityhub::table(app)),
         Source::SsmManagedNodes => Some(crate::ssm::nodes::table(app)),
+        Source::CloudWatchDashboards => Some(crate::cw::dashboards::table(app)),
         Source::OrganizationsAccounts => Some(crate::organizations::table(app)),
         Source::HyperPodClusters => Some(crate::hyperpod::table(app)),
         Source::SageMakerEndpoints => Some(crate::sagemaker::table(app)),
@@ -1069,6 +1076,7 @@ fn spec_table_mut(app: &mut App, source: Source) -> Option<&mut dyn crate::spec_
         Source::GuardDutyFindings => Some(crate::guardduty::table_mut(app)),
         Source::SecurityHubFindings => Some(crate::securityhub::table_mut(app)),
         Source::SsmManagedNodes => Some(crate::ssm::nodes::table_mut(app)),
+        Source::CloudWatchDashboards => Some(crate::cw::dashboards::table_mut(app)),
         Source::OrganizationsAccounts => Some(crate::organizations::table_mut(app)),
         Source::HyperPodClusters => Some(crate::hyperpod::table_mut(app)),
         Source::SageMakerEndpoints => Some(crate::sagemaker::table_mut(app)),

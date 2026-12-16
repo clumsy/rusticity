@@ -88,6 +88,7 @@ pub(super) fn target(app: &App) -> Result<Option<Target>, String> {
         Service::VpcTransitGateways => Ok(Some(transit_gateways(app))),
         Service::SsmParameters => Ok(Some(ssm_parameters(app))),
         Service::SsmManagedNodes => Ok(Some(ssm_managed_nodes(app))),
+        Service::CloudWatchDashboards => Ok(Some(cw_dashboards(app))),
         Service::CloudFrontDistributions => Ok(Some(cloudfront_distributions(app))),
         Service::CodeBuildProjects => Ok(Some(codebuild_projects(app))),
         Service::FirehoseStreams => Ok(Some(firehose_streams(app))),
@@ -1673,6 +1674,16 @@ fn ssm_parameters(app: &App) -> Target {
         None => json!({}),
     };
     view("ssm describe-parameters", input, None, None)
+}
+
+// Dashboards table → list-dashboards. Entered dashboard: Widgets and Source →
+// its body. Never a put or a delete.
+fn cw_dashboards(app: &App) -> Target {
+    let Some(dashboard) = app.cw_dashboards_state.view.as_ref() else {
+        return view("cloudwatch list-dashboards", json!({}), None, None);
+    };
+    let input = json!({ "DashboardName": dashboard.source.name });
+    view("cloudwatch get-dashboard", input, None, None)
 }
 
 // Managed nodes table → describe-instance-information. Entered node: each

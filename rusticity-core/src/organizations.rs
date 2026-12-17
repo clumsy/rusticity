@@ -7,7 +7,7 @@
 //! (ListTagsForResource), each failing on its own. Only a management or
 //! delegated administrator account can read them. Nothing is ever moved,
 //! closed, invited or attached.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -73,12 +73,12 @@ pub struct AccountDetail {
     /// error alone when the read failed.
     pub parent: std::result::Result<(String, String), String>,
     /// The error alone when the read failed.
-    pub policies: std::result::Result<Vec<AttachedPolicy>, String>,
+    pub policies: Lazy<Vec<AttachedPolicy>>,
     /// The service principals the account is a delegated administrator
     /// for, sorted; the error alone when the read failed.
     pub delegated: std::result::Result<Vec<String>, String>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 fn account(a: &aws_sdk_organizations::types::Account) -> Account {
@@ -212,7 +212,7 @@ impl OrganizationsClient {
         Ok(services)
     }
 
-    async fn tags(&self, id: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, id: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.organizations_client();
         let what = "Organizations ListTagsForResource";
         crate::tags::read(what, |token| {
@@ -249,22 +249,18 @@ impl OrganizationsClient {
             .ok_or_else(|| anyhow!("Organizations account not found or not accessible: {id}"))
     }
 
-    /// The page of the account `id`: the account, where it sits, its
-    /// policies and its tags at once.
+    /// The page of the account `id`: the account, where it sits and what
+    /// it administers, at once. Its policies and tags are each read when
+    /// their tab is first shown.
     pub async fn account_details(&self, id: &str) -> Result<AccountDetail> {
-        let (read, parent, policies, delegated, tags) = tokio::join!(
-            self.account(id),
-            self.parent(id),
-            self.policies(id),
-            self.delegated(id),
-            self.tags(id)
-        );
+        let (read, parent, delegated) =
+            tokio::join!(self.account(id), self.parent(id), self.delegated(id));
         Ok(AccountDetail {
             account: read?,
             parent,
-            policies,
+            policies: None,
             delegated,
-            tags,
+            tags: None,
         })
     }
 }

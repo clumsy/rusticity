@@ -4,7 +4,7 @@
 //! (DescribeEndpointConfig) and its tags (ListTags), each failing on its
 //! own. No model is ever invoked, and nothing changes. HyperPod clusters
 //! are read by the same client, see [`hyperpod`].
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -159,7 +159,7 @@ pub struct EndpointDetail {
     /// The error alone when the read failed.
     pub config: std::result::Result<EndpointConfig, String>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 pub struct SageMakerClient {
@@ -251,10 +251,7 @@ impl SageMakerClient {
     }
 
     /// The tags of the SageMaker resource `arn`, every page.
-    pub(crate) async fn tags(
-        &self,
-        arn: &str,
-    ) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.sagemaker_client();
         let what = "SageMaker ListTags";
         crate::tags::read(what, |token| {
@@ -278,7 +275,7 @@ impl SageMakerClient {
     }
 
     /// The endpoint `name`, read fresh, with what its configuration says of
-    /// each variant.
+    /// each variant. Its tags are read when their tab is first shown.
     pub async fn endpoint_details(&self, name: &str) -> Result<EndpointDetail> {
         let call = self
             .config
@@ -295,7 +292,7 @@ impl SageMakerClient {
             .ok_or_else(|| anyhow!("SageMaker endpoint not found or not accessible: {name}"))?;
         let arn = text(out.endpoint_arn());
         let config_name = text(out.endpoint_config_name());
-        let (config, tags) = tokio::join!(self.endpoint_config(&config_name), self.tags(&arn));
+        let config = self.endpoint_config(&config_name).await;
         let (production, shadow) = config
             .as_ref()
             .map(|(_, v, s)| (v.clone(), s.clone()))
@@ -334,7 +331,7 @@ impl SageMakerClient {
             variants,
             shadow_variants,
             config: config.map(|(c, ..)| c),
-            tags,
+            tags: None,
         })
     }
 }

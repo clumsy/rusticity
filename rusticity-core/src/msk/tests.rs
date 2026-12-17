@@ -157,9 +157,15 @@ async fn clusters_are_every_page_provisioned_and_serverless_by_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_cluster_its_brokers_bootstrap_servers_and_operations() {
+async fn a_page_reads_the_cluster_and_each_tab_reads_on_its_own() {
     let (msk, seen) = client(answer);
     let d = msk.cluster_details(ARN).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the cluster alone");
+    assert_eq!(
+        (&d.brokers, &d.bootstrap, &d.operations),
+        (&None, &None, &None)
+    );
+    assert!(MskClient::provisioned(&d));
     assert_eq!(d.cluster.name, "web");
     assert_eq!(d.state_message, "InfoCode: All good");
     assert_eq!(d.storage_per_broker, Some(100));
@@ -184,7 +190,7 @@ async fn a_page_reads_the_cluster_its_brokers_bootstrap_servers_and_operations()
             ("team".to_string(), "web".to_string())
         ]
     );
-    let brokers = d.brokers.unwrap();
+    let brokers = msk.brokers(ARN, true).await.unwrap();
     assert_eq!(
         brokers[0],
         Broker {
@@ -199,7 +205,7 @@ async fn a_page_reads_the_cluster_its_brokers_bootstrap_servers_and_operations()
     );
     assert_eq!(brokers.len(), 2);
     assert_eq!(
-        d.bootstrap.unwrap(),
+        msk.bootstrap(ARN).await.unwrap(),
         [
             BootstrapServers {
                 authentication: "TLS",
@@ -218,7 +224,7 @@ async fn a_page_reads_the_cluster_its_brokers_bootstrap_servers_and_operations()
             },
         ]
     );
-    let operations = d.operations.unwrap();
+    let operations = msk.operations(ARN).await.unwrap();
     assert_eq!(
         operations[1],
         Operation {
@@ -245,7 +251,8 @@ async fn a_page_reads_the_cluster_its_brokers_bootstrap_servers_and_operations()
 async fn a_serverless_cluster_has_no_brokers_to_ask_for() {
     let (msk, seen) = client(answer);
     let d = msk.cluster_details(SERVERLESS).await.unwrap();
-    assert_eq!(d.brokers, Ok(vec![]));
+    assert!(!MskClient::provisioned(&d));
+    assert_eq!(msk.brokers(SERVERLESS, false).await, Ok(vec![]));
     assert_eq!(d.authentication, ["IAM"]);
     assert_eq!(d.metadata_mode, "");
     assert_eq!(d.subnets, ["subnet-c"]);
@@ -268,13 +275,19 @@ async fn failed_sections_keep_the_page_and_a_failed_cluster_fails_it() {
     });
     let d = msk.cluster_details(ARN).await.unwrap();
     assert_eq!(d.cluster.name, "web");
-    assert!(d.brokers.unwrap_err().starts_with("MSK ListNodes"));
-    assert!(d
-        .bootstrap
+    assert!(msk
+        .brokers(ARN, true)
+        .await
+        .unwrap_err()
+        .starts_with("MSK ListNodes"));
+    assert!(msk
+        .bootstrap(ARN)
+        .await
         .unwrap_err()
         .starts_with("MSK GetBootstrapBrokers"));
-    assert!(d
-        .operations
+    assert!(msk
+        .operations(ARN)
+        .await
         .unwrap_err()
         .starts_with("MSK ListClusterOperationsV2"));
 

@@ -202,10 +202,10 @@ fn detail() -> SnapshotDetail {
             sse_type: "sse-kms".into(),
             ..data()
         },
-        permissions: Ok(vec![Permission {
+        permissions: Some(Ok(vec![Permission {
             kind: "Account ID".into(),
             value: "210987654321".into(),
-        }]),
+        }])),
     }
 }
 
@@ -264,7 +264,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
 #[tokio::test]
 async fn a_failed_permissions_read_leaves_the_details_and_tags() {
     let failed = SnapshotDetail {
-        permissions: Err("EC2 DescribeSnapshotAttribute: UnauthorizedOperation".into()),
+        permissions: Some(Err(
+            "EC2 DescribeSnapshotAttribute: UnauthorizedOperation".into()
+        )),
         ..detail()
     };
     let mut app = entered(Ok(failed)).await;

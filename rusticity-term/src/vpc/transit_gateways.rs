@@ -231,7 +231,7 @@ impl page::Page for Tables {
 
     fn fill(&mut self, d: &TransitGatewayDetail) {
         self.attachments.rows.items = d.attachments.clone().unwrap_or_default().into();
-        self.route_tables.rows.items = d.route_tables.clone().unwrap_or_default().into();
+        self.route_tables.rows.items = page::lazy_rows(&d.route_tables).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -248,9 +248,27 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a TransitGatewayDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Attachments => d.attachments.as_ref().err().map(String::as_str),
-            Tab::RouteTables => d.route_tables.as_ref().err().map(String::as_str),
+            Tab::RouteTables => page::lazy_error(&d.route_tables).map(String::as_str),
             Tab::Tags => None,
         }
+    }
+
+    /// Route tables read the first time they are shown; Attachments and Tags come with the gateway.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &TransitGateway,
+        d: &TransitGatewayDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<TransitGatewayDetail>> {
+        let c = VpcClient::new(config.clone());
+        let id = row.transit_gateway_id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::RouteTables if d.route_tables.is_none() => page::tab_read(
+                async move { c.transit_gateway_route_tables(&id).await },
+                |d, rows| d.route_tables = Some(rows),
+            ),
+            _ => return None,
+        })
     }
 
     fn fields(

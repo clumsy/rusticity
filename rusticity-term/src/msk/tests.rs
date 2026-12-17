@@ -200,26 +200,26 @@ fn detail() -> ClusterDetail {
         subnets: vec!["subnet-a".into(), "subnet-b".into()],
         security_groups: vec!["sg-1".into()],
         tags: vec![("team".into(), "web".into())],
-        brokers: Ok(vec![Broker {
+        brokers: Some(Ok(vec![Broker {
             id: Some(1.0),
             client_subnet: "subnet-a".into(),
             client_ip: "10.0.0.5".into(),
             instance_type: "kafka.m5.large".into(),
             endpoints: vec!["b-1.web.kafka.us-east-2.amazonaws.com".into()],
             eni: "eni-1".into(),
-        }]),
-        bootstrap: Ok(vec![BootstrapServers {
+        }])),
+        bootstrap: Some(Ok(vec![BootstrapServers {
             authentication: "IAM",
             network: "Private",
             servers: "b-1.web:9098,b-2.web:9098".into(),
-        }]),
-        operations: Ok(vec![Operation {
+        }])),
+        operations: Some(Ok(vec![Operation {
             arn: "op-1".into(),
             operation_type: "UPDATE_BROKER_COUNT".into(),
             state: "UPDATE_COMPLETE".into(),
             start: "2026-12-01 10:00:00 (UTC)".into(),
             end: "2026-12-01 10:30:00 (UTC)".into(),
-        }]),
+        }])),
     }
 }
 
@@ -304,7 +304,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(ClusterDetail {
-        brokers: Err("MSK ListNodes: ForbiddenException".into()),
+        brokers: Some(Err("MSK ListNodes: ForbiddenException".into())),
         ..detail()
     }))
     .await;

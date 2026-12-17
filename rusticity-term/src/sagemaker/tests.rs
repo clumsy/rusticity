@@ -207,7 +207,7 @@ fn detail() -> EndpointDetail {
             security_groups: vec!["sg-0ml".into()],
             ..Default::default()
         }),
-        tags: Ok(vec![("team".into(), "ml".into())]),
+        tags: Some(Ok(vec![("team".into(), "ml".into())])),
     }
 }
 

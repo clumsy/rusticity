@@ -131,8 +131,8 @@ const VPC_SUBNETS: &str = "<DescribeSubnetsResponse><subnetSet>\
 </subnetSet></DescribeSubnetsResponse>";
 
 #[tokio::test]
-async fn a_page_reads_its_rules_subnets_and_tags() {
-    let detail = client(|body| {
+async fn a_page_reads_its_rules_and_tags_and_its_tab_the_subnets() {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeNetworkAcls&") {
             assert!(body.contains("NetworkAclId.1=acl-b"), "{body}");
             (200, ONE_ACL)
@@ -142,10 +142,9 @@ async fn a_page_reads_its_rules_subnets_and_tags() {
             assert!(body.contains("Filter.1.Value.1=vpc-a"), "{body}");
             (200, VPC_SUBNETS)
         }
-    })
-    .network_acl_details("acl-b", "vpc-a")
-    .await
-    .unwrap();
+    });
+    let detail = vpc.network_acl_details("acl-b").await.unwrap();
+    assert_eq!(detail.subnets, None, "read by its tab");
     assert_eq!(detail.acl.network_acl_id, "acl-b");
     assert_eq!(detail.acl.name, "web-acl");
     assert_eq!(
@@ -168,7 +167,7 @@ async fn a_page_reads_its_rules_subnets_and_tags() {
     assert_eq!(detail.outbound.len(), 1);
     assert_eq!(detail.outbound[0].rule_number, "*");
 
-    let subnets = detail.subnets.unwrap();
+    let subnets = vpc.acl_subnets(&detail.acl).await.unwrap();
     let ids: Vec<_> = subnets.iter().map(|s| s.subnet_id.as_str()).collect();
     assert_eq!(ids, ["subnet-1", "subnet-2"], "only its own, by ID");
     assert_eq!(subnets[0].name, "web-a");
@@ -185,18 +184,17 @@ async fn a_page_reads_its_rules_subnets_and_tags() {
 
 #[tokio::test]
 async fn a_denied_subnets_read_fails_only_the_subnet_associations() {
-    let detail = client(|body| {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeNetworkAcls&") {
             (200, ONE_ACL)
         } else {
             (403, DENIED)
         }
-    })
-    .network_acl_details("acl-b", "vpc-a")
-    .await
-    .unwrap();
-    assert!(detail
-        .subnets
+    });
+    let detail = vpc.network_acl_details("acl-b").await.unwrap();
+    assert!(vpc
+        .acl_subnets(&detail.acl)
+        .await
         .unwrap_err()
         .contains("UnauthorizedOperation"));
     assert_eq!(detail.inbound.len(), 3, "the rules still show");
@@ -214,7 +212,7 @@ async fn a_missing_or_denied_acl_fails_the_page() {
             (200, VPC_SUBNETS)
         }
     })
-    .network_acl_details("acl-b", "vpc-a")
+    .network_acl_details("acl-b")
     .await;
     assert!(missing.unwrap_err().to_string().contains("was not found"));
     let denied = client(|body| {
@@ -224,5 +222,5 @@ async fn a_missing_or_denied_acl_fails_the_page() {
             (200, VPC_SUBNETS)
         }
     });
-    assert!(denied.network_acl_details("acl-b", "vpc-a").await.is_err());
+    assert!(denied.network_acl_details("acl-b").await.is_err());
 }

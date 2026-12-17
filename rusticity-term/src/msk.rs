@@ -221,9 +221,9 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ClusterDetail) {
-        self.brokers.rows.items = d.brokers.clone().unwrap_or_default().into();
-        self.bootstrap.rows.items = d.bootstrap.clone().unwrap_or_default().into();
-        self.operations.rows.items = d.operations.clone().unwrap_or_default().into();
+        self.brokers.rows.items = page::lazy_rows(&d.brokers).into();
+        self.bootstrap.rows.items = page::lazy_rows(&d.bootstrap).into();
+        self.operations.rows.items = page::lazy_rows(&d.operations).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -240,12 +240,44 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a ClusterDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Brokers => d.brokers.as_ref().err(),
-            Tab::Bootstrap => d.bootstrap.as_ref().err(),
-            Tab::Operations => d.operations.as_ref().err(),
+            Tab::Brokers => page::lazy_error(&d.brokers),
+            Tab::Bootstrap => page::lazy_error(&d.bootstrap),
+            Tab::Operations => page::lazy_error(&d.operations),
             Tab::Tags => None,
         };
         error.map(String::as_str)
+    }
+
+    /// Brokers, Bootstrap and Operations each read the first time they are
+    /// shown; Tags come with the cluster.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Cluster,
+        d: &ClusterDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ClusterDetail>> {
+        let msk = MskClient::new(config.clone());
+        let arn = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Brokers if d.brokers.is_none() => {
+                let provisioned = MskClient::provisioned(d);
+                page::tab_read(
+                    async move { msk.brokers(&arn, provisioned).await },
+                    |d, rows| d.brokers = Some(rows),
+                )
+            }
+            Tab::Bootstrap if d.bootstrap.is_none() => {
+                page::tab_read(async move { msk.bootstrap(&arn).await }, |d, rows| {
+                    d.bootstrap = Some(rows)
+                })
+            }
+            Tab::Operations if d.operations.is_none() => {
+                page::tab_read(async move { msk.operations(&arn).await }, |d, rows| {
+                    d.operations = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

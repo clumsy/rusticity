@@ -4,7 +4,7 @@
 //! its stream again, with its tags (ListTagsForDeliveryStream), which fail
 //! on their own. No record is ever read, and no token, password or
 //! endpoint key leaves the read.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -84,7 +84,7 @@ pub struct FirehoseStream {
 pub struct FirehoseDetail {
     pub stream: FirehoseStream,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 /// `https://hooks.example.com/ingest` of `https://hooks.example.com/ingest?key=…`.
@@ -388,7 +388,7 @@ impl FirehoseClient {
         Ok(streams)
     }
 
-    async fn tags(&self, name: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, name: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.firehose_client();
         let what = "Firehose ListTagsForDeliveryStream";
         // A later page starts after the last key of the one before.
@@ -420,13 +420,12 @@ impl FirehoseClient {
         .await
     }
 
-    /// The page of the stream `name`: the stream, read again, and its tags
-    /// at once.
+    /// The page of the stream `name`: the stream, read again. Its tags are
+    /// read when their tab is first shown.
     pub async fn stream_details(&self, name: &str) -> Result<FirehoseDetail> {
-        let (stream, tags) = tokio::join!(self.stream(name), self.tags(name));
         Ok(FirehoseDetail {
-            stream: stream?,
-            tags,
+            stream: self.stream(name).await?,
+            tags: None,
         })
     }
 }

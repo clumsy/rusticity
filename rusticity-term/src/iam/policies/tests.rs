@@ -204,14 +204,14 @@ fn detail() -> PolicyDetail {
             description: "Ships the site".into(),
             ..deploy()
         },
-        statements: Ok(vec![Statement {
+        statements: Some(Ok(vec![Statement {
             sid: "ship".into(),
             effect: "Allow".into(),
             action: "s3:PutObject".into(),
             resource: "arn:aws:s3:::site/*".into(),
             ..Default::default()
-        }]),
-        entities: Ok(vec![
+        }])),
+        entities: Some(Ok(vec![
             Entity {
                 name: "alice".into(),
                 kind: EntityKind::User,
@@ -222,8 +222,8 @@ fn detail() -> PolicyDetail {
                 kind: EntityKind::Role,
                 boundary: true,
             },
-        ]),
-        versions: Ok(vec![
+        ])),
+        versions: Some(Ok(vec![
             Version {
                 id: "v2".into(),
                 default: true,
@@ -234,8 +234,8 @@ fn detail() -> PolicyDetail {
                 default: false,
                 created: "2026-11-01 10:00:00 (UTC)".into(),
             },
-        ]),
-        tags: Ok(vec![("team".into(), "web".into())]),
+        ])),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 
@@ -322,7 +322,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(PolicyDetail {
-        statements: Err("IAM GetPolicyVersion: AccessDenied".into()),
+        statements: Some(Err("IAM GetPolicyVersion: AccessDenied".into())),
         ..detail()
     }))
     .await;

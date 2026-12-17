@@ -55,11 +55,11 @@ fn detail() -> SecurityGroupDetail {
             rule("sgr-1", "web-in", "HTTPS", "443", "0.0.0.0/0"),
         ]),
         outbound: Ok(vec![rule("sgr-3", "", "All traffic", "All", "sg-b")]),
-        vpc_associations: Ok(vec![VpcAssociation {
+        vpc_associations: Some(Ok(vec![VpcAssociation {
             vpc_id: "vpc-shared".into(),
             vpc_owner_id: "210987654321".into(),
             state: "associated".into(),
-        }]),
+        }])),
     }
 }
 
@@ -208,7 +208,9 @@ async fn the_fresh_read_fills_the_details_and_every_tab() {
 #[tokio::test]
 async fn denied_vpc_associations_fail_only_their_tab() {
     let mut app = entered(Ok(SecurityGroupDetail {
-        vpc_associations: Err("UnauthorizedOperation: DescribeSecurityGroupVpcAssociations".into()),
+        vpc_associations: Some(Err(
+            "UnauthorizedOperation: DescribeSecurityGroupVpcAssociations".into(),
+        )),
         ..detail()
     }))
     .await;

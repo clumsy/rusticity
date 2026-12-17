@@ -115,8 +115,8 @@ const ROUTE_TABLES: &str = "<DescribeTransitGatewayRouteTablesResponse><transitG
 </transitGatewayRouteTables></DescribeTransitGatewayRouteTablesResponse>";
 
 #[tokio::test]
-async fn a_gateway_page_reads_the_gateway_its_attachments_and_route_tables() {
-    let detail = client(|body| {
+async fn a_gateway_page_reads_the_gateway_its_attachments_and_its_tab_the_route_tables() {
+    let ec2 = client(|body| {
         if body.contains("Action=DescribeTransitGatewayAttachments&") {
             assert!(body.contains("Filter.1.Name=transit-gateway-id"), "{body}");
             assert!(body.contains("Filter.1.Value.1=tgw-1"), "{body}");
@@ -130,10 +130,9 @@ async fn a_gateway_page_reads_the_gateway_its_attachments_and_route_tables() {
             assert!(body.contains("TransitGatewayIds.1=tgw-1"), "{body}");
             (200, GATEWAY)
         }
-    })
-    .transit_gateway_details("tgw-1")
-    .await
-    .unwrap();
+    });
+    let detail = ec2.transit_gateway_details("tgw-1").await.unwrap();
+    assert_eq!(detail.route_tables, None, "read by its tab");
     let g = &detail.gateway;
     assert_eq!(g.name, "hub");
     assert_eq!(g.dns_support, "enable");
@@ -171,7 +170,7 @@ async fn a_gateway_page_reads_the_gateway_its_attachments_and_route_tables() {
         ("vpc", "vpc-1", "111111111111", "available", "tgw-rtb-1")
     );
     assert!(attachments[1].association_route_table_id.is_empty());
-    let tables = detail.route_tables.unwrap();
+    let tables = ec2.transit_gateway_route_tables("tgw-1").await.unwrap();
     let ids: Vec<_> = tables.iter().map(|t| t.route_table_id.as_str()).collect();
     assert_eq!(ids, ["tgw-rtb-1", "tgw-rtb-2"]);
     assert_eq!(tables[0].default_association, Some(true));
@@ -181,7 +180,7 @@ async fn a_gateway_page_reads_the_gateway_its_attachments_and_route_tables() {
 
 #[tokio::test]
 async fn denied_attachments_fail_only_their_tab() {
-    let detail = client(|body| {
+    let ec2 = client(|body| {
         if body.contains("Action=DescribeTransitGatewayAttachments&") {
             (403, DENIED)
         } else if body.contains("Action=DescribeTransitGatewayRouteTables&") {
@@ -189,16 +188,20 @@ async fn denied_attachments_fail_only_their_tab() {
         } else {
             (200, GATEWAY)
         }
-    })
-    .transit_gateway_details("tgw-1")
-    .await
-    .unwrap();
+    });
+    let detail = ec2.transit_gateway_details("tgw-1").await.unwrap();
     let error = detail.attachments.unwrap_err();
     assert!(
         error.starts_with("EC2 DescribeTransitGatewayAttachments: "),
         "{error}"
     );
-    assert_eq!(detail.route_tables.unwrap().len(), 2);
+    assert_eq!(
+        ec2.transit_gateway_route_tables("tgw-1")
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[tokio::test]

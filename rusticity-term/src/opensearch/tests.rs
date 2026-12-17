@@ -237,19 +237,19 @@ fn detail() -> DomainDetail {
             off_peak_window: "02:30 UTC".into(),
             ..logs()
         },
-        packages: Ok(vec![DomainPackage {
+        packages: Some(Ok(vec![DomainPackage {
             name: "synonyms".into(),
             id: "F1".into(),
             kind: "TXT-DICTIONARY".into(),
             status: "ACTIVE".into(),
             ..Default::default()
-        }]),
-        vpc_endpoints: Ok(vec![DomainVpcEndpoint {
+        }])),
+        vpc_endpoints: Some(Ok(vec![DomainVpcEndpoint {
             id: "aos-1".into(),
             owner: "123456789012".into(),
             status: "ACTIVE".into(),
-        }]),
-        tags: Ok(vec![("team".into(), "search".into())]),
+        }])),
+        tags: Some(Ok(vec![("team".into(), "search".into())])),
     }
 }
 
@@ -343,7 +343,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_packages_leave_the_other_tabs() {
     let mut app = entered(Ok(DomainDetail {
-        packages: Err("OpenSearch ListPackagesForDomain: AccessDenied".into()),
+        packages: Some(Err("OpenSearch ListPackagesForDomain: AccessDenied".into())),
         ..detail()
     }))
     .await;
@@ -357,7 +357,7 @@ async fn failed_packages_leave_the_other_tabs() {
 #[tokio::test]
 async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(DomainDetail {
-        tags: Err("OpenSearch ListTags: AccessDenied".into()),
+        tags: Some(Err("OpenSearch ListTags: AccessDenied".into())),
         ..detail()
     }))
     .await;

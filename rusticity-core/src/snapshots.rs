@@ -5,7 +5,7 @@
 //! (DescribeSnapshotAttribute `createVolumePermission`), which fails on its
 //! own. Nothing is copied, shared or deleted.
 use crate::ami::{accountless, Permission};
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::text::text;
 use anyhow::{anyhow, Result};
@@ -58,7 +58,7 @@ pub struct Snapshot {
 pub struct SnapshotDetail {
     pub snapshot: Snapshot,
     /// The error alone when the permissions read failed.
-    pub permissions: std::result::Result<Vec<Permission>, String>,
+    pub permissions: Lazy<Vec<Permission>>,
 }
 
 impl Snapshot {
@@ -153,7 +153,7 @@ impl SnapshotClient {
 
     /// Who may create a volume from the snapshot `id`: one read, failing on
     /// its own.
-    async fn permissions(&self, id: &str) -> std::result::Result<Vec<Permission>, String> {
+    pub async fn permissions(&self, id: &str) -> std::result::Result<Vec<Permission>, String> {
         let call = self
             .config
             .ec2_client()
@@ -180,13 +180,12 @@ impl SnapshotClient {
         Ok(rows)
     }
 
-    /// The page of the snapshot `id`: the snapshot, read again, and its
-    /// permissions at once.
+    /// The page of the snapshot `id`: the snapshot, read again. Its
+    /// permissions are read when their tab is first shown.
     pub async fn snapshot_details(&self, id: &str) -> Result<SnapshotDetail> {
-        let (snapshot, permissions) = tokio::join!(self.snapshot(id), self.permissions(id));
         Ok(SnapshotDetail {
-            snapshot: snapshot?,
-            permissions,
+            snapshot: self.snapshot(id).await?,
+            permissions: None,
         })
     }
 }

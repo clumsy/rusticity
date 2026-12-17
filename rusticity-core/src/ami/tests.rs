@@ -120,11 +120,12 @@ async fn the_list_reads_every_page_of_the_images_the_account_owns() {
 }
 
 #[tokio::test]
-async fn the_page_reads_the_image_and_who_may_launch_it() {
+async fn the_page_reads_the_image_and_its_tab_who_may_launch_it() {
     let (client, _) = client(answer);
     let detail = Box::pin(client.image_details("ami-0web")).await.unwrap();
     assert_eq!(detail.image.id, "ami-0web");
-    let rows = detail.permissions.unwrap();
+    assert_eq!(detail.permissions, None, "read by its tab");
+    let rows = client.permissions("ami-0web").await.unwrap();
     let kinds: Vec<(&str, &str)> = rows
         .iter()
         .map(|p: &Permission| (p.kind.as_str(), p.value.as_str()))
@@ -147,7 +148,7 @@ async fn a_failed_permissions_read_leaves_the_image_and_says_why() {
     let (client, _) = client(permissions_denied);
     let detail = Box::pin(client.image_details("ami-0web")).await.unwrap();
     assert_eq!(detail.image.id, "ami-0web");
-    let error = detail.permissions.unwrap_err();
+    let error = client.permissions("ami-0web").await.unwrap_err();
     assert!(error.contains("EC2 DescribeImageAttribute"), "{error}");
 }
 

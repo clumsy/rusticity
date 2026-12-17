@@ -8,7 +8,7 @@
 //! (BatchGetBuilds) with its reports (BatchGetReports), which fail on their
 //! own. No build is ever started, stopped or retried, and no
 //! environment variable, buildspec or log is read out.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{split_page, Page};
 use crate::text::text;
@@ -308,14 +308,30 @@ pub struct ProjectBatch {
 pub struct ProjectDetail {
     pub project: Project,
     /// The latest, newest first; the error alone when the read failed.
-    pub builds: std::result::Result<Vec<ProjectBuild>, String>,
+    pub builds: Lazy<Vec<ProjectBuild>>,
     /// The latest batch builds, newest first; the error alone when the read
     /// failed.
-    pub batches: std::result::Result<Vec<ProjectBatch>, String>,
+    pub batches: Lazy<Vec<ProjectBatch>>,
     /// The token of the next page of `builds`, when more remain.
     pub builds_next: Option<String>,
     /// The token of the next page of `batches`, when more remain.
     pub batches_next: Option<String>,
+}
+
+impl ProjectDetail {
+    /// Put the first page of its builds, `page`, and its next token in.
+    pub fn set_builds(&mut self, page: std::result::Result<Page<ProjectBuild>, String>) {
+        let (builds, next) = split_page(page);
+        self.builds = Some(builds);
+        self.builds_next = next;
+    }
+
+    /// Put the first page of its batch builds, `page`, and its next token in.
+    pub fn set_batches(&mut self, page: std::result::Result<Page<ProjectBatch>, String>) {
+        let (batches, next) = split_page(page);
+        self.batches = Some(batches);
+        self.batches_next = next;
+    }
 }
 
 /// A token is `{ids shown of the API page}:{API token}`: the API returns up
@@ -827,27 +843,22 @@ impl CodeBuildClient {
             .collect())
     }
 
-    /// The page of the project `name`: the project, read again, and its
-    /// latest builds at once.
+    /// The page of the project `name`: the project, read again. Its latest
+    /// builds and batch builds are each read when their tab is first shown.
     pub async fn project_details(&self, name: &str) -> Result<ProjectDetail> {
         let names = [name.to_string()];
-        let (projects, builds, batches) = tokio::join!(
-            self.projects(&names),
-            self.builds_page(name, None),
-            self.batches_page(name, None)
-        );
-        let project = projects?
+        let project = self
+            .projects(&names)
+            .await?
             .into_iter()
             .find(|p| p.name == name)
             .ok_or_else(|| anyhow!("CodeBuild project not found or not accessible: {name}"))?;
-        let (builds, builds_next) = split_page(builds);
-        let (batches, batches_next) = split_page(batches);
         Ok(ProjectDetail {
             project,
-            builds,
-            builds_next,
-            batches,
-            batches_next,
+            builds: None,
+            builds_next: None,
+            batches: None,
+            batches_next: None,
         })
     }
 }

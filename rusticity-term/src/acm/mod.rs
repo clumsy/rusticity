@@ -216,7 +216,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &CertificateDetail) {
         self.domains.rows.items = d.domains.clone().into();
         self.resources.rows.items = d.in_use_by.clone().into();
-        self.tags.rows.items = crate::elb::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
+        self.tags.rows.items = crate::elb::tag_rows(&page::lazy_rows(&d.tags)).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -231,9 +231,28 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a CertificateDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Tags => d.tags.as_ref().err().map(String::as_str),
+            Tab::Tags => page::lazy_error(&d.tags).map(String::as_str),
             _ => None,
         }
+    }
+
+    /// Tags read the first time they are shown; Domains and Resources come with the certificate.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Certificate,
+        d: &CertificateDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<CertificateDetail>> {
+        let c = AcmClient::new(config.clone());
+        let id = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     /// Certificate statuses in their console colors.

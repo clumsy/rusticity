@@ -203,8 +203,8 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &BrokerDetail) {
-        self.users.rows.items = d.users.clone().unwrap_or_default().into();
-        self.revisions.rows.items = d.revisions.clone().unwrap_or_default().into();
+        self.users.rows.items = page::lazy_rows(&d.users).into();
+        self.revisions.rows.items = page::lazy_rows(&d.revisions).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -220,11 +220,37 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a BrokerDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Users => d.users.as_ref().err(),
-            Tab::Configurations => d.revisions.as_ref().err(),
+            Tab::Users => page::lazy_error(&d.users),
+            Tab::Configurations => page::lazy_error(&d.revisions),
             Tab::Tags => None,
         };
         error.map(String::as_str)
+    }
+
+    /// Users and Configurations each read the first time they are shown; Tags come with the broker.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Broker,
+        d: &BrokerDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<BrokerDetail>> {
+        let c = MqClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Users if d.users.is_none() => {
+                page::tab_read(async move { c.users(&id).await }, |d, rows| {
+                    d.users = Some(rows)
+                })
+            }
+            Tab::Configurations if d.revisions.is_none() => {
+                let configuration = d.configuration_id.clone();
+                page::tab_read(
+                    async move { c.revisions(&configuration).await },
+                    |d, rows| d.revisions = Some(rows),
+                )
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

@@ -271,20 +271,20 @@ fn detail() -> RedshiftClusterDetail {
             last_delivery: "2024-01-02 03:04:05 (UTC)".into(),
             ..Default::default()
         }),
-        snapshots: Ok(vec![RedshiftSnapshot {
+        snapshots: Some(Ok(vec![RedshiftSnapshot {
             id: "nightly-1".into(),
             status: "available".into(),
             kind: "automated".into(),
             size_mb: Some(2048),
             nodes: Some(2),
             ..Default::default()
-        }]),
-        datashares: Ok(vec![RedshiftDatashare {
+        }])),
+        datashares: Some(Ok(vec![RedshiftDatashare {
             name: "ns-1/sales".into(),
             consumers: vec!["999999999999".into()],
             status: "ACTIVE".into(),
             ..Default::default()
-        }]),
+        }])),
     }
 }
 
@@ -392,7 +392,9 @@ async fn snapshots_and_datashares_are_tabs_that_fail_alone() {
         "{text}"
     );
     let mut app = entered(Ok(RedshiftClusterDetail {
-        datashares: Err("Redshift DescribeDataSharesForProducer: AccessDenied".into()),
+        datashares: Some(Err(
+            "Redshift DescribeDataSharesForProducer: AccessDenied".into()
+        )),
         ..detail()
     }))
     .await;

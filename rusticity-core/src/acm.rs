@@ -6,6 +6,7 @@
 //! ListCertificates returns only RSA_2048 certificates unless key types are
 //! requested explicitly, so every key algorithm the SDK knows is included.
 //! Every certificate status is listed (none is filtered out).
+use crate::call::Lazy;
 use crate::config::AwsConfig;
 use crate::pagination::{Pagination, StopReason};
 use anyhow::{bail, Context, Result};
@@ -103,7 +104,7 @@ pub struct CertificateDetail {
     pub in_use_by: Vec<String>,
     pub domains: Vec<DomainValidation>,
     /// Sorted by key; the error alone when the tags read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 /// Every tab read empty: a starting point for fixtures.
@@ -123,7 +124,7 @@ impl Default for CertificateDetail {
             authority_arn: String::new(),
             in_use_by: Vec::new(),
             domains: Vec::new(),
-            tags: Ok(Vec::new()),
+            tags: Some(Ok(Vec::new())),
         }
     }
 }
@@ -216,8 +217,8 @@ impl AcmClient {
         Self { config }
     }
 
-    /// The page of certificate `arn`: DescribeCertificate, then its tags on
-    /// their own. Never its body, chain or private key.
+    /// The page of certificate `arn`: DescribeCertificate. Its tags are read
+    /// when their tab is first shown. Never its body, chain or private key.
     pub async fn certificate_details(&self, arn: &str) -> Result<CertificateDetail> {
         let id = certificate_id(arn)?.to_string();
         let client = self.config.acm_client();
@@ -271,16 +272,6 @@ impl AcmClient {
             certificate_usage: text(detail.certificate_usage().map(|v| v.as_str())),
             key_pair_origin: text(detail.certificate_key_pair_origin().map(|v| v.as_str())),
         };
-        let tags = crate::call::bounded(
-            "ACM ListTagsForCertificate",
-            client
-                .list_tags_for_certificate()
-                .certificate_arn(arn)
-                .send(),
-        )
-        .await
-        .map(|out| crate::tags::sorted(out.tags().iter().map(|t| (t.key(), t.value()))))
-        .map_err(|e| format!("{e:#}"));
         Ok(CertificateDetail {
             certificate,
             serial: text(detail.serial()),
@@ -304,8 +295,23 @@ impl AcmClient {
             authority_arn: text(detail.certificate_authority_arn()),
             in_use_by,
             domains: domains(detail),
-            tags,
+            tags: None,
         })
+    }
+
+    /// The tags of certificate `arn`, by key.
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        crate::call::bounded(
+            "ACM ListTagsForCertificate",
+            self.config
+                .acm_client()
+                .list_tags_for_certificate()
+                .certificate_arn(arn)
+                .send(),
+        )
+        .await
+        .map(|out| crate::tags::sorted(out.tags().iter().map(|t| (t.key(), t.value()))))
+        .map_err(|e| format!("{e:#}"))
     }
 
     /// All certificates in the Region, sorted by domain name then ARN. The

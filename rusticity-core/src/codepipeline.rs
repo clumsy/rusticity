@@ -6,7 +6,7 @@
 //! (GetPipelineExecution) with its action runs (ListActionExecutions, every
 //! page), which fail on their own. Nothing is ever started, stopped, retried
 //! or approved, and no action configuration or variable value is read out.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{split_page, Page};
 use crate::text::text;
@@ -239,11 +239,20 @@ pub struct PipelineDetail {
     /// In stage and run order; the error alone when the state read failed.
     pub actions: std::result::Result<Vec<PipelineAction>, String>,
     /// The latest, newest first; the error alone when the read failed.
-    pub executions: std::result::Result<Vec<PipelineExecution>, String>,
+    pub executions: Lazy<Vec<PipelineExecution>>,
     /// The token of the next page of `executions`, when more remain.
     pub executions_next: Option<String>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
+}
+
+impl PipelineDetail {
+    /// Put the first page of its executions, `page`, and its next token in.
+    pub fn set_executions(&mut self, page: std::result::Result<Page<PipelineExecution>, String>) {
+        let (executions, next) = split_page(page);
+        self.executions = Some(executions);
+        self.executions_next = next;
+    }
 }
 
 /// `arn:aws:codepipeline:{region}:{account}:{name}`, empty while the
@@ -446,7 +455,7 @@ impl CodePipelineClient {
         Ok((rows, out.next_token().map(str::to_string)))
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         if arn.is_empty() {
             return Err("CodePipeline ListTagsForResource: the pipeline ARN is unknown".into());
         }
@@ -588,8 +597,9 @@ impl CodePipelineClient {
         })
     }
 
-    /// The page of the pipeline `name`: the pipeline, its stage state and
-    /// latest executions at once, then its tags by the ARN it returns.
+    /// The page of the pipeline `name`: the pipeline and its stage state at
+    /// once. Its latest executions and its tags are each read when their tab
+    /// is first shown.
     pub async fn pipeline_details(&self, name: &str) -> Result<PipelineDetail> {
         let call = self
             .config
@@ -597,11 +607,8 @@ impl CodePipelineClient {
             .get_pipeline()
             .name(name)
             .send();
-        let (out, state, executions) = tokio::join!(
-            bounded("CodePipeline GetPipeline", call),
-            self.state(name),
-            self.executions_page(name, None)
-        );
+        let (out, state) =
+            tokio::join!(bounded("CodePipeline GetPipeline", call), self.state(name));
         let out = out?;
         // The SDK fills in a declaration the response left out: one without
         // a name is none.
@@ -728,8 +735,6 @@ impl CodePipelineClient {
                 description: text(v.description()),
             })
             .collect();
-        let tags = self.tags(&pipeline.arn).await;
-        let (executions, executions_next) = split_page(executions);
         Ok(PipelineDetail {
             role_arn: declaration.role_arn().to_string(),
             artifact_bucket: store.map(|s| s.location().to_string()).unwrap_or_default(),
@@ -741,9 +746,9 @@ impl CodePipelineClient {
             polling_disabled: crate::time::utc(metadata.and_then(|m| m.polling_disabled_at())),
             pipeline,
             actions,
-            executions,
-            executions_next,
-            tags,
+            executions: None,
+            executions_next: None,
+            tags: None,
         })
     }
 }

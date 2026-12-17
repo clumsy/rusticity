@@ -325,9 +325,11 @@ fn answer(op: &str) -> (u16, &'static str) {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_certificate_and_its_tags_never_its_body() {
+async fn a_page_reads_the_certificate_and_its_tab_its_tags_never_its_body() {
     let (acm, seen) = page_client(answer);
-    let detail = acm.certificate_details(&arn("web")).await.unwrap();
+    let mut detail = acm.certificate_details(&arn("web")).await.unwrap();
+    assert_eq!(detail.tags, None, "read by its tab");
+    detail.tags = Some(acm.tags(&arn("web")).await);
     let c = &detail.certificate;
     assert_eq!(
         (c.id.as_str(), c.arn.as_str()),
@@ -387,10 +389,10 @@ async fn a_page_reads_the_certificate_and_its_tags_never_its_body() {
     );
     assert_eq!(
         detail.tags,
-        Ok(vec![
+        Some(Ok(vec![
             ("env".into(), String::new()),
             ("team".into(), "web".into())
-        ]),
+        ])),
         "by key, a tag with no value kept"
     );
     let seen = seen.lock().unwrap().clone();
@@ -413,7 +415,7 @@ async fn denied_tags_fail_only_the_tags() {
     });
     let detail = acm.certificate_details(&arn("web")).await.unwrap();
     assert_eq!(detail.certificate.domain_name, "example.com");
-    let error = detail.tags.unwrap_err();
+    let error = acm.tags(&arn("web")).await.unwrap_err();
     assert!(
         error.contains("ListTagsForCertificate") && error.contains("not authorized"),
         "{error}"

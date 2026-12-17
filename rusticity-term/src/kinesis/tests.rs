@@ -200,28 +200,28 @@ fn detail() -> StreamDetail {
         max_record_size_kib: Some(1024),
         stream_id: "abc-123".into(),
         warm_throughput: Some((Some(10), Some(20))),
-        sharing: Ok(vec![Statement {
+        sharing: Some(Ok(vec![Statement {
             sid: "share".into(),
             effect: "Allow".into(),
             principal: "AWS: 210987654321".into(),
             action: "kinesis:GetRecords".into(),
             resource: "*".into(),
             condition: String::new(),
-        }]),
-        shards: Ok(vec![
+        }])),
+        shards: Some(Ok(vec![
             shard("shardId-000000000000", "4960"),
             StreamShard {
                 parent: "shardId-000000000000".into(),
                 ..shard("shardId-000000000001", "")
             },
-        ]),
-        consumers: Ok(vec![StreamConsumer {
+        ])),
+        consumers: Some(Ok(vec![StreamConsumer {
             name: "analytics".into(),
             arn: format!("{ORDERS}/consumer/analytics:1"),
             status: "ACTIVE".into(),
             created: "2026-12-02 10:00:00 (UTC)".into(),
-        }]),
-        tags: Ok(vec![("team".into(), "orders".into())]),
+        }])),
+        tags: Some(Ok(vec![("team".into(), "orders".into())])),
     }
 }
 
@@ -327,7 +327,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn a_failed_section_leaves_the_page_and_a_failed_read_fails_it() {
     let app = entered(Ok(StreamDetail {
-        shards: Err("Kinesis ListShards: AccessDenied".into()),
+        shards: Some(Err("Kinesis ListShards: AccessDenied".into())),
         ..detail()
     }))
     .await;

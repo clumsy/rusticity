@@ -206,16 +206,36 @@ async fn a_failed_node_read_fails_the_list() {
     );
 }
 
+/// The page of node `id`, then the own read of each of its tabs.
+async fn with_tabs(client: &SsmClient, id: &str) -> ManagedNodeDetail {
+    let mut detail = Box::pin(client.managed_node_details(id)).await.unwrap();
+    detail.associations = Some(client.associations(id).await);
+    detail.patch = Some(client.patch_state(id).await);
+    detail.commands = Some(client.commands(id).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_node_page_reads_each_tab_for_that_node() {
+async fn a_node_page_reads_the_node_and_its_tags_and_each_tab_on_its_own() {
     let (client, seen) = client(answer);
     let detail = Box::pin(client.managed_node_details("i-0abc"))
         .await
         .unwrap();
+    assert_eq!(
+        (&detail.associations, &detail.patch, &detail.commands),
+        (&None, &None, &None)
+    );
+    let page = seen.lock().unwrap().clone();
+    assert!(
+        page.iter()
+            .all(|r| r.starts_with("DescribeInstanceInformation") || r.starts_with("DescribeTags")),
+        "the node and its tags alone: {page:?}"
+    );
+    let detail = with_tabs(&client, "i-0abc").await;
     assert_eq!(detail.node.id, "i-0abc");
     assert_eq!(detail.node.name, "web-1", "named by its Name tag");
     assert_eq!(
-        detail.associations.unwrap(),
+        detail.associations.unwrap().unwrap(),
         [NodeAssociation {
             id: "a-1".into(),
             name: "inventory".into(),
@@ -229,7 +249,7 @@ async fn a_node_page_reads_each_tab_for_that_node() {
         }]
     );
     assert_eq!(
-        detail.patch.unwrap(),
+        detail.patch.unwrap().unwrap(),
         Some(PatchState {
             patch_group: "web".into(),
             baseline_id: "pb-1".into(),
@@ -245,7 +265,7 @@ async fn a_node_page_reads_each_tab_for_that_node() {
             ..Default::default()
         })
     );
-    let commands = detail.commands.unwrap();
+    let commands = detail.commands.unwrap().unwrap();
     assert!(commands.complete);
     let commands = commands.rows;
     assert_eq!(
@@ -311,21 +331,21 @@ async fn each_tab_read_fails_on_its_own() {
         "DescribeTags" => (403, EC2_DENIED),
         _ => (400, DENIED),
     });
-    let detail: ManagedNodeDetail = Box::pin(client.managed_node_details("i-0abc"))
-        .await
-        .unwrap();
+    let detail = with_tabs(&client, "i-0abc").await;
     assert_eq!(detail.node.name, "", "no tags, no name");
-    let error = detail.associations.unwrap_err();
+    let error = detail.associations.unwrap().unwrap_err();
     assert!(
         error.starts_with("SSM DescribeInstanceAssociationsStatus: "),
         "{error}"
     );
     assert!(detail
         .patch
+        .unwrap()
         .unwrap_err()
         .starts_with("SSM DescribeInstancePatchStates: "));
     assert!(detail
         .commands
+        .unwrap()
         .unwrap_err()
         .starts_with("SSM ListCommandInvocations: "));
     assert!(detail.tags.unwrap_err().starts_with("EC2 DescribeTags: "));
@@ -350,8 +370,5 @@ async fn a_node_without_a_patch_state_has_none() {
         "DescribeInstancePatchStates" => (200, r#"{"InstancePatchStates":[]}"#),
         _ => answer(operation, body),
     });
-    let detail = Box::pin(client.managed_node_details("i-0abc"))
-        .await
-        .unwrap();
-    assert_eq!(detail.patch, Ok(None));
+    assert_eq!(client.patch_state("i-0abc").await, Ok(None));
 }

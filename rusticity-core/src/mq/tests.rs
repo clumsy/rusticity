@@ -134,9 +134,11 @@ async fn brokers_are_every_page_by_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_broker_its_users_and_configuration_revisions() {
+async fn a_page_reads_the_broker_and_each_tab_reads_on_its_own() {
     let (mq, seen) = client(answer);
     let d = mq.broker_details(ID).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the broker alone");
+    assert_eq!((&d.users, &d.revisions), (&None, &None));
     assert_eq!(d.broker.name, "web");
     assert_eq!(d.engine_version, "5.17.6");
     assert_eq!(d.authentication_strategy, "SIMPLE");
@@ -160,7 +162,7 @@ async fn a_page_reads_the_broker_its_users_and_configuration_revisions() {
         ]
     );
     assert_eq!(
-        d.users.unwrap(),
+        mq.users(ID).await.unwrap(),
         [
             User {
                 username: "admin".into(),
@@ -173,7 +175,7 @@ async fn a_page_reads_the_broker_its_users_and_configuration_revisions() {
         ],
         "by username, no password"
     );
-    let revisions = d.revisions.unwrap();
+    let revisions = mq.revisions(&d.configuration_id).await.unwrap();
     assert_eq!(
         revisions[0],
         Revision {
@@ -197,8 +199,8 @@ async fn a_page_reads_the_broker_its_users_and_configuration_revisions() {
 async fn a_broker_without_a_configuration_is_not_asked_for_revisions() {
     let (mq, seen) = client(answer);
     let d = mq.broker_details(RABBIT).await.unwrap();
-    assert_eq!(d.revisions, Ok(vec![]));
     assert_eq!(d.configuration_id, "");
+    assert_eq!(mq.revisions(&d.configuration_id).await, Ok(vec![]));
     let seen = seen.lock().unwrap().clone();
     assert!(
         !seen.iter().any(|c| c.contains("configurations")),
@@ -217,9 +219,14 @@ async fn failed_sections_keep_the_page_and_a_failed_broker_fails_it() {
     });
     let d = mq.broker_details(ID).await.unwrap();
     assert_eq!(d.broker.name, "web");
-    assert!(d.users.unwrap_err().starts_with("Amazon MQ ListUsers"));
-    assert!(d
-        .revisions
+    assert!(mq
+        .users(ID)
+        .await
+        .unwrap_err()
+        .starts_with("Amazon MQ ListUsers"));
+    assert!(mq
+        .revisions(&d.configuration_id)
+        .await
         .unwrap_err()
         .starts_with("Amazon MQ ListConfigurationRevisions"));
 

@@ -6,7 +6,7 @@
 //! call is bounded by `TIMEOUT`. Nothing is sent, started or changed, and
 //! no command output is read.
 use super::SsmClient;
-use crate::call::{bounded, section, TIMEOUT};
+use crate::call::{bounded, section, Lazy, TIMEOUT};
 use crate::pagination::Capped;
 use anyhow::{anyhow, Result};
 use aws_sdk_ssm::types::{
@@ -217,11 +217,12 @@ impl NodeCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManagedNodeDetail {
     pub node: ManagedNode,
-    pub associations: Result<Vec<NodeAssociation>, String>,
-    /// None when the node has never reported a patch state.
-    pub patch: Result<Option<PatchState>, String>,
+    /// The tabs below, each read on its own the first time it is shown.
+    pub associations: Lazy<Vec<NodeAssociation>>,
+    /// None inside when the node has never reported a patch state.
+    pub patch: Lazy<Option<PatchState>>,
     /// The latest [`COMMANDS`], newest first.
-    pub commands: Result<Capped<NodeCommand>, String>,
+    pub commands: Lazy<Capped<NodeCommand>>,
     /// Sorted by key.
     pub tags: Result<Vec<(String, String)>, String>,
 }
@@ -231,9 +232,9 @@ impl Default for ManagedNodeDetail {
     fn default() -> Self {
         Self {
             node: ManagedNode::default(),
-            associations: Ok(Vec::new()),
-            patch: Ok(None),
-            commands: Ok(Capped::default()),
+            associations: Some(Ok(Vec::new())),
+            patch: Some(Ok(None)),
+            commands: Some(Ok(Capped::default())),
             tags: Ok(Vec::new()),
         }
     }
@@ -256,16 +257,11 @@ impl SsmClient {
         Ok(nodes)
     }
 
-    /// The page of node `id`: its information, then its associations,
-    /// patch state, latest commands and tags, each on its own.
+    /// The page of node `id`: its information and its tags, which name an
+    /// EC2 node. Its associations, patch state and latest commands are each
+    /// read when their tab is first shown.
     pub async fn managed_node_details(&self, id: &str) -> Result<ManagedNodeDetail> {
-        let (node, associations, patch, commands, tags) = tokio::join!(
-            self.managed_node(id),
-            self.associations(id),
-            self.patch_state(id),
-            self.commands(id),
-            self.node_tags(id),
-        );
+        let (node, tags) = tokio::join!(self.managed_node(id), self.node_tags(id));
         let mut node = node?;
         if let Ok(tags) = &tags {
             if let Some((_, name)) = tags.iter().find(|(k, _)| k == "Name") {
@@ -276,9 +272,9 @@ impl SsmClient {
         }
         Ok(ManagedNodeDetail {
             node,
-            associations,
-            patch,
-            commands,
+            associations: None,
+            patch: None,
+            commands: None,
             tags,
         })
     }
@@ -400,7 +396,7 @@ impl SsmClient {
     }
 
     /// Every association of node `id`.
-    async fn associations(&self, id: &str) -> Result<Vec<NodeAssociation>, String> {
+    pub async fn associations(&self, id: &str) -> Result<Vec<NodeAssociation>, String> {
         let pages = self
             .config
             .ssm_client()
@@ -415,7 +411,7 @@ impl SsmClient {
     }
 
     /// The patch state of node `id`, if it has one.
-    async fn patch_state(&self, id: &str) -> Result<Option<PatchState>, String> {
+    pub async fn patch_state(&self, id: &str) -> Result<Option<PatchState>, String> {
         let out = section(
             "SSM DescribeInstancePatchStates",
             self.config
@@ -433,7 +429,7 @@ impl SsmClient {
     }
 
     /// The latest [`COMMANDS`] invocations on node `id`, newest first.
-    async fn commands(&self, id: &str) -> Result<Capped<NodeCommand>, String> {
+    pub async fn commands(&self, id: &str) -> Result<Capped<NodeCommand>, String> {
         let out = section(
             "SSM ListCommandInvocations",
             self.config

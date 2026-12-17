@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::glue::GlueJobRun;
+use crate::glue::{GlueJobDetail, GlueJobRun};
 use crate::GlueClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -132,12 +132,27 @@ async fn jobs_are_every_page_by_name_without_their_arguments() {
     assert_eq!(seen.len(), 2, "{seen:?}");
 }
 
+/// The page of the job `name`, then the own read of each of its tabs.
+async fn with_tabs(glue: &GlueClient, name: &str) -> GlueJobDetail {
+    let mut detail = glue.job_details(name).await.unwrap();
+    detail.set_runs(glue.runs_page(name, None).await);
+    detail.triggers = Some(glue.triggers(name).await);
+    detail.tags = Some(glue.tags(&glue.arn(name)).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_page_reads_its_job_runs_and_tags() {
+async fn a_page_reads_its_job_and_each_tab_its_runs_and_tags() {
     let (glue, seen) = client(answer);
     let detail = glue.job_details("nightly-etl").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the job alone");
+    assert_eq!(
+        (&detail.runs, &detail.triggers, &detail.tags),
+        (&None, &None, &None)
+    );
+    let detail = with_tabs(&glue, "nightly-etl").await;
     assert_eq!(detail.job.name, "nightly-etl");
-    let runs = detail.runs.clone().unwrap();
+    let runs = detail.runs.clone().unwrap().unwrap();
     assert_eq!(
         runs,
         [
@@ -172,7 +187,7 @@ async fn a_page_reads_its_job_runs_and_tags() {
         !format!("{detail:?}").contains("hunter"),
         "never an argument"
     );
-    let triggers = detail.triggers.clone().unwrap();
+    let triggers = detail.triggers.clone().unwrap().unwrap();
     assert_eq!(
         (triggers[0].name.as_str(), triggers[0].schedule.as_str()),
         ("nightly", "cron(0 9 * * ? *)")
@@ -186,7 +201,7 @@ async fn a_page_reads_its_job_runs_and_tags() {
         ("app".into(), "shop".into()),
         ("team".into(), "data".into()),
     ];
-    assert_eq!(detail.tags, Ok(tags));
+    assert_eq!(detail.tags, Some(Ok(tags)));
     let seen = seen.lock().unwrap().clone();
     let triggers = seen.iter().find(|c| c.starts_with("GetTriggers")).unwrap();
     assert!(
@@ -208,13 +223,13 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
         "GetJobRuns" | "GetTags" | "GetTriggers" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = glue.job_details("nightly-etl").await.unwrap();
+    let detail = with_tabs(&glue, "nightly-etl").await;
     assert_eq!(detail.job.glue_version, "4.0", "the rest stays");
-    let error = detail.runs.unwrap_err();
+    let error = detail.runs.unwrap().unwrap_err();
     assert!(error.starts_with("Glue GetJobRuns"), "{error}");
-    let error = detail.tags.unwrap_err();
+    let error = detail.tags.unwrap().unwrap_err();
     assert!(error.starts_with("Glue GetTags"), "{error}");
-    let error = detail.triggers.unwrap_err();
+    let error = detail.triggers.unwrap().unwrap_err();
     assert!(error.starts_with("Glue GetTriggers"), "{error}");
 
     let (glue, _) = client(|operation, _| denied(operation));

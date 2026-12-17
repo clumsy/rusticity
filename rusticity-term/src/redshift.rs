@@ -324,8 +324,8 @@ impl page::Page for Tables {
         let logs = d.logging.as_ref().map(log_rows).unwrap_or_default();
         self.logs.rows.items = logs.into();
         self.roles.rows.items = d.cluster.roles.clone().into();
-        self.snapshots.rows.items = d.snapshots.clone().unwrap_or_default().into();
-        self.datashares.rows.items = d.datashares.clone().unwrap_or_default().into();
+        self.snapshots.rows.items = page::lazy_rows(&d.snapshots).into();
+        self.datashares.rows.items = page::lazy_rows(&d.datashares).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.cluster.tags).into();
     }
 
@@ -345,10 +345,35 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a RedshiftClusterDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Logging => d.logging.as_ref().err().map(String::as_str),
-            Tab::Snapshots => d.snapshots.as_ref().err().map(String::as_str),
-            Tab::Datashares => d.datashares.as_ref().err().map(String::as_str),
+            Tab::Snapshots => page::lazy_error(&d.snapshots).map(String::as_str),
+            Tab::Datashares => page::lazy_error(&d.datashares).map(String::as_str),
             Tab::Nodes | Tab::Roles | Tab::Tags => None,
         }
+    }
+
+    /// Snapshots and Datashares each read the first time they are shown; the other tabs come with the cluster.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &RedshiftCluster,
+        d: &RedshiftClusterDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<RedshiftClusterDetail>> {
+        let c = RedshiftClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Snapshots if d.snapshots.is_none() => {
+                page::tab_read(async move { c.snapshots(&id).await }, |d, rows| {
+                    d.snapshots = Some(rows)
+                })
+            }
+            Tab::Datashares if d.datashares.is_none() => {
+                let namespace = d.cluster.namespace_arn.clone();
+                page::tab_read(async move { c.datashares(&namespace).await }, |d, rows| {
+                    d.datashares = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

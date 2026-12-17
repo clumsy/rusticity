@@ -6,7 +6,7 @@
 //! then GetPullRequest) and its tags (ListTagsForResource), each failing on
 //! its own. File contents, commits and diffs are never read, and nothing is
 //! ever created, merged or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -85,14 +85,14 @@ pub struct RepositoryDetail {
     pub repository: Repository,
     /// The error alone when the read failed.
     pub branches: std::result::Result<Vec<Branch>, String>,
-    pub pull_requests: std::result::Result<Vec<PullRequest>, String>,
+    pub pull_requests: Lazy<Vec<PullRequest>>,
     /// The error alone when the read failed.
-    pub triggers: std::result::Result<Vec<Trigger>, String>,
+    pub triggers: Lazy<Vec<Trigger>>,
     /// Names of the approval rule templates associated with it; the error
     /// alone when the read failed.
-    pub approval_templates: std::result::Result<Vec<String>, String>,
+    pub approval_templates: Lazy<Vec<String>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 fn repository(r: &RepositoryMetadata) -> Repository {
@@ -217,7 +217,7 @@ impl CodeCommitClient {
             .collect()
     }
 
-    async fn pull_requests(&self, name: &str) -> std::result::Result<Vec<PullRequest>, String> {
+    pub async fn pull_requests(&self, name: &str) -> std::result::Result<Vec<PullRequest>, String> {
         let client = self.config.codecommit_client();
         let call = client
             .list_pull_requests()
@@ -258,7 +258,7 @@ impl CodeCommitClient {
         Ok(rows)
     }
 
-    async fn triggers(&self, name: &str) -> std::result::Result<Vec<Trigger>, String> {
+    pub async fn triggers(&self, name: &str) -> std::result::Result<Vec<Trigger>, String> {
         let call = self
             .config
             .codecommit_client()
@@ -279,7 +279,7 @@ impl CodeCommitClient {
             .collect())
     }
 
-    async fn approval_templates(&self, name: &str) -> std::result::Result<Vec<String>, String> {
+    pub async fn approval_templates(&self, name: &str) -> std::result::Result<Vec<String>, String> {
         let client = self.config.codecommit_client();
         let what = "CodeCommit ListAssociatedApprovalRuleTemplatesForRepository";
         let mut names: Vec<String> = every_page(what, PAGES, String::from, |token| {
@@ -301,7 +301,7 @@ impl CodeCommitClient {
         Ok(names)
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.codecommit_client();
         let what = "CodeCommit ListTagsForResource";
         crate::tags::read(what, |token| {
@@ -344,24 +344,19 @@ impl CodeCommitClient {
         Ok(arns)
     }
 
-    /// The page of the repository `name`: the repository, its branches,
-    /// its open pull requests and its tags at once.
+    /// The page of the repository `name`: the repository, then its
+    /// branches. Its open pull requests, triggers, approval rule templates
+    /// and tags are each read when their tab is first shown.
     pub async fn repository_details(&self, name: &str) -> Result<RepositoryDetail> {
         let repository = self.repository(name).await?;
-        let (branches, pull_requests, triggers, approval_templates, tags) = tokio::join!(
-            self.branches(name, &repository.default_branch),
-            self.pull_requests(name),
-            self.triggers(name),
-            self.approval_templates(name),
-            self.tags(&repository.arn)
-        );
+        let branches = self.branches(name, &repository.default_branch).await;
         Ok(RepositoryDetail {
             repository,
             branches,
-            pull_requests,
-            triggers,
-            approval_templates,
-            tags,
+            pull_requests: None,
+            triggers: None,
+            approval_templates: None,
+            tags: None,
         })
     }
 }

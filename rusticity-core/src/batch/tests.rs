@@ -1,4 +1,4 @@
-use super::{resource_name, Job};
+use super::{resource_name, Job, JobQueueDetail};
 use crate::config::AwsConfig;
 use crate::BatchClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -148,11 +148,28 @@ async fn queues_are_every_page_by_name_with_their_columns() {
     assert_eq!(seen.lock().unwrap().len(), 2);
 }
 
+/// The page of the queue `name`, then the own read of each of its tabs.
+async fn with_tabs(batch: &BatchClient, name: &str) -> JobQueueDetail {
+    let mut page = Box::pin(batch.job_queue_details(name)).await.unwrap();
+    let arns = page.queue.compute_environments.clone();
+    page.compute_environments = Some(batch.compute_environments(&arns).await);
+    page.jobs = Some(Box::pin(batch.jobs(name)).await);
+    page
+}
+
+#[tokio::test]
+async fn a_queue_page_reads_the_queue_and_each_tab_on_its_own() {
+    let (batch, seen) = client(answer);
+    let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the queue alone");
+    assert_eq!((&page.compute_environments, &page.jobs), (&None, &None));
+}
+
 #[tokio::test]
 async fn a_queue_page_holds_its_environments_in_order_and_its_jobs_newest_first() {
     let (batch, seen) = client(answer);
-    let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
-    let environments = page.compute_environments.unwrap();
+    let page = with_tabs(&batch, "work").await;
+    let environments = page.compute_environments.unwrap().unwrap();
     let names: Vec<&str> = environments.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["spot", "ondemand"]);
     assert_eq!(environments[0].order, Some(1));
@@ -172,7 +189,7 @@ async fn a_queue_page_holds_its_environments_in_order_and_its_jobs_newest_first(
     assert_eq!(ondemand.allocation_strategy, "BEST_FIT_PROGRESSIVE");
     assert_eq!(ondemand.launch_template_id, "lt-1");
     assert_eq!(ondemand.subnets, ["subnet-1"]);
-    let jobs = page.jobs.unwrap();
+    let jobs = page.jobs.unwrap().unwrap();
     assert!(jobs.complete, "no status has a next page");
     let jobs = jobs.rows;
     let ids: Vec<&str> = jobs.iter().map(|j| j.id.as_str()).collect();
@@ -210,9 +227,9 @@ async fn each_part_of_a_queue_page_fails_on_its_own() {
         }
     }
     let (batch, _) = client(no_jobs);
-    let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
-    assert!(page.jobs.unwrap_err().contains("batch:ListJobs"));
-    assert_eq!(page.compute_environments.unwrap().len(), 2);
+    let page = with_tabs(&batch, "work").await;
+    assert!(page.jobs.unwrap().unwrap_err().contains("batch:ListJobs"));
+    assert_eq!(page.compute_environments.unwrap().unwrap().len(), 2);
 
     fn no_environments(operation: &str, body: &str) -> (u16, String) {
         match operation {
@@ -221,9 +238,9 @@ async fn each_part_of_a_queue_page_fails_on_its_own() {
         }
     }
     let (batch, _) = client(no_environments);
-    let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
-    assert!(page.compute_environments.is_err());
-    assert_eq!(page.jobs.unwrap().rows.len(), 3);
+    let page = with_tabs(&batch, "work").await;
+    assert!(page.compute_environments.unwrap().is_err());
+    assert_eq!(page.jobs.unwrap().unwrap().rows.len(), 3);
 }
 
 #[tokio::test]
@@ -291,8 +308,8 @@ async fn jobs_of_a_status_with_a_next_page_say_they_are_not_all() {
         }
     }
     let (batch, seen) = client(more);
-    let page = Box::pin(batch.job_queue_details("work")).await.unwrap();
-    let jobs = page.jobs.unwrap();
+    let page = with_tabs(&batch, "work").await;
+    let jobs = page.jobs.unwrap().unwrap();
     assert!(!jobs.complete, "RUNNING has more than the latest page");
     assert!(jobs.rows.iter().any(|j| j.id == "r1"));
     let lists = seen

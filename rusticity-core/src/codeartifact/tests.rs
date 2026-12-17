@@ -137,9 +137,11 @@ async fn repositories_are_every_page_by_domain_then_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_upstreams_connections_packages_and_tags() {
+async fn a_page_reads_upstreams_connections_packages_and_its_tab_the_tags() {
     let (codeartifact, seen) = client(answer);
-    let detail = codeartifact.repository_details(&web()).await.unwrap();
+    let mut detail = codeartifact.repository_details(&web()).await.unwrap();
+    assert_eq!(detail.tags, None, "read by its tab");
+    detail.tags = Some(codeartifact.tags(&web().arn).await);
     assert_eq!(detail.repository.description, "The public web repo");
     assert_eq!(detail.repository.id, "acme/web");
     assert_eq!(detail.upstreams, ["npm-store", "shared"]);
@@ -175,10 +177,10 @@ async fn a_page_reads_upstreams_connections_packages_and_tags() {
     );
     assert_eq!(
         detail.tags,
-        Ok(vec![
+        Some(Ok(vec![
             ("app".into(), "site".into()),
             ("team".into(), "web".into())
-        ])
+        ]))
     );
     let seen = seen.lock().unwrap().clone();
     let describe = seen.iter().find(|c| c.contains("/v1/repository")).unwrap();
@@ -211,8 +213,9 @@ async fn failed_sections_keep_the_page_and_a_failed_repository_fails_it() {
         .packages
         .unwrap_err()
         .starts_with("CodeArtifact ListPackages"));
-    assert!(detail
-        .tags
+    assert!(codeartifact
+        .tags(&web().arn)
+        .await
         .unwrap_err()
         .starts_with("CodeArtifact ListTagsForResource"));
 

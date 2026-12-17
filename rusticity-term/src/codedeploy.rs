@@ -220,10 +220,10 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ApplicationDetail) {
-        self.groups.rows.items = d.groups.clone().unwrap_or_default().into();
+        self.groups.rows.items = page::lazy_rows(&d.groups).into();
         self.deployments.show_capped(&d.deployments);
         self.revisions.show_capped(&d.revisions);
-        let tags = d.tags.as_deref().unwrap_or_default();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -240,12 +240,47 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a ApplicationDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::DeploymentGroups => d.groups.as_ref().err(),
-            Tab::Deployments => d.deployments.as_ref().err(),
-            Tab::Revisions => d.revisions.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::DeploymentGroups => page::lazy_error(&d.groups),
+            Tab::Deployments => page::lazy_error(&d.deployments),
+            Tab::Revisions => page::lazy_error(&d.revisions),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Each tab reads the first time it is shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Application,
+        d: &ApplicationDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ApplicationDetail>> {
+        let c = CodeDeployClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::DeploymentGroups if d.groups.is_none() => {
+                page::tab_read(async move { c.groups(&id).await }, |d, rows| {
+                    d.groups = Some(rows)
+                })
+            }
+            Tab::Deployments if d.deployments.is_none() => {
+                page::tab_read(async move { c.deployments(&id).await }, |d, rows| {
+                    d.deployments = Some(rows)
+                })
+            }
+            Tab::Revisions if d.revisions.is_none() => {
+                page::tab_read(async move { c.revisions(&id).await }, |d, rows| {
+                    d.revisions = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = c.arn(&id);
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

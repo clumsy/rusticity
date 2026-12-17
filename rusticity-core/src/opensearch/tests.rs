@@ -253,22 +253,30 @@ async fn names_are_described_five_at_a_time() {
 }
 
 #[tokio::test]
-async fn a_page_reads_its_domain_and_tags() {
+async fn a_page_reads_its_domain_and_each_tab_its_packages_endpoints_and_tags() {
     let (opensearch, seen) = client(answer);
-    let detail = opensearch.domain_details("logs", LOGS).await.unwrap();
+    let mut detail = opensearch.domain_details("logs").await.unwrap();
+    assert_eq!(
+        (&detail.packages, &detail.vpc_endpoints, &detail.tags),
+        (&None, &None, &None),
+        "each read by its tab"
+    );
+    detail.packages = Some(opensearch.packages("logs").await);
+    detail.vpc_endpoints = Some(opensearch.vpc_endpoints("logs").await);
+    detail.tags = Some(opensearch.tags(LOGS).await);
     assert_eq!(detail.domain.name, "logs");
     assert_eq!(detail.domain.version, "OpenSearch_2.11");
     let tags = vec![
         ("app".into(), "shop".into()),
         ("team".into(), "search".into()),
     ];
-    assert_eq!(detail.tags, Ok(tags));
-    let packages = detail.packages.unwrap();
+    assert_eq!(detail.tags, Some(Ok(tags)));
+    let packages = detail.packages.unwrap().unwrap();
     assert_eq!(
         (packages[0].name.as_str(), packages[0].status.as_str()),
         ("synonyms", "ACTIVE")
     );
-    assert_eq!(detail.vpc_endpoints.unwrap()[0].id, "aos-1");
+    assert_eq!(detail.vpc_endpoints.unwrap().unwrap()[0].id, "aos-1");
     let seen = seen.lock().unwrap().clone();
     assert!(
         seen.iter().any(|c| c.contains("/opensearch/domain/logs")),
@@ -289,9 +297,9 @@ async fn failed_tags_keep_the_page_and_a_denied_read_fails_it() {
             answer(method, uri, body)
         }
     });
-    let detail = opensearch.domain_details("logs", LOGS).await.unwrap();
+    let detail = opensearch.domain_details("logs").await.unwrap();
     assert_eq!(detail.domain.name, "logs", "the rest stays");
-    let error = detail.tags.unwrap_err();
+    let error = opensearch.tags(LOGS).await.unwrap_err();
     assert!(error.starts_with("OpenSearch ListTags"), "{error}");
 
     let (opensearch, _) = client(|_, _, _| denied("ListDomainNames"));

@@ -4,7 +4,7 @@
 //! with its packages (ListPackagesForDomain), VPC endpoints
 //! (ListVpcEndpointsForDomain) and tags (ListTags), which fail on their own. No index, document or
 //! access policy is ever read.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -131,11 +131,11 @@ pub struct Domain {
 pub struct DomainDetail {
     pub domain: Domain,
     /// By name; the error alone when the read failed.
-    pub packages: std::result::Result<Vec<DomainPackage>, String>,
+    pub packages: Lazy<Vec<DomainPackage>>,
     /// By ID; the error alone when the read failed.
-    pub vpc_endpoints: std::result::Result<Vec<DomainVpcEndpoint>, String>,
+    pub vpc_endpoints: Lazy<Vec<DomainVpcEndpoint>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 /// The status the console shows: the processing status, else what the
@@ -378,7 +378,7 @@ impl OpenSearchClient {
             .ok_or_else(|| anyhow!("OpenSearch domain not found or not accessible: {name}"))
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self.config.opensearch_client().list_tags().arn(arn).send();
         let out = section("OpenSearch ListTags", call).await?;
         Ok(crate::tags::sorted(
@@ -387,7 +387,7 @@ impl OpenSearchClient {
     }
 
     /// The packages associated with the domain `name`.
-    async fn packages(&self, name: &str) -> std::result::Result<Vec<DomainPackage>, String> {
+    pub async fn packages(&self, name: &str) -> std::result::Result<Vec<DomainPackage>, String> {
         let client = self.config.opensearch_client();
         let what = "OpenSearch ListPackagesForDomain";
         let mut rows: Vec<DomainPackage> = every_page(what, PAGES, String::from, |token| {
@@ -420,7 +420,7 @@ impl OpenSearchClient {
     }
 
     /// The VPC endpoints of the domain `name`.
-    async fn vpc_endpoints(
+    pub async fn vpc_endpoints(
         &self,
         name: &str,
     ) -> std::result::Result<Vec<DomainVpcEndpoint>, String> {
@@ -456,20 +456,14 @@ impl OpenSearchClient {
         Ok(rows)
     }
 
-    /// The page of the domain `name` at `arn`: the domain, read again, with
-    /// its packages, VPC endpoints and tags at once.
-    pub async fn domain_details(&self, name: &str, arn: &str) -> Result<DomainDetail> {
-        let (domain, packages, vpc_endpoints, tags) = tokio::join!(
-            self.domain(name),
-            self.packages(name),
-            self.vpc_endpoints(name),
-            self.tags(arn)
-        );
+    /// The page of the domain `name`: the domain, read again. Its packages,
+    /// VPC endpoints and tags are each read when their tab is first shown.
+    pub async fn domain_details(&self, name: &str) -> Result<DomainDetail> {
         Ok(DomainDetail {
-            domain: domain?,
-            packages,
-            vpc_endpoints,
-            tags,
+            domain: self.domain(name).await?,
+            packages: None,
+            vpc_endpoints: None,
+            tags: None,
         })
     }
 }

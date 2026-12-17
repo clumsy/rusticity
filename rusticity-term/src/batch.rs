@@ -378,7 +378,7 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &JobQueueDetail) {
-        self.environments.rows.items = d.compute_environments.clone().unwrap_or_default().into();
+        self.environments.rows.items = page::lazy_rows(&d.compute_environments).into();
         self.jobs.show_capped(&d.jobs);
         self.tags.rows.items = crate::elb::tag_rows(&d.queue.tags).into();
     }
@@ -395,11 +395,37 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a JobQueueDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::ComputeEnvironments => d.compute_environments.as_ref().err(),
-            Tab::Jobs => d.jobs.as_ref().err(),
+            Tab::ComputeEnvironments => page::lazy_error(&d.compute_environments),
+            Tab::Jobs => page::lazy_error(&d.jobs),
             Tab::Tags => None,
         };
         error.map(String::as_str)
+    }
+
+    /// Compute environments and Jobs each read the first time they are shown; Tags come with the queue.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &JobQueue,
+        d: &JobQueueDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<JobQueueDetail>> {
+        let c = BatchClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::ComputeEnvironments if d.compute_environments.is_none() => {
+                let arns = d.queue.compute_environments.clone();
+                page::tab_read(
+                    async move { c.compute_environments(&arns).await },
+                    |d, rows| d.compute_environments = Some(rows),
+                )
+            }
+            Tab::Jobs if d.jobs.is_none() => {
+                page::tab_read(async move { c.jobs(&id).await }, |d, rows| {
+                    d.jobs = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

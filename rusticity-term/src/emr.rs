@@ -257,12 +257,13 @@ impl page::Page for Tables {
     }
 
     fn section_error<'a>(&self, d: &'a ClusterDetail) -> Option<&'a str> {
-        match self.tab {
+        let error = match self.tab {
             Tab::Instances => page::lazy_error(&d.instances),
             Tab::Steps => page::lazy_error(&d.steps),
             Tab::Bootstrap => page::lazy_error(&d.bootstrap_actions),
             Tab::Tags => None,
-        }
+        };
+        error.map(String::as_str)
     }
 
     /// Instances, Steps and Bootstrap actions each read the first time they

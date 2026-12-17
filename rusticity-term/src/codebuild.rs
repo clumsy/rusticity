@@ -738,13 +738,31 @@ impl page::Page for Tables {
 
     /// A failed builds read fills no rows: its error shows instead.
     fn fill(&mut self, d: &ProjectDetail) {
-        self.builds.rows.items = d.builds.clone().unwrap_or_default().into();
-        self.batches.rows.items = d.batches.clone().unwrap_or_default().into();
-        self.builds.rows.next_token = d.builds_next.clone();
-        self.batches.rows.next_token = d.batches_next.clone();
-        crate::ui::settings::fill(&mut self.settings, settings(&d.project));
-        self.triggers.rows.items = triggers(d.project.webhook.as_ref()).into();
-        self.tags.rows.items = crate::elb::tag_rows(&d.project.tags).into();
+        for tab in 0..Tab::ALL.len() {
+            self.fill_tab(d, tab);
+        }
+    }
+
+    /// Only the tab that landed, so the builds loaded with more stay.
+    fn fill_tab(&mut self, d: &ProjectDetail, tab: usize) {
+        match Tab::ALL.get(tab) {
+            Some(Tab::Builds) => {
+                self.builds.rows.items = page::lazy_rows(&d.builds).into();
+                self.builds.rows.next_token = d.builds_next.clone();
+            }
+            Some(Tab::Batches) => {
+                self.batches.rows.items = page::lazy_rows(&d.batches).into();
+                self.batches.rows.next_token = d.batches_next.clone();
+            }
+            Some(Tab::Settings) => {
+                crate::ui::settings::fill(&mut self.settings, settings(&d.project))
+            }
+            Some(Tab::Triggers) => {
+                self.triggers.rows.items = triggers(d.project.webhook.as_ref()).into()
+            }
+            Some(Tab::Tags) => self.tags.rows.items = crate::elb::tag_rows(&d.project.tags).into(),
+            None => {}
+        }
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -807,10 +825,32 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a ProjectDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Builds => d.builds.as_ref().err().map(String::as_str),
-            Tab::Batches => d.batches.as_ref().err().map(String::as_str),
+            Tab::Builds => page::lazy_error(&d.builds).map(String::as_str),
+            Tab::Batches => page::lazy_error(&d.batches).map(String::as_str),
             Tab::Settings | Tab::Triggers | Tab::Tags => None,
         }
+    }
+
+    /// Builds and Batch history each read the first time they are shown; Settings, Triggers and Tags come with the project.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Project,
+        d: &ProjectDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ProjectDetail>> {
+        let c = CodeBuildClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Builds if d.builds.is_none() => page::tab_read(
+                async move { c.builds_page(&id, None).await },
+                ProjectDetail::set_builds,
+            ),
+            Tab::Batches if d.batches.is_none() => page::tab_read(
+                async move { c.batches_page(&id, None).await },
+                ProjectDetail::set_batches,
+            ),
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

@@ -2219,11 +2219,16 @@ async fn web_acl_inner(
         scope: crate::waf::scope_of(&source.arn).into(),
     };
     let client = crate::waf::WafClient::new(config);
-    let detail = client.web_acl_details(&acl).await?;
-    let logging = detail.logging.map(|l| l.destinations);
+    let (detail, resources, logging) = tokio::join!(
+        client.web_acl_details(&acl),
+        client.resources(&acl),
+        client.logging_config(&acl)
+    );
+    let detail = detail?;
+    let logging = logging.map(|l| l.destinations);
     let mut partial = false;
     let mut arns: Vec<String> = Vec::new();
-    for read in [detail.resources, logging] {
+    for read in [resources, logging] {
         match read {
             Ok(found) => arns.extend(found),
             Err(warning) => {

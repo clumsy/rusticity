@@ -6,7 +6,7 @@
 //! (ListTagsForResource), each failing on its own; related resources also
 //! read where it logs (GetLoggingConfiguration). Nothing is ever
 //! associated, changed or unblocked.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -111,11 +111,11 @@ pub struct WebAclDetail {
     /// The rule groups Firewall Manager adds, first ones then last ones.
     pub firewall_manager_groups: Vec<FirewallManagerGroup>,
     /// Where it logs; the error alone when the read failed.
-    pub logging: std::result::Result<WafLogging, String>,
+    pub logging: Lazy<WafLogging>,
     /// The ARNs of what it protects; the error alone when a read failed.
-    pub resources: std::result::Result<Vec<String>, String>,
+    pub resources: Lazy<Vec<String>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 /// The scope of the web ACL `arn`: [`CLOUDFRONT`] for a `global/webacl`.
@@ -275,7 +275,7 @@ impl WafClient {
         Ok(acls)
     }
 
-    async fn resources(&self, acl: &WebAcl) -> std::result::Result<Vec<String>, String> {
+    pub async fn resources(&self, acl: &WebAcl) -> std::result::Result<Vec<String>, String> {
         if acl.scope == CLOUDFRONT {
             let call = self
                 .config
@@ -306,7 +306,7 @@ impl WafClient {
         Ok(resources)
     }
 
-    async fn tags(&self, acl: &WebAcl) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, acl: &WebAcl) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.client(&acl.scope);
         let what = "WAF ListTagsForResource";
         crate::tags::read(what, |marker| {
@@ -332,7 +332,7 @@ impl WafClient {
     }
 
     /// Where `acl` logs and what it logs: all empty when it does not log.
-    async fn logging_config(&self, acl: &WebAcl) -> std::result::Result<WafLogging, String> {
+    pub async fn logging_config(&self, acl: &WebAcl) -> std::result::Result<WafLogging, String> {
         let client = self.client(&acl.scope);
         let call = async move {
             let read = client
@@ -379,8 +379,8 @@ impl WafClient {
         Ok(self.logging_config(acl).await?.destinations)
     }
 
-    /// The page of the web ACL `acl`: the web ACL, what it protects and its
-    /// tags at once.
+    /// The page of the web ACL `acl`: the web ACL. What it protects, its
+    /// logging and its tags are each read when their tab is first shown.
     pub async fn web_acl_details(&self, acl: &WebAcl) -> Result<WebAclDetail> {
         let call = self
             .client(&acl.scope)
@@ -389,13 +389,7 @@ impl WafClient {
             .scope(Scope::from(acl.scope.as_str()))
             .id(&acl.id)
             .send();
-        let (out, resources, tags, logging) = tokio::join!(
-            bounded("WAF GetWebACL", call),
-            self.resources(acl),
-            self.tags(acl),
-            self.logging_config(acl)
-        );
-        let out = out?;
+        let out = bounded("WAF GetWebACL", call).await?;
         let web_acl = out
             .web_acl()
             .filter(|w| !w.name().is_empty())
@@ -493,9 +487,9 @@ impl WafClient {
                 groups.extend(last);
                 groups
             },
-            logging,
-            resources,
-            tags,
+            logging: None,
+            resources: None,
+            tags: None,
         })
     }
 }

@@ -1,4 +1,4 @@
-use super::{Branch, PullRequest, Repository};
+use super::{Branch, PullRequest, Repository, RepositoryDetail};
 use crate::config::AwsConfig;
 use crate::CodeCommitClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -144,10 +144,27 @@ async fn repositories_are_every_page_by_name_with_their_columns() {
     assert_eq!((lists, batches), (2, 1), "{seen:?}");
 }
 
+/// The page of the repository `name`, then the own read of each of its
+/// tabs.
+async fn with_tabs(codecommit: &CodeCommitClient, name: &str) -> RepositoryDetail {
+    let mut detail = codecommit.repository_details(name).await.unwrap();
+    detail.pull_requests = Some(codecommit.pull_requests(name).await);
+    detail.triggers = Some(codecommit.triggers(name).await);
+    detail.approval_templates = Some(codecommit.approval_templates(name).await);
+    detail.tags = Some(codecommit.tags(&detail.repository.arn).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_page_reads_branches_open_pull_requests_and_tags() {
+async fn a_page_reads_branches_and_each_tab_its_open_pull_requests_and_tags() {
     let (codecommit, seen) = client(answer);
     let detail = codecommit.repository_details("web").await.unwrap();
+    assert_eq!(
+        (&detail.pull_requests, &detail.triggers, &detail.tags),
+        (&None, &None, &None),
+        "each read by its tab"
+    );
+    let detail = with_tabs(&codecommit, "web").await;
     assert_eq!(detail.repository.arn, ARN);
     assert_eq!(
         detail.branches,
@@ -164,7 +181,7 @@ async fn a_page_reads_branches_open_pull_requests_and_tags() {
             },
         ])
     );
-    let pull_requests = detail.pull_requests.unwrap();
+    let pull_requests = detail.pull_requests.unwrap().unwrap();
     let ids: Vec<&str> = pull_requests.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["12", "7"], "newest first");
     assert_eq!(
@@ -180,7 +197,7 @@ async fn a_page_reads_branches_open_pull_requests_and_tags() {
             destination: "refs/heads/main".into(),
         }
     );
-    let triggers = detail.triggers.unwrap();
+    let triggers = detail.triggers.unwrap().unwrap();
     assert_eq!(
         triggers[0],
         super::Trigger {
@@ -194,15 +211,15 @@ async fn a_page_reads_branches_open_pull_requests_and_tags() {
     assert_eq!(triggers[1].events, ["updateReference", "createReference"]);
     assert_eq!(
         detail.approval_templates,
-        Ok(vec!["one-reviewer".into(), "two-reviewers".into()]),
+        Some(Ok(vec!["one-reviewer".into(), "two-reviewers".into()])),
         "by name"
     );
     assert_eq!(
         detail.tags,
-        Ok(vec![
+        Some(Ok(vec![
             ("env".into(), "prod".into()),
             ("team".into(), "web".into())
-        ])
+        ]))
     );
     let seen = seen.lock().unwrap().clone();
     let list = seen
@@ -226,7 +243,7 @@ async fn failed_sections_keep_the_page_and_a_failed_repository_fails_it() {
         "GetPullRequest" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = codecommit.repository_details("web").await.unwrap();
+    let detail = with_tabs(&codecommit, "web").await;
     assert_eq!(detail.repository.name, "web");
     assert!(detail
         .branches
@@ -234,10 +251,12 @@ async fn failed_sections_keep_the_page_and_a_failed_repository_fails_it() {
         .starts_with("CodeCommit ListBranches"));
     assert!(detail
         .pull_requests
+        .unwrap()
         .unwrap_err()
         .starts_with("CodeCommit GetPullRequest"));
     assert!(detail
         .tags
+        .unwrap()
         .unwrap_err()
         .starts_with("CodeCommit ListTagsForResource"));
 

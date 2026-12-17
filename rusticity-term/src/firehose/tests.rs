@@ -211,7 +211,7 @@ fn detail() -> FirehoseDetail {
             ],
             ..orders()
         },
-        tags: Ok(vec![("team".into(), "data".into())]),
+        tags: Some(Ok(vec![("team".into(), "data".into())])),
     }
 }
 
@@ -288,7 +288,9 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(FirehoseDetail {
-        tags: Err("Firehose ListTagsForDeliveryStream: AccessDenied".into()),
+        tags: Some(Err(
+            "Firehose ListTagsForDeliveryStream: AccessDenied".into()
+        )),
         ..detail()
     }))
     .await;

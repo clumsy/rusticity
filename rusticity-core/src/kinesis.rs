@@ -3,7 +3,7 @@
 //! DescribeStreamSummary for one stream, with its shards (ListShards), its
 //! enhanced fan-out consumers (ListStreamConsumers) and its tags
 //! (ListTagsForResource), each failing on its own. No record is ever read.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::policy::Statement;
@@ -72,13 +72,13 @@ pub struct StreamDetail {
     pub warm_throughput: Option<(Option<i32>, Option<i32>)>,
     /// Data stream sharing: the resource-based policy's statements; the
     /// error alone when the read failed. Empty without a policy.
-    pub sharing: std::result::Result<Vec<Statement>, String>,
+    pub sharing: Lazy<Vec<Statement>>,
     /// By ID; the error alone when the read failed.
-    pub shards: std::result::Result<Vec<StreamShard>, String>,
+    pub shards: Lazy<Vec<StreamShard>>,
     /// By name; the error alone when the read failed.
-    pub consumers: std::result::Result<Vec<StreamConsumer>, String>,
+    pub consumers: Lazy<Vec<StreamConsumer>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 impl DataStream {
@@ -149,10 +149,10 @@ impl StreamDetail {
             warm_throughput: s
                 .warm_throughput()
                 .map(|w| (w.current_mibps(), w.target_mibps())),
-            sharing: Ok(Vec::new()),
-            shards: Ok(Vec::new()),
-            consumers: Ok(Vec::new()),
-            tags: Ok(Vec::new()),
+            sharing: None,
+            shards: None,
+            consumers: None,
+            tags: None,
         }
     }
 }
@@ -188,7 +188,7 @@ impl KinesisClient {
 
     /// Every shard of `arn`, open and closed. A later page goes by its token
     /// alone, as ListShards requires.
-    async fn shards(&self, arn: &str) -> std::result::Result<Vec<StreamShard>, String> {
+    pub async fn shards(&self, arn: &str) -> std::result::Result<Vec<StreamShard>, String> {
         let client = self.config.kinesis_client();
         let what = "Kinesis ListShards";
         // A later page goes by its token alone, as ListShards requires.
@@ -211,7 +211,7 @@ impl KinesisClient {
         Ok(shards)
     }
 
-    async fn consumers(&self, arn: &str) -> std::result::Result<Vec<StreamConsumer>, String> {
+    pub async fn consumers(&self, arn: &str) -> std::result::Result<Vec<StreamConsumer>, String> {
         let pages = self
             .config
             .kinesis_client()
@@ -235,7 +235,7 @@ impl KinesisClient {
         Ok(consumers)
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self
             .config
             .kinesis_client()
@@ -249,7 +249,7 @@ impl KinesisClient {
     }
 
     /// The statements of the resource-based policy of `arn`.
-    async fn sharing(&self, arn: &str) -> std::result::Result<Vec<Statement>, String> {
+    pub async fn sharing(&self, arn: &str) -> std::result::Result<Vec<Statement>, String> {
         let call = self
             .config
             .kinesis_client()
@@ -260,8 +260,8 @@ impl KinesisClient {
         crate::policy::statements(out.policy())
     }
 
-    /// The page of the stream `arn`: the stream, its shards, consumers and
-    /// tags at once.
+    /// The page of the stream `arn`: the stream. Its shards, consumers,
+    /// sharing policy and tags are each read when their tab is first shown.
     pub async fn stream_details(&self, arn: &str) -> Result<StreamDetail> {
         let call = self
             .config
@@ -269,27 +269,14 @@ impl KinesisClient {
             .describe_stream_summary()
             .stream_arn(arn)
             .send();
-        let (summary, shards, consumers, tags, sharing) = tokio::join!(
-            bounded("Kinesis DescribeStreamSummary", call),
-            self.shards(arn),
-            self.consumers(arn),
-            self.tags(arn),
-            self.sharing(arn)
-        );
-        let summary = summary?;
+        let summary = bounded("Kinesis DescribeStreamSummary", call).await?;
         // The SDK fills in a summary the response left out: one without a
         // name is none.
         let summary = summary
             .stream_description_summary()
             .filter(|s| !s.stream_name().is_empty())
             .ok_or_else(|| anyhow!("Kinesis data stream not found or not accessible: {arn}"))?;
-        Ok(StreamDetail {
-            shards,
-            consumers,
-            tags,
-            sharing,
-            ..StreamDetail::from_sdk(summary)
-        })
+        Ok(StreamDetail::from_sdk(summary))
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::route53::{Alias, HostedZone, Record, Routing};
+use crate::route53::{Alias, HostedZone, HostedZoneDetail, Record, Routing};
 use crate::Route53Client;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -189,17 +189,35 @@ async fn every_page_of_zones_reads_from_the_global_endpoint() {
     assert!(seen[1].contains("marker=Z2"), "{seen:?}");
 }
 
+/// The page of the zone `id`, then the own read of each of its tabs.
+async fn with_tabs(route53: &Route53Client, id: &str) -> HostedZoneDetail {
+    let mut detail = route53.hosted_zone_details(id).await.unwrap();
+    detail.records = Some(route53.records(id).await);
+    detail.tags = Some(route53.tags(id).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_zone_page_reads_every_record_page_and_its_tags() {
+async fn a_zone_page_reads_the_zone_and_each_tab_every_record_page_and_its_tags() {
     let (route53, seen) = client(answer);
     let detail = route53.hosted_zone_details("Z1").await.unwrap();
+    assert_eq!((&detail.records, &detail.tags), (&None, &None));
+    assert!(
+        !seen.lock().unwrap().iter().any(|c| {
+            let path = c.split(' ').nth(2).unwrap_or_default();
+            let path = path.split('?').next().unwrap_or_default();
+            ["ListResourceRecordSets", "ListTagsForResource"].contains(&operation(path))
+        }),
+        "no tab is read with the page"
+    );
+    let detail = with_tabs(&route53, "Z1").await;
     assert_eq!(detail.zone.name, "web.example.");
     assert_eq!(detail.zone.tier, "ADVANCED");
     assert_eq!(
         detail.name_servers,
         ["ns-1.awsdns-01.com", "ns-2.awsdns-02.org"]
     );
-    assert_eq!(detail.tags, Ok(vec![("team".into(), "web".into())]));
+    assert_eq!(detail.tags, Some(Ok(vec![("team".into(), "web".into())])));
     assert_eq!(detail.delegation_set_id, "N1");
     assert_eq!(detail.vpcs, ["vpc-1 (us-east-2)"]);
     assert_eq!(detail.dnssec, Ok("SIGNING".into()));
@@ -210,7 +228,7 @@ async fn a_zone_page_reads_every_record_page_and_its_tags() {
         ])
     );
 
-    let records = detail.records.unwrap();
+    let records = detail.records.unwrap().unwrap();
     assert_eq!(records.len(), 8, "both pages: {records:?}");
     assert_eq!(
         records[0],
@@ -283,13 +301,13 @@ async fn a_failed_tab_read_leaves_the_other_and_a_failed_zone_read_fails_the_pag
         "ListResourceRecordSets" => (403, denied("ListResourceRecordSets")),
         _ => answer(operation, query),
     });
-    let detail = route53.hosted_zone_details("Z1").await.unwrap();
-    let error = detail.records.unwrap_err();
+    let detail = with_tabs(&route53, "Z1").await;
+    let error = detail.records.unwrap().unwrap_err();
     assert!(
         error.contains("Route 53 ListResourceRecordSets") && error.contains("AccessDenied"),
         "{error}"
     );
-    assert_eq!(detail.tags.unwrap().len(), 1);
+    assert_eq!(detail.tags.unwrap().unwrap().len(), 1);
     assert_eq!(detail.zone.id, "Z1");
 
     let (route53, _) = client(|operation, query| match operation {
@@ -318,8 +336,8 @@ async fn a_record_page_that_points_back_ends_the_read() {
         ),
         _ => answer(operation, query),
     });
-    let detail = route53.hosted_zone_details("Z1").await.unwrap();
-    let error = detail.records.unwrap_err();
+    let detail = with_tabs(&route53, "Z1").await;
+    let error = detail.records.unwrap().unwrap_err();
     assert!(error.contains("starts where this one did"), "{error}");
     let pages = seen
         .lock()

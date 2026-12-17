@@ -187,7 +187,7 @@ fn detail() -> UserPoolDetail {
             ..Default::default()
         },
         tags: vec![("team".into(), "web".into())],
-        clients: Ok(vec![
+        clients: Some(Ok(vec![
             AppClient {
                 name: "web-app".into(),
                 id: "1abc".into(),
@@ -196,8 +196,8 @@ fn detail() -> UserPoolDetail {
                 name: "admin".into(),
                 id: "2abc".into(),
             },
-        ]),
-        groups: Ok(vec![
+        ])),
+        groups: Some(Ok(vec![
             PoolGroup {
                 name: "readers".into(),
                 ..Default::default()
@@ -214,18 +214,18 @@ fn detail() -> UserPoolDetail {
                 precedence: Some(9),
                 ..Default::default()
             },
-        ]),
-        identity_providers: Ok(vec![IdentityProvider {
+        ])),
+        identity_providers: Some(Ok(vec![IdentityProvider {
             name: "Google".into(),
             provider_type: "Google".into(),
             ..Default::default()
-        }]),
-        resource_servers: Ok(vec![ResourceServer {
+        }])),
+        resource_servers: Some(Ok(vec![ResourceServer {
             name: "api".into(),
             identifier: "https://api".into(),
             scopes: vec!["read".into(), "write".into()],
-        }]),
-        mfa_methods: Ok(vec![
+        }])),
+        mfa_methods: Some(Ok(vec![
             MfaMethod {
                 name: "SMS message",
                 enabled: true,
@@ -234,7 +234,7 @@ fn detail() -> UserPoolDetail {
                 name: "Email message",
                 enabled: false,
             },
-        ]),
+        ])),
     }
 }
 
@@ -334,7 +334,7 @@ async fn the_details_and_tabs_show_the_fresh_read() {
 #[test]
 fn groups_sort_by_precedence_as_numbers() {
     let mut tables = <Tables as page::Page>::new();
-    tables.groups.rows.items = detail().groups.unwrap().into();
+    tables.groups.rows.items = detail().groups.unwrap().unwrap().into();
     tables.groups.sort = crate::sort::Choice {
         column: Some("Precedence"),
         direction: crate::common::SortDirection::Asc,
@@ -365,7 +365,7 @@ async fn a_page_shows_only_the_name_and_id_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_clients_leave_the_page_and_a_failed_read_fails_it() {
     let app = entered(Ok(UserPoolDetail {
-        clients: Err("Cognito ListUserPoolClients: NotAuthorized".into()),
+        clients: Some(Err("Cognito ListUserPoolClients: NotAuthorized".into())),
         ..detail()
     }))
     .await;

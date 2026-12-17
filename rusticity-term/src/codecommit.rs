@@ -241,10 +241,10 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &RepositoryDetail) {
         self.branches.rows.items = d.branches.clone().unwrap_or_default().into();
-        self.pull_requests.rows.items = d.pull_requests.clone().unwrap_or_default().into();
-        self.triggers.rows.items = d.triggers.clone().unwrap_or_default().into();
-        self.templates.rows.items = d.approval_templates.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.pull_requests.rows.items = page::lazy_rows(&d.pull_requests).into();
+        self.triggers.rows.items = page::lazy_rows(&d.triggers).into();
+        self.templates.rows.items = page::lazy_rows(&d.approval_templates).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -263,12 +263,47 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a RepositoryDetail) -> Option<&'a str> {
         let error = match self.tab {
             Tab::Branches => d.branches.as_ref().err(),
-            Tab::PullRequests => d.pull_requests.as_ref().err(),
-            Tab::Triggers => d.triggers.as_ref().err(),
-            Tab::ApprovalRuleTemplates => d.approval_templates.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::PullRequests => page::lazy_error(&d.pull_requests),
+            Tab::Triggers => page::lazy_error(&d.triggers),
+            Tab::ApprovalRuleTemplates => page::lazy_error(&d.approval_templates),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Pull requests, Triggers, Approval rule templates and Tags each read the first time they are shown; Branches come with the repository.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Repository,
+        d: &RepositoryDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<RepositoryDetail>> {
+        let c = CodeCommitClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::PullRequests if d.pull_requests.is_none() => {
+                page::tab_read(async move { c.pull_requests(&id).await }, |d, rows| {
+                    d.pull_requests = Some(rows)
+                })
+            }
+            Tab::Triggers if d.triggers.is_none() => {
+                page::tab_read(async move { c.triggers(&id).await }, |d, rows| {
+                    d.triggers = Some(rows)
+                })
+            }
+            Tab::ApprovalRuleTemplates if d.approval_templates.is_none() => {
+                page::tab_read(async move { c.approval_templates(&id).await }, |d, rows| {
+                    d.approval_templates = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = d.repository.arn.clone();
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

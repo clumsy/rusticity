@@ -1,6 +1,6 @@
 //! CodeDeploy speaks RPC v2 CBOR: each reply is written here as JSON and
 //! encoded with `crate::test_cbor`.
-use super::{Application, Deployment, DeploymentGroup};
+use super::{Application, ApplicationDetail, Deployment, DeploymentGroup};
 use crate::config::AwsConfig;
 use crate::pagination::Capped;
 use crate::test_cbor::{cbor, ts};
@@ -161,12 +161,26 @@ async fn applications_are_every_page_by_name_with_their_columns() {
     assert_eq!((lists, batches), (2, 1));
 }
 
+/// The page of the application `name`, then the own read of each of its
+/// tabs.
+async fn with_tabs(codedeploy: &CodeDeployClient, name: &str) -> ApplicationDetail {
+    let mut detail = codedeploy.application_details(name).await.unwrap();
+    detail.groups = Some(codedeploy.groups(name).await);
+    detail.deployments = Some(codedeploy.deployments(name).await);
+    detail.revisions = Some(codedeploy.revisions(name).await);
+    detail.tags = Some(codedeploy.tags(&codedeploy.arn(name)).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_page_reads_groups_latest_deployments_and_tags() {
+async fn a_page_reads_the_application_and_each_tab_its_groups_deployments_and_tags() {
     let (codedeploy, seen) = client(answer);
     let detail = codedeploy.application_details("web").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the application alone");
+    assert_eq!(detail.groups, None, "read by its tab");
+    let detail = with_tabs(&codedeploy, "web").await;
     assert_eq!(detail.application.name, "web");
-    let groups = detail.groups.unwrap();
+    let groups = detail.groups.unwrap().unwrap();
     let names: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["prod", "stage"], "by name");
     assert_eq!(
@@ -188,7 +202,7 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
             trigger_targets: vec![TOPIC.into()],
         }
     );
-    let deployments = detail.deployments.unwrap();
+    let deployments = detail.deployments.unwrap().unwrap();
     assert!(deployments.complete);
     assert_eq!(
         deployments.rows,
@@ -212,7 +226,7 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
         ],
         "newest first"
     );
-    let revisions = detail.revisions.unwrap();
+    let revisions = detail.revisions.unwrap().unwrap();
     assert!(revisions.complete);
     let revisions = revisions.rows;
     let found: Vec<(&str, &str)> = revisions
@@ -231,10 +245,10 @@ async fn a_page_reads_groups_latest_deployments_and_tags() {
     assert_eq!(revisions[0].last_used, "2023-11-15 01:00:00 (UTC)");
     assert_eq!(
         detail.tags,
-        Ok(vec![
+        Some(Ok(vec![
             ("app".into(), "site".into()),
             ("team".into(), "web".into())
-        ])
+        ]))
     );
     let seen = seen.lock().unwrap().clone();
     let tags = seen
@@ -265,22 +279,26 @@ async fn failed_sections_keep_the_page_and_a_failed_application_fails_it() {
         | "ListApplicationRevisions" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = codedeploy.application_details("web").await.unwrap();
+    let detail = with_tabs(&codedeploy, "web").await;
     assert_eq!(detail.application.name, "web");
     assert!(detail
         .groups
+        .unwrap()
         .unwrap_err()
         .starts_with("CodeDeploy ListDeploymentGroups"));
     assert!(detail
         .deployments
+        .unwrap()
         .unwrap_err()
         .starts_with("CodeDeploy ListDeployments"));
     assert!(detail
         .tags
+        .unwrap()
         .unwrap_err()
         .starts_with("CodeDeploy ListTagsForResource"));
     assert!(detail
         .revisions
+        .unwrap()
         .unwrap_err()
         .starts_with("CodeDeploy ListApplicationRevisions"));
 
@@ -319,14 +337,7 @@ async fn no_deployments_is_no_batch_read() {
         "ListDeployments" => (200, json!({"deployments": []})),
         _ => answer(operation, body),
     });
-    assert_eq!(
-        codedeploy
-            .application_details("web")
-            .await
-            .unwrap()
-            .deployments,
-        Ok(Capped::default())
-    );
+    assert_eq!(codedeploy.deployments("web").await, Ok(Capped::default()));
     let seen = seen.lock().unwrap().clone();
     assert!(!seen.iter().any(|(op, _)| op == "BatchGetDeployments"));
 }
@@ -340,7 +351,10 @@ async fn more_deployments_than_are_read_say_they_are_not_all() {
         }
         _ => answer(operation, body),
     });
-    let detail = codedeploy.application_details("web").await.unwrap();
-    assert!(!detail.deployments.unwrap().complete, "30 listed, 25 read");
-    assert!(detail.revisions.unwrap().complete);
+    let detail = with_tabs(&codedeploy, "web").await;
+    assert!(
+        !detail.deployments.unwrap().unwrap().complete,
+        "30 listed, 25 read"
+    );
+    assert!(detail.revisions.unwrap().unwrap().complete);
 }

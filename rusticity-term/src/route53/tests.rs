@@ -317,7 +317,7 @@ fn detail() -> HostedZoneDetail {
         vpcs: vec![],
         dnssec: Ok("SIGNING".into()),
         query_logs: Ok(vec!["arn:aws:logs:us-east-1:1:log-group:/r53".into()]),
-        records: Ok(vec![
+        records: Some(Ok(vec![
             Record {
                 values: vec!["192.0.2.10".into()],
                 routing: Routing::Weighted(10),
@@ -351,8 +351,8 @@ fn detail() -> HostedZoneDetail {
                 id: "backup".into(),
                 ..record(r"\052.web.example.", "A")
             },
-        ]),
-        tags: Ok(vec![("team".into(), "web".into())]),
+        ])),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 
@@ -505,7 +505,7 @@ async fn records_show_in_api_order_with_the_console_cells() {
         ]
     );
 
-    let records = detail().records.unwrap();
+    let records = detail().records.unwrap().unwrap();
     let (weighted, ns, alias, failover) = (&records[0], &records[1], &records[3], &records[4]);
     for (column, row, expected) in [
         ("Record name", failover, "*.web.example"),
@@ -610,7 +610,7 @@ fn every_routing_policy_names_its_differentiator() {
 #[tokio::test]
 async fn a_failed_tab_read_shows_its_error_only_on_its_tab() {
     let app = entered(Ok(HostedZoneDetail {
-        records: Err("Route 53 ListResourceRecordSets: AccessDenied".into()),
+        records: Some(Err("Route 53 ListResourceRecordSets: AccessDenied".into())),
         ..detail()
     }))
     .await;

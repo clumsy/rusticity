@@ -207,7 +207,7 @@ fn detail() -> HyperPodClusterDetail {
             storage: Some(200),
             ..Default::default()
         }],
-        nodes: Ok(vec![ClusterNode {
+        nodes: Some(Ok(vec![ClusterNode {
             instance_id: "i-0a".into(),
             group: "workers".into(),
             instance_type: "ml.p5.48xlarge".into(),
@@ -217,8 +217,8 @@ fn detail() -> HyperPodClusterDetail {
             last_software_update: "2026-12-02 10:05:00 (UTC)".into(),
             image_version: "3.0.8".into(),
             image_status: "UpdateAvailable".into(),
-        }]),
-        tags: Ok(vec![("team".into(), "ml".into())]),
+        }])),
+        tags: Some(Ok(vec![("team".into(), "ml".into())])),
     }
 }
 
@@ -297,7 +297,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_nodes_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(HyperPodClusterDetail {
-        nodes: Err("SageMaker ListClusterNodes: AccessDenied".into()),
+        nodes: Some(Err("SageMaker ListClusterNodes: AccessDenied".into())),
         ..detail()
     }))
     .await;

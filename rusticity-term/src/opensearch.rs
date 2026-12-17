@@ -230,12 +230,8 @@ impl page::Page for Tables {
         config: AwsConfig,
         row: &Domain,
     ) -> impl std::future::Future<Output = anyhow::Result<DomainDetail>> + Send + 'static {
-        let (name, arn) = (row.name.clone(), row.arn.clone());
-        async move {
-            OpenSearchClient::new(config)
-                .domain_details(&name, &arn)
-                .await
-        }
+        let name = row.name.clone();
+        async move { OpenSearchClient::new(config).domain_details(&name).await }
     }
 
     fn new() -> Self {
@@ -261,9 +257,9 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &DomainDetail) {
         self.nodes.rows.items = d.domain.nodes.clone().into();
         self.logs.rows.items = d.domain.logs.clone().into();
-        self.packages.rows.items = d.packages.clone().unwrap_or_default().into();
-        self.endpoints.rows.items = d.vpc_endpoints.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.packages.rows.items = page::lazy_rows(&d.packages).into();
+        self.endpoints.rows.items = page::lazy_rows(&d.vpc_endpoints).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -281,11 +277,41 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a DomainDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Packages => d.packages.as_ref().err().map(String::as_str),
-            Tab::Endpoints => d.vpc_endpoints.as_ref().err().map(String::as_str),
-            Tab::Tags => d.tags.as_ref().err().map(String::as_str),
+            Tab::Packages => page::lazy_error(&d.packages).map(String::as_str),
+            Tab::Endpoints => page::lazy_error(&d.vpc_endpoints).map(String::as_str),
+            Tab::Tags => page::lazy_error(&d.tags).map(String::as_str),
             Tab::Cluster | Tab::Logs => None,
         }
+    }
+
+    /// Packages, Endpoints and Tags each read the first time they are shown; Cluster and Logs come with the domain.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Domain,
+        d: &DomainDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<DomainDetail>> {
+        let c = OpenSearchClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Packages if d.packages.is_none() => {
+                page::tab_read(async move { c.packages(&id).await }, |d, rows| {
+                    d.packages = Some(rows)
+                })
+            }
+            Tab::Endpoints if d.vpc_endpoints.is_none() => {
+                page::tab_read(async move { c.vpc_endpoints(&id).await }, |d, rows| {
+                    d.vpc_endpoints = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = row.arn.clone();
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

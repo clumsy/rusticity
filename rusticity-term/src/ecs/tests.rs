@@ -301,7 +301,8 @@ fn detail() -> EcsClusterDetail {
         },
         draining_services: Some(1),
         tags: vec![("team".into(), "web".into())],
-        services: Ok(vec![
+        providers: vec!["FARGATE".into()],
+        services: Some(Ok(vec![
             EcsService {
                 name: "api".into(),
                 arn: "arn:aws:ecs:us-east-2:123456789012:service/web/api".into(),
@@ -323,8 +324,8 @@ fn detail() -> EcsClusterDetail {
                 capacity_providers: vec!["web-asg".into()],
                 ..Default::default()
             },
-        ]),
-        tasks: Ok(vec![EcsTask {
+        ])),
+        tasks: Some(Ok(vec![EcsTask {
             arn: "arn:aws:ecs:us-east-2:123456789012:task/web/abc123".into(),
             last_status: "RUNNING".into(),
             desired_status: "RUNNING".into(),
@@ -336,15 +337,15 @@ fn detail() -> EcsClusterDetail {
             launch_type: "FARGATE".into(),
             capacity_provider: "FARGATE".into(),
             ..Default::default()
-        }]),
-        stopped_tasks: Ok(vec![EcsTask {
+        }])),
+        stopped_tasks: Some(Ok(vec![EcsTask {
             arn: "arn:aws:ecs:us-east-2:123456789012:task/web/old999".into(),
             last_status: "STOPPED".into(),
             stopped_reason: "Essential container in task exited".into(),
             stopped_at: "2026-01-01T01:00:00Z".into(),
             ..Default::default()
-        }]),
-        capacity_providers: Ok(vec![
+        }])),
+        capacity_providers: Some(Ok(vec![
             CapacityProvider {
                 name: "FARGATE".into(),
                 kind: "FARGATE".into(),
@@ -360,8 +361,8 @@ fn detail() -> EcsClusterDetail {
                 base: Some(1),
                 weight: Some(2),
             },
-        ]),
-        container_instances: Err("AccessDeniedException: ecs:ListContainerInstances".into()),
+        ])),
+        container_instances: Some(Err("AccessDeniedException: ecs:ListContainerInstances".into())),
     }
 }
 

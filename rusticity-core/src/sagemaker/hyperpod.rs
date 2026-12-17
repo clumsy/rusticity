@@ -4,7 +4,7 @@
 //! (ListTags), each failing on its own. No node is ever reached, rebooted or
 //! replaced, and nothing changes.
 use super::SageMakerClient;
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::pagination::every_page;
 use crate::text::text;
 use crate::time::utc;
@@ -122,9 +122,9 @@ pub struct HyperPodClusterDetail {
     pub groups: Vec<InstanceGroup>,
     pub restricted_groups: Vec<RestrictedGroup>,
     /// The error alone when the read failed.
-    pub nodes: std::result::Result<Vec<ClusterNode>, String>,
+    pub nodes: Lazy<Vec<ClusterNode>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 impl SageMakerClient {
@@ -160,7 +160,7 @@ impl SageMakerClient {
     }
 
     /// The nodes of the cluster `name`, every page.
-    async fn cluster_nodes(&self, name: &str) -> std::result::Result<Vec<ClusterNode>, String> {
+    pub async fn cluster_nodes(&self, name: &str) -> std::result::Result<Vec<ClusterNode>, String> {
         let client = self.config.sagemaker_client();
         let what = "SageMaker ListClusterNodes";
         every_page(what, PAGES, String::from, |token| {
@@ -197,8 +197,8 @@ impl SageMakerClient {
         .await
     }
 
-    /// The cluster `name`, its name or ARN, read fresh, with its nodes and
-    /// tags at once.
+    /// The cluster `name`, its name or ARN, read fresh. Its nodes and tags
+    /// are each read when their tab is first shown.
     pub async fn cluster_details(&self, name: &str) -> Result<HyperPodClusterDetail> {
         let call = self
             .config
@@ -208,11 +208,7 @@ impl SageMakerClient {
             .customize()
             .interceptor(StatuslessAutoScaling)
             .send();
-        let (out, nodes) = tokio::join!(
-            bounded("SageMaker DescribeCluster", call),
-            self.cluster_nodes(name)
-        );
-        let out = out?;
+        let out = bounded("SageMaker DescribeCluster", call).await?;
         // The SDK fills in a response the API left out: one with no name is
         // none.
         let cluster_name = out
@@ -234,7 +230,7 @@ impl SageMakerClient {
             out.instance_groups().iter().flat_map(subnets_of).collect();
         every_subnet.sort();
         every_subnet.dedup();
-        let (tags, zone_of) = tokio::join!(self.tags(&arn), self.zones(&every_subnet));
+        let zone_of = self.zones(&every_subnet).await;
         let orchestrator = out.orchestrator();
         let eks = orchestrator.and_then(|o| o.eks());
         Ok(HyperPodClusterDetail {
@@ -286,8 +282,8 @@ impl SageMakerClient {
                     storage: ebs_storage(g.instance_storage_configs()),
                 })
                 .collect(),
-            nodes,
-            tags,
+            nodes: None,
+            tags: None,
         })
     }
 }

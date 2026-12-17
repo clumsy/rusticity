@@ -3,7 +3,7 @@
 //! GetGraphqlApi, its data sources (ListDataSources) and its functions
 //! (ListFunctions), each failing on its own. No API key, schema, resolver
 //! or template is read, and nothing is ever created, changed or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -89,9 +89,9 @@ pub struct ApiDetail {
     /// Sorted by key; from GetGraphqlApi itself.
     pub tags: Vec<(String, String)>,
     /// By name; the error alone when the read failed.
-    pub data_sources: std::result::Result<Vec<DataSource>, String>,
+    pub data_sources: Lazy<Vec<DataSource>>,
     /// By name; the error alone when the read failed.
-    pub functions: std::result::Result<Vec<Function>, String>,
+    pub functions: Lazy<Vec<Function>>,
 }
 
 /// `authentication` of an API, or of one of its additional providers.
@@ -172,8 +172,8 @@ fn detail(a: &GraphqlApi, config: &AwsConfig) -> ApiDetail {
         user_pools,
         authorizers,
         tags: crate::tags::sorted(a.tags().into_iter().flatten()),
-        data_sources: Ok(Vec::new()),
-        functions: Ok(Vec::new()),
+        data_sources: None,
+        functions: None,
     }
 }
 
@@ -290,17 +290,13 @@ impl AppSyncClient {
         Ok((d, arns))
     }
 
-    /// The page of the API `id`: the API, then its data sources and
-    /// functions at once.
+    /// The page of the API `id`: the API. Its data sources and functions
+    /// are each read when their tab is first shown.
     pub async fn api_details(&self, id: &str) -> Result<ApiDetail> {
-        let mut d = self.api(id).await?;
-        let (sources, functions) = tokio::join!(self.data_sources(id), self.functions(id));
-        d.data_sources = sources;
-        d.functions = functions;
-        Ok(d)
+        self.api(id).await
     }
 
-    async fn data_sources(&self, id: &str) -> std::result::Result<Vec<DataSource>, String> {
+    pub async fn data_sources(&self, id: &str) -> std::result::Result<Vec<DataSource>, String> {
         let client = self.config.appsync_client();
         let what = "AppSync ListDataSources";
         let mut rows: Vec<DataSource> = every_page(what, PAGES, String::from, |token| {
@@ -334,7 +330,7 @@ impl AppSyncClient {
         Ok(rows)
     }
 
-    async fn functions(&self, id: &str) -> std::result::Result<Vec<Function>, String> {
+    pub async fn functions(&self, id: &str) -> std::result::Result<Vec<Function>, String> {
         let client = self.config.appsync_client();
         let what = "AppSync ListFunctions";
         let mut rows: Vec<Function> = every_page(what, PAGES, String::from, |token| {

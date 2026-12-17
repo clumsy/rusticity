@@ -257,10 +257,10 @@ impl page::Page for Tables {
 
     fn fill(&mut self, d: &RouteTableDetail) {
         self.routes.rows.items = d.routes.clone().into();
-        self.explicit.rows.items = d.explicit_subnets.clone().unwrap_or_default().into();
-        self.implicit.rows.items = d.implicit_subnets.clone().unwrap_or_default().into();
+        self.explicit.rows.items = page::lazy_rows(&d.explicit_subnets).into();
+        self.implicit.rows.items = page::lazy_rows(&d.implicit_subnets).into();
         self.edges.rows.items = d.edges.clone().into();
-        self.propagation.rows.items = d.propagation.clone().unwrap_or_default().into();
+        self.propagation.rows.items = page::lazy_rows(&d.propagation).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -291,14 +291,45 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a RouteTableDetail) -> Option<&'a str> {
         match (self.tab, self.subnets) {
-            (Tab::SubnetAssociations, Subnets::Explicit) => d.explicit_subnets.as_ref().err(),
+            (Tab::SubnetAssociations, Subnets::Explicit) => page::lazy_error(&d.explicit_subnets),
             (Tab::SubnetAssociations, Subnets::WithoutExplicit) => {
-                d.implicit_subnets.as_ref().err()
+                page::lazy_error(&d.implicit_subnets)
             }
-            (Tab::RoutePropagation, _) => d.propagation.as_ref().err(),
+            (Tab::RoutePropagation, _) => page::lazy_error(&d.propagation),
             _ => None,
         }
         .map(String::as_str)
+    }
+
+    /// Subnet associations and Route propagation each read the first time
+    /// they are shown; the other tabs come with the table.
+    fn read_tab(
+        config: &AwsConfig,
+        _row: &RouteTable,
+        d: &RouteTableDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<RouteTableDetail>> {
+        let c = VpcClient::new(config.clone());
+        Some(match Tab::ALL.get(tab)? {
+            Tab::SubnetAssociations if d.explicit_subnets.is_none() => {
+                let table = d.clone();
+                page::tab_read(
+                    async move { c.route_table_subnets(&table).await },
+                    |d, (explicit, implicit)| {
+                        d.explicit_subnets = explicit;
+                        d.implicit_subnets = implicit;
+                    },
+                )
+            }
+            Tab::RoutePropagation if d.propagation.is_none() => {
+                let table = d.clone();
+                page::tab_read(
+                    async move { c.route_propagation(&table).await },
+                    |d, rows| d.propagation = Some(rows),
+                )
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

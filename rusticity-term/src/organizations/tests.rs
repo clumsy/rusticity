@@ -175,7 +175,7 @@ fn detail() -> AccountDetail {
             ..prod()
         },
         parent: Ok(("Workloads".into(), "ou-ab12-34cd56ef".into())),
-        policies: Ok(vec![
+        policies: Some(Ok(vec![
             AttachedPolicy {
                 id: "p-FullAWSAccess".into(),
                 name: "FullAWSAccess".into(),
@@ -194,9 +194,9 @@ fn detail() -> AccountDetail {
                 aws_managed: false,
                 description: String::new(),
             },
-        ]),
+        ])),
         delegated: Ok(vec!["config.amazonaws.com".into()]),
-        tags: Ok(vec![("team".into(), "core".into())]),
+        tags: Some(Ok(vec![("team".into(), "core".into())])),
     }
 }
 
@@ -270,7 +270,9 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(AccountDetail {
         parent: Err("Organizations ListParents: AccessDenied".into()),
-        policies: Err("Organizations ListPoliciesForTarget: AccessDenied".into()),
+        policies: Some(Err(
+            "Organizations ListPoliciesForTarget: AccessDenied".into()
+        )),
         ..detail()
     }))
     .await;

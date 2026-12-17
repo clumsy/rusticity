@@ -4,7 +4,7 @@
 //! DescribeCacheClusters, every page. A cache page reads its cache again
 //! and its tags with ListTagsForResource, which fails on its own. No data
 //! is ever read from a cache.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::text::text;
 use anyhow::{anyhow, Result};
@@ -152,10 +152,10 @@ pub struct Cache {
 pub struct CacheDetail {
     pub cache: Cache,
     /// Sorted by key; the error alone when the tags read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
-    pub backups: std::result::Result<Vec<Backup>, String>,
-    pub service_updates: std::result::Result<Vec<ServiceUpdate>, String>,
-    pub subnet_group: std::result::Result<SubnetGroup, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
+    pub backups: Lazy<Vec<Backup>>,
+    pub service_updates: Lazy<Vec<ServiceUpdate>>,
+    pub subnet_group: Lazy<SubnetGroup>,
 }
 
 fn log_deliveries(
@@ -407,7 +407,7 @@ impl ElastiCacheClient {
     }
 
     /// The backups of the cache, every page.
-    async fn backups(&self, cache: &Cache) -> std::result::Result<Vec<Backup>, String> {
+    pub async fn backups(&self, cache: &Cache) -> std::result::Result<Vec<Backup>, String> {
         let request = self
             .config
             .elasticache_client()
@@ -445,7 +445,7 @@ impl ElastiCacheClient {
     }
 
     /// The VPC and subnets of the subnet group `name`; empty without one.
-    async fn subnet_group(&self, name: &str) -> std::result::Result<SubnetGroup, String> {
+    pub async fn subnet_group(&self, name: &str) -> std::result::Result<SubnetGroup, String> {
         if name.is_empty() {
             return Ok(SubnetGroup::default());
         }
@@ -473,7 +473,7 @@ impl ElastiCacheClient {
     }
 
     /// The service updates that apply to the cache, every page.
-    async fn service_updates(
+    pub async fn service_updates(
         &self,
         cache: &Cache,
     ) -> std::result::Result<Vec<ServiceUpdate>, String> {
@@ -510,8 +510,9 @@ impl ElastiCacheClient {
             .collect())
     }
 
-    /// The page of the cache `name`: the cache, read again, and its tags at
-    /// once.
+    /// The page of the cache `name`: the cache, read again. Its tags,
+    /// backups, service updates and subnet group are each read when their
+    /// tab is first shown.
     pub async fn cache_details(&self, name: &str, group: bool) -> Result<CacheDetail> {
         let cache = if group {
             let (groups, clusters) = tokio::join!(self.groups(Some(name)), self.clusters(None));
@@ -533,28 +534,26 @@ impl ElastiCacheClient {
         };
         let cache = cache
             .ok_or_else(|| anyhow!("ElastiCache cache not found or not accessible: {name}"))?;
+        Ok(CacheDetail {
+            cache,
+            tags: None,
+            backups: None,
+            service_updates: None,
+            subnet_group: None,
+        })
+    }
+
+    /// The tags of the cache `arn`, by key.
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self
             .config
             .elasticache_client()
             .list_tags_for_resource()
-            .resource_name(&cache.arn)
+            .resource_name(arn)
             .send();
-        let tags = section("ElastiCache ListTagsForResource", call);
-        let tags = tags
+        section("ElastiCache ListTagsForResource", call)
             .await
-            .map(|out| crate::tags::sorted(out.tag_list().iter().map(|t| (t.key(), t.value()))));
-        let (backups, service_updates, subnet_group) = tokio::join!(
-            self.backups(&cache),
-            self.service_updates(&cache),
-            self.subnet_group(&cache.subnet_group)
-        );
-        Ok(CacheDetail {
-            cache,
-            tags,
-            backups,
-            service_updates,
-            subnet_group,
-        })
+            .map(|out| crate::tags::sorted(out.tag_list().iter().map(|t| (t.key(), t.value()))))
     }
 }
 

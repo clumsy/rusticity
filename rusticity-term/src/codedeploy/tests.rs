@@ -166,7 +166,7 @@ fn detail() -> ApplicationDetail {
             linked_to_github: true,
             ..web()
         },
-        groups: Ok(vec![DeploymentGroup {
+        groups: Some(Ok(vec![DeploymentGroup {
             name: "prod".into(),
             id: "g-prod".into(),
             deployment_config: "CodeDeployDefault.OneAtATime".into(),
@@ -175,8 +175,8 @@ fn detail() -> ApplicationDetail {
             last_attempted: "2026-12-03 10:00:00 (UTC)".into(),
             auto_scaling_groups: vec!["web-asg".into()],
             ..Default::default()
-        }]),
-        deployments: Ok(vec![Deployment {
+        }])),
+        deployments: Some(Ok(vec![Deployment {
             id: "d-ABC123".into(),
             status: "IN_PROGRESS".into(),
             group: "prod".into(),
@@ -184,8 +184,8 @@ fn detail() -> ApplicationDetail {
             created: "2026-12-03 10:00:00 (UTC)".into(),
             completed: String::new(),
         }]
-        .into()),
-        revisions: Ok(vec![Revision {
+        .into())),
+        revisions: Some(Ok(vec![Revision {
             kind: "S3".into(),
             location: "s3://builds/web.zip".into(),
             description: "release".into(),
@@ -194,8 +194,8 @@ fn detail() -> ApplicationDetail {
             first_used: "2026-12-02 10:00:00 (UTC)".into(),
             last_used: "2026-12-03 10:00:00 (UTC)".into(),
         }]
-        .into()),
-        tags: Ok(vec![("team".into(), "web".into())]),
+        .into())),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 
@@ -273,7 +273,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(ApplicationDetail {
-        groups: Err("CodeDeploy ListDeploymentGroups: AccessDenied".into()),
+        groups: Some(Err("CodeDeploy ListDeploymentGroups: AccessDenied".into())),
         ..detail()
     }))
     .await;
@@ -415,12 +415,12 @@ async fn ctrl_l_reads_what_the_application_uses() {
 #[tokio::test]
 async fn deployments_read_up_to_their_cap_show_a_plus_after_the_count() {
     let full = detail();
-    let rows = full.deployments.clone().unwrap().rows;
+    let rows = full.deployments.clone().unwrap().unwrap().rows;
     let mut app = entered(Ok(ApplicationDetail {
-        deployments: Ok(rusticity_core::pagination::Capped {
+        deployments: Some(Ok(rusticity_core::pagination::Capped {
             rows,
             complete: false,
-        }),
+        })),
         ..full
     }))
     .await;

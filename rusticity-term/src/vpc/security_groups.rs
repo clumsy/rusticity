@@ -217,7 +217,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &SecurityGroupDetail) {
         self.inbound.rows.items = d.inbound.clone().unwrap_or_default().into();
         self.outbound.rows.items = d.outbound.clone().unwrap_or_default().into();
-        self.associations.rows.items = d.vpc_associations.clone().unwrap_or_default().into();
+        self.associations.rows.items = page::lazy_rows(&d.vpc_associations).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -236,10 +236,29 @@ impl page::Page for Tables {
         match self.tab {
             Tab::InboundRules => d.inbound.as_ref().err(),
             Tab::OutboundRules => d.outbound.as_ref().err(),
-            Tab::VpcAssociations => d.vpc_associations.as_ref().err(),
+            Tab::VpcAssociations => page::lazy_error(&d.vpc_associations),
             Tab::Tags => None,
         }
         .map(String::as_str)
+    }
+
+    /// VPC associations read the first time they are shown; the rules and tags come with the group.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &SecurityGroup,
+        d: &SecurityGroupDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<SecurityGroupDetail>> {
+        let c = VpcClient::new(config.clone());
+        let id = row.group_id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::VpcAssociations if d.vpc_associations.is_none() => {
+                page::tab_read(async move { c.vpc_associations(&id).await }, |d, rows| {
+                    d.vpc_associations = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

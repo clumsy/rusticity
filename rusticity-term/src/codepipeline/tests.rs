@@ -226,15 +226,15 @@ fn detail() -> PipelineDetail {
                 ..action("Build", 1, "Build", 1, "InProgress")
             },
         ]),
-        executions: Ok(vec![
+        executions: Some(Ok(vec![
             PipelineExecution {
                 duration: Some(125),
                 ..execution("e1", "Succeeded", "2026-12-01 10:00:00 (UTC)")
             },
             execution("e2", "InProgress", "2026-12-03 10:00:00 (UTC)"),
-        ]),
+        ])),
         executions_next: None,
-        tags: Ok(vec![("team".into(), "web".into())]),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 

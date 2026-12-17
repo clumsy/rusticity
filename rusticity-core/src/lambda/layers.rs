@@ -4,7 +4,7 @@
 //! part failing on its own. The download location GetLayerVersion returns is
 //! never kept. Nothing is ever published, deleted or shared.
 use super::LambdaClient;
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::pagination::every_page;
 use crate::policy::Statement;
 use crate::text::text;
@@ -65,7 +65,7 @@ pub struct LayerDetail {
     pub content: std::result::Result<VersionContent, String>,
     /// The statements of the newest version's policy; none when it has no
     /// policy.
-    pub policy: std::result::Result<Vec<Statement>, String>,
+    pub policy: Lazy<Vec<Statement>>,
 }
 
 fn runtimes(items: &[Runtime]) -> Vec<String> {
@@ -195,7 +195,7 @@ impl LambdaClient {
 
     /// The statements of the policy of the layer version; none for a
     /// version without a policy.
-    async fn policy(
+    pub async fn policy(
         &self,
         name: &str,
         version: i64,
@@ -215,14 +215,15 @@ impl LambdaClient {
     }
 
     /// The page of the layer `name` (a name or a layer ARN): its versions,
-    /// then the content and policy of the newest at once.
+    /// then the content of the newest. Its policy is read when its tab is
+    /// first shown.
     pub async fn layer_details(&self, name: &str) -> Result<LayerDetail> {
         let versions = self.layer_versions(name).await?;
         let Some(newest) = versions.first() else {
             return Err(anyhow!("Lambda layer not found or not accessible: {name}"));
         };
         let number = newest.version;
-        let (content, policy) = tokio::join!(self.content(name, number), self.policy(name, number));
+        let content = self.content(name, number).await;
         let arn = layer_arn(&newest.arn);
         let short = arn.rsplit(':').next().unwrap_or(name);
         Ok(LayerDetail {
@@ -230,7 +231,7 @@ impl LambdaClient {
             license: newest.license.clone(),
             versions,
             content,
-            policy,
+            policy: None,
         })
     }
 }

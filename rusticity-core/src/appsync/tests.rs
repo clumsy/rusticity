@@ -127,9 +127,11 @@ async fn apis_are_every_page_by_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_api_its_data_sources_and_functions() {
+async fn a_page_reads_the_api_and_each_tab_reads_on_its_own() {
     let (appsync, seen) = client(answer);
     let d = appsync.api_details("abc123").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the API alone");
+    assert_eq!((&d.data_sources, &d.functions), (&None, &None));
     assert_eq!(d.api.name, "web");
     assert_eq!(
         d.graphql_endpoint,
@@ -161,7 +163,7 @@ async fn a_page_reads_the_api_its_data_sources_and_functions() {
             ("team".to_string(), "web".to_string())
         ]
     );
-    let sources = d.data_sources.unwrap();
+    let sources = appsync.data_sources("abc123").await.unwrap();
     let names: Vec<_> = sources.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(
         names,
@@ -189,7 +191,7 @@ async fn a_page_reads_the_api_its_data_sources_and_functions() {
     assert_eq!(sources[4].resource, "https://example.com");
     assert_eq!(sources[4].resource_arn, "");
     assert_eq!(
-        d.functions.unwrap(),
+        appsync.functions("abc123").await.unwrap(),
         [
             Function {
                 name: "a".into(),
@@ -225,8 +227,13 @@ async fn a_failed_tab_read_fails_on_its_own() {
         }
     });
     let d = appsync.api_details("abc123").await.unwrap();
-    assert!(d.functions.unwrap_err().contains("ListFunctions"));
-    assert_eq!(d.data_sources.unwrap().len(), 5);
+    assert_eq!(d.api.name, "web", "the page stays");
+    assert!(appsync
+        .functions("abc123")
+        .await
+        .unwrap_err()
+        .contains("ListFunctions"));
+    assert_eq!(appsync.data_sources("abc123").await.unwrap().len(), 5);
 }
 
 #[tokio::test]

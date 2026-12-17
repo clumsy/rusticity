@@ -265,7 +265,7 @@ impl page::Page for Tables {
     /// A failed tags read fills no rows: its error shows instead.
     fn fill(&mut self, d: &FirehoseDetail) {
         self.destinations.rows.items = d.stream.destinations.clone().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -280,9 +280,28 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a FirehoseDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Tags => d.tags.as_ref().err().map(String::as_str),
+            Tab::Tags => page::lazy_error(&d.tags).map(String::as_str),
             Tab::Destinations => None,
         }
+    }
+
+    /// Tags read the first time they are shown; Destinations come with the stream.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &FirehoseStream,
+        d: &FirehoseDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<FirehoseDetail>> {
+        let c = FirehoseClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

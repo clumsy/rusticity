@@ -235,11 +235,24 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &GlueJobDetail) {
-        self.runs.rows.items = d.runs.clone().unwrap_or_default().into();
-        self.runs.rows.next_token = d.runs_next.clone();
-        self.triggers.rows.items = d.triggers.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
-        self.tags.rows.items = crate::elb::tag_rows(tags).into();
+        for tab in 0..Tab::ALL.len() {
+            self.fill_tab(d, tab);
+        }
+    }
+
+    /// Only the tab that landed, so the runs loaded with more stay.
+    fn fill_tab(&mut self, d: &GlueJobDetail, tab: usize) {
+        match Tab::ALL.get(tab) {
+            Some(Tab::Runs) => {
+                self.runs.rows.items = page::lazy_rows(&d.runs).into();
+                self.runs.rows.next_token = d.runs_next.clone();
+            }
+            Some(Tab::Schedules) => self.triggers.rows.items = page::lazy_rows(&d.triggers).into(),
+            Some(Tab::Tags) => {
+                self.tags.rows.items = crate::elb::tag_rows(&page::lazy_rows(&d.tags)).into()
+            }
+            None => {}
+        }
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -271,11 +284,40 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a GlueJobDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Runs => d.runs.as_ref().err(),
-            Tab::Schedules => d.triggers.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Runs => page::lazy_error(&d.runs),
+            Tab::Schedules => page::lazy_error(&d.triggers),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Each tab reads the first time it is shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &GlueJob,
+        d: &GlueJobDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<GlueJobDetail>> {
+        let c = GlueClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Runs if d.runs.is_none() => page::tab_read(
+                async move { c.runs_page(&id, None).await },
+                GlueJobDetail::set_runs,
+            ),
+            Tab::Schedules if d.triggers.is_none() => {
+                page::tab_read(async move { c.triggers(&id).await }, |d, rows| {
+                    d.triggers = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = c.arn(&id);
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

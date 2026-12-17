@@ -1,9 +1,11 @@
 //! One route table with its routes, subnet associations, edge associations,
-//! route propagation and tags, as its VPC console page shows them. Three
-//! read-only calls in parallel, all scoped to the VPC of the table:
-//! DescribeRouteTables (the table, and every explicit association in the
-//! VPC), DescribeSubnets and DescribeVpnGateways. Never a mutating call.
+//! route propagation and tags, as its VPC console page shows them. Read-only
+//! calls scoped to the VPC of the table: DescribeRouteTables (the table, and
+//! every explicit association in the VPC) for the page, then DescribeSubnets
+//! and DescribeVpnGateways when their tab is first shown. Never a mutating
+//! call.
 use super::{RouteTable, Subnet, VpcClient};
+use crate::call::Lazy;
 use crate::ec2::detail::Section;
 use anyhow::{anyhow, Result};
 use aws_sdk_ec2::types::{
@@ -63,16 +65,24 @@ pub struct RouteTableDetail {
     pub table: RouteTable,
     /// In the order the API returns them.
     pub routes: Vec<Route>,
+    /// The IDs of the subnets this table, then any table of its VPC, is
+    /// explicitly associated with: what the Subnet associations tab sorts
+    /// the subnets of the VPC by.
+    pub associated: (Vec<String>, Vec<String>),
+    /// The IDs of the gateways the table propagates.
+    pub propagating: Vec<String>,
     /// Subnets this table is explicitly associated with, by subnet ID; or
-    /// why the subnets of the VPC could not be read.
-    pub explicit_subnets: Section<AssociatedSubnet>,
+    /// why the subnets of the VPC could not be read. Both subnet sections
+    /// are read when their tab is first shown.
+    pub explicit_subnets: Lazy<Vec<AssociatedSubnet>>,
     /// Subnets of the VPC that no route table is explicitly associated with
     /// (they use the main route table), by subnet ID.
-    pub implicit_subnets: Section<AssociatedSubnet>,
+    pub implicit_subnets: Lazy<Vec<AssociatedSubnet>>,
     pub edges: Vec<EdgeAssociation>,
     /// The virtual private gateways attached to the VPC, then any other
-    /// gateway the table propagates, by gateway ID.
-    pub propagation: Section<Propagation>,
+    /// gateway the table propagates, by gateway ID; read when its tab is
+    /// first shown.
+    pub propagation: Lazy<Vec<Propagation>>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
 }
@@ -130,31 +140,32 @@ pub(super) fn associated(subnet: &Subnet) -> AssociatedSubnet {
 
 /// The two subnet sections of `table` from the route tables and subnets of
 /// its VPC.
-fn subnet_sections(
-    table: &SdkRouteTable,
-    vpc_tables: &[SdkRouteTable],
-    subnets: &[Subnet],
-) -> (Vec<AssociatedSubnet>, Vec<AssociatedSubnet>) {
-    let own: HashSet<&str> = table
-        .associations()
-        .iter()
-        .filter(|a| current(a.association_state().and_then(|s| s.state())))
-        .filter_map(|a| a.subnet_id())
-        .collect();
-    let any: HashSet<&str> = vpc_tables
-        .iter()
+/// The IDs of the subnets `tables` are explicitly associated with.
+fn associated_subnets<'a>(tables: impl IntoIterator<Item = &'a SdkRouteTable>) -> Vec<String> {
+    let ids: HashSet<&str> = tables
+        .into_iter()
         .flat_map(|t| t.associations())
         .filter(|a| current(a.association_state().and_then(|s| s.state())))
         .filter_map(|a| a.subnet_id())
         .collect();
+    let mut ids: Vec<String> = ids.into_iter().map(String::from).collect();
+    ids.sort();
+    ids
+}
+
+fn subnet_sections(
+    own: &[String],
+    any: &[String],
+    subnets: &[Subnet],
+) -> (Vec<AssociatedSubnet>, Vec<AssociatedSubnet>) {
     let mut explicit: Vec<AssociatedSubnet> = subnets
         .iter()
-        .filter(|s| own.contains(s.subnet_id.as_str()))
+        .filter(|s| own.contains(&s.subnet_id))
         .map(associated)
         .collect();
     let mut implicit: Vec<AssociatedSubnet> = subnets
         .iter()
-        .filter(|s| !any.contains(s.subnet_id.as_str()))
+        .filter(|s| !any.contains(&s.subnet_id))
         .map(associated)
         .collect();
     explicit.sort_by(|a, b| a.subnet_id.cmp(&b.subnet_id));
@@ -164,45 +175,25 @@ fn subnet_sections(
 
 impl VpcClient {
     /// Read one route table of the VPC `vpc_id` with what its page shows. A
-    /// table that is not in that VPC in this Region is an error; the subnets
-    /// failing only marks the two subnet sections, the gateways failing only
-    /// Route propagation.
+    /// table that is not in that VPC in this Region is an error. Its subnet
+    /// associations and route propagation are each read when their tab is
+    /// first shown.
     pub async fn route_table_details(
         &self,
         route_table_id: &str,
         vpc_id: &str,
     ) -> Result<RouteTableDetail> {
-        let client = self.config.ec2_client();
-        let vpc = || Filter::builder().name("vpc-id").values(vpc_id).build();
-        let tables = client
+        let tables = self
+            .config
+            .ec2_client()
             .describe_route_tables()
-            .filters(vpc())
+            .filters(Filter::builder().name("vpc-id").values(vpc_id).build())
             .into_paginator()
             .items()
             .send()
             .collect::<Result<Vec<_>, _>>();
-        let subnets = client
-            .describe_subnets()
-            .filters(vpc())
-            .into_paginator()
-            .items()
-            .send()
-            .collect::<Result<Vec<_>, _>>();
-        let gateways = client
-            .describe_vpn_gateways()
-            .filters(
-                Filter::builder()
-                    .name("attachment.vpc-id")
-                    .values(vpc_id)
-                    .build(),
-            )
-            .send();
-        let (tables, subnets, gateways) = tokio::join!(
-            tokio::time::timeout(TIMEOUT, tables),
-            tokio::time::timeout(TIMEOUT, subnets),
-            crate::call::section("EC2 DescribeVpnGateways", gateways),
-        );
-        let tables = tables
+        let tables = tokio::time::timeout(TIMEOUT, tables)
+            .await
             .map_err(|_| anyhow!("Route table read timed out after {}s", TIMEOUT.as_secs()))??;
         let sdk = tables
             .iter()
@@ -211,24 +202,6 @@ impl VpcClient {
                 anyhow!("Route table {route_table_id} was not found in {vpc_id} in this Region")
             })?;
         let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
-        let subnets: Section<Subnet> = match subnets {
-            Ok(Ok(rows)) => Ok(rows
-                .iter()
-                .map(|s| Subnet::from_sdk(s, region, partition))
-                .collect()),
-            Ok(Err(error)) => Err(format!("{:#}", anyhow::Error::from(error))),
-            Err(_) => Err(format!(
-                "Subnets read timed out after {}s",
-                TIMEOUT.as_secs()
-            )),
-        };
-        let (explicit_subnets, implicit_subnets) = match &subnets {
-            Ok(rows) => {
-                let (explicit, implicit) = subnet_sections(sdk, &tables, rows);
-                (Ok(explicit), Ok(implicit))
-            }
-            Err(error) => (Err(error.clone()), Err(error.clone())),
-        };
         let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
         let edges = sdk
             .associations()
@@ -247,40 +220,102 @@ impl VpcClient {
                     .unwrap_or_default(),
             })
             .collect();
-        let propagating: Vec<&str> = sdk
-            .propagating_vgws()
-            .iter()
-            .filter_map(|v| v.gateway_id())
-            .collect();
-        let propagation = gateways.map(|out| {
-            let mut ids: Vec<String> = out
-                .vpn_gateways()
-                .iter()
-                .filter_map(|g| g.vpn_gateway_id())
-                .map(String::from)
-                .collect();
-            ids.sort();
-            for id in &propagating {
-                if !ids.iter().any(|known| known == id) {
-                    ids.push(id.to_string());
-                }
-            }
-            ids.into_iter()
-                .map(|gateway_id| Propagation {
-                    propagating: propagating.contains(&gateway_id.as_str()),
-                    gateway_id,
-                })
-                .collect()
-        });
         Ok(RouteTableDetail {
             table: RouteTable::from_sdk(sdk, region, partition),
             routes: sdk.routes().iter().map(route).collect(),
-            explicit_subnets,
-            implicit_subnets,
+            associated: (associated_subnets([sdk]), associated_subnets(&tables)),
+            propagating: sdk
+                .propagating_vgws()
+                .iter()
+                .filter_map(|v| v.gateway_id())
+                .map(String::from)
+                .collect(),
+            explicit_subnets: None,
+            implicit_subnets: None,
             edges,
-            propagation,
+            propagation: None,
             tags,
         })
+    }
+
+    /// The subnets of the VPC of the route table `d` it is explicitly
+    /// associated with, then those no table is, for the Subnet associations
+    /// tab; both fail together.
+    pub async fn route_table_subnets(
+        &self,
+        d: &RouteTableDetail,
+    ) -> (Lazy<Vec<AssociatedSubnet>>, Lazy<Vec<AssociatedSubnet>>) {
+        let subnets = self
+            .config
+            .ec2_client()
+            .describe_subnets()
+            .filters(
+                Filter::builder()
+                    .name("vpc-id")
+                    .values(&d.table.vpc_id)
+                    .build(),
+            )
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
+        let subnets: Section<Subnet> = match tokio::time::timeout(TIMEOUT, subnets).await {
+            Ok(Ok(rows)) => Ok(rows
+                .iter()
+                .map(|s| Subnet::from_sdk(s, region, partition))
+                .collect()),
+            Ok(Err(error)) => Err(format!("{:#}", anyhow::Error::from(error))),
+            Err(_) => Err(format!(
+                "Subnets read timed out after {}s",
+                TIMEOUT.as_secs()
+            )),
+        };
+        match subnets {
+            Ok(rows) => {
+                let (own, any) = &d.associated;
+                let (explicit, implicit) = subnet_sections(own, any, &rows);
+                (Some(Ok(explicit)), Some(Ok(implicit)))
+            }
+            Err(error) => (Some(Err(error.clone())), Some(Err(error))),
+        }
+    }
+
+    /// The virtual private gateways attached to the VPC of the route table
+    /// `d`, then any other gateway it propagates, for the Route propagation
+    /// tab.
+    pub async fn route_propagation(&self, d: &RouteTableDetail) -> Section<Propagation> {
+        let gateways = self
+            .config
+            .ec2_client()
+            .describe_vpn_gateways()
+            .filters(
+                Filter::builder()
+                    .name("attachment.vpc-id")
+                    .values(&d.table.vpc_id)
+                    .build(),
+            )
+            .send();
+        let out = crate::call::section("EC2 DescribeVpnGateways", gateways).await?;
+        let mut ids: Vec<String> = out
+            .vpn_gateways()
+            .iter()
+            .filter_map(|g| g.vpn_gateway_id())
+            .map(String::from)
+            .collect();
+        ids.sort();
+        for id in &d.propagating {
+            if !ids.iter().any(|known| known == id) {
+                ids.push(id.clone());
+            }
+        }
+        Ok(ids
+            .into_iter()
+            .map(|gateway_id| Propagation {
+                propagating: d.propagating.contains(&gateway_id),
+                gateway_id,
+            })
+            .collect())
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::config::AwsConfig;
 use crate::waf::{
-    scope_of, FirewallManagerGroup, WafLogging, WafRule, WebAcl, CLOUDFRONT, REGIONAL,
+    scope_of, FirewallManagerGroup, WafLogging, WafRule, WebAcl, WebAclDetail, CLOUDFRONT, REGIONAL,
 };
 use crate::WafClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -179,13 +179,23 @@ async fn web_acls_are_every_regional_page_then_cloudfront_by_name() {
         .all(|c| c.starts_with("wafv2.us-east-2.")));
 }
 
+/// The page of the web ACL `acl`, then the own read of each of its tabs.
+async fn with_tabs(waf: &WafClient, acl: &WebAcl) -> WebAclDetail {
+    let mut detail = waf.web_acl_details(acl).await.unwrap();
+    detail.resources = Some(waf.resources(acl).await);
+    detail.logging = Some(waf.logging_config(acl).await);
+    detail.tags = Some(waf.tags(acl).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_regional_page_reads_its_rules_resources_and_tags() {
+async fn a_regional_page_reads_its_rules_and_each_tab_its_resources_and_tags() {
     let (waf, seen) = client(answer);
-    let detail = waf
-        .web_acl_details(&acl("api-acl", "a1", API, REGIONAL))
-        .await
-        .unwrap();
+    let api = acl("api-acl", "a1", API, REGIONAL);
+    let detail = waf.web_acl_details(&api).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the web ACL alone");
+    assert_eq!((&detail.resources, &detail.tags), (&None, &None));
+    let detail = with_tabs(&waf, &api).await;
     assert_eq!(detail.acl.description, "API");
     assert_eq!(detail.default_action, "Allow");
     assert_eq!(detail.capacity, 725);
@@ -215,13 +225,13 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
     );
     assert_eq!(
         detail.logging,
-        Ok(WafLogging {
+        Some(Ok(WafLogging {
             destinations: vec![
                 "arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api".into()
             ],
             redacted_fields: vec!["URI path".into(), "Single header: cookie".into()],
             filtering: "Keep, 1 filter".into(),
-        })
+        }))
     );
     assert_eq!(
         detail.rules,
@@ -255,10 +265,10 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
     );
     assert_eq!(
         detail.resources,
-        Ok(vec![ALB.to_string(), POOL.to_string()])
+        Some(Ok(vec![ALB.to_string(), POOL.to_string()]))
     );
     let tags = vec![("app".into(), "shop".into()), ("team".into(), "api".into())];
-    assert_eq!(detail.tags, Ok(tags));
+    assert_eq!(detail.tags, Some(Ok(tags)));
     let seen = seen.lock().unwrap().clone();
     let types = seen
         .iter()
@@ -275,15 +285,12 @@ async fn a_regional_page_reads_its_rules_resources_and_tags() {
 #[tokio::test]
 async fn a_cloudfront_page_lists_its_distributions() {
     let (waf, seen) = client(answer);
-    let detail = waf
-        .web_acl_details(&acl("site-acl", "s1", SITE, CLOUDFRONT))
-        .await
-        .unwrap();
+    let detail = with_tabs(&waf, &acl("site-acl", "s1", SITE, CLOUDFRONT)).await;
     assert_eq!(
         detail.resources,
-        Ok(vec![
+        Some(Ok(vec![
             "arn:aws:cloudfront::123456789012:distribution/E2WEB".to_string()
-        ])
+        ]))
     );
     let seen = seen.lock().unwrap().clone();
     let get = seen.iter().find(|c| c.contains("GetWebACL")).unwrap();
@@ -299,14 +306,11 @@ async fn a_failed_section_keeps_the_page_and_a_denied_read_fails_it() {
         "ListResourcesForWebACL" | "ListTagsForResource" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = waf
-        .web_acl_details(&acl("api-acl", "a1", API, REGIONAL))
-        .await
-        .unwrap();
+    let detail = with_tabs(&waf, &acl("api-acl", "a1", API, REGIONAL)).await;
     assert_eq!(detail.rules.len(), 3, "the rest stays");
-    let error = detail.resources.unwrap_err();
+    let error = detail.resources.unwrap().unwrap_err();
     assert!(error.starts_with("WAF ListResourcesForWebACL"), "{error}");
-    let error = detail.tags.unwrap_err();
+    let error = detail.tags.unwrap().unwrap_err();
     assert!(error.starts_with("WAF ListTagsForResource"), "{error}");
 
     let (waf, _) = client(|operation, _| denied(operation));

@@ -203,7 +203,7 @@ fn detail() -> ManagedNodeDetail {
             computer_name: "ip-10-0-0-5.ec2.internal".into(),
             ..web()
         },
-        associations: Ok(vec![NodeAssociation {
+        associations: Some(Ok(vec![NodeAssociation {
             id: "a-1".into(),
             name: "inventory".into(),
             document: "AWS-GatherSoftwareInventory".into(),
@@ -211,8 +211,8 @@ fn detail() -> ManagedNodeDetail {
             last_execution: "2026-12-01 09:00:00 (UTC)".into(),
             summary: "1 out of 1 plugin processed".into(),
             ..Default::default()
-        }]),
-        patch: Ok(Some(PatchState {
+        }])),
+        patch: Some(Ok(Some(PatchState {
             patch_group: "web-group".into(),
             baseline_id: "pb-0123".into(),
             installed: 40,
@@ -222,15 +222,15 @@ fn detail() -> ManagedNodeDetail {
             operation_end: "2026-12-01 08:00:00 (UTC)".into(),
             reboot_option: "RebootIfNeeded".into(),
             ..Default::default()
-        })),
-        commands: Ok(vec![NodeCommand {
+        }))),
+        commands: Some(Ok(vec![NodeCommand {
             command_id: "c-0001".into(),
             document: "AWS-RunPatchBaseline".into(),
             status: "TimedOut".into(),
             requested: "2026-12-01 07:00:00 (UTC)".into(),
             comment: "nightly".into(),
         }]
-        .into()),
+        .into())),
         tags: Ok(vec![("team".into(), "web".into())]),
     }
 }
@@ -303,8 +303,10 @@ async fn a_page_shows_only_the_id_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(ManagedNodeDetail {
-        associations: Err("SSM DescribeInstanceAssociationsStatus: AccessDenied".into()),
-        patch: Ok(None),
+        associations: Some(Err(
+            "SSM DescribeInstanceAssociationsStatus: AccessDenied".into()
+        )),
+        patch: Some(Ok(None)),
         ..detail()
     }))
     .await;

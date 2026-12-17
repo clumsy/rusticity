@@ -6,7 +6,7 @@
 //! and its tags (ListPolicyTags, none for an AWS managed policy), each part
 //! failing on its own. Nothing is ever attached, detached or edited.
 use super::IamClient;
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::pagination::every_page;
 use crate::policy::Statement;
 use crate::text::text;
@@ -84,13 +84,13 @@ pub struct PolicyDetail {
     pub policy: ManagedPolicy,
     /// The statements of the default version; the error alone when the
     /// read failed.
-    pub statements: std::result::Result<Vec<Statement>, String>,
+    pub statements: Lazy<Vec<Statement>>,
     /// Users, then groups, then roles, each by name.
-    pub entities: std::result::Result<Vec<Entity>, String>,
+    pub entities: Lazy<Vec<Entity>>,
     /// Newest first.
-    pub versions: std::result::Result<Vec<Version>, String>,
+    pub versions: Lazy<Vec<Version>>,
     /// Sorted by key; none for an AWS managed policy.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 fn managed(p: &Policy) -> ManagedPolicy {
@@ -149,7 +149,7 @@ impl IamClient {
             .ok_or_else(|| anyhow!("IAM policy not found or not accessible: {arn}"))
     }
 
-    async fn statements(
+    pub async fn statements(
         &self,
         arn: &str,
         version: &str,
@@ -235,7 +235,7 @@ impl IamClient {
         Ok(rows)
     }
 
-    async fn versions(&self, arn: &str) -> std::result::Result<Vec<Version>, String> {
+    pub async fn versions(&self, arn: &str) -> std::result::Result<Vec<Version>, String> {
         let client = self.config.iam_client();
         let what = "IAM ListPolicyVersions";
         let mut rows: Vec<Version> = every_page(what, PAGES, String::from, |marker| {
@@ -267,7 +267,10 @@ impl IamClient {
         Ok(rows)
     }
 
-    async fn policy_tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn policy_tags(
+        &self,
+        arn: &str,
+    ) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.iam_client();
         let what = "IAM ListPolicyTags";
         crate::tags::read(what, |marker| {
@@ -293,31 +296,28 @@ impl IamClient {
         .await
     }
 
-    /// The page of the policy `arn`: the policy, then its statements,
-    /// entities, versions and tags at once.
+    /// The page of the policy `arn`: the policy. Its statements, entities,
+    /// versions and tags are each read when their tab is first shown.
     pub async fn policy_details(&self, arn: &str) -> Result<PolicyDetail> {
-        let policy = self.policy(arn).await?;
-        let aws_managed = policy.aws_managed();
-        let tags = async {
-            if aws_managed {
-                Ok(Vec::new())
-            } else {
-                self.policy_tags(arn).await
-            }
-        };
-        let (statements, entities, versions, tags) = tokio::join!(
-            self.statements(arn, &policy.default_version),
-            self.entities(arn),
-            self.versions(arn),
-            tags
-        );
         Ok(PolicyDetail {
-            policy,
-            statements,
-            entities,
-            versions,
-            tags,
+            policy: self.policy(arn).await?,
+            statements: None,
+            entities: None,
+            versions: None,
+            tags: None,
         })
+    }
+
+    /// The tags of the policy `p`; none for an AWS managed policy, which is
+    /// not asked.
+    pub async fn tags_of(
+        &self,
+        p: &ManagedPolicy,
+    ) -> std::result::Result<Vec<(String, String)>, String> {
+        if p.aws_managed() {
+            return Ok(Vec::new());
+        }
+        self.policy_tags(&p.arn).await
     }
 }
 

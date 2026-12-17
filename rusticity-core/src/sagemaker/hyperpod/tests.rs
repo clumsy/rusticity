@@ -1,4 +1,4 @@
-use super::{ClusterNode, InstanceGroup, RestrictedGroup};
+use super::{ClusterNode, HyperPodClusterDetail, InstanceGroup, RestrictedGroup};
 use crate::config::AwsConfig;
 use crate::SageMakerClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -132,10 +132,28 @@ async fn clusters_are_every_page_by_name() {
     assert_eq!(seen.lock().unwrap().len(), 2);
 }
 
+/// The page of the cluster `name`, then the own read of each of its tabs.
+async fn with_tabs(sagemaker: &SageMakerClient, name: &str) -> HyperPodClusterDetail {
+    let mut detail = sagemaker.cluster_details(name).await.unwrap();
+    detail.nodes = Some(sagemaker.cluster_nodes(name).await);
+    detail.tags = Some(sagemaker.tags(&detail.cluster.arn).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
+async fn a_page_reads_its_groups_and_each_tab_every_page_of_nodes_and_its_tags() {
     let (sagemaker, seen) = client(answer);
     let detail = sagemaker.cluster_details("train").await.unwrap();
+    assert_eq!((&detail.nodes, &detail.tags), (&None, &None));
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.starts_with("ListClusterNodes") || c.starts_with("ListTags")),
+        "no tab is read with the page"
+    );
+    let detail = with_tabs(&sagemaker, "train").await;
     assert_eq!(detail.cluster.arn, TRAIN);
     assert_eq!(detail.orchestrator, "EKS");
     assert_eq!(detail.eks_cluster, EKS);
@@ -163,7 +181,7 @@ async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
             gpu_partitions: "all-1g.10gb".into(),
         }]
     );
-    let nodes = detail.nodes.clone().unwrap();
+    let nodes = detail.nodes.clone().unwrap().unwrap();
     assert_eq!(nodes.len(), 2, "every page");
     assert_eq!(
         nodes[0],
@@ -194,7 +212,7 @@ async fn a_page_reads_its_groups_every_page_of_nodes_and_its_tags() {
         }]
     );
     assert_eq!(nodes[1].status, "Pending");
-    assert_eq!(detail.tags, Ok(vec![("team".into(), "ml".into())]));
+    assert_eq!(detail.tags, Some(Ok(vec![("team".into(), "ml".into())])));
     let seen = seen.lock().unwrap().clone();
     let tags = seen.iter().find(|c| c.starts_with("ListTags")).unwrap();
     assert!(tags.contains(TRAIN), "{tags}");
@@ -212,11 +230,11 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
         "ListClusterNodes" | "ListTags" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = sagemaker.cluster_details("train").await.unwrap();
+    let detail = with_tabs(&sagemaker, "train").await;
     assert_eq!(detail.groups.len(), 1, "the rest stays");
-    let error = detail.nodes.unwrap_err();
+    let error = detail.nodes.unwrap().unwrap_err();
     assert!(error.starts_with("SageMaker ListClusterNodes"), "{error}");
-    let error = detail.tags.unwrap_err();
+    let error = detail.tags.unwrap().unwrap_err();
     assert!(error.starts_with("SageMaker ListTags"), "{error}");
 
     let (sagemaker, _) = client(|operation, _| denied(operation));

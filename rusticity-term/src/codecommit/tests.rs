@@ -182,7 +182,7 @@ fn detail() -> RepositoryDetail {
                 default: true,
             },
         ]),
-        pull_requests: Ok(vec![PullRequest {
+        pull_requests: Some(Ok(vec![PullRequest {
             id: "7".into(),
             title: "Fix the footer".into(),
             status: "OPEN".into(),
@@ -191,16 +191,16 @@ fn detail() -> RepositoryDetail {
             last_activity: "2026-12-02 10:00:00 (UTC)".into(),
             source: "refs/heads/dev".into(),
             destination: "refs/heads/main".into(),
-        }]),
-        triggers: Ok(vec![Trigger {
+        }])),
+        triggers: Some(Ok(vec![Trigger {
             name: "notify".into(),
             destination: "arn:aws:sns:us-east-2:999999999999:pushes".into(),
             custom_data: "ci".into(),
             branches: vec![],
             events: vec!["all".into()],
-        }]),
-        approval_templates: Ok(vec!["two-reviewers".into()]),
-        tags: Ok(vec![("team".into(), "web".into())]),
+        }])),
+        approval_templates: Some(Ok(vec!["two-reviewers".into()])),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 

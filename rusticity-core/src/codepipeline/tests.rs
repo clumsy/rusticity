@@ -1,6 +1,6 @@
 //! CodePipeline speaks RPC v2 CBOR: each reply is written here as JSON and
 //! encoded with `crate::test_cbor`.
-use crate::codepipeline::{Pipeline, PipelineAction, PipelineExecution};
+use crate::codepipeline::{Pipeline, PipelineAction, PipelineDetail, PipelineExecution};
 use crate::config::AwsConfig;
 use crate::test_cbor::{cbor, ts};
 use crate::CodePipelineClient;
@@ -195,10 +195,21 @@ async fn pipelines_are_every_page_by_name_with_their_arn() {
     assert!(contains(&seen[1].1, "p2"), "the second page by its token");
 }
 
+/// The page of the pipeline `name`, then the own read of each of its tabs.
+async fn with_tabs(codepipeline: &CodePipelineClient, name: &str) -> PipelineDetail {
+    let mut detail = codepipeline.pipeline_details(name).await.unwrap();
+    detail.set_executions(codepipeline.executions_page(name, None).await);
+    detail.tags = Some(codepipeline.tags(&detail.pipeline.arn).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
+async fn a_pipeline_page_reads_its_actions_and_each_tab_its_executions_and_tags() {
     let (codepipeline, seen) = client(answer);
     let detail = codepipeline.pipeline_details("web").await.unwrap();
+    assert_eq!((&detail.executions, &detail.tags), (&None, &None));
+    seen.lock().unwrap().clear();
+    let detail = with_tabs(&codepipeline, "web").await;
     assert_eq!(detail.pipeline.arn, WEB);
     assert_eq!(detail.pipeline.pipeline_type, "V2");
     assert_eq!(detail.pipeline.updated, "2023-11-15 00:13:20 (UTC)");
@@ -288,7 +299,7 @@ async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
     assert_eq!(build.before_entry, "Succeeded");
     assert_eq!(build.on_success, "", "no such condition");
     assert_eq!(detail.polling_disabled, "2023-11-14 23:13:20 (UTC)");
-    let executions = detail.executions.unwrap();
+    let executions = detail.executions.unwrap().unwrap();
     assert_eq!(
         executions[0],
         PipelineExecution {
@@ -310,7 +321,7 @@ async fn a_pipeline_page_reads_its_actions_executions_and_tags() {
     );
     assert_eq!(executions[1].status_summary, "Done");
     let tags = vec![("app".into(), "site".into()), ("team".into(), "web".into())];
-    assert_eq!(detail.tags, Ok(tags), "by key");
+    assert_eq!(detail.tags, Some(Ok(tags)), "by key");
 
     let seen = seen.lock().unwrap().clone();
     assert_eq!(
@@ -482,12 +493,15 @@ async fn a_failed_section_keeps_the_rest_of_the_page() {
         "GetPipelineState" | "ListPipelineExecutions" | "ListTagsForResource" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = codepipeline.pipeline_details("web").await.unwrap();
+    let detail = with_tabs(&codepipeline, "web").await;
     assert_eq!(detail.stages, 2, "the details stay");
     for (error, call) in [
         (detail.actions.unwrap_err(), "GetPipelineState"),
-        (detail.executions.unwrap_err(), "ListPipelineExecutions"),
-        (detail.tags.unwrap_err(), "ListTagsForResource"),
+        (
+            detail.executions.unwrap().unwrap_err(),
+            "ListPipelineExecutions",
+        ),
+        (detail.tags.unwrap().unwrap_err(), "ListTagsForResource"),
     ] {
         assert!(
             error.starts_with(&format!("CodePipeline {call}")),

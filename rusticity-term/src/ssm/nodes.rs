@@ -277,8 +277,12 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ManagedNodeDetail) {
-        self.associations.rows.items = d.associations.clone().unwrap_or_default().into();
-        let patch = d.patch.as_ref().ok().and_then(Option::as_ref);
+        self.associations.rows.items = page::lazy_rows(&d.associations).into();
+        let patch = d
+            .patch
+            .as_ref()
+            .and_then(|p| p.as_ref().ok())
+            .and_then(Option::as_ref);
         settings::fill(&mut self.patch, patch_rows(patch));
         self.commands.show_capped(&d.commands);
         let tags = d.tags.as_deref().unwrap_or_default();
@@ -298,12 +302,41 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a ManagedNodeDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Associations => d.associations.as_ref().err(),
-            Tab::Patch => d.patch.as_ref().err(),
-            Tab::RunCommand => d.commands.as_ref().err(),
+            Tab::Associations => page::lazy_error(&d.associations),
+            Tab::Patch => page::lazy_error(&d.patch),
+            Tab::RunCommand => page::lazy_error(&d.commands),
             Tab::Tags => d.tags.as_ref().err(),
         };
         error.map(String::as_str)
+    }
+
+    /// Associations, Patch and Run Command each read the first time they are shown; Tags come with the node, as they name it.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &ManagedNode,
+        d: &ManagedNodeDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ManagedNodeDetail>> {
+        let c = SsmClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Associations if d.associations.is_none() => {
+                page::tab_read(async move { c.associations(&id).await }, |d, rows| {
+                    d.associations = Some(rows)
+                })
+            }
+            Tab::Patch if d.patch.is_none() => {
+                page::tab_read(async move { c.patch_state(&id).await }, |d, rows| {
+                    d.patch = Some(rows)
+                })
+            }
+            Tab::RunCommand if d.commands.is_none() => {
+                page::tab_read(async move { c.commands(&id).await }, |d, rows| {
+                    d.commands = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

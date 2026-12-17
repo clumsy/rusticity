@@ -3,7 +3,7 @@
 //! for one, with its recent queries (ListQueryExecutions, then
 //! BatchGetQueryExecution) and its tags (ListTagsForResource), each failing
 //! on its own. No query text or result is ever read, and nothing runs.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{every_page, split_page, Page};
 use crate::text::text;
@@ -103,13 +103,22 @@ pub struct WorkgroupDetail {
     pub workgroup: Workgroup,
     pub settings: WorkgroupSettings,
     /// Latest first; the error alone when a read failed.
-    pub queries: std::result::Result<Vec<QueryRun>, String>,
+    pub queries: Lazy<Vec<QueryRun>>,
     /// The token of the next page of `queries`, when more remain.
     pub queries_next: Option<String>,
     /// By name; the error alone when a read failed.
-    pub saved: std::result::Result<Vec<SavedQuery>, String>,
+    pub saved: Lazy<Vec<SavedQuery>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
+}
+
+impl WorkgroupDetail {
+    /// Put the first page of its queries, `page`, and its next token in.
+    pub fn set_queries(&mut self, page: std::result::Result<Page<QueryRun>, String>) {
+        let (queries, next) = split_page(page);
+        self.queries = Some(queries);
+        self.queries_next = next;
+    }
 }
 
 fn engine(version: Option<&EngineVersion>) -> String {
@@ -160,7 +169,7 @@ impl AthenaClient {
         Self { config }
     }
 
-    fn arn(&self, name: &str) -> String {
+    pub fn arn(&self, name: &str) -> String {
         crate::arn::regional(&self.config, "athena", &format!("workgroup/{name}"))
     }
 
@@ -239,7 +248,7 @@ impl AthenaClient {
 
     /// Its saved queries by name: ListNamedQueries, then BatchGetNamedQuery
     /// for their names. The query text is dropped on arrival.
-    async fn saved_queries(&self, name: &str) -> std::result::Result<Vec<SavedQuery>, String> {
+    pub async fn saved_queries(&self, name: &str) -> std::result::Result<Vec<SavedQuery>, String> {
         let client = self.config.athena_client();
         let what = "Athena ListNamedQueries";
         let ids: Vec<String> = every_page(what, PAGES, String::from, |token| {
@@ -275,7 +284,7 @@ impl AthenaClient {
         Ok(saved)
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         if arn.is_empty() {
             return Err("Athena ListTagsForResource: the account is unknown".into());
         }
@@ -366,25 +375,17 @@ impl AthenaClient {
         Ok((workgroup, settings))
     }
 
-    /// The page of the workgroup `name`: the workgroup, its recent queries
-    /// and its tags at once.
+    /// The page of the workgroup `name`: the workgroup. Its recent queries,
+    /// saved queries and tags are each read when their tab is first shown.
     pub async fn workgroup_details(&self, name: &str) -> Result<WorkgroupDetail> {
-        let arn = self.arn(name);
-        let (read, queries, saved, tags) = tokio::join!(
-            self.workgroup(name),
-            self.queries_page(name, None),
-            self.saved_queries(name),
-            self.tags(&arn)
-        );
-        let (workgroup, settings) = read?;
-        let (queries, queries_next) = split_page(queries);
+        let (workgroup, settings) = self.workgroup(name).await?;
         Ok(WorkgroupDetail {
             workgroup,
             settings,
-            queries,
-            queries_next,
-            saved,
-            tags,
+            queries: None,
+            queries_next: None,
+            saved: None,
+            tags: None,
         })
     }
 }

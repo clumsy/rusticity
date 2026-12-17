@@ -132,8 +132,8 @@ pub struct AutoScalingGroup {
     pub on_demand_percentage: Option<i32>,
     pub on_demand_strategy: String,
     pub spot_strategy: String,
-    /// `None` until the page read it (a list row never has it); a failed
-    /// read is its message and the page stays.
+    /// `None` until its tab is first shown (a list row never has it); a
+    /// failed read is its message and the page stays.
     pub hooks: Option<std::result::Result<Vec<LifecycleHook>, String>>,
     /// Whether the group has a warm pool configured.
     pub has_warm_pool: bool,
@@ -331,24 +331,14 @@ impl AutoScalingClient {
         Ok(groups)
     }
 
-    /// The group `name`, read fresh for its page, with its lifecycle hooks:
-    /// a failed hooks read fills only [`AutoScalingGroup::hooks`].
+    /// The group `name`, read fresh for its page. Its lifecycle hooks, warm
+    /// pool, activities and instance refreshes are each read when their tab
+    /// is first shown.
     pub async fn group(&self, name: &str) -> Result<AutoScalingGroup> {
-        let mut group = self.describe(name).await?;
-        let (hooks, activities, refreshes, warm_pool) = tokio::join!(
-            self.hooks(name),
-            self.activities(name),
-            self.refreshes(name),
-            self.warm_pool(name, group.has_warm_pool),
-        );
-        group.hooks = Some(hooks);
-        group.activities = Some(activities);
-        group.refreshes = Some(refreshes);
-        group.warm_pool = Some(warm_pool);
-        Ok(group)
+        self.describe(name).await
     }
 
-    async fn activities(&self, name: &str) -> std::result::Result<Vec<Activity>, String> {
+    pub async fn activities(&self, name: &str) -> std::result::Result<Vec<Activity>, String> {
         let call = self
             .config
             .autoscaling_client()
@@ -370,7 +360,7 @@ impl AutoScalingClient {
             .collect())
     }
 
-    async fn refreshes(&self, name: &str) -> std::result::Result<Vec<InstanceRefresh>, String> {
+    pub async fn refreshes(&self, name: &str) -> std::result::Result<Vec<InstanceRefresh>, String> {
         let call = self
             .config
             .autoscaling_client()
@@ -395,7 +385,7 @@ impl AutoScalingClient {
     }
 
     /// The warm pool's instances; nothing is read for a group without one.
-    async fn warm_pool(
+    pub async fn warm_pool(
         &self,
         name: &str,
         configured: bool,
@@ -419,7 +409,7 @@ impl AutoScalingClient {
             .collect())
     }
 
-    async fn hooks(&self, name: &str) -> std::result::Result<Vec<LifecycleHook>, String> {
+    pub async fn hooks(&self, name: &str) -> std::result::Result<Vec<LifecycleHook>, String> {
         let call = self
             .config
             .autoscaling_client()

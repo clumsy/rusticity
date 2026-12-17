@@ -326,13 +326,50 @@ impl page::Page for Tables {
         config: AwsConfig,
         row: &EcsCluster,
     ) -> impl std::future::Future<Output = anyhow::Result<EcsClusterDetail>> + Send + 'static {
-        // The ARN names the cluster exactly, in its own account.
-        let cluster = if row.arn.is_empty() {
-            row.name.clone()
-        } else {
-            row.arn.clone()
-        };
+        let cluster = cluster_id(row);
         async move { EcsClient::new(config).cluster_details(&cluster).await }
+    }
+
+    /// Each tab reads the first time it is shown; Infrastructure reads its
+    /// capacity providers and container instances together. Tags come with
+    /// the cluster.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &EcsCluster,
+        d: &EcsClusterDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<EcsClusterDetail>> {
+        let c = EcsClient::new(config.clone());
+        let id = cluster_id(row);
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Services if d.services.is_none() => {
+                page::tab_read(async move { c.services(&id).await }, |d, rows| {
+                    d.services = Some(rows)
+                })
+            }
+            Tab::Tasks if d.tasks.is_none() => {
+                page::tab_read(async move { c.tasks(&id, false).await }, |d, rows| {
+                    d.tasks = Some(rows)
+                })
+            }
+            Tab::StoppedTasks if d.stopped_tasks.is_none() => {
+                page::tab_read(async move { c.tasks(&id, true).await }, |d, rows| {
+                    d.stopped_tasks = Some(rows)
+                })
+            }
+            Tab::Infrastructure if d.capacity_providers.is_none() => {
+                let providers = d.providers.clone();
+                let strategy = d.cluster.strategy.clone();
+                page::tab_read(
+                    async move { c.infrastructure(&id, providers, &strategy).await },
+                    |d, (providers, instances)| {
+                        d.capacity_providers = Some(providers);
+                        d.container_instances = Some(instances);
+                    },
+                )
+            }
+            _ => return None,
+        })
     }
 
     fn new() -> Self {
@@ -484,13 +521,23 @@ impl page::Page for Tables {
 }
 
 /// The rows of a tab read; none when it failed (its error shows instead).
-fn rows<T: Clone>(read: &Result<Vec<T>, String>) -> Vec<T> {
-    read.clone().unwrap_or_default()
+/// How the page names the cluster `row`: the ARN names it exactly, in its
+/// own account.
+fn cluster_id(row: &EcsCluster) -> String {
+    if row.arn.is_empty() {
+        row.name.clone()
+    } else {
+        row.arn.clone()
+    }
+}
+
+fn rows<T: Clone>(read: &rusticity_core::call::Lazy<Vec<T>>) -> Vec<T> {
+    page::lazy_rows(read)
 }
 
 /// Why a tab read failed.
-fn error<T>(read: &Result<Vec<T>, String>) -> Option<&str> {
-    read.as_ref().err().map(String::as_str)
+fn error<T>(read: &rusticity_core::call::Lazy<Vec<T>>) -> Option<&str> {
+    page::lazy_error(read).map(String::as_str)
 }
 
 /// The Cluster overview pane, in console order. The name comes from the

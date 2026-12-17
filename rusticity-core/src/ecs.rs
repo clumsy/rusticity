@@ -3,6 +3,7 @@
 //! DescribeClusters with their settings, at most `BATCH` clusters per call,
 //! each call bounded by `TIMEOUT`. A cluster page reads its services, tasks,
 //! capacity providers and container instances at once, each on its own.
+use crate::call::Lazy;
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_ecs::types::{Cluster, ClusterField, DesiredStatus};
@@ -263,15 +264,20 @@ pub struct EcsClusterDetail {
     /// not returned.
     pub draining_services: Option<i32>,
     pub tags: Vec<(String, String)>,
-    pub services: Result<Vec<EcsService>, String>,
+    /// The tabs below, each read on its own the first time it is shown.
+    pub services: Lazy<Vec<EcsService>>,
     /// The tasks whose desired status is RUNNING, as the console lists them
     /// first.
-    pub tasks: Result<Vec<EcsTask>, String>,
+    pub tasks: Lazy<Vec<EcsTask>>,
     /// The tasks whose desired status is STOPPED, which ECS keeps for about
     /// an hour after they stop.
-    pub stopped_tasks: Result<Vec<EcsTask>, String>,
-    pub capacity_providers: Result<Vec<CapacityProvider>, String>,
-    pub container_instances: Result<Vec<ContainerInstance>, String>,
+    pub stopped_tasks: Lazy<Vec<EcsTask>>,
+    /// Every capacity provider of the cluster, which the Infrastructure tab
+    /// describes.
+    pub providers: Vec<String>,
+    /// The Infrastructure tab reads both.
+    pub capacity_providers: Lazy<Vec<CapacityProvider>>,
+    pub container_instances: Lazy<Vec<ContainerInstance>>,
 }
 
 /// Every tab read empty: a starting point for fixtures.
@@ -281,11 +287,12 @@ impl Default for EcsClusterDetail {
             cluster: EcsCluster::default(),
             draining_services: None,
             tags: Vec::new(),
-            services: Ok(Vec::new()),
-            tasks: Ok(Vec::new()),
-            stopped_tasks: Ok(Vec::new()),
-            capacity_providers: Ok(Vec::new()),
-            container_instances: Ok(Vec::new()),
+            providers: Vec::new(),
+            services: Some(Ok(Vec::new())),
+            tasks: Some(Ok(Vec::new())),
+            stopped_tasks: Some(Ok(Vec::new())),
+            capacity_providers: Some(Ok(Vec::new())),
+            container_instances: Some(Ok(Vec::new())),
         }
     }
 }
@@ -363,8 +370,9 @@ impl EcsClient {
     }
 
     /// The page of `cluster` (its name or ARN): DescribeClusters with its
-    /// settings, statistics and tags, then its services, tasks, capacity
-    /// providers and container instances at once, each on its own.
+    /// settings, statistics and tags. Its services, tasks, capacity
+    /// providers and container instances are each read when their tab is
+    /// first shown.
     pub async fn cluster_details(&self, cluster: &str) -> Result<EcsClusterDetail> {
         let client = self.config.ecs_client();
         let described = crate::call::bounded(
@@ -386,25 +394,6 @@ impl EcsClient {
                 .unwrap_or("not returned");
             return Err(anyhow!("ECS cluster {cluster}: {reason}"));
         };
-        let strategy: Vec<(String, i32, i32)> = found
-            .default_capacity_provider_strategy()
-            .iter()
-            .map(|item| {
-                (
-                    item.capacity_provider().to_string(),
-                    item.base(),
-                    item.weight(),
-                )
-            })
-            .collect();
-        let providers = found.capacity_providers().to_vec();
-        let (services, tasks, stopped_tasks, capacity_providers, container_instances) = tokio::join!(
-            services(&client, cluster),
-            tasks(&client, cluster, DesiredStatus::Running),
-            tasks(&client, cluster, DesiredStatus::Stopped),
-            capacity_providers(&client, providers, &strategy),
-            container_instances(&client, cluster),
-        );
         Ok(EcsClusterDetail {
             cluster: EcsCluster::from_sdk(found),
             draining_services: draining(found),
@@ -418,14 +407,61 @@ impl EcsClient {
                     )
                 })
                 .collect(),
-            services: services.map_err(failed),
-            tasks: tasks.map_err(failed),
-            stopped_tasks: stopped_tasks.map_err(failed),
-            capacity_providers: capacity_providers.map_err(failed),
-            container_instances: container_instances.map_err(failed),
+            providers: found.capacity_providers().to_vec(),
+            services: None,
+            tasks: None,
+            stopped_tasks: None,
+            capacity_providers: None,
+            container_instances: None,
         })
     }
+
+    /// The services of `cluster` (its name or ARN), for its tab.
+    pub async fn services(&self, cluster: &str) -> std::result::Result<Vec<EcsService>, String> {
+        services(&self.config.ecs_client(), cluster)
+            .await
+            .map_err(failed)
+    }
+
+    /// The tasks of `cluster` whose desired status is RUNNING, or STOPPED
+    /// when `stopped`, for their tab.
+    pub async fn tasks(
+        &self,
+        cluster: &str,
+        stopped: bool,
+    ) -> std::result::Result<Vec<EcsTask>, String> {
+        let desired = match stopped {
+            true => DesiredStatus::Stopped,
+            false => DesiredStatus::Running,
+        };
+        tasks(&self.config.ecs_client(), cluster, desired)
+            .await
+            .map_err(failed)
+    }
+
+    /// The capacity providers `providers` of `cluster` (its name or ARN),
+    /// with their base and weight in its `strategy`, and its container
+    /// instances, for the Infrastructure tab, each on its own.
+    pub async fn infrastructure(
+        &self,
+        cluster: &str,
+        providers: Vec<String>,
+        strategy: &[(String, i32, i32)],
+    ) -> Infrastructure {
+        let client = self.config.ecs_client();
+        let (providers, instances) = tokio::join!(
+            capacity_providers(&client, providers, strategy),
+            container_instances(&client, cluster),
+        );
+        (providers.map_err(failed), instances.map_err(failed))
+    }
 }
+
+/// The capacity providers and the container instances of a cluster.
+pub type Infrastructure = (
+    std::result::Result<Vec<CapacityProvider>, String>,
+    std::result::Result<Vec<ContainerInstance>, String>,
+);
 
 /// Describe `arns` in batches of `size`, at most [`CONCURRENCY`] calls at a
 /// time, keeping their order.

@@ -242,11 +242,11 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &PolicyDetail) {
-        self.permissions.rows.items = d.statements.clone().unwrap_or_default().into();
-        self.entities.rows.items = d.entities.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.permissions.rows.items = page::lazy_rows(&d.statements).into();
+        self.entities.rows.items = page::lazy_rows(&d.entities).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
-        self.versions.rows.items = d.versions.clone().unwrap_or_default().into();
+        self.versions.rows.items = page::lazy_rows(&d.versions).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -262,12 +262,49 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a PolicyDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Permissions => d.statements.as_ref().err(),
-            Tab::Entities => d.entities.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
-            Tab::Versions => d.versions.as_ref().err(),
+            Tab::Permissions => page::lazy_error(&d.statements),
+            Tab::Entities => page::lazy_error(&d.entities),
+            Tab::Tags => page::lazy_error(&d.tags),
+            Tab::Versions => page::lazy_error(&d.versions),
         };
         error.map(String::as_str)
+    }
+
+    /// Each tab reads the first time it is shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &ManagedPolicy,
+        d: &PolicyDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<PolicyDetail>> {
+        let c = IamClient::new(config.clone());
+        let id = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Permissions if d.statements.is_none() => {
+                let version = d.policy.default_version.clone();
+                page::tab_read(
+                    async move { c.statements(&id, &version).await },
+                    |d, rows| d.statements = Some(rows),
+                )
+            }
+            Tab::Entities if d.entities.is_none() => {
+                page::tab_read(async move { c.entities(&id).await }, |d, rows| {
+                    d.entities = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let policy = d.policy.clone();
+                page::tab_read(async move { c.tags_of(&policy).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            Tab::Versions if d.versions.is_none() => {
+                page::tab_read(async move { c.versions(&id).await }, |d, rows| {
+                    d.versions = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     /// No list cell has a color: a type or use is no state.

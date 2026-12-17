@@ -257,9 +257,16 @@ fn page_answer(path: &str, _: &str) -> (u16, String) {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
+async fn a_page_reads_the_distribution_and_each_tab_its_tags_never_a_header_value() {
     let (cloudfront, seen) = client(page_answer);
-    let detail = cloudfront.distribution_details(ID, ARN).await.unwrap();
+    let mut detail = cloudfront.distribution_details(ID).await.unwrap();
+    assert_eq!(
+        (&detail.tags, &detail.invalidations),
+        (&None, &None),
+        "each read by its tab"
+    );
+    detail.tags = Some(cloudfront.tags(ARN).await);
+    detail.invalidations = Some(cloudfront.invalidations(ID).await);
     let d = &detail.distribution;
     assert_eq!(
         (d.id.as_str(), d.arn.as_str(), d.domain_name.as_str()),
@@ -349,19 +356,19 @@ async fn a_page_reads_the_distribution_and_its_tags_never_a_header_value() {
     );
     assert_eq!(
         detail.tags,
-        Ok(vec![
+        Some(Ok(vec![
             ("app".into(), "site".into()),
             ("team".into(), "web".into())
-        ]),
+        ])),
         "by key"
     );
     assert_eq!(
         detail.invalidations,
-        Ok(vec![Invalidation {
+        Some(Ok(vec![Invalidation {
             id: "I2J0".into(),
             status: "Completed".into(),
             created: "2023-11-14 22:13:20 (UTC)".into(),
-        }])
+        }]))
     );
     assert_eq!(
         detail.origin_groups,
@@ -417,14 +424,14 @@ async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
         "/2020-05-31/tagging" => (403, DENIED.into()),
         _ => page_answer(path, query),
     });
-    let detail = cloudfront.distribution_details(ID, ARN).await.unwrap();
+    let detail = cloudfront.distribution_details(ID).await.unwrap();
     assert_eq!(detail.origins.len(), 2, "the rest of the page stays");
-    let error = detail.tags.unwrap_err();
+    let error = cloudfront.tags(ARN).await.unwrap_err();
     assert!(error.contains("ListTagsForResource"), "{error}");
 
     let (cloudfront, _) = client(|_, _| (403, DENIED.into()));
     let error = cloudfront
-        .distribution_details(ID, ARN)
+        .distribution_details(ID)
         .await
         .unwrap_err()
         .to_string();

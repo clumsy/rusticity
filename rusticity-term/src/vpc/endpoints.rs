@@ -255,7 +255,7 @@ impl page::Page for Tables {
         self.subnets.rows.items = d.interfaces.clone().unwrap_or_default().into();
         self.groups.rows.items = d.endpoint.groups.clone().into();
         self.route_tables.rows.items = d.endpoint.route_table_ids.clone().into();
-        self.notifications.rows.items = d.notifications.clone().unwrap_or_default().into();
+        self.notifications.rows.items = page::lazy_rows(&d.notifications).into();
         self.policy.rows.items = policy_lines(&d.endpoint.policy).into();
         self.policy_document = crate::ui::document::lines(&d.endpoint.policy);
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
@@ -277,9 +277,27 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a VpcEndpointDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Subnets => d.interfaces.as_ref().err().map(String::as_str),
-            Tab::Notifications => d.notifications.as_ref().err().map(String::as_str),
+            Tab::Notifications => page::lazy_error(&d.notifications).map(String::as_str),
             _ => None,
         }
+    }
+
+    /// Notifications read the first time they are shown; the other tabs come with the endpoint.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &VpcEndpoint,
+        d: &VpcEndpointDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<VpcEndpointDetail>> {
+        let c = VpcClient::new(config.clone());
+        let id = row.vpc_endpoint_id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Notifications if d.notifications.is_none() => page::tab_read(
+                async move { c.endpoint_notifications(&id).await },
+                |d, rows| d.notifications = Some(rows),
+            ),
+            _ => return None,
+        })
     }
 
     fn fields(

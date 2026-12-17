@@ -2,6 +2,7 @@
 //! ListClusters for the names (every page), DescribeCluster for each, at
 //! most `CONCURRENCY` at a time, and one DescribeClusterVersions for the
 //! support dates of each Kubernetes version, in parallel with the clusters.
+use crate::call::Lazy;
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_eks::types::Cluster;
@@ -216,8 +217,8 @@ impl EksClient {
     }
 
     /// One cluster for its page: DescribeCluster and the support of its
-    /// version, then each tab table in parallel. A failed tab read fails
-    /// only that table; a failed DescribeCluster fails the page.
+    /// version. Each tab reads when it is first shown; a failed tab read
+    /// fails only that table, a failed DescribeCluster fails the page.
     pub async fn cluster_details(&self, name: &str) -> Result<EksClusterDetail> {
         let client = self.config.eks_client();
         let described = bounded(client.describe_cluster().name(name).send())
@@ -227,35 +228,41 @@ impl EksClient {
             .cluster()
             .ok_or_else(|| anyhow!("EKS cluster {name} was not returned"))?;
         let mut detail = EksClusterDetail::from_sdk(cluster);
-        let version = detail.cluster.version.clone();
-        let (
-            support,
-            node_groups,
-            fargate_profiles,
-            addons,
-            access_entries,
-            pod_identities,
-            insights,
-            updates,
-        ) = tokio::join!(
-            version_support(&client, &version),
-            node_groups(&client, name),
-            fargate_profiles(&client, name),
-            addons(&client, name),
-            access_entries(&client, name),
-            pod_identities(&client, name),
-            insights(&client, name),
-            updates(&client, name),
-        );
-        detail.cluster.support = support;
-        detail.node_groups = node_groups;
-        detail.fargate_profiles = fargate_profiles;
-        detail.addons = addons;
-        detail.access_entries = access_entries;
-        detail.pod_identities = pod_identities;
-        detail.insights = insights;
-        detail.updates = updates;
+        detail.cluster.support = version_support(&client, &detail.cluster.version).await;
         Ok(detail)
+    }
+
+    /// The node groups and Fargate profiles of the cluster `name`, for the
+    /// Compute tab, each on its own.
+    pub async fn compute(&self, name: &str) -> (Lazy<Vec<NodeGroup>>, Lazy<Vec<FargateProfile>>) {
+        let client = self.config.eks_client();
+        let (groups, profiles) =
+            tokio::join!(node_groups(&client, name), fargate_profiles(&client, name));
+        (Some(groups), Some(profiles))
+    }
+
+    /// The add-ons of the cluster `name`, for their tab.
+    pub async fn addons(&self, name: &str) -> std::result::Result<Vec<Addon>, String> {
+        addons(&self.config.eks_client(), name).await
+    }
+
+    /// The access entries and Pod Identity associations of the cluster
+    /// `name`, for the Access tab, each on its own.
+    pub async fn access(&self, name: &str) -> (Lazy<Vec<AccessEntry>>, Lazy<Vec<PodIdentity>>) {
+        let client = self.config.eks_client();
+        let (entries, identities) =
+            tokio::join!(access_entries(&client, name), pod_identities(&client, name));
+        (Some(entries), Some(identities))
+    }
+
+    /// The upgrade insights of the cluster `name`, for their tab.
+    pub async fn insights(&self, name: &str) -> std::result::Result<Vec<Insight>, String> {
+        insights(&self.config.eks_client(), name).await
+    }
+
+    /// The update history of the cluster `name`, for its tab.
+    pub async fn updates(&self, name: &str) -> std::result::Result<Vec<ClusterUpdate>, String> {
+        updates(&self.config.eks_client(), name).await
     }
 }
 
@@ -293,13 +300,16 @@ pub struct EksClusterDetail {
     /// The health issues of the cluster, `CODE: message`.
     pub health_issues: Vec<String>,
     pub tags: Vec<(String, String)>,
-    pub node_groups: Result<Vec<NodeGroup>, String>,
-    pub fargate_profiles: Result<Vec<FargateProfile>, String>,
-    pub addons: Result<Vec<Addon>, String>,
-    pub access_entries: Result<Vec<AccessEntry>, String>,
-    pub pod_identities: Result<Vec<PodIdentity>, String>,
-    pub insights: Result<Vec<Insight>, String>,
-    pub updates: Result<Vec<ClusterUpdate>, String>,
+    /// The tabs below, each read on its own the first time it is shown:
+    /// Compute reads node groups and Fargate profiles, Access its access
+    /// entries and Pod Identity associations.
+    pub node_groups: Lazy<Vec<NodeGroup>>,
+    pub fargate_profiles: Lazy<Vec<FargateProfile>>,
+    pub addons: Lazy<Vec<Addon>>,
+    pub access_entries: Lazy<Vec<AccessEntry>>,
+    pub pod_identities: Lazy<Vec<PodIdentity>>,
+    pub insights: Lazy<Vec<Insight>>,
+    pub updates: Lazy<Vec<ClusterUpdate>>,
 }
 
 /// A managed node group.
@@ -380,7 +390,16 @@ pub struct ClusterUpdate {
 /// Every tab read empty: a starting point for fixtures.
 impl Default for EksClusterDetail {
     fn default() -> Self {
-        Self::from_sdk(&Cluster::builder().build())
+        Self {
+            node_groups: Some(Ok(Vec::new())),
+            fargate_profiles: Some(Ok(Vec::new())),
+            addons: Some(Ok(Vec::new())),
+            access_entries: Some(Ok(Vec::new())),
+            pod_identities: Some(Ok(Vec::new())),
+            insights: Some(Ok(Vec::new())),
+            updates: Some(Ok(Vec::new())),
+            ..Self::from_sdk(&Cluster::builder().build())
+        }
     }
 }
 
@@ -449,13 +468,13 @@ impl EksClusterDetail {
                 .map(|f| f.as_str().to_string())
                 .unwrap_or_default(),
             tags,
-            node_groups: Ok(Vec::new()),
-            fargate_profiles: Ok(Vec::new()),
-            addons: Ok(Vec::new()),
-            access_entries: Ok(Vec::new()),
-            pod_identities: Ok(Vec::new()),
-            insights: Ok(Vec::new()),
-            updates: Ok(Vec::new()),
+            node_groups: None,
+            fargate_profiles: None,
+            addons: None,
+            access_entries: None,
+            pod_identities: None,
+            insights: None,
+            updates: None,
         }
     }
 }

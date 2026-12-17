@@ -199,15 +199,15 @@ fn detail() -> BrokerDetail {
         configuration_id: "c-1".into(),
         configuration_revision: Some(2),
         tags: vec![("team".into(), "web".into())],
-        users: Ok(vec![User {
+        users: Some(Ok(vec![User {
             username: "admin".into(),
             pending_change: "UPDATE".into(),
-        }]),
-        revisions: Ok(vec![Revision {
+        }])),
+        revisions: Some(Ok(vec![Revision {
             revision: Some(2),
             created: "2026-12-01 10:00:00 (UTC)".into(),
             description: "second".into(),
-        }]),
+        }])),
     }
 }
 
@@ -279,7 +279,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(BrokerDetail {
-        users: Err("Amazon MQ ListUsers: ForbiddenException".into()),
+        users: Some(Err("Amazon MQ ListUsers: ForbiddenException".into())),
         ..detail()
     }))
     .await;

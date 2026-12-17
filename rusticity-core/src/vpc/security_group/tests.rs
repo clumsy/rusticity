@@ -39,7 +39,7 @@ fn client(respond: fn(&str) -> (u16, &'static str)) -> VpcClient {
 
 #[tokio::test]
 async fn the_page_reads_the_group_its_tags_and_only_its_own_rules() {
-    let detail = client(|body| {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeSecurityGroups&") {
             assert!(body.contains("GroupId.1=sg-a"), "{body}");
             (200, GROUP)
@@ -55,10 +55,9 @@ async fn the_page_reads_the_group_its_tags_and_only_its_own_rules() {
             assert!(body.contains("Filter.1.Name=group-id"), "{body}");
             (200, RULES)
         }
-    })
-    .security_group_details("sg-a")
-    .await
-    .unwrap();
+    });
+    let detail = vpc.security_group_details("sg-a").await.unwrap();
+    assert_eq!(detail.vpc_associations, None, "read by its tab");
     assert_eq!(detail.group.group_name, "web");
     assert_eq!(detail.group.name, "web-sg");
     assert_eq!(detail.group.description, "web access");
@@ -103,8 +102,9 @@ async fn the_page_reads_the_group_its_tags_and_only_its_own_rules() {
         ),
         ("", "All traffic", "All", "All", "sg-b")
     );
-    let associations: Vec<_> = detail
-        .vpc_associations
+    let associations: Vec<_> = vpc
+        .vpc_associations("sg-a")
+        .await
         .unwrap()
         .into_iter()
         .map(|a| (a.vpc_id, a.vpc_owner_id, a.state))
@@ -121,16 +121,14 @@ async fn the_page_reads_the_group_its_tags_and_only_its_own_rules() {
 
 #[tokio::test]
 async fn denied_rules_leave_the_group_and_its_tags_on_the_page() {
-    let detail = client(|body| {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeSecurityGroups&") {
             (200, GROUP)
         } else {
             (403, DENIED)
         }
-    })
-    .security_group_details("sg-a")
-    .await
-    .unwrap();
+    });
+    let detail = vpc.security_group_details("sg-a").await.unwrap();
     assert_eq!(detail.group.group_id, "sg-a");
     assert_eq!(detail.tags.len(), 2);
     assert!(detail
@@ -138,8 +136,9 @@ async fn denied_rules_leave_the_group_and_its_tags_on_the_page() {
         .unwrap_err()
         .contains("UnauthorizedOperation"));
     assert!(detail.outbound.is_err());
-    assert!(detail
-        .vpc_associations
+    assert!(vpc
+        .vpc_associations("sg-a")
+        .await
         .unwrap_err()
         .contains("DescribeSecurityGroupVpcAssociations"));
 }

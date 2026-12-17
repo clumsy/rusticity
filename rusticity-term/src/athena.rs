@@ -255,11 +255,24 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &WorkgroupDetail) {
-        self.queries.rows.items = d.queries.clone().unwrap_or_default().into();
-        self.queries.rows.next_token = d.queries_next.clone();
-        self.saved.rows.items = d.saved.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
-        self.tags.rows.items = crate::elb::tag_rows(tags).into();
+        for tab in 0..Tab::ALL.len() {
+            self.fill_tab(d, tab);
+        }
+    }
+
+    /// Only the tab that landed, so the queries loaded with more stay.
+    fn fill_tab(&mut self, d: &WorkgroupDetail, tab: usize) {
+        match Tab::ALL.get(tab) {
+            Some(Tab::Queries) => {
+                self.queries.rows.items = page::lazy_rows(&d.queries).into();
+                self.queries.rows.next_token = d.queries_next.clone();
+            }
+            Some(Tab::Saved) => self.saved.rows.items = page::lazy_rows(&d.saved).into(),
+            Some(Tab::Tags) => {
+                self.tags.rows.items = crate::elb::tag_rows(&page::lazy_rows(&d.tags)).into()
+            }
+            None => {}
+        }
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -297,11 +310,40 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a WorkgroupDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Queries => d.queries.as_ref().err(),
-            Tab::Saved => d.saved.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Queries => page::lazy_error(&d.queries),
+            Tab::Saved => page::lazy_error(&d.saved),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Each tab reads the first time it is shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Workgroup,
+        d: &WorkgroupDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<WorkgroupDetail>> {
+        let c = AthenaClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Queries if d.queries.is_none() => page::tab_read(
+                async move { c.queries_page(&id, None).await },
+                WorkgroupDetail::set_queries,
+            ),
+            Tab::Saved if d.saved.is_none() => {
+                page::tab_read(async move { c.saved_queries(&id).await }, |d, rows| {
+                    d.saved = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = c.arn(&id);
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {
@@ -436,7 +478,14 @@ pub(crate) fn fields(
         ),
         (
             "Recent queries",
-            f(|d| number::count(d.queries.as_ref().ok().map(Vec::len))),
+            f(|d| {
+                number::count(
+                    d.queries
+                        .as_ref()
+                        .and_then(|q| q.as_ref().ok())
+                        .map(Vec::len),
+                )
+            }),
         ),
     ]
 }

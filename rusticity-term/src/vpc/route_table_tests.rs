@@ -55,17 +55,19 @@ fn detail() -> RouteTableDetail {
                 propagated: true,
             },
         ],
-        explicit_subnets: Ok(vec![subnet("subnet-1", "10.0.1.0/24")]),
-        implicit_subnets: Ok(vec![subnet("subnet-9", "10.0.9.0/24")]),
+        associated: (vec!["subnet-1".into()], vec!["subnet-1".into()]),
+        propagating: vec!["vgw-1".into()],
+        explicit_subnets: Some(Ok(vec![subnet("subnet-1", "10.0.1.0/24")])),
+        implicit_subnets: Some(Ok(vec![subnet("subnet-9", "10.0.9.0/24")])),
         edges: vec![EdgeAssociation {
             gateway_id: "igw-1".into(),
             association_id: "rtbassoc-2".into(),
             state: "associated".into(),
         }],
-        propagation: Ok(vec![Propagation {
+        propagation: Some(Ok(vec![Propagation {
             gateway_id: "vgw-1".into(),
             propagating: true,
-        }]),
+        }])),
         tags: vec![("team".into(), "net".into())],
     }
 }
@@ -197,7 +199,7 @@ async fn every_tab_shows_its_fresh_rows() {
 #[tokio::test]
 async fn a_denied_gateways_read_fails_only_route_propagation() {
     let mut app = entered(Ok(RouteTableDetail {
-        propagation: Err("UnauthorizedOperation: ec2:DescribeVpnGateways".into()),
+        propagation: Some(Err("UnauthorizedOperation: ec2:DescribeVpnGateways".into())),
         ..detail()
     }))
     .await;
@@ -218,8 +220,8 @@ async fn a_denied_gateways_read_fails_only_route_propagation() {
 #[tokio::test]
 async fn a_denied_subnets_read_fails_only_the_subnet_tables() {
     let mut app = entered(Ok(RouteTableDetail {
-        explicit_subnets: Err("UnauthorizedOperation: ec2:DescribeSubnets".into()),
-        implicit_subnets: Err("UnauthorizedOperation: ec2:DescribeSubnets".into()),
+        explicit_subnets: Some(Err("UnauthorizedOperation: ec2:DescribeSubnets".into())),
+        implicit_subnets: Some(Err("UnauthorizedOperation: ec2:DescribeSubnets".into())),
         ..detail()
     }))
     .await;

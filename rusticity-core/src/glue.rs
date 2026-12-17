@@ -4,7 +4,7 @@
 //! (GetTags), each failing on its own. Of a job's arguments only a fixed
 //! list of console settings is read (never a free-form one: arguments can
 //! hold secrets), and nothing runs.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{every_page, split_page, Page};
 use crate::text::text;
@@ -130,14 +130,23 @@ pub struct GlueJobRun {
 pub struct GlueJobDetail {
     pub job: GlueJob,
     /// Latest first; the error alone when the read failed.
-    pub runs: std::result::Result<Vec<GlueJobRun>, String>,
+    pub runs: Lazy<Vec<GlueJobRun>>,
     /// The token of the next page of `runs`, when more remain.
     pub runs_next: Option<String>,
     /// The triggers that start it, by name; the error alone when the read
     /// failed.
-    pub triggers: std::result::Result<Vec<GlueTrigger>, String>,
+    pub triggers: Lazy<Vec<GlueTrigger>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
+}
+
+impl GlueJobDetail {
+    /// Put the first page of its runs, `page`, and its next token in.
+    pub fn set_runs(&mut self, page: std::result::Result<Page<GlueJobRun>, String>) {
+        let (runs, next) = split_page(page);
+        self.runs = Some(runs);
+        self.runs_next = next;
+    }
 }
 
 impl Settings {
@@ -248,7 +257,7 @@ impl GlueClient {
         Self { config }
     }
 
-    fn arn(&self, name: &str) -> String {
+    pub fn arn(&self, name: &str) -> String {
         crate::arn::regional(&self.config, "glue", &format!("job/{name}"))
     }
 
@@ -309,7 +318,7 @@ impl GlueClient {
     }
 
     /// The triggers that start the job, every page, by name.
-    async fn triggers(&self, name: &str) -> std::result::Result<Vec<GlueTrigger>, String> {
+    pub async fn triggers(&self, name: &str) -> std::result::Result<Vec<GlueTrigger>, String> {
         let client = self.config.glue_client();
         let what = "Glue GetTriggers";
         let mut triggers: Vec<GlueTrigger> =
@@ -330,7 +339,7 @@ impl GlueClient {
         Ok(triggers)
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         if arn.is_empty() {
             return Err("Glue GetTags: the account is unknown".into());
         }
@@ -344,23 +353,16 @@ impl GlueClient {
         Ok(crate::tags::sorted(out.tags().into_iter().flatten()))
     }
 
-    /// The page of the job `name`: the job, read again, its latest runs, its
-    /// triggers and its tags at once.
+    /// The page of the job `name`: the job, read again. Its latest runs,
+    /// its triggers and its tags are each read when their tab is first
+    /// shown.
     pub async fn job_details(&self, name: &str) -> Result<GlueJobDetail> {
-        let arn = self.arn(name);
-        let (job, runs, triggers, tags) = tokio::join!(
-            self.job(name),
-            self.runs_page(name, None),
-            self.triggers(name),
-            self.tags(&arn)
-        );
-        let (runs, runs_next) = split_page(runs);
         Ok(GlueJobDetail {
-            job: job?,
-            runs,
-            runs_next,
-            triggers,
-            tags,
+            job: self.job(name).await?,
+            runs: None,
+            runs_next: None,
+            triggers: None,
+            tags: None,
         })
     }
 }

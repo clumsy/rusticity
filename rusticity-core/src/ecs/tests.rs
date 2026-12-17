@@ -1,4 +1,5 @@
 use crate::config::AwsConfig;
+use crate::ecs::EcsClusterDetail;
 use crate::EcsClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -278,11 +279,32 @@ fn operations(seen: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// The page of `cluster`, then the own read of each of its tabs.
+async fn with_tabs(ecs: &EcsClient, cluster: &str) -> EcsClusterDetail {
+    let mut detail = ecs.cluster_details(cluster).await.unwrap();
+    detail.services = Some(ecs.services(cluster).await);
+    detail.tasks = Some(ecs.tasks(cluster, false).await);
+    detail.stopped_tasks = Some(ecs.tasks(cluster, true).await);
+    let (providers, instances) = ecs
+        .infrastructure(cluster, detail.providers.clone(), &detail.cluster.strategy)
+        .await;
+    detail.capacity_providers = Some(providers);
+    detail.container_instances = Some(instances);
+    detail
+}
+
 #[tokio::test]
-async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
+async fn a_cluster_page_reads_the_cluster_again_and_each_tab_on_its_own() {
     use crate::ecs::{CapacityProvider, ContainerInstance, EcsService, EcsTask};
     let (ecs, seen) = client(page);
     let detail = ecs.cluster_details(CLUSTER_ARN).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the cluster alone");
+    assert_eq!(
+        (&detail.services, &detail.tasks, &detail.capacity_providers),
+        (&None, &None, &None)
+    );
+    seen.lock().unwrap().clear();
+    let detail = with_tabs(&ecs, CLUSTER_ARN).await;
 
     assert_eq!(detail.cluster.name, "web");
     assert_eq!(detail.cluster.container_insights, "enabled");
@@ -290,7 +312,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
     assert_eq!(detail.draining_services, Some(1), "EC2 and Fargate summed");
     assert_eq!(detail.tags, [("team".to_string(), "web".to_string())]);
 
-    let services = detail.services.unwrap();
+    let services = detail.services.unwrap().unwrap();
     assert_eq!(
         services,
         [
@@ -327,7 +349,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
         "the primary deployment, not the one before it"
     );
 
-    let tasks = detail.tasks.unwrap();
+    let tasks = detail.tasks.unwrap().unwrap();
     assert_eq!(
         tasks.len(),
         2,
@@ -350,7 +372,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
             ..Default::default()
         }
     );
-    let stopped = detail.stopped_tasks.unwrap();
+    let stopped = detail.stopped_tasks.unwrap().unwrap();
     assert_eq!(stopped.len(), 1);
     assert_eq!(stopped[0].last_status, "STOPPED");
     assert_eq!(
@@ -372,7 +394,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
     assert_eq!(tasks[1].created, "", "not returned, not made up");
 
     assert_eq!(
-        detail.capacity_providers.unwrap(),
+        detail.capacity_providers.unwrap().unwrap(),
         [
             CapacityProvider {
                 name: "FARGATE".into(),
@@ -392,7 +414,7 @@ async fn a_cluster_page_reads_each_tab_and_the_cluster_again() {
         ]
     );
     assert_eq!(
-        detail.container_instances.unwrap(),
+        detail.container_instances.unwrap().unwrap(),
         [ContainerInstance {
             arn: "arn:aws:ecs:us-east-1:123456789012:container-instance/web/ci1".into(),
             ec2_instance: "i-0abc".into(),
@@ -473,8 +495,8 @@ async fn services_are_described_ten_at_a_time_and_tasks_a_hundred() {
         }
     }
     let (ecs, seen) = client(many);
-    let detail = ecs.cluster_details("web").await.unwrap();
-    assert!(detail.services.is_ok() && detail.tasks.is_ok());
+    let detail = with_tabs(&ecs, "web").await;
+    assert!(detail.services.unwrap().is_ok() && detail.tasks.unwrap().is_ok());
     let seen = seen.lock().unwrap().clone();
     let batches = |operation: &str, kind: &str| -> Vec<usize> {
         seen.iter()
@@ -501,16 +523,20 @@ async fn a_failed_tab_fails_alone() {
         ),
         _ => page(operation, body),
     });
-    let detail = ecs.cluster_details("web").await.unwrap();
-    let error = detail.tasks.unwrap_err();
+    let detail = with_tabs(&ecs, "web").await;
+    let error = detail.tasks.unwrap().unwrap_err();
     assert!(
         error.contains("ECS ListTasks") && error.contains("not authorized"),
         "{error}"
     );
-    assert!(detail.stopped_tasks.is_err());
-    assert_eq!(detail.services.unwrap().len(), 2, "the other tabs are read");
-    assert_eq!(detail.capacity_providers.unwrap().len(), 2);
-    assert_eq!(detail.container_instances.unwrap().len(), 1);
+    assert!(detail.stopped_tasks.unwrap().is_err());
+    assert_eq!(
+        detail.services.unwrap().unwrap().len(),
+        2,
+        "the other tabs are read"
+    );
+    assert_eq!(detail.capacity_providers.unwrap().unwrap().len(), 2);
+    assert_eq!(detail.container_instances.unwrap().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -533,8 +559,8 @@ async fn a_cluster_gone_fails_the_page_and_one_with_no_providers_reads_none() {
         ),
         _ => page(operation, body),
     });
-    let detail = ecs.cluster_details("web").await.unwrap();
-    assert_eq!(detail.capacity_providers.unwrap(), []);
+    let detail = with_tabs(&ecs, "web").await;
+    assert_eq!(detail.capacity_providers.unwrap().unwrap(), []);
     assert_eq!(detail.draining_services, None, "no statistics, no count");
     let seen = seen.lock().unwrap().clone();
     assert!(

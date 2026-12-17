@@ -175,8 +175,8 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &AccountDetail) {
-        self.policies.rows.items = d.policies.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.policies.rows.items = page::lazy_rows(&d.policies).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -191,10 +191,34 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a AccountDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Policies => d.policies.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Policies => page::lazy_error(&d.policies),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Policies and Tags each read the first time they are shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Account,
+        d: &AccountDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<AccountDetail>> {
+        let c = OrganizationsClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Policies if d.policies.is_none() => {
+                page::tab_read(async move { c.policies(&id).await }, |d, rows| {
+                    d.policies = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

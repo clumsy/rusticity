@@ -252,7 +252,7 @@ fn detail() -> rusticity_core::vpc::NetworkAclDetail {
             acl_rule("200", "Allow", "192.0.2.0/24"),
             acl_rule("*", "Deny", "0.0.0.0/0"),
         ],
-        subnets: Ok(vec![
+        subnets: Some(Ok(vec![
             AssociatedSubnet {
                 name: "web-a".into(),
                 subnet_id: "subnet-1".into(),
@@ -265,7 +265,7 @@ fn detail() -> rusticity_core::vpc::NetworkAclDetail {
                 ipv4_cidr: "10.0.2.0/24".into(),
                 ipv6_cidr: String::new(),
             },
-        ]),
+        ])),
         tags: vec![("team".into(), "net".into())],
     }
 }
@@ -360,7 +360,7 @@ async fn every_tab_shows_its_fresh_rows() {
 async fn a_denied_subnets_read_fails_only_the_subnet_associations() {
     let error = "UnauthorizedOperation: ec2:DescribeSubnets";
     let mut app = entered(Ok(rusticity_core::vpc::NetworkAclDetail {
-        subnets: Err(error.into()),
+        subnets: Some(Err(error.into())),
         ..detail()
     }))
     .await;

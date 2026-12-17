@@ -501,14 +501,29 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &PipelineDetail) {
-        self.actions.rows.items = d.actions.clone().unwrap_or_default().into();
-        self.executions.rows.items = d.executions.clone().unwrap_or_default().into();
-        self.executions.rows.next_token = d.executions_next.clone();
-        self.triggers.rows.items = d.triggers.clone().into();
-        self.variables.rows.items = d.variables.clone().into();
-        crate::ui::settings::fill(&mut self.settings, settings(d));
-        let tags = d.tags.as_deref().unwrap_or_default();
-        self.tags.rows.items = crate::elb::tag_rows(tags).into();
+        for tab in 0..Tab::ALL.len() {
+            self.fill_tab(d, tab);
+        }
+    }
+
+    /// Only the tab that landed, so the executions loaded with more stay.
+    fn fill_tab(&mut self, d: &PipelineDetail, tab: usize) {
+        match Tab::ALL.get(tab) {
+            Some(Tab::Stages) => {
+                self.actions.rows.items = d.actions.clone().unwrap_or_default().into()
+            }
+            Some(Tab::Executions) => {
+                self.executions.rows.items = page::lazy_rows(&d.executions).into();
+                self.executions.rows.next_token = d.executions_next.clone();
+            }
+            Some(Tab::Triggers) => self.triggers.rows.items = d.triggers.clone().into(),
+            Some(Tab::Variables) => self.variables.rows.items = d.variables.clone().into(),
+            Some(Tab::Settings) => crate::ui::settings::fill(&mut self.settings, settings(d)),
+            Some(Tab::Tags) => {
+                self.tags.rows.items = crate::elb::tag_rows(&page::lazy_rows(&d.tags)).into()
+            }
+            None => {}
+        }
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -556,11 +571,35 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a PipelineDetail) -> Option<&'a str> {
         let error = match self.tab {
             Tab::Stages => d.actions.as_ref().err(),
-            Tab::Executions => d.executions.as_ref().err(),
+            Tab::Executions => page::lazy_error(&d.executions),
             Tab::Triggers | Tab::Variables | Tab::Settings => None,
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Executions and Tags each read the first time they are shown; the other tabs come with the pipeline.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Pipeline,
+        d: &PipelineDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<PipelineDetail>> {
+        let c = CodePipelineClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Executions if d.executions.is_none() => page::tab_read(
+                async move { c.executions_page(&id, None).await },
+                PipelineDetail::set_executions,
+            ),
+            Tab::Tags if d.tags.is_none() => {
+                let arn = d.pipeline.arn.clone();
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

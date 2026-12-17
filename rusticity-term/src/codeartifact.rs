@@ -179,7 +179,7 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &RepositoryDetail) {
         self.packages.rows.items = d.packages.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -195,9 +195,28 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a RepositoryDetail) -> Option<&'a str> {
         let error = match self.tab {
             Tab::Packages => d.packages.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Tags read the first time they are shown; Packages come with the repository.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Repository,
+        d: &RepositoryDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<RepositoryDetail>> {
+        let c = CodeArtifactClient::new(config.clone());
+        let id = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

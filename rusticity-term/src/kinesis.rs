@@ -221,10 +221,10 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &StreamDetail) {
-        self.shards.rows.items = d.shards.clone().unwrap_or_default().into();
-        self.consumers.rows.items = d.consumers.clone().unwrap_or_default().into();
-        self.sharing.rows.items = d.sharing.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.shards.rows.items = page::lazy_rows(&d.shards).into();
+        self.consumers.rows.items = page::lazy_rows(&d.consumers).into();
+        self.sharing.rows.items = page::lazy_rows(&d.sharing).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -241,12 +241,46 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a StreamDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Shards => d.shards.as_ref().err(),
-            Tab::Consumers => d.consumers.as_ref().err(),
-            Tab::Sharing => d.sharing.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Shards => page::lazy_error(&d.shards),
+            Tab::Consumers => page::lazy_error(&d.consumers),
+            Tab::Sharing => page::lazy_error(&d.sharing),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Each tab reads the first time it is shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &DataStream,
+        d: &StreamDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<StreamDetail>> {
+        let c = KinesisClient::new(config.clone());
+        let id = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Shards if d.shards.is_none() => {
+                page::tab_read(async move { c.shards(&id).await }, |d, rows| {
+                    d.shards = Some(rows)
+                })
+            }
+            Tab::Consumers if d.consumers.is_none() => {
+                page::tab_read(async move { c.consumers(&id).await }, |d, rows| {
+                    d.consumers = Some(rows)
+                })
+            }
+            Tab::Sharing if d.sharing.is_none() => {
+                page::tab_read(async move { c.sharing(&id).await }, |d, rows| {
+                    d.sharing = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

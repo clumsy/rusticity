@@ -199,7 +199,7 @@ fn detail() -> RepositoryDetail {
             publish: "ALLOW".into(),
             upstream: "BLOCK".into(),
         }]),
-        tags: Ok(vec![("team".into(), "web".into())]),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 

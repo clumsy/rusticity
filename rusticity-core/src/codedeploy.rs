@@ -5,7 +5,7 @@
 //! its latest deployments (ListDeployments, then BatchGetDeployments) and
 //! its tags (ListTagsForResource), each failing on its own. Nothing is ever
 //! deployed, stopped, rolled back or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{every_page, Capped};
 use crate::text::text;
@@ -96,13 +96,13 @@ pub struct Revision {
 pub struct ApplicationDetail {
     pub application: Application,
     /// The error alone when the read failed.
-    pub groups: std::result::Result<Vec<DeploymentGroup>, String>,
+    pub groups: Lazy<Vec<DeploymentGroup>>,
     /// Last used first; the error alone when the read failed.
-    pub revisions: std::result::Result<Capped<Revision>, String>,
+    pub revisions: Lazy<Capped<Revision>>,
     /// Newest first; the error alone when the read failed.
-    pub deployments: std::result::Result<Capped<Deployment>, String>,
+    pub deployments: Lazy<Capped<Deployment>>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 fn application(a: &ApplicationInfo, arn: String) -> Application {
@@ -295,7 +295,7 @@ impl CodeDeployClient {
         Ok(groups)
     }
 
-    async fn deployments(&self, name: &str) -> std::result::Result<Capped<Deployment>, String> {
+    pub async fn deployments(&self, name: &str) -> std::result::Result<Capped<Deployment>, String> {
         let client = self.config.codedeploy_client();
         let call = client.list_deployments().application_name(name).send();
         let listed = section("CodeDeploy ListDeployments", call).await?;
@@ -323,7 +323,7 @@ impl CodeDeployClient {
 
     /// The latest registered revisions of the application `name`, last used
     /// first: where each is, never what it holds.
-    async fn revisions(&self, name: &str) -> std::result::Result<Capped<Revision>, String> {
+    pub async fn revisions(&self, name: &str) -> std::result::Result<Capped<Revision>, String> {
         let client = self.config.codedeploy_client();
         let call = client
             .list_application_revisions()
@@ -354,7 +354,7 @@ impl CodeDeployClient {
         Ok(Capped { rows, complete })
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let client = self.config.codedeploy_client();
         let what = "CodeDeploy ListTagsForResource";
         crate::tags::read(what, |token| {
@@ -377,7 +377,7 @@ impl CodeDeployClient {
     }
 
     /// The ARN of the application `name` in the session's account and Region.
-    fn arn(&self, name: &str) -> String {
+    pub fn arn(&self, name: &str) -> String {
         format!(
             "arn:{}:codedeploy:{}:{}:application:{name}",
             crate::arn::partition_for_region(&self.config.region),
@@ -386,23 +386,16 @@ impl CodeDeployClient {
         )
     }
 
-    /// The page of the application `name`: the application, its deployment
-    /// groups, its latest deployments and its tags at once.
+    /// The page of the application `name`: the application. Its deployment
+    /// groups, latest deployments, revisions and tags are each read when
+    /// their tab is first shown.
     pub async fn application_details(&self, name: &str) -> Result<ApplicationDetail> {
-        let arn = self.arn(name);
-        let (application, groups, revisions, deployments, tags) = tokio::join!(
-            self.application(name),
-            self.groups(name),
-            self.revisions(name),
-            self.deployments(name),
-            self.tags(&arn)
-        );
         Ok(ApplicationDetail {
-            application: application?,
-            groups,
-            revisions,
-            deployments,
-            tags,
+            application: self.application(name).await?,
+            groups: None,
+            revisions: None,
+            deployments: None,
+            tags: None,
         })
     }
 }

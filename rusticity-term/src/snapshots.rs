@@ -229,8 +229,7 @@ impl page::Page for Tables {
 
     /// A failed permissions read fills no rows: its error shows instead.
     fn fill(&mut self, d: &SnapshotDetail) {
-        let rows = d.permissions.clone();
-        self.permissions.rows.items = rows.unwrap_or_default().into();
+        self.permissions.rows.items = page::lazy_rows(&d.permissions).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.snapshot.tags).into();
     }
 
@@ -245,9 +244,28 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a SnapshotDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Permissions => d.permissions.as_ref().err().map(String::as_str),
+            Tab::Permissions => page::lazy_error(&d.permissions).map(String::as_str),
             Tab::Tags => None,
         }
+    }
+
+    /// Permissions read the first time they are shown; Tags come with the snapshot.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Snapshot,
+        d: &SnapshotDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<SnapshotDetail>> {
+        let c = SnapshotClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Permissions if d.permissions.is_none() => {
+                page::tab_read(async move { c.permissions(&id).await }, |d, rows| {
+                    d.permissions = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

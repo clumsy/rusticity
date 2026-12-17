@@ -207,13 +207,13 @@ fn detail() -> VpcEndpointDetail {
             ipv4_address: "10.0.1.9".into(),
             ..Default::default()
         }]),
-        notifications: Ok(vec![EndpointNotification {
+        notifications: Some(Ok(vec![EndpointNotification {
             notification_id: "vpce-nfn-1".into(),
             topic_arn: "arn:aws:sns:us-east-2:123456789012:endpoints".into(),
             notification_type: "Topic".into(),
             events: "Accept, Reject".into(),
             state: "Enabled".into(),
-        }]),
+        }])),
         tags: vec![("team".into(), "net".into())],
     }
 }
@@ -328,7 +328,9 @@ async fn denied_interfaces_fail_only_the_subnets_tab() {
     press(&mut app, KeyCode::Tab);
     assert!(screen(&app).contains("endpoints"));
     let mut app = entered(Ok(VpcEndpointDetail {
-        notifications: Err("EC2 DescribeVpcEndpointConnectionNotifications: denied".into()),
+        notifications: Some(Err(
+            "EC2 DescribeVpcEndpointConnectionNotifications: denied".into(),
+        )),
         ..detail()
     }))
     .await;

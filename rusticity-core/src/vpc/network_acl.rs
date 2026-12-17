@@ -6,6 +6,7 @@ use super::{
     name_tag, resource_arn, route_table::associated, subnet::rules, AssociatedSubnet,
     NetworkAclRule, Subnet, VpcClient,
 };
+use crate::call::Lazy;
 use crate::ec2::detail::Section;
 use anyhow::{anyhow, Result};
 use aws_sdk_ec2::types::{Filter, NetworkAcl as SdkNetworkAcl};
@@ -41,39 +42,25 @@ pub struct NetworkAclDetail {
     pub inbound: Vec<NetworkAclRule>,
     pub outbound: Vec<NetworkAclRule>,
     /// The associated subnets by subnet ID, or why the subnets of the VPC
-    /// could not be read.
-    pub subnets: Section<AssociatedSubnet>,
+    /// could not be read; read when its tab is first shown.
+    pub subnets: Lazy<Vec<AssociatedSubnet>>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
 }
 
 impl VpcClient {
-    /// Read one network ACL of the VPC `vpc_id` with what its page shows. An
-    /// ACL that is not in this Region is an error; the subnets failing only
-    /// marks the Subnet associations tab.
-    pub async fn network_acl_details(
-        &self,
-        network_acl_id: &str,
-        vpc_id: &str,
-    ) -> Result<NetworkAclDetail> {
+    /// Read one network ACL with what its page shows. An ACL that is not in
+    /// this Region is an error. Its subnet associations are read when their
+    /// tab is first shown.
+    pub async fn network_acl_details(&self, network_acl_id: &str) -> Result<NetworkAclDetail> {
         let client = self.config.ec2_client();
         let acls = client
             .describe_network_acls()
             .network_acl_ids(network_acl_id)
             .send();
-        let subnets = client
-            .describe_subnets()
-            .filters(Filter::builder().name("vpc-id").values(vpc_id).build())
-            .into_paginator()
-            .items()
-            .send()
-            .collect::<Result<Vec<_>, _>>();
-        let (acls, subnets) = tokio::join!(
-            tokio::time::timeout(TIMEOUT, acls),
-            tokio::time::timeout(TIMEOUT, subnets),
-        );
-        let acls =
-            acls.map_err(|_| anyhow!("Network ACL read timed out after {}s", TIMEOUT.as_secs()))??;
+        let acls = tokio::time::timeout(TIMEOUT, acls)
+            .await
+            .map_err(|_| anyhow!("Network ACL read timed out after {}s", TIMEOUT.as_secs()))??;
         let sdk = acls
             .network_acls()
             .iter()
@@ -81,7 +68,31 @@ impl VpcClient {
             .ok_or_else(|| anyhow!("Network ACL {network_acl_id} was not found in this Region"))?;
         let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
         let acl = NetworkAcl::from_sdk(sdk, region, partition);
-        let subnets = match subnets {
+        let (inbound, outbound) = rules(sdk);
+        let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
+        Ok(NetworkAclDetail {
+            acl,
+            inbound,
+            outbound,
+            subnets: None,
+            tags,
+        })
+    }
+
+    /// The subnets of its VPC that the network ACL `acl` is associated
+    /// with, by subnet ID.
+    pub async fn acl_subnets(&self, acl: &NetworkAcl) -> Section<AssociatedSubnet> {
+        let subnets = self
+            .config
+            .ec2_client()
+            .describe_subnets()
+            .filters(Filter::builder().name("vpc-id").values(&acl.vpc_id).build())
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let (region, partition) = (&self.config.region, crate::arn::partition(&self.config));
+        match tokio::time::timeout(TIMEOUT, subnets).await {
             Ok(Ok(rows)) => {
                 let mut own: Vec<AssociatedSubnet> = rows
                     .iter()
@@ -97,16 +108,7 @@ impl VpcClient {
                 "Subnets read timed out after {}s",
                 TIMEOUT.as_secs()
             )),
-        };
-        let (inbound, outbound) = rules(sdk);
-        let tags = crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value())));
-        Ok(NetworkAclDetail {
-            acl,
-            inbound,
-            outbound,
-            subnets,
-            tags,
-        })
+        }
     }
 
     /// Every network ACL in the Region, read-only, sorted by ID.

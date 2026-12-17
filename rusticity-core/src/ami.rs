@@ -3,7 +3,7 @@
 //! the list; then the one AMI by ID for its page, with the accounts it is
 //! shared with (DescribeImageAttribute `launchPermission`), which fails on
 //! its own. Nothing is copied, shared, deregistered or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::text::text;
 use anyhow::{anyhow, Result};
@@ -118,7 +118,7 @@ pub struct Permission {
 pub struct ImageDetail {
     pub image: Image,
     /// The error alone when the permissions read failed.
-    pub permissions: std::result::Result<Vec<Permission>, String>,
+    pub permissions: Lazy<Vec<Permission>>,
 }
 
 /// `arn:{partition}:ec2:{region}::{resource}`: the ARN of an AMI or a
@@ -262,7 +262,7 @@ impl AmiClient {
     }
 
     /// Who may launch the AMI `id`: one read, failing on its own.
-    async fn permissions(&self, id: &str) -> std::result::Result<Vec<Permission>, String> {
+    pub async fn permissions(&self, id: &str) -> std::result::Result<Vec<Permission>, String> {
         let call = self
             .config
             .ec2_client()
@@ -289,13 +289,12 @@ impl AmiClient {
         Ok(rows)
     }
 
-    /// The page of the AMI `id`: the AMI, read again, and its launch
-    /// permissions at once.
+    /// The page of the AMI `id`: the AMI, read again. Its launch
+    /// permissions are read when their tab is first shown.
     pub async fn image_details(&self, id: &str) -> Result<ImageDetail> {
-        let (image, permissions) = tokio::join!(self.image(id), self.permissions(id));
         Ok(ImageDetail {
-            image: image?,
-            permissions,
+            image: self.image(id).await?,
+            permissions: None,
         })
     }
 }

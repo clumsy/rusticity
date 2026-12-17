@@ -221,15 +221,15 @@ fn detail() -> JobQueueDetail {
             tags: vec![("team".into(), "data".into())],
             ..work()
         },
-        compute_environments: Ok(vec![
+        compute_environments: Some(Ok(vec![
             environment("spot", 1, "SPOT"),
             environment("ondemand", 2, "EC2"),
-        ]),
-        jobs: Ok(vec![
+        ])),
+        jobs: Some(Ok(vec![
             job("j2", "FAILED", "2026-12-01 10:00:00 (UTC)"),
             job("j1", "SUCCEEDED", "2026-11-30 10:00:00 (UTC)"),
         ]
-        .into()),
+        .into())),
     }
 }
 
@@ -298,7 +298,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(JobQueueDetail {
-        jobs: Err("Batch ListJobs: AccessDenied".into()),
+        jobs: Some(Err("Batch ListJobs: AccessDenied".into())),
         ..detail()
     }))
     .await;

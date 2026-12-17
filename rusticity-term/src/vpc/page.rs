@@ -151,6 +151,12 @@ pub(crate) trait Page: Sized + 'static {
     fn new() -> Self;
     fn clear(&mut self);
     fn fill(&mut self, detail: &Self::Detail);
+    /// Fill the tables of tab `tab` once its own read landed in `detail`.
+    /// Every table by default; a page whose tables load more rows fills only
+    /// that tab's, so another tab landing keeps the rows it loaded.
+    fn fill_tab(&mut self, detail: &Self::Detail, _tab: usize) {
+        self.fill(detail);
+    }
     /// The table on screen, for preferences and sort.
     fn table(&self) -> &dyn AnyTable;
     fn table_mut(&mut self) -> &mut dyn AnyTable;
@@ -771,23 +777,21 @@ async fn read_tabs<P: Page>(view: &mut View<P>, scope: &ReadScope) -> bool {
         }
     }
     let mut landed = Vec::new();
-    for slot in view.tabs.iter_mut() {
+    for (tab, slot) in view.tabs.iter_mut().enumerate() {
         if let Some(TabState::Reading(reading)) = slot {
             if let Some(result) = reading.take_ready(scope).await {
                 *slot = Some(TabState::Read);
                 if let Ok(patch) = result {
-                    landed.push(patch);
+                    landed.push((tab, patch));
                 }
                 changed = true;
             }
         }
     }
-    if !landed.is_empty() {
-        if let Some(detail) = view.read.detail_mut() {
-            for patch in landed {
-                patch(detail);
-            }
-            view.page.fill(detail);
+    if let Some(detail) = view.read.detail_mut() {
+        for (tab, patch) in landed {
+            patch(detail);
+            view.page.fill_tab(detail, tab);
         }
     }
     changed
@@ -803,7 +807,7 @@ pub(crate) fn lazy_rows<T: Clone>(section: &rusticity_core::call::Lazy<Vec<T>>) 
 }
 
 /// Why a section read on its own is unavailable, when its read failed.
-pub(crate) fn lazy_error<T>(section: &rusticity_core::call::Lazy<T>) -> Option<&str> {
+pub(crate) fn lazy_error<T>(section: &rusticity_core::call::Lazy<T>) -> Option<&String> {
     match section {
         Some(Err(error)) => Some(error),
         _ => None,

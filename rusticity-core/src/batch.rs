@@ -4,7 +4,7 @@
 //! (ListJobs for each status, the latest [`JOBS`] of each), each failing on
 //! its own; and one job with DescribeJobs. No job is ever submitted,
 //! cancelled or terminated, and no queue or environment changed.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::{every_page, Capped};
 use crate::text::text;
@@ -112,9 +112,9 @@ pub struct Job {
 pub struct JobQueueDetail {
     pub queue: JobQueue,
     /// In the queue's order; the error alone when the read failed.
-    pub compute_environments: std::result::Result<Vec<ComputeEnvironment>, String>,
+    pub compute_environments: Lazy<Vec<ComputeEnvironment>>,
     /// Newest first; the error alone when the read failed.
-    pub jobs: std::result::Result<Capped<Job>, String>,
+    pub jobs: Lazy<Capped<Job>>,
 }
 
 /// One attempt of a job.
@@ -384,7 +384,7 @@ impl BatchClient {
     }
 
     /// The compute environments `arns`, in that order.
-    async fn compute_environments(
+    pub async fn compute_environments(
         &self,
         arns: &[String],
     ) -> std::result::Result<Vec<ComputeEnvironment>, String> {
@@ -419,7 +419,7 @@ impl BatchClient {
 
     /// The latest jobs of every status of the queue, newest first, and
     /// whether they are all of them.
-    async fn jobs(&self, queue: &str) -> std::result::Result<Capped<Job>, String> {
+    pub async fn jobs(&self, queue: &str) -> std::result::Result<Capped<Job>, String> {
         let client = self.config.batch_client();
         let reads = STATUSES.iter().map(|status| {
             let call = client
@@ -450,18 +450,13 @@ impl BatchClient {
         })
     }
 
-    /// The page of the queue `name`: the queue, its compute environments and
-    /// its jobs at once.
+    /// The page of the queue `name`: the queue. Its compute environments
+    /// and its jobs are each read when their tab is first shown.
     pub async fn job_queue_details(&self, name: &str) -> Result<JobQueueDetail> {
-        let queue = self.job_queue(name).await?;
-        let (compute_environments, jobs) = tokio::join!(
-            self.compute_environments(&queue.compute_environments),
-            self.jobs(name)
-        );
         Ok(JobQueueDetail {
-            queue,
-            compute_environments,
-            jobs,
+            queue: self.job_queue(name).await?,
+            compute_environments: None,
+            jobs: None,
         })
     }
 

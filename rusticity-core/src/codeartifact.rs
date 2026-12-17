@@ -5,7 +5,7 @@
 //! tags (ListTagsForResource), each extra part failing on its own. No package
 //! version, asset or token is read, and nothing is ever published, copied,
 //! deleted or disassociated.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -80,7 +80,7 @@ pub struct RepositoryDetail {
     /// The error alone when the read failed.
     pub packages: std::result::Result<Vec<Package>, String>,
     /// Sorted by key; the error alone when the read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 fn repository(domain: &str, name: &str) -> String {
@@ -187,7 +187,7 @@ impl CodeArtifactClient {
         })
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self
             .config
             .codeartifact_client()
@@ -247,15 +247,12 @@ impl CodeArtifactClient {
         Ok((fresh, upstreams, connections))
     }
 
-    /// The page of the repository `row`: DescribeRepository, its packages
-    /// and its tags at once.
+    /// The page of the repository `row`: DescribeRepository, its domain and
+    /// its packages at once. Its tags are read when their tab is first
+    /// shown.
     pub async fn repository_details(&self, row: &Repository) -> Result<RepositoryDetail> {
-        let (read, domain, packages, tags) = tokio::join!(
-            self.repository(row),
-            self.domain(row),
-            self.packages(row),
-            self.tags(&row.arn)
-        );
+        let (read, domain, packages) =
+            tokio::join!(self.repository(row), self.domain(row), self.packages(row));
         let (repository, upstreams, external_connections) = read?;
         Ok(RepositoryDetail {
             repository,
@@ -263,7 +260,7 @@ impl CodeArtifactClient {
             external_connections,
             domain,
             packages,
-            tags,
+            tags: None,
         })
     }
 

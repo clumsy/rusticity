@@ -279,10 +279,23 @@ fn page_answer(body: &str) -> (u16, String) {
     }
 }
 
+/// The page of the group `name`, then the own read of each of its tabs.
+async fn with_tabs(autoscaling: &AutoScalingClient, name: &str) -> AutoScalingGroup {
+    let mut group = autoscaling.group(name).await.unwrap();
+    group.hooks = Some(autoscaling.hooks(name).await);
+    group.activities = Some(autoscaling.activities(name).await);
+    group.refreshes = Some(autoscaling.refreshes(name).await);
+    group.warm_pool = Some(autoscaling.warm_pool(name, group.has_warm_pool).await);
+    group
+}
+
 #[tokio::test]
-async fn a_group_page_reads_that_group_by_name() {
+async fn a_group_page_reads_that_group_by_name_and_each_tab_on_its_own() {
     let (autoscaling, seen) = client(page_answer);
     let group = autoscaling.group("web").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the group alone");
+    assert_eq!(group, expected_web(), "no tab is read");
+    let group = with_tabs(&autoscaling, "web").await;
     let hook = LifecycleHook {
         name: "drain".into(),
         transition: "autoscaling:EC2_INSTANCE_TERMINATING".into(),
@@ -320,7 +333,7 @@ async fn a_group_page_reads_that_group_by_name() {
     };
     assert_eq!(group, expected);
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 5, "{seen:?}");
+    assert_eq!(seen.len(), 6, "{seen:?}");
     assert!(
         seen[0].contains("AutoScalingGroupNames.member.1=web"),
         "{seen:?}"
@@ -346,7 +359,7 @@ async fn a_group_page_reads_that_group_by_name() {
             page_answer(body)
         }
     });
-    let group = autoscaling.group("web").await.unwrap();
+    let group = with_tabs(&autoscaling, "web").await;
     let error = group.hooks.unwrap().unwrap_err();
     assert!(
         error.starts_with("Auto Scaling DescribeLifecycleHooks:"),
@@ -362,7 +375,7 @@ async fn a_group_page_reads_that_group_by_name() {
                 false => page_answer(body),
             },
         );
-    let group = autoscaling.group("batch").await.unwrap();
+    let group = with_tabs(&autoscaling, "batch").await;
     assert_eq!(group.warm_pool, Some(Ok(vec![])));
     let seen = seen.lock().unwrap().clone();
     assert!(

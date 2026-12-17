@@ -1,6 +1,8 @@
 //! CodeBuild speaks RPC v2 CBOR: each reply is written here as JSON and
 //! encoded with `crate::test_cbor`.
-use crate::codebuild::{Project, ProjectBuild, ProjectConfig, Webhook, WebhookFilter};
+use crate::codebuild::{
+    Project, ProjectBuild, ProjectConfig, ProjectDetail, Webhook, WebhookFilter,
+};
 use crate::config::AwsConfig;
 use crate::test_cbor::{cbor, ts};
 use crate::CodeBuildClient;
@@ -234,14 +236,26 @@ async fn projects_are_every_page_read_in_batches_by_name() {
     assert!(!text.contains("in-line"), "never an inline buildspec");
 }
 
+/// The page of the project `name`, then the own read of each of its tabs.
+async fn with_tabs(codebuild: &CodeBuildClient, name: &str) -> ProjectDetail {
+    let mut detail = codebuild.project_details(name).await.unwrap();
+    detail.set_builds(codebuild.builds_page(name, None).await);
+    detail.set_batches(codebuild.batches_page(name, None).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
+async fn a_project_page_reads_the_project_and_each_tab_its_latest_builds_newest_first() {
     let (codebuild, seen) = client(answer);
     let detail = codebuild.project_details("web-build").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the project alone");
+    assert_eq!((&detail.builds, &detail.batches), (&None, &None));
+    seen.lock().unwrap().clear();
+    let detail = with_tabs(&codebuild, "web-build").await;
     assert_eq!(detail.project, expected_web());
     assert_eq!(
         detail.builds,
-        Ok(vec![
+        Some(Ok(vec![
             ProjectBuild {
                 id: "web-build:b2".into(),
                 number: Some(42),
@@ -264,9 +278,9 @@ async fn a_project_page_reads_the_project_and_its_latest_builds_newest_first() {
                 current_phase: "COMPLETED".into(),
                 arn: "arn:aws:codebuild:us-east-2:123456789012:build/web-build:b1".into(),
             },
-        ])
+        ]))
     );
-    let batches = detail.batches.clone().unwrap();
+    let batches = detail.batches.clone().unwrap().unwrap();
     assert_eq!(
         batches,
         [crate::codebuild::ProjectBatch {
@@ -437,9 +451,9 @@ async fn a_failed_build_read_keeps_the_page_and_a_missing_project_fails_it() {
         "ListBuildsForProject" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = codebuild.project_details("web-build").await.unwrap();
+    let detail = with_tabs(&codebuild, "web-build").await;
     assert_eq!(detail.project.name, "web-build", "the rest stays");
-    let error = detail.builds.unwrap_err();
+    let error = detail.builds.unwrap().unwrap_err();
     assert!(
         error.starts_with("CodeBuild ListBuildsForProject"),
         "{error}"

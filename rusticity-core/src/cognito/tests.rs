@@ -1,4 +1,6 @@
-use crate::cognito::{AppClient, IdentityProvider, MfaMethod, PoolGroup, ResourceServer, UserPool};
+use crate::cognito::{
+    AppClient, IdentityProvider, MfaMethod, PoolGroup, ResourceServer, UserPool, UserPoolDetail,
+};
 use crate::config::AwsConfig;
 use crate::CognitoClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -153,10 +155,25 @@ async fn pools_are_every_page_by_name_with_their_arn() {
     assert!(pools.iter().all(|p| p.arn.is_empty()), "no account, no ARN");
 }
 
+/// The page of the pool `id`, then the own read of each of its tabs.
+async fn with_tabs(cognito: &CognitoClient, id: &str) -> UserPoolDetail {
+    let mut detail = cognito.user_pool_details(id).await.unwrap();
+    detail.clients = Some(cognito.clients(id).await);
+    detail.groups = Some(cognito.groups(id).await);
+    detail.identity_providers = Some(cognito.identity_providers(id).await);
+    detail.resource_servers = Some(cognito.resource_servers(id).await);
+    detail.mfa_methods = Some(cognito.mfa_methods(id).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
+async fn a_pool_page_reads_the_pool_and_each_tab_its_clients_and_groups() {
     let (cognito, seen) = client("123456789012", answer);
     let detail = cognito.user_pool_details("us-east-2_Web123").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the pool alone");
+    assert_eq!((&detail.clients, &detail.groups), (&None, &None));
+    seen.lock().unwrap().clear();
+    let detail = with_tabs(&cognito, "us-east-2_Web123").await;
     assert_eq!(detail.pool.arn, POOL_ARN);
     assert_eq!(detail.pool.name, "web");
     assert_eq!(detail.tier, "ESSENTIALS");
@@ -167,7 +184,12 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
     assert_eq!(detail.verified, ["email"]);
     assert_eq!(detail.domain, "web-login");
     assert_eq!(detail.min_password_length, Some(12));
-    let providers = detail.identity_providers.as_ref().unwrap();
+    let providers = detail
+        .identity_providers
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .unwrap();
     assert_eq!(
         providers
             .iter()
@@ -177,7 +199,7 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
     );
     assert_eq!(providers[0].provider_type, "SAML");
     assert_eq!(
-        detail.resource_servers.as_ref().unwrap(),
+        detail.resource_servers.as_ref().unwrap().as_ref().unwrap(),
         &[ResourceServer {
             name: "api".into(),
             identifier: "https://api".into(),
@@ -185,7 +207,7 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
         }]
     );
     assert_eq!(
-        detail.mfa_methods.as_ref().unwrap(),
+        detail.mfa_methods.as_ref().unwrap().as_ref().unwrap(),
         &[
             MfaMethod {
                 name: "SMS message",
@@ -218,7 +240,7 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
     assert_eq!(detail.tags, tags, "by key");
     assert_eq!(
         detail.clients,
-        Ok(vec![
+        Some(Ok(vec![
             AppClient {
                 name: "admin".into(),
                 id: "2abc".into()
@@ -227,10 +249,10 @@ async fn a_pool_page_reads_the_pool_its_clients_and_groups() {
                 name: "web-app".into(),
                 id: "1abc".into()
             },
-        ]),
+        ])),
         "every page, by name"
     );
-    let groups = detail.groups.unwrap();
+    let groups = detail.groups.unwrap().unwrap();
     let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["admins", "editors", "readers"], "by precedence");
     assert_eq!(
@@ -294,14 +316,14 @@ async fn a_failed_clients_or_groups_read_keeps_the_rest_of_the_page() {
         "ListUserPoolClients" | "ListGroups" => (400, denied(operation)),
         _ => answer(operation, body),
     });
-    let detail = cognito.user_pool_details("us-east-2_Web123").await.unwrap();
+    let detail = with_tabs(&cognito, "us-east-2_Web123").await;
     assert_eq!(detail.pool.name, "web");
-    let clients = detail.clients.unwrap_err();
+    let clients = detail.clients.unwrap().unwrap_err();
     assert!(
         clients.starts_with("Cognito ListUserPoolClients"),
         "{clients}"
     );
-    let groups = detail.groups.unwrap_err();
+    let groups = detail.groups.unwrap().unwrap_err();
     assert!(groups.contains("not authorized"), "{groups}");
 }
 

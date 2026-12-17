@@ -1,4 +1,5 @@
 use crate::config::AwsConfig;
+use crate::eks::EksClusterDetail;
 use crate::EksClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -253,10 +254,24 @@ fn detail(uri: &str) -> (u16, &'static str) {
     }
 }
 
+/// The page of the cluster `name`, then the own read of each of its tabs.
+async fn with_tabs(eks: &EksClient, name: &str) -> EksClusterDetail {
+    let mut page = eks.cluster_details(name).await.unwrap();
+    (page.node_groups, page.fargate_profiles) = eks.compute(name).await;
+    page.addons = Some(eks.addons(name).await);
+    (page.access_entries, page.pod_identities) = eks.access(name).await;
+    page.insights = Some(eks.insights(name).await);
+    page.updates = Some(eks.updates(name).await);
+    page
+}
+
 #[tokio::test]
-async fn a_cluster_page_reads_the_cluster_and_each_tab() {
+async fn a_cluster_page_reads_the_cluster_and_its_version_and_each_tab_on_its_own() {
     let (eks, seen) = client(detail);
     let page = eks.cluster_details("web").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 2, "the cluster and its version");
+    assert_eq!((&page.node_groups, &page.updates), (&None, &None));
+    let page = with_tabs(&eks, "web").await;
     assert_eq!(page.cluster.name, "web");
     assert_eq!(page.role_arn, "arn:aws:iam::123456789012:role/eks");
     assert_eq!(page.platform_version, "eks.12");
@@ -298,7 +313,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
     assert_eq!(support.status, "STANDARD_SUPPORT");
 
     assert_eq!(
-        page.node_groups.unwrap(),
+        page.node_groups.unwrap().unwrap(),
         [crate::eks::NodeGroup {
             name: "ng-1".into(),
             desired_size: Some(2),
@@ -308,7 +323,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         }]
     );
     assert_eq!(
-        page.fargate_profiles.unwrap(),
+        page.fargate_profiles.unwrap().unwrap(),
         [crate::eks::FargateProfile {
             name: "fp-1".into(),
             namespaces: vec!["default".into(), "kube-system".into()],
@@ -316,7 +331,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         }]
     );
     assert_eq!(
-        page.addons.unwrap(),
+        page.addons.unwrap().unwrap(),
         [crate::eks::Addon {
             name: "vpc-cni".into(),
             version: "v1.18.0-eksbuild.1".into(),
@@ -326,7 +341,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         }]
     );
     assert_eq!(
-        page.pod_identities.unwrap(),
+        page.pod_identities.unwrap().unwrap(),
         [crate::eks::PodIdentity {
             id: "a-1".into(),
             namespace: "kube-system".into(),
@@ -335,7 +350,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         }]
     );
     assert_eq!(
-        page.insights.unwrap(),
+        page.insights.unwrap().unwrap(),
         [crate::eks::Insight {
             name: "Deprecated APIs".into(),
             status: "PASSING".into(),
@@ -346,7 +361,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         }]
     );
     assert_eq!(
-        page.access_entries.unwrap(),
+        page.access_entries.unwrap().unwrap(),
         [crate::eks::AccessEntry {
             principal_arn: "arn:aws:iam::123456789012:role/admin".into(),
             kind: "STANDARD".into(),
@@ -358,7 +373,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
         }]
     );
     assert_eq!(
-        page.updates.unwrap(),
+        page.updates.unwrap().unwrap(),
         [crate::eks::ClusterUpdate {
             id: "u-1".into(),
             status: "Successful".into(),
@@ -381,7 +396,7 @@ async fn a_cluster_page_reads_the_cluster_and_each_tab() {
             .any(|r| r.contains("/cluster-versions") && r.contains("1.31")),
         "{seen:?}"
     );
-    assert_eq!(seen.len(), 16, "{seen:?}");
+    assert_eq!(seen.len(), 18, "{seen:?}");
 }
 
 #[tokio::test]
@@ -394,12 +409,19 @@ async fn a_denied_tab_read_fails_only_that_table() {
             detail(uri)
         }
     });
-    let page = eks.cluster_details("web").await.unwrap();
-    assert!(page.node_groups.unwrap_err().contains("not authorized"));
-    assert!(page.access_entries.is_err(), "its policies are unread");
-    assert_eq!(page.fargate_profiles.unwrap().len(), 1);
-    assert_eq!(page.addons.unwrap().len(), 1);
-    assert_eq!(page.updates.unwrap().len(), 1);
+    let page = with_tabs(&eks, "web").await;
+    assert!(page
+        .node_groups
+        .unwrap()
+        .unwrap_err()
+        .contains("not authorized"));
+    assert!(
+        page.access_entries.unwrap().is_err(),
+        "its policies are unread"
+    );
+    assert_eq!(page.fargate_profiles.unwrap().unwrap().len(), 1);
+    assert_eq!(page.addons.unwrap().unwrap().len(), 1);
+    assert_eq!(page.updates.unwrap().unwrap().len(), 1);
 }
 
 #[tokio::test]

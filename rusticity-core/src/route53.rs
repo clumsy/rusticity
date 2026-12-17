@@ -5,6 +5,7 @@
 //! status (GetDNSSEC) and query logging (ListQueryLoggingConfigs) at once,
 //! each on its own. Route
 //! 53 is global: every Region reads the same zones.
+use crate::call::Lazy;
 use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_route53::types::{ResourceRecordSet, TagResourceType};
@@ -216,8 +217,9 @@ pub struct HostedZoneDetail {
     /// The CloudWatch Logs log group of each query logging configuration;
     /// read for a public zone only.
     pub query_logs: Result<Vec<String>, String>,
-    pub records: Result<Vec<Record>, String>,
-    pub tags: Result<Vec<(String, String)>, String>,
+    /// The tabs, each read on its own the first time it is shown.
+    pub records: Lazy<Vec<Record>>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 /// Every tab read empty: a starting point for fixtures.
@@ -230,8 +232,8 @@ impl Default for HostedZoneDetail {
             vpcs: Vec::new(),
             dnssec: Ok(String::new()),
             query_logs: Ok(Vec::new()),
-            records: Ok(Vec::new()),
-            tags: Ok(Vec::new()),
+            records: Some(Ok(Vec::new())),
+            tags: Some(Ok(Vec::new())),
         }
     }
 }
@@ -277,8 +279,9 @@ impl Route53Client {
         Ok(zones)
     }
 
-    /// The page of the zone `id`: GetHostedZone, then its records and its
-    /// tags at once, each on its own.
+    /// The page of the zone `id`: GetHostedZone, then its DNSSEC status and
+    /// query logging at once, each on its own. Its records and tags are each
+    /// read when their tab is first shown.
     pub async fn hosted_zone_details(&self, id: &str) -> Result<HostedZoneDetail> {
         let client = self.config.route53_client();
         let got = crate::call::bounded(
@@ -290,9 +293,7 @@ impl Route53Client {
             return Err(anyhow!("Route 53 hosted zone {id}: not returned"));
         };
         let private = zone.config().is_some_and(|c| c.private_zone());
-        let (records, tags, dnssec, query_logs) = tokio::join!(
-            records(&client, id),
-            tags(&client, id),
+        let (dnssec, query_logs) = tokio::join!(
             dnssec(&client, id, private),
             query_logs(&client, id, private)
         );
@@ -320,9 +321,23 @@ impl Route53Client {
                 .delegation_set()
                 .map(|d| d.name_servers().to_vec())
                 .unwrap_or_default(),
-            records: records.map_err(failed),
-            tags: tags.map_err(failed),
+            records: None,
+            tags: None,
         })
+    }
+
+    /// The records of the zone `id`, for their tab.
+    pub async fn records(&self, id: &str) -> std::result::Result<Vec<Record>, String> {
+        records(&self.config.route53_client(), id)
+            .await
+            .map_err(failed)
+    }
+
+    /// The tags of the zone `id`, for their tab.
+    pub async fn tags(&self, id: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        tags(&self.config.route53_client(), id)
+            .await
+            .map_err(failed)
     }
 }
 

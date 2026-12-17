@@ -515,6 +515,50 @@ impl page::Page for Tables {
         }
     }
 
+    /// Each tab reads the first time it is shown, Compute and Access both
+    /// of their tables; Tags come with the cluster.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &EksCluster,
+        d: &EksClusterDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<EksClusterDetail>> {
+        let c = EksClient::new(config.clone());
+        let name = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Compute if d.node_groups.is_none() => page::tab_read(
+                async move { c.compute(&name).await },
+                |d, (groups, profiles)| {
+                    d.node_groups = groups;
+                    d.fargate_profiles = profiles;
+                },
+            ),
+            Tab::AddOns if d.addons.is_none() => {
+                page::tab_read(async move { c.addons(&name).await }, |d, rows| {
+                    d.addons = Some(rows)
+                })
+            }
+            Tab::Access if d.access_entries.is_none() => page::tab_read(
+                async move { c.access(&name).await },
+                |d, (entries, identities)| {
+                    d.access_entries = entries;
+                    d.pod_identities = identities;
+                },
+            ),
+            Tab::UpgradeInsights if d.insights.is_none() => {
+                page::tab_read(async move { c.insights(&name).await }, |d, rows| {
+                    d.insights = Some(rows)
+                })
+            }
+            Tab::UpdateHistory if d.updates.is_none() => {
+                page::tab_read(async move { c.updates(&name).await }, |d, rows| {
+                    d.updates = Some(rows)
+                })
+            }
+            _ => return None,
+        })
+    }
+
     fn fields(
         source: &EksCluster,
         detail: Option<&EksClusterDetail>,
@@ -608,13 +652,13 @@ impl page::Page for Tables {
 }
 
 /// The rows of a tab read; none when it failed (its error shows instead).
-fn rows<T: Clone>(read: &Result<Vec<T>, String>) -> Vec<T> {
-    read.clone().unwrap_or_default()
+fn rows<T: Clone>(read: &rusticity_core::call::Lazy<Vec<T>>) -> Vec<T> {
+    page::lazy_rows(read)
 }
 
 /// Why a tab read failed.
-fn error<T>(read: &Result<Vec<T>, String>) -> Option<&str> {
-    read.as_ref().err().map(String::as_str)
+fn error<T>(read: &rusticity_core::call::Lazy<Vec<T>>) -> Option<&str> {
+    page::lazy_error(read).map(String::as_str)
 }
 
 /// `Public and private`, as the console names the endpoint access.

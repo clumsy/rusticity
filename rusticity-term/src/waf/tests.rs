@@ -181,13 +181,13 @@ fn detail() -> WebAclDetail {
             kind: "AWS AWSManagedRulesCommonRuleSet".into(),
         }],
         custom_response_bodies: vec![("busy".into(), "TEXT_HTML".into())],
-        logging: Ok(WafLogging {
+        logging: Some(Ok(WafLogging {
             destinations: vec![
                 "arn:aws:logs:us-east-2:123456789012:log-group:aws-waf-logs-api".into(),
             ],
             redacted_fields: vec!["URI path".into(), "Single header: cookie".into()],
             filtering: "Keep, 2 filters".into(),
-        }),
+        })),
         rules: vec![
             WafRule {
                 custom_response: "429 (busy)".into(),
@@ -195,10 +195,10 @@ fn detail() -> WebAclDetail {
             },
             rule(9, "office", "Allow", "IP set"),
         ],
-        resources: Ok(vec![
+        resources: Some(Ok(vec![
             "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/web/1".into(),
-        ]),
-        tags: Ok(vec![("team".into(), "api".into())]),
+        ])),
+        tags: Some(Ok(vec![("team".into(), "api".into())])),
     }
 }
 
@@ -303,7 +303,7 @@ async fn a_page_shows_only_the_name_id_and_scope_until_its_read_is_in() {
 #[tokio::test]
 async fn a_failed_section_leaves_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(WebAclDetail {
-        resources: Err("WAF ListResourcesForWebACL: WAFAccessDenied".into()),
+        resources: Some(Err("WAF ListResourcesForWebACL: WAFAccessDenied".into())),
         ..detail()
     }))
     .await;

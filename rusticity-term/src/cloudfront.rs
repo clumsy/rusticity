@@ -375,10 +375,10 @@ impl page::Page for Tables {
         row: &Distribution,
     ) -> impl std::future::Future<Output = anyhow::Result<DistributionDetail>> + Send + 'static
     {
-        let (id, arn) = (row.id.clone(), row.arn.clone());
+        let id = row.id.clone();
         async move {
             CloudFrontClient::new(config)
-                .distribution_details(&id, &arn)
+                .distribution_details(&id)
                 .await
         }
     }
@@ -415,13 +415,8 @@ impl page::Page for Tables {
         self.origin_groups.rows.items = d.origin_groups.clone().into();
         self.behaviors.rows.items = d.behaviors.clone().into();
         self.error_pages.rows.items = d.error_pages.clone().into();
-        self.invalidations.rows.items = d
-            .invalidations
-            .as_deref()
-            .unwrap_or_default()
-            .to_vec()
-            .into();
-        self.tags.rows.items = crate::elb::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
+        self.invalidations.rows.items = page::lazy_rows(&d.invalidations).into();
+        self.tags.rows.items = crate::elb::tag_rows(&page::lazy_rows(&d.tags)).into();
         self.names_error = d.policy_names_error.clone();
     }
 
@@ -440,10 +435,35 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a DistributionDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Tags => d.tags.as_ref().err().map(String::as_str),
-            Tab::Invalidations => d.invalidations.as_ref().err().map(String::as_str),
+            Tab::Tags => page::lazy_error(&d.tags).map(String::as_str),
+            Tab::Invalidations => page::lazy_error(&d.invalidations).map(String::as_str),
             _ => None,
         }
+    }
+
+    /// Invalidations and Tags each read the first time they are shown; the other tabs come with the distribution.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Distribution,
+        d: &DistributionDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<DistributionDetail>> {
+        let c = CloudFrontClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Invalidations if d.invalidations.is_none() => {
+                page::tab_read(async move { c.invalidations(&id).await }, |d, rows| {
+                    d.invalidations = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = row.arn.clone();
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

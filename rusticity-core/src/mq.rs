@@ -4,7 +4,7 @@
 //! revisions of its current configuration (ListConfigurationRevisions), each
 //! failing on its own. No password, message or queue is read, and nothing is
 //! ever created, rebooted, changed or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -82,9 +82,9 @@ pub struct BrokerDetail {
     /// Sorted by key; from DescribeBroker itself.
     pub tags: Vec<(String, String)>,
     /// By username; the error alone when the read failed.
-    pub users: std::result::Result<Vec<User>, String>,
+    pub users: Lazy<Vec<User>>,
     /// Newest revision first; empty when the broker has no configuration.
-    pub revisions: std::result::Result<Vec<Revision>, String>,
+    pub revisions: Lazy<Vec<Revision>>,
 }
 
 fn state(summary: Option<&aws_sdk_mq::types::BrokerState>) -> String {
@@ -208,8 +208,8 @@ impl MqClient {
             configuration_id,
             configuration_revision,
             tags: crate::tags::sorted(o.tags().into_iter().flatten()),
-            users: Ok(Vec::new()),
-            revisions: Ok(Vec::new()),
+            users: None,
+            revisions: None,
         })
     }
 
@@ -240,18 +240,14 @@ impl MqClient {
         Ok((d, arns))
     }
 
-    /// The page of the broker `id`: the broker, then its users and the
-    /// revisions of its configuration at once.
+    /// The page of the broker `id`: the broker. Its users and the revisions
+    /// of its configuration are each read when their tab is first shown.
     pub async fn broker_details(&self, id: &str) -> Result<BrokerDetail> {
-        let mut d = self.broker(id).await?;
-        let (users, revisions) = tokio::join!(self.users(id), self.revisions(&d.configuration_id));
-        d.users = users;
-        d.revisions = revisions;
-        Ok(d)
+        self.broker(id).await
     }
 
     /// Usernames and pending changes only.
-    async fn users(&self, id: &str) -> std::result::Result<Vec<User>, String> {
+    pub async fn users(&self, id: &str) -> std::result::Result<Vec<User>, String> {
         let client = self.config.mq_client();
         let what = "Amazon MQ ListUsers";
         let mut users: Vec<User> = every_page(what, PAGES, String::from, |token| {
@@ -280,7 +276,10 @@ impl MqClient {
 
     /// The revisions of configuration `configuration`, newest first; a
     /// broker with none (RabbitMQ) is not asked.
-    async fn revisions(&self, configuration: &str) -> std::result::Result<Vec<Revision>, String> {
+    pub async fn revisions(
+        &self,
+        configuration: &str,
+    ) -> std::result::Result<Vec<Revision>, String> {
         if configuration.is_empty() {
             return Ok(Vec::new());
         }

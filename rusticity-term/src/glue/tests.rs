@@ -203,19 +203,19 @@ fn detail() -> GlueJobDetail {
             },
             ..nightly()
         },
-        runs: Ok(vec![
+        runs: Some(Ok(vec![
             run("jr_old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
             run("jr_new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
-        ]),
+        ])),
         runs_next: None,
-        triggers: Ok(vec![GlueTrigger {
+        triggers: Some(Ok(vec![GlueTrigger {
             name: "nightly".into(),
             kind: "SCHEDULED".into(),
             state: "ACTIVATED".into(),
             schedule: "cron(0 9 * * ? *)".into(),
             ..Default::default()
-        }]),
-        tags: Ok(vec![("team".into(), "data".into())]),
+        }])),
+        tags: Some(Ok(vec![("team".into(), "data".into())])),
     }
 }
 
@@ -313,7 +313,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(GlueJobDetail {
-        runs: Err("Glue GetJobRuns: AccessDenied".into()),
+        runs: Some(Err("Glue GetJobRuns: AccessDenied".into())),
         ..detail()
     }))
     .await;

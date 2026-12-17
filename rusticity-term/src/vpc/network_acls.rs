@@ -152,8 +152,8 @@ impl page::Page for Tables {
         config: AwsConfig,
         row: &NetworkAcl,
     ) -> impl std::future::Future<Output = anyhow::Result<NetworkAclDetail>> + Send + 'static {
-        let (id, vpc) = (row.network_acl_id.clone(), row.vpc_id.clone());
-        async move { VpcClient::new(config).network_acl_details(&id, &vpc).await }
+        let id = row.network_acl_id.clone();
+        async move { VpcClient::new(config).network_acl_details(&id).await }
     }
 
     fn new() -> Self {
@@ -176,7 +176,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &NetworkAclDetail) {
         self.inbound.rows.items = d.inbound.clone().into();
         self.outbound.rows.items = d.outbound.clone().into();
-        self.subnets.rows.items = d.subnets.clone().unwrap_or_default().into();
+        self.subnets.rows.items = page::lazy_rows(&d.subnets).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -193,9 +193,28 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a NetworkAclDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::SubnetAssociations => d.subnets.as_ref().err().map(String::as_str),
+            Tab::SubnetAssociations => page::lazy_error(&d.subnets).map(String::as_str),
             _ => None,
         }
+    }
+
+    /// Subnet associations read the first time they are shown; the rules and tags come with the ACL.
+    fn read_tab(
+        config: &AwsConfig,
+        _row: &NetworkAcl,
+        d: &NetworkAclDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<NetworkAclDetail>> {
+        let c = VpcClient::new(config.clone());
+        let acl = d.acl.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::SubnetAssociations if d.subnets.is_none() => {
+                page::tab_read(async move { c.acl_subnets(&acl).await }, |d, rows| {
+                    d.subnets = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

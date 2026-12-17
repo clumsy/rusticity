@@ -189,15 +189,16 @@ async fn streams_are_every_page_each_described_by_name() {
 }
 
 #[tokio::test]
-async fn a_stream_page_reads_the_stream_again_and_its_tags() {
+async fn a_stream_page_reads_the_stream_again_and_its_tab_its_tags() {
     let (firehose, seen) = client(answer);
     let detail = firehose.stream_details("orders-to-s3").await.unwrap();
     assert_eq!(detail.stream, expected_orders());
+    assert_eq!(detail.tags, None, "read by its tab");
     let tags = vec![
         ("app".into(), "shop".into()),
         ("team".into(), "data".into()),
     ];
-    assert_eq!(detail.tags, Ok(tags), "by key");
+    assert_eq!(firehose.tags("orders-to-s3").await, Ok(tags), "by key");
     let seen = seen.lock().unwrap().clone();
     let mut operations: Vec<&str> = seen.iter().map(|c| c.split(' ').next().unwrap()).collect();
     operations.sort();
@@ -216,7 +217,7 @@ async fn failed_tags_keep_the_page_and_a_missing_or_denied_stream_fails() {
     });
     let detail = firehose.stream_details("orders-to-s3").await.unwrap();
     assert_eq!(detail.stream.name, "orders-to-s3", "the rest stays");
-    let error = detail.tags.unwrap_err();
+    let error = firehose.tags("orders-to-s3").await.unwrap_err();
     assert!(
         error.starts_with("Firehose ListTagsForDeliveryStream"),
         "{error}"

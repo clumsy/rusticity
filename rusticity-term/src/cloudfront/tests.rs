@@ -369,12 +369,12 @@ fn detail() -> DistributionDetail {
             response_code: "404".into(),
             min_ttl: Some(10),
         }],
-        tags: Ok(vec![("team".into(), "web".into())]),
-        invalidations: Ok(vec![Invalidation {
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
+        invalidations: Some(Ok(vec![Invalidation {
             id: "I2J0".into(),
             status: "InProgress".into(),
             created: "2026-12-03 10:00:00 (UTC)".into(),
-        }]),
+        }])),
         origin_groups: vec![OriginGroup {
             name: "failover".into(),
             members: vec!["site".into(), "api".into()],
@@ -557,7 +557,7 @@ async fn each_tab_shows_its_table() {
 #[tokio::test]
 async fn failed_tags_leave_the_rest_of_the_page() {
     let mut app = entered(Ok(DistributionDetail {
-        tags: Err("CloudFront ListTagsForResource: AccessDenied".into()),
+        tags: Some(Err("CloudFront ListTagsForResource: AccessDenied".into())),
         ..detail()
     }))
     .await;

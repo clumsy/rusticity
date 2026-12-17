@@ -207,18 +207,18 @@ fn detail() -> WorkgroupDetail {
             cloudwatch_logs: Some(true),
             ..Default::default()
         },
-        saved: Ok(vec![SavedQuery {
+        saved: Some(Ok(vec![SavedQuery {
             id: "n1".into(),
             name: "daily-report".into(),
             description: "Daily".into(),
             database: "sales".into(),
-        }]),
-        queries: Ok(vec![
+        }])),
+        queries: Some(Ok(vec![
             run("q-old", "SUCCEEDED", "2026-12-10 09:00:00 (UTC)"),
             run("q-new", "RUNNING", "2026-12-11 09:00:00 (UTC)"),
-        ]),
+        ])),
         queries_next: None,
-        tags: Ok(vec![("team".into(), "bi".into())]),
+        tags: Some(Ok(vec![("team".into(), "bi".into())])),
     }
 }
 
@@ -327,7 +327,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(WorkgroupDetail {
-        queries: Err("Athena ListQueryExecutions: AccessDenied".into()),
+        queries: Some(Err("Athena ListQueryExecutions: AccessDenied".into())),
         ..detail()
     }))
     .await;

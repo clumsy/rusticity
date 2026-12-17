@@ -94,13 +94,15 @@ async fn the_list_reads_every_page_of_the_snapshots_the_account_owns() {
 }
 
 #[tokio::test]
-async fn the_page_reads_the_snapshot_and_who_may_create_a_volume_from_it() {
-    let detail = Box::pin(client(answer).snapshot_details("snap-0data"))
+async fn the_page_reads_the_snapshot_and_its_tab_who_may_create_a_volume_from_it() {
+    let snapshots = client(answer);
+    let detail = Box::pin(snapshots.snapshot_details("snap-0data"))
         .await
         .unwrap();
     assert_eq!(detail.snapshot.id, "snap-0data");
-    let rows: Vec<(String, String)> = detail
-        .permissions
+    assert_eq!(detail.permissions, None, "read by its tab");
+    let rows: Vec<(String, String)> = Box::pin(snapshots.permissions("snap-0data"))
+        .await
         .unwrap()
         .into_iter()
         .map(|p| (p.kind, p.value))
@@ -116,10 +118,13 @@ async fn the_page_reads_the_snapshot_and_who_may_create_a_volume_from_it() {
 
 #[tokio::test]
 async fn a_failed_permissions_read_leaves_the_snapshot_and_says_why() {
-    let detail = Box::pin(client(permissions_denied).snapshot_details("snap-0data"))
+    let snapshots = client(permissions_denied);
+    let detail = Box::pin(snapshots.snapshot_details("snap-0data"))
         .await
         .unwrap();
     assert_eq!(detail.snapshot.id, "snap-0data");
-    let error = detail.permissions.unwrap_err();
+    let error = Box::pin(snapshots.permissions("snap-0data"))
+        .await
+        .unwrap_err();
     assert!(error.contains("EC2 DescribeSnapshotAttribute"), "{error}");
 }

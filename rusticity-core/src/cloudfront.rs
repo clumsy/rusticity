@@ -6,7 +6,7 @@ use crate::config::AwsConfig;
 use anyhow::{anyhow, Result};
 use aws_sdk_cloudfront::types::DistributionSummary;
 
-use crate::call::TIMEOUT;
+use crate::call::{Lazy, TIMEOUT};
 use crate::text::text;
 /// The ListDistributions default page size.
 const PAGE_SIZE: i32 = 100;
@@ -214,10 +214,11 @@ pub struct DistributionDetail {
     pub origin_groups: Vec<OriginGroup>,
     pub behaviors: Vec<Behavior>,
     pub error_pages: Vec<ErrorPage>,
-    /// Sorted by key; the error alone when the tags read failed.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    /// Sorted by key; the error alone when the tags read failed. Read when
+    /// its tab is first shown, as are the invalidations.
+    pub tags: Lazy<Vec<(String, String)>>,
     /// The first page of ListInvalidations; the error alone when it failed.
-    pub invalidations: std::result::Result<Vec<Invalidation>, String>,
+    pub invalidations: Lazy<Vec<Invalidation>>,
     /// Why the policy and access control names could not be read; the
     /// origins and behaviors then show IDs only.
     pub policy_names_error: Option<String>,
@@ -243,8 +244,8 @@ impl Default for DistributionDetail {
             origin_groups: Vec::new(),
             behaviors: Vec::new(),
             error_pages: Vec::new(),
-            tags: Ok(Vec::new()),
-            invalidations: Ok(Vec::new()),
+            tags: Some(Ok(Vec::new())),
+            invalidations: Some(Ok(Vec::new())),
             policy_names_error: None,
         }
     }
@@ -374,11 +375,7 @@ fn behaviors(config: &aws_sdk_cloudfront::types::DistributionConfig) -> Vec<Beha
 }
 
 impl DistributionDetail {
-    fn from_sdk(
-        d: &aws_sdk_cloudfront::types::Distribution,
-        tags: std::result::Result<Vec<(String, String)>, String>,
-        invalidations: std::result::Result<Vec<Invalidation>, String>,
-    ) -> Self {
+    fn from_sdk(d: &aws_sdk_cloudfront::types::Distribution) -> Self {
         let config = d.distribution_config();
         let viewer = config.and_then(|c| c.viewer_certificate());
         let origins: Vec<Origin> = config
@@ -496,8 +493,8 @@ impl DistributionDetail {
                         .collect()
                 })
                 .unwrap_or_default(),
-            tags,
-            invalidations,
+            tags: None,
+            invalidations: None,
             policy_names_error: None,
         }
     }
@@ -512,24 +509,15 @@ impl CloudFrontClient {
         Self { config }
     }
 
-    /// The page of the distribution `id`: GetDistribution, and
-    /// ListTagsForResource on `arn` at once, which fails on its own.
-    pub async fn distribution_details(&self, id: &str, arn: &str) -> Result<DistributionDetail> {
+    /// The page of the distribution `id`: GetDistribution and the names of
+    /// the policies it uses at once. Its invalidations and tags are each
+    /// read when their tab is first shown.
+    pub async fn distribution_details(&self, id: &str) -> Result<DistributionDetail> {
         let client = self.config.cloudfront_client();
-        let (got, tags, invalidations, (names, names_error)) = tokio::join!(
+        let (got, (names, names_error)) = tokio::join!(
             crate::call::bounded(
                 "CloudFront GetDistribution",
                 client.get_distribution().id(id).send()
-            ),
-            crate::call::bounded(
-                "CloudFront ListTagsForResource",
-                client.list_tags_for_resource().resource(arn).send()
-            ),
-            // shortcut: the first page of up to 100 invalidations, newest
-            // first; page on when a distribution needs the older ones.
-            crate::call::bounded(
-                "CloudFront ListInvalidations",
-                client.list_invalidations().distribution_id(id).send()
             ),
             self.policy_names(),
         );
@@ -537,13 +525,49 @@ impl CloudFrontClient {
         let distribution = got
             .distribution()
             .ok_or_else(|| anyhow!("CloudFront GetDistribution {id}: no distribution returned"))?;
-        let tags = tags
+        let mut detail = DistributionDetail::from_sdk(distribution);
+        detail.policy_names_error = names_error;
+        let name = |id: &str| names.get(id).cloned().unwrap_or_default();
+        for origin in &mut detail.origins {
+            origin.access_control_name = name(&origin.access_control);
+        }
+        for behavior in &mut detail.behaviors {
+            behavior.cache_policy_name = name(&behavior.cache_policy);
+            behavior.origin_request_policy_name = name(&behavior.origin_request_policy);
+            behavior.response_headers_policy_name = name(&behavior.response_headers_policy);
+        }
+        Ok(detail)
+    }
+
+    /// The tags of the distribution `arn`, by key.
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        let call = self
+            .config
+            .cloudfront_client()
+            .list_tags_for_resource()
+            .resource(arn)
+            .send();
+        crate::call::bounded("CloudFront ListTagsForResource", call)
+            .await
             .map(|out| {
                 let items = out.tags().map(|t| t.items()).unwrap_or_default();
                 crate::tags::sorted(items.iter().map(|t| (t.key(), t.value())))
             })
-            .map_err(|e| format!("{e:#}"));
-        let invalidations = invalidations
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    /// The invalidations of the distribution `id`, newest first.
+    pub async fn invalidations(&self, id: &str) -> std::result::Result<Vec<Invalidation>, String> {
+        // shortcut: the first page of up to 100 invalidations, newest
+        // first; page on when a distribution needs the older ones.
+        let call = self
+            .config
+            .cloudfront_client()
+            .list_invalidations()
+            .distribution_id(id)
+            .send();
+        crate::call::bounded("CloudFront ListInvalidations", call)
+            .await
             .map(|out| {
                 out.invalidation_list()
                     .map(|list| {
@@ -558,19 +582,7 @@ impl CloudFrontClient {
                     })
                     .unwrap_or_default()
             })
-            .map_err(|e| format!("{e:#}"));
-        let mut detail = DistributionDetail::from_sdk(distribution, tags, invalidations);
-        detail.policy_names_error = names_error;
-        let name = |id: &str| names.get(id).cloned().unwrap_or_default();
-        for origin in &mut detail.origins {
-            origin.access_control_name = name(&origin.access_control);
-        }
-        for behavior in &mut detail.behaviors {
-            behavior.cache_policy_name = name(&behavior.cache_policy);
-            behavior.origin_request_policy_name = name(&behavior.origin_request_policy);
-            behavior.response_headers_policy_name = name(&behavior.response_headers_policy);
-        }
-        Ok(detail)
+            .map_err(|e| format!("{e:#}"))
     }
 
     /// ID to name of the cache, origin request and response headers policies

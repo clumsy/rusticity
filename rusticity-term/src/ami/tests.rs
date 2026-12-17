@@ -218,7 +218,7 @@ fn detail() -> ImageDetail {
             ena_support: Some(true),
             ..web()
         },
-        permissions: Ok(vec![
+        permissions: Some(Ok(vec![
             Permission {
                 kind: "Account ID".into(),
                 value: "210987654321".into(),
@@ -227,7 +227,7 @@ fn detail() -> ImageDetail {
                 kind: "Group".into(),
                 value: "all".into(),
             },
-        ]),
+        ])),
     }
 }
 
@@ -291,7 +291,9 @@ async fn the_details_and_tabs_show_the_fresh_read() {
 #[tokio::test]
 async fn a_failed_permissions_read_leaves_the_other_tabs() {
     let failed = ImageDetail {
-        permissions: Err("EC2 DescribeImageAttribute: UnauthorizedOperation".into()),
+        permissions: Some(Err(
+            "EC2 DescribeImageAttribute: UnauthorizedOperation".into()
+        )),
         ..detail()
     };
     let mut app = entered(Ok(failed)).await;

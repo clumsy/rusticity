@@ -290,8 +290,8 @@ impl page::Page for Tables {
 
     /// A failed tab read fills no rows: its error shows instead.
     fn fill(&mut self, d: &HostedZoneDetail) {
-        self.records.rows.items = d.records.clone().unwrap_or_default().into();
-        self.tags.rows.items = crate::elb::tag_rows(d.tags.as_deref().unwrap_or_default()).into();
+        self.records.rows.items = page::lazy_rows(&d.records).into();
+        self.tags.rows.items = crate::elb::tag_rows(&page::lazy_rows(&d.tags)).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -305,10 +305,34 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a HostedZoneDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Records => d.records.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Records => page::lazy_error(&d.records),
+            Tab::Tags => page::lazy_error(&d.tags),
         }
         .map(String::as_str)
+    }
+
+    /// Records and Tags each read the first time they are shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &HostedZone,
+        d: &HostedZoneDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<HostedZoneDetail>> {
+        let c = Route53Client::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Records if d.records.is_none() => {
+                page::tab_read(async move { c.records(&id).await }, |d, rows| {
+                    d.records = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

@@ -4,6 +4,7 @@
 //! DescribeVpcEndpointConnectionNotifications for its notifications.
 //! Nothing is changed.
 use super::{name_tag, resource_arn, VpcClient};
+use crate::call::Lazy;
 use crate::ec2::detail::Section;
 use anyhow::{anyhow, Result};
 use aws_sdk_ec2::types::{
@@ -110,8 +111,9 @@ pub struct VpcEndpointDetail {
     /// Its network interfaces by subnet ID, or why they are unavailable;
     /// empty for an endpoint with none, such as a gateway endpoint.
     pub interfaces: Section<EndpointInterface>,
-    /// By notification ID, or why they are unavailable.
-    pub notifications: Section<EndpointNotification>,
+    /// By notification ID, or why they are unavailable; read when its tab
+    /// is first shown.
+    pub notifications: Lazy<Vec<EndpointNotification>>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
 }
@@ -137,9 +139,9 @@ impl VpcClient {
 
     /// One VPC endpoint with what its page shows: DescribeVpcEndpoints for
     /// the endpoint and its tags, then DescribeNetworkInterfaces for its
-    /// interfaces and DescribeVpcEndpointConnectionNotifications for its
-    /// notifications, in parallel. An endpoint that is not in this Region is
-    /// an error; the interfaces or notifications failing only marks its tab.
+    /// interfaces. An endpoint that is not in this Region is an error; the
+    /// interfaces failing only marks their tab. Its notifications are read
+    /// when their tab is first shown.
     pub async fn vpc_endpoint_details(&self, vpc_endpoint_id: &str) -> Result<VpcEndpointDetail> {
         let client = self.config.ec2_client();
         let read = client
@@ -176,35 +178,41 @@ impl VpcClient {
                     rows
                 })
         };
-        let notifications = async {
-            let read = client
-                .describe_vpc_endpoint_connection_notifications()
-                .filters(
-                    Filter::builder()
-                        .name("vpc-endpoint-id")
-                        .values(vpc_endpoint_id)
-                        .build(),
-                )
-                .into_paginator()
-                .items()
-                .send()
-                .collect::<Result<Vec<_>, _>>();
-            crate::call::section("EC2 DescribeVpcEndpointConnectionNotifications", read)
-                .await
-                .map(|rows| {
-                    let mut rows: Vec<EndpointNotification> =
-                        rows.iter().map(EndpointNotification::from_sdk).collect();
-                    rows.sort_by(|a, b| a.notification_id.cmp(&b.notification_id));
-                    rows
-                })
-        };
-        let (interfaces, notifications) = tokio::join!(interfaces, notifications);
+        let interfaces = interfaces.await;
         Ok(VpcEndpointDetail {
             tags: crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value()))),
             endpoint,
             interfaces,
-            notifications,
+            notifications: None,
         })
+    }
+
+    /// The connection notifications of the VPC endpoint `vpc_endpoint_id`,
+    /// by notification ID.
+    pub async fn endpoint_notifications(
+        &self,
+        vpc_endpoint_id: &str,
+    ) -> Section<EndpointNotification> {
+        let read = self
+            .config
+            .ec2_client()
+            .describe_vpc_endpoint_connection_notifications()
+            .filters(
+                Filter::builder()
+                    .name("vpc-endpoint-id")
+                    .values(vpc_endpoint_id)
+                    .build(),
+            )
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let rows =
+            crate::call::section("EC2 DescribeVpcEndpointConnectionNotifications", read).await?;
+        let mut rows: Vec<EndpointNotification> =
+            rows.iter().map(EndpointNotification::from_sdk).collect();
+        rows.sort_by(|a, b| a.notification_id.cmp(&b.notification_id));
+        Ok(rows)
     }
 }
 

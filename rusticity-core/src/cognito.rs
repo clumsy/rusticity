@@ -4,7 +4,7 @@
 //! groups (ListGroups), identity providers, resource servers and MFA methods
 //! (GetUserPoolMfaConfig), each failing on its own. No user, client secret
 //! or token is ever read.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::text::text;
 use anyhow::{anyhow, Result};
@@ -131,15 +131,15 @@ pub struct UserPoolDetail {
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
     /// By name; the error alone when the read failed.
-    pub clients: std::result::Result<Vec<AppClient>, String>,
+    pub clients: Lazy<Vec<AppClient>>,
     /// By precedence, then name; the error alone when the read failed.
-    pub groups: std::result::Result<Vec<PoolGroup>, String>,
+    pub groups: Lazy<Vec<PoolGroup>>,
     /// By name; the error alone when the read failed.
-    pub identity_providers: std::result::Result<Vec<IdentityProvider>, String>,
+    pub identity_providers: Lazy<Vec<IdentityProvider>>,
     /// By identifier; the error alone when the read failed.
-    pub resource_servers: std::result::Result<Vec<ResourceServer>, String>,
+    pub resource_servers: Lazy<Vec<ResourceServer>>,
     /// GetUserPoolMfaConfig; the error alone when the read failed.
-    pub mfa_methods: std::result::Result<Vec<MfaMethod>, String>,
+    pub mfa_methods: Lazy<Vec<MfaMethod>>,
 }
 
 impl UserPool {
@@ -310,11 +310,11 @@ impl UserPoolDetail {
                 .and_then(|p| p.minimum_length()),
             settings: PoolSettings::from_sdk(p),
             tags: crate::tags::sorted(p.user_pool_tags().into_iter().flatten()),
-            clients: Ok(Vec::new()),
-            groups: Ok(Vec::new()),
-            identity_providers: Ok(Vec::new()),
-            resource_servers: Ok(Vec::new()),
-            mfa_methods: Ok(Vec::new()),
+            clients: None,
+            groups: None,
+            identity_providers: None,
+            resource_servers: None,
+            mfa_methods: None,
         }
     }
 }
@@ -348,7 +348,7 @@ impl CognitoClient {
         Ok(pools)
     }
 
-    async fn clients(&self, id: &str) -> std::result::Result<Vec<AppClient>, String> {
+    pub async fn clients(&self, id: &str) -> std::result::Result<Vec<AppClient>, String> {
         let pages = self
             .config
             .cognito_client()
@@ -371,7 +371,7 @@ impl CognitoClient {
         Ok(clients)
     }
 
-    async fn groups(&self, id: &str) -> std::result::Result<Vec<PoolGroup>, String> {
+    pub async fn groups(&self, id: &str) -> std::result::Result<Vec<PoolGroup>, String> {
         let pages = self
             .config
             .cognito_client()
@@ -402,7 +402,7 @@ impl CognitoClient {
         Ok(groups)
     }
 
-    async fn identity_providers(
+    pub async fn identity_providers(
         &self,
         id: &str,
     ) -> std::result::Result<Vec<IdentityProvider>, String> {
@@ -430,7 +430,10 @@ impl CognitoClient {
         Ok(rows)
     }
 
-    async fn resource_servers(&self, id: &str) -> std::result::Result<Vec<ResourceServer>, String> {
+    pub async fn resource_servers(
+        &self,
+        id: &str,
+    ) -> std::result::Result<Vec<ResourceServer>, String> {
         let pages = self
             .config
             .cognito_client()
@@ -458,7 +461,7 @@ impl CognitoClient {
         Ok(rows)
     }
 
-    async fn mfa_methods(&self, id: &str) -> std::result::Result<Vec<MfaMethod>, String> {
+    pub async fn mfa_methods(&self, id: &str) -> std::result::Result<Vec<MfaMethod>, String> {
         let call = self
             .config
             .cognito_client()
@@ -484,8 +487,9 @@ impl CognitoClient {
         ])
     }
 
-    /// The page of the pool `id`: the pool and its app clients, groups,
-    /// identity providers, resource servers and MFA methods at once.
+    /// The page of the pool `id`: the pool. Its app clients, groups,
+    /// identity providers, resource servers and MFA methods are each read
+    /// when their tab is first shown.
     pub async fn user_pool_details(&self, id: &str) -> Result<UserPoolDetail> {
         let call = self
             .config
@@ -493,26 +497,11 @@ impl CognitoClient {
             .describe_user_pool()
             .user_pool_id(id)
             .send();
-        let (pool, clients, groups, identity_providers, resource_servers, mfa_methods) = tokio::join!(
-            bounded("Cognito DescribeUserPool", call),
-            self.clients(id),
-            self.groups(id),
-            self.identity_providers(id),
-            self.resource_servers(id),
-            self.mfa_methods(id)
-        );
-        let pool = pool?;
+        let pool = bounded("Cognito DescribeUserPool", call).await?;
         let pool = pool
             .user_pool()
             .ok_or_else(|| anyhow!("Cognito user pool not found or not accessible: {id}"))?;
-        Ok(UserPoolDetail {
-            clients,
-            groups,
-            identity_providers,
-            resource_servers,
-            mfa_methods,
-            ..UserPoolDetail::from_sdk(pool)
-        })
+        Ok(UserPoolDetail::from_sdk(pool))
     }
 }
 

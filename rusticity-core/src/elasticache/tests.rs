@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::elasticache::{Cache, CacheNode};
+use crate::elasticache::{Cache, CacheDetail, CacheNode};
 use crate::ElastiCacheClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 use std::sync::{Arc, Mutex};
@@ -326,34 +326,57 @@ async fn caches_are_the_replication_groups_and_the_clusters_outside_one() {
         .all(|b| b.contains("ShowCacheNodeInfo=true")));
 }
 
+/// The page of the cache `name`, then the own read of each of its tabs.
+async fn with_tabs(elasticache: &ElastiCacheClient, name: &str, group: bool) -> CacheDetail {
+    let mut detail = elasticache.cache_details(name, group).await.unwrap();
+    let cache = detail.cache.clone();
+    detail.tags = Some(elasticache.tags(&cache.arn).await);
+    detail.backups = Some(elasticache.backups(&cache).await);
+    detail.service_updates = Some(elasticache.service_updates(&cache).await);
+    detail.subnet_group = Some(elasticache.subnet_group(&cache.subnet_group).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_cache_page_reads_the_cache_again_and_its_tags() {
+async fn a_cache_page_reads_the_cache_again_and_each_tab_on_its_own() {
     let (elasticache, seen) = client(answer);
     let detail = elasticache.cache_details("web", true).await.unwrap();
+    assert_eq!(
+        (&detail.tags, &detail.backups, &detail.subnet_group),
+        (&None, &None, &None)
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|b| ["DescribeReplicationGroups", "DescribeCacheClusters"].contains(&action(b))),
+        "the cache alone"
+    );
+    let detail = with_tabs(&elasticache, "web", true).await;
     assert_eq!(detail.cache, expected_web());
     let tags = vec![("app".into(), "site".into()), ("team".into(), "web".into())];
-    assert_eq!(detail.tags, Ok(tags), "by key");
+    assert_eq!(detail.tags, Some(Ok(tags)), "by key");
     assert_eq!(
         detail.backups,
-        Ok(vec![crate::elasticache::Backup {
+        Some(Ok(vec![crate::elasticache::Backup {
             name: "web-daily".into(),
             status: "available".into(),
             source: "automated".into(),
             created: "2023-11-15 03:00:05 (UTC)".into(),
             shards: Some(1),
-        }]),
+        }])),
         "the earliest node snapshot"
     );
     assert_eq!(
         detail.subnet_group,
-        Ok(crate::elasticache::SubnetGroup {
+        Some(Ok(crate::elasticache::SubnetGroup {
             vpc_id: "vpc-1".into(),
             subnet_ids: vec!["subnet-a".into(), "subnet-b".into()],
-        })
+        }))
     );
     assert_eq!(
         detail.service_updates,
-        Ok(vec![crate::elasticache::ServiceUpdate {
+        Some(Ok(vec![crate::elasticache::ServiceUpdate {
             name: "elasticache-20231101-001".into(),
             status: "not-applied".into(),
             kind: "security-update".into(),
@@ -361,7 +384,7 @@ async fn a_cache_page_reads_the_cache_again_and_its_tags() {
             released: "2023-11-01 00:00:00 (UTC)".into(),
             apply_by: "2023-12-01 00:00:00 (UTC)".into(),
             nodes_updated: "0/2".into(),
-        }])
+        }]))
     );
     let seen = seen.lock().unwrap().clone();
     let groups = seen
@@ -391,13 +414,13 @@ async fn a_cache_page_reads_the_cache_again_and_its_tags() {
         "ListTagsForResource" => (403, denied("ListTagsForResource")),
         other => (400, denied(other)),
     });
-    let detail = elasticache.cache_details("sessions", false).await.unwrap();
+    let detail = with_tabs(&elasticache, "sessions", false).await;
     assert_eq!(detail.cache.nodes.len(), 2, "the rest of the page stays");
-    let error = detail.tags.unwrap_err();
+    let error = detail.tags.unwrap().unwrap_err();
     assert!(error.contains("ListTagsForResource"), "{error}");
-    let error = detail.backups.unwrap_err();
+    let error = detail.backups.unwrap().unwrap_err();
     assert!(error.contains("DescribeSnapshots"), "{error}");
-    let error = detail.service_updates.unwrap_err();
+    let error = detail.service_updates.unwrap().unwrap_err();
     assert!(error.contains("DescribeUpdateActions"), "{error}");
     let seen = seen.lock().unwrap().clone();
     assert!(seen[0].contains("CacheClusterId=sessions"), "{seen:?}");

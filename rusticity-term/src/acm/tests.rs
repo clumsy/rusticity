@@ -456,7 +456,7 @@ fn detail() -> CertificateDetail {
                 ..Default::default()
             },
         ],
-        tags: Ok(vec![("team".into(), "web".into())]),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
         ..CertificateDetail::default()
     }
 }
@@ -581,7 +581,9 @@ async fn each_tab_shows_its_table() {
 #[tokio::test]
 async fn failed_tags_leave_the_rest_of_the_page() {
     let mut app = entered(Ok(CertificateDetail {
-        tags: Err("ACM ListTagsForCertificate: AccessDeniedException".into()),
+        tags: Some(Err(
+            "ACM ListTagsForCertificate: AccessDeniedException".into()
+        )),
         ..detail()
     }))
     .await;

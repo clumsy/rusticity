@@ -59,13 +59,13 @@ fn detail() -> TransitGatewayDetail {
                 ..Default::default()
             },
         ]),
-        route_tables: Ok(vec![TransitGatewayRouteTable {
+        route_tables: Some(Ok(vec![TransitGatewayRouteTable {
             route_table_id: "tgw-rtb-1".into(),
             name: "core".into(),
             state: "available".into(),
             default_association: Some(true),
             default_propagation: Some(false),
-        }]),
+        }])),
         tags: vec![("team".into(), "net".into())],
     }
 }

@@ -1,4 +1,5 @@
 use crate::config::AwsConfig;
+use crate::vpc::route_table::RouteTableDetail;
 use crate::VpcClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
 
@@ -84,12 +85,32 @@ fn ok(body: &str) -> (u16, &'static str) {
     }
 }
 
+/// The page of the route table `id` of `vpc-a`, then the own read of each
+/// of its tabs.
+async fn with_tabs(vpc: &VpcClient, id: &str) -> RouteTableDetail {
+    let mut detail = vpc.route_table_details(id, "vpc-a").await.unwrap();
+    (detail.explicit_subnets, detail.implicit_subnets) = vpc.route_table_subnets(&detail).await;
+    detail.propagation = Some(vpc.route_propagation(&detail).await);
+    detail
+}
+
 #[tokio::test]
-async fn the_page_reads_routes_associations_and_tags_of_its_vpc() {
-    let detail = client(ok)
-        .route_table_details("rtb-a", "vpc-a")
-        .await
-        .unwrap();
+async fn the_page_reads_routes_and_tags_and_each_tab_its_associations() {
+    let detail = client(|body| {
+        assert!(
+            body.contains("Action=DescribeRouteTables"),
+            "the table alone: {body}"
+        );
+        ok(body)
+    })
+    .route_table_details("rtb-a", "vpc-a")
+    .await
+    .unwrap();
+    assert_eq!(
+        (&detail.explicit_subnets, &detail.propagation),
+        (&None, &None)
+    );
+    let detail = with_tabs(&client(ok), "rtb-a").await;
     assert_eq!(detail.table.route_table_id, "rtb-a");
     assert_eq!(detail.table.name, "public");
     assert!(!detail.table.main);
@@ -115,7 +136,7 @@ async fn the_page_reads_routes_associations_and_tags_of_its_vpc() {
         ]
     );
 
-    let explicit = detail.explicit_subnets.unwrap();
+    let explicit = detail.explicit_subnets.unwrap().unwrap();
     assert_eq!(explicit.len(), 1, "the disassociated subnet-3 is not one");
     assert_eq!(
         (
@@ -128,6 +149,7 @@ async fn the_page_reads_routes_associations_and_tags_of_its_vpc() {
     );
     let implicit: Vec<_> = detail
         .implicit_subnets
+        .unwrap()
         .unwrap()
         .into_iter()
         .map(|s| s.subnet_id)
@@ -153,6 +175,7 @@ async fn the_page_reads_routes_associations_and_tags_of_its_vpc() {
     let propagation: Vec<_> = detail
         .propagation
         .unwrap()
+        .unwrap()
         .into_iter()
         .map(|p| (p.gateway_id, p.propagating))
         .collect();
@@ -168,34 +191,41 @@ async fn the_page_reads_routes_associations_and_tags_of_its_vpc() {
 
 #[tokio::test]
 async fn a_denied_subnets_read_marks_only_the_subnet_sections() {
-    let detail = client(|body| {
-        if body.contains("Action=DescribeSubnets") {
-            (403, DENIED)
-        } else {
-            ok(body)
-        }
-    })
-    .route_table_details("rtb-a", "vpc-a")
-    .await
-    .unwrap();
-    assert!(detail.explicit_subnets.unwrap_err().contains("denied"));
-    assert!(detail.implicit_subnets.is_err());
+    let detail = with_tabs(
+        &client(|body| {
+            if body.contains("Action=DescribeSubnets") {
+                (403, DENIED)
+            } else {
+                ok(body)
+            }
+        }),
+        "rtb-a",
+    )
+    .await;
+    assert!(detail
+        .explicit_subnets
+        .unwrap()
+        .unwrap_err()
+        .contains("denied"));
+    assert!(detail.implicit_subnets.unwrap().is_err());
     assert_eq!(detail.routes.len(), 3, "the table itself still shows");
-    let detail = client(|body| {
-        if body.contains("Action=DescribeVpnGateways") {
-            (403, DENIED)
-        } else {
-            ok(body)
-        }
-    })
-    .route_table_details("rtb-a", "vpc-a")
-    .await
-    .unwrap();
+    let detail = with_tabs(
+        &client(|body| {
+            if body.contains("Action=DescribeVpnGateways") {
+                (403, DENIED)
+            } else {
+                ok(body)
+            }
+        }),
+        "rtb-a",
+    )
+    .await;
     assert!(detail
         .propagation
+        .unwrap()
         .unwrap_err()
         .contains("DescribeVpnGateways"));
-    assert!(detail.explicit_subnets.is_ok());
+    assert!(detail.explicit_subnets.unwrap().is_ok());
 }
 
 #[tokio::test]

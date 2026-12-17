@@ -198,7 +198,7 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &LayerDetail) {
         self.versions.rows.items = d.versions.clone().into();
-        self.permissions.rows.items = d.policy.clone().unwrap_or_default().into();
+        self.permissions.rows.items = page::lazy_rows(&d.policy).into();
     }
 
     crate::vpc::page::tab_tables!(Tab::NAMES, tab {
@@ -213,8 +213,28 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a LayerDetail) -> Option<&'a str> {
         match self.tab {
             Tab::Versions => None,
-            Tab::Permissions => d.policy.as_ref().err().map(String::as_str),
+            Tab::Permissions => page::lazy_error(&d.policy).map(String::as_str),
         }
+    }
+
+    /// Permissions read the first time they are shown; Versions come with the layer.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Layer,
+        d: &LayerDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<LayerDetail>> {
+        let c = LambdaClient::new(config.clone());
+        let id = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Permissions if d.policy.is_none() => {
+                let number = d.versions.first()?.version;
+                page::tab_read(async move { c.policy(&id, number).await }, |d, rows| {
+                    d.policy = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     /// No list cell has a color: a runtime or architecture is no state.

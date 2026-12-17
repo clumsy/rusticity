@@ -4,7 +4,7 @@
 //! snapshots (DescribeClusterSnapshots) and datashares
 //! (DescribeDataSharesForProducer), each failing on its own. No password, query or data is ever read, and
 //! nothing is paused, resized or changed.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -170,8 +170,8 @@ pub struct RedshiftClusterDetail {
     /// The error alone when the read failed.
     pub logging: std::result::Result<AuditLogging, String>,
     /// Newest first; the error alone when the read failed.
-    pub snapshots: std::result::Result<Vec<RedshiftSnapshot>, String>,
-    pub datashares: std::result::Result<Vec<RedshiftDatashare>, String>,
+    pub snapshots: Lazy<Vec<RedshiftSnapshot>>,
+    pub datashares: Lazy<Vec<RedshiftDatashare>>,
 }
 
 impl RedshiftCluster {
@@ -490,17 +490,15 @@ impl RedshiftClient {
     }
 
     /// The page of the cluster `id`: the cluster, read again, with its audit
-    /// logging, snapshots and datashares at once.
+    /// logging at once. Its snapshots and datashares are each read when
+    /// their tab is first shown.
     pub async fn cluster_details(&self, id: &str) -> Result<RedshiftClusterDetail> {
-        let (cluster, logging, snapshots) =
-            tokio::join!(self.cluster(id), self.logging(id), self.snapshots(id));
-        let cluster = cluster?;
-        let datashares = self.datashares(&cluster.namespace_arn).await;
+        let (cluster, logging) = tokio::join!(self.cluster(id), self.logging(id));
         Ok(RedshiftClusterDetail {
-            cluster,
+            cluster: cluster?,
             logging,
-            snapshots,
-            datashares,
+            snapshots: None,
+            datashares: None,
         })
     }
 }

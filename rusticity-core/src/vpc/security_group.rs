@@ -5,6 +5,7 @@
 //! DescribeSecurityGroupVpcAssociations for the VPCs it is associated with.
 //! Never a mutating call.
 use super::{SecurityGroup, VpcClient};
+use crate::call::Lazy;
 use crate::ec2::detail::{rule_row, rules, Ec2SecurityGroupRule, Section};
 use anyhow::{anyhow, Result};
 use aws_sdk_ec2::types::{Filter, SecurityGroupVpcAssociation};
@@ -42,14 +43,15 @@ pub struct SecurityGroupDetail {
     /// The rules, or why they are unavailable; the group itself still shows.
     pub inbound: Section<Ec2SecurityGroupRule>,
     pub outbound: Section<Ec2SecurityGroupRule>,
-    /// By VPC ID, or why they are unavailable.
-    pub vpc_associations: Section<VpcAssociation>,
+    /// By VPC ID, or why they are unavailable; read when its tab is first
+    /// shown.
+    pub vpc_associations: Lazy<Vec<VpcAssociation>>,
 }
 
 impl VpcClient {
-    /// Read one security group, its rules, VPC associations and tags. A
-    /// group that is not in this Region is an error; the rules or the
-    /// associations failing only marks their tabs.
+    /// Read one security group, its rules and tags. A group that is not in
+    /// this Region is an error; the rules failing only marks their tabs. Its
+    /// VPC associations are read when their tab is first shown.
     pub async fn security_group_details(&self, group_id: &str) -> Result<SecurityGroupDetail> {
         let ids = [group_id.to_string()];
         let describe = self
@@ -59,19 +61,9 @@ impl VpcClient {
             .group_ids(group_id)
             .send();
         let rules = rules(&self.config, &ids);
-        let associations = self
-            .config
-            .ec2_client()
-            .describe_security_group_vpc_associations()
-            .filters(Filter::builder().name("group-id").values(group_id).build())
-            .into_paginator()
-            .items()
-            .send()
-            .collect::<Result<Vec<_>, _>>();
-        let (described, rules, associations) = tokio::join!(
+        let (described, rules) = tokio::join!(
             tokio::time::timeout(TIMEOUT, describe),
             tokio::time::timeout(TIMEOUT, rules),
-            crate::call::section("EC2 DescribeSecurityGroupVpcAssociations", associations),
         );
         let described = described
             .map_err(|_| anyhow!("Security group read timed out after {}s", TIMEOUT.as_secs()))??;
@@ -111,18 +103,31 @@ impl VpcClient {
                 (Err(error.clone()), Err(error))
             }
         };
-        let vpc_associations = associations.map(|rows| {
-            let mut rows: Vec<VpcAssociation> = rows.iter().map(VpcAssociation::from_sdk).collect();
-            rows.sort_by(|a, b| a.vpc_id.cmp(&b.vpc_id));
-            rows
-        });
         Ok(SecurityGroupDetail {
             group,
             tags,
             inbound,
             outbound,
-            vpc_associations,
+            vpc_associations: None,
         })
+    }
+
+    /// The VPC associations of the security group `group_id`, by VPC ID.
+    pub async fn vpc_associations(&self, group_id: &str) -> Section<VpcAssociation> {
+        let associations = self
+            .config
+            .ec2_client()
+            .describe_security_group_vpc_associations()
+            .filters(Filter::builder().name("group-id").values(group_id).build())
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let rows =
+            crate::call::section("EC2 DescribeSecurityGroupVpcAssociations", associations).await?;
+        let mut rows: Vec<VpcAssociation> = rows.iter().map(VpcAssociation::from_sdk).collect();
+        rows.sort_by(|a, b| a.vpc_id.cmp(&b.vpc_id));
+        Ok(rows)
     }
 }
 

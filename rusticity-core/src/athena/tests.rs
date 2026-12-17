@@ -161,9 +161,18 @@ async fn workgroups_are_every_page_by_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_its_settings_recent_queries_and_tags() {
+async fn a_page_reads_its_settings_and_each_tab_its_queries_and_tags() {
     let (athena, seen) = client(answer);
-    let detail = athena.workgroup_details("primary").await.unwrap();
+    let mut detail = athena.workgroup_details("primary").await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the workgroup alone");
+    assert_eq!(
+        (&detail.queries, &detail.saved, &detail.tags),
+        (&None, &None, &None),
+        "each read by its tab"
+    );
+    detail.set_queries(athena.queries_page("primary", None).await);
+    detail.saved = Some(athena.saved_queries("primary").await);
+    detail.tags = Some(athena.tags(&athena.arn("primary")).await);
     assert_eq!(detail.workgroup.description, "Default");
     assert_eq!(detail.workgroup.engine_version, "Athena engine version 3");
     assert_eq!(
@@ -189,7 +198,7 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
         (s.cloudwatch_logs, s.managed_logs),
         (Some(true), Some(false))
     );
-    let queries = detail.queries.clone().unwrap();
+    let queries = detail.queries.clone().unwrap().unwrap();
     assert_eq!(
         queries,
         [
@@ -230,6 +239,7 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
         .saved
         .clone()
         .unwrap()
+        .unwrap()
         .into_iter()
         .map(|q| (q.id, q.name, q.description, q.database))
         .collect();
@@ -247,7 +257,7 @@ async fn a_page_reads_its_settings_recent_queries_and_tags() {
         "by name"
     );
     let tags = vec![("app".into(), "shop".into()), ("team".into(), "bi".into())];
-    assert_eq!(detail.tags, Ok(tags));
+    assert_eq!(detail.tags, Some(Ok(tags)));
     let seen = seen.lock().unwrap().clone();
     let tags = seen
         .iter()
@@ -272,18 +282,27 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
         "ListQueryExecutions" | "ListTagsForResource" | "ListNamedQueries" => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = athena.workgroup_details("primary").await.unwrap();
+    let mut detail = athena.workgroup_details("primary").await.unwrap();
+    assert_eq!(
+        (&detail.queries, &detail.saved, &detail.tags),
+        (&None, &None, &None),
+        "each read by its tab"
+    );
+    detail.set_queries(athena.queries_page("primary", None).await);
+    detail.saved = Some(athena.saved_queries("primary").await);
+    detail.tags = Some(athena.tags(&athena.arn("primary")).await);
     assert!(detail
         .saved
+        .unwrap()
         .unwrap_err()
         .starts_with("Athena ListNamedQueries"));
     assert_eq!(
         detail.settings.output_location, "s3://athena-results/primary/",
         "the rest stays"
     );
-    let error = detail.queries.unwrap_err();
+    let error = detail.queries.unwrap().unwrap_err();
     assert!(error.starts_with("Athena ListQueryExecutions"), "{error}");
-    let error = detail.tags.unwrap_err();
+    let error = detail.tags.unwrap().unwrap_err();
     assert!(error.starts_with("Athena ListTagsForResource"), "{error}");
     let seen = seen.lock().unwrap().clone();
     assert!(
@@ -312,8 +331,9 @@ async fn a_workgroup_with_no_queries_reads_no_batch_and_a_missing_one_is_not_fou
         "ListQueryExecutions" => (200, r#"{"QueryExecutionIds":[]}"#.into()),
         _ => answer(operation, body),
     });
-    let detail = athena.workgroup_details("primary").await.unwrap();
-    assert_eq!(detail.queries, Ok(vec![]));
+    let mut detail = athena.workgroup_details("primary").await.unwrap();
+    detail.set_queries(athena.queries_page("primary", None).await);
+    assert_eq!(detail.queries, Some(Ok(vec![])));
     let seen = seen.lock().unwrap().clone();
     assert!(
         seen.iter()

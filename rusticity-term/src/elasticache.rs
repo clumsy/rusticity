@@ -121,13 +121,14 @@ pub(crate) const SHARD_COLUMNS: Spec<Shard> = &[
 ];
 
 /// The Network and security tab: from the cache, its subnet group read
-/// failing on its own.
+/// failing on its own, blank until it is read.
 fn network_settings(d: &CacheDetail) -> Vec<Setting> {
     let c = &d.cache;
     let group =
         |read: fn(&rusticity_core::elasticache::SubnetGroup) -> String| match &d.subnet_group {
-            Ok(g) => read(g),
-            Err(_) => "Unavailable".into(),
+            Some(Ok(g)) => read(g),
+            Some(Err(_)) => "Unavailable".into(),
+            None => String::new(),
         };
     section(
         "Network and security",
@@ -408,9 +409,9 @@ impl page::Page for Tables {
         crate::ui::settings::fill(&mut self.network, network_settings(d));
         self.logs.rows.items = d.cache.logs.clone().into();
         crate::ui::settings::fill(&mut self.maintenance, maintenance_settings(&d.cache));
-        self.backups.rows.items = d.backups.clone().unwrap_or_default().into();
-        self.updates.rows.items = d.service_updates.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.backups.rows.items = page::lazy_rows(&d.backups).into();
+        self.updates.rows.items = page::lazy_rows(&d.service_updates).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -431,15 +432,48 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a CacheDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::Tags => d.tags.as_ref().err().map(String::as_str),
-            Tab::Backups => d.backups.as_ref().err().map(String::as_str),
-            Tab::ServiceUpdates => d.service_updates.as_ref().err().map(String::as_str),
+            Tab::Tags => page::lazy_error(&d.tags).map(String::as_str),
+            Tab::Backups => page::lazy_error(&d.backups).map(String::as_str),
+            Tab::ServiceUpdates => page::lazy_error(&d.service_updates).map(String::as_str),
             Tab::Nodes
             | Tab::Shards
             | Tab::NetworkAndSecurity
             | Tab::Logs
             | Tab::MaintenanceAndBackups => None,
         }
+    }
+
+    /// Network and security, Backups, Service updates and Tags each read the first time they are shown; the other tabs come with the cache.
+    fn read_tab(
+        config: &AwsConfig,
+        _row: &Cache,
+        d: &CacheDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<CacheDetail>> {
+        let c = ElastiCacheClient::new(config.clone());
+        let cache = d.cache.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::NetworkAndSecurity if d.subnet_group.is_none() => page::tab_read(
+                async move { c.subnet_group(&cache.subnet_group).await },
+                |d, rows| d.subnet_group = Some(rows),
+            ),
+            Tab::Backups if d.backups.is_none() => {
+                page::tab_read(async move { c.backups(&cache).await }, |d, rows| {
+                    d.backups = Some(rows)
+                })
+            }
+            Tab::ServiceUpdates if d.service_updates.is_none() => {
+                page::tab_read(async move { c.service_updates(&cache).await }, |d, rows| {
+                    d.service_updates = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&cache.arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

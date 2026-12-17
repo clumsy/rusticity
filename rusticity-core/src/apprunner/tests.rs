@@ -162,9 +162,11 @@ async fn services_are_every_page_by_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_service_its_operations_domains_and_tags() {
+async fn a_page_reads_the_service_and_each_tab_reads_on_its_own() {
     let (apprunner, seen) = client(answer);
     let d = apprunner.service_details(ARN).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the service alone");
+    assert_eq!((&d.operations, &d.domains, &d.tags), (&None, &None, &None));
     assert_eq!(d.service.name, "web");
     assert_eq!(d.source_type, "Code");
     assert_eq!(d.repository, "https://github.com/acme/web");
@@ -197,7 +199,7 @@ async fn a_page_reads_the_service_its_operations_domains_and_tags() {
         !format!("{d:?}").contains("super-secret-value"),
         "no variable value is kept"
     );
-    let operations = d.operations.unwrap();
+    let operations = apprunner.operations(ARN).await.unwrap();
     assert_eq!(
         operations[1],
         Operation {
@@ -210,7 +212,7 @@ async fn a_page_reads_the_service_its_operations_domains_and_tags() {
     );
     assert_eq!(operations[0].id, "op-2", "newest first");
     assert_eq!(
-        d.domains.unwrap(),
+        apprunner.custom_domains(ARN).await.unwrap(),
         [
             CustomDomain {
                 domain: "example.com".into(),
@@ -226,7 +228,7 @@ async fn a_page_reads_the_service_its_operations_domains_and_tags() {
         "record names only"
     );
     assert_eq!(
-        d.tags.unwrap(),
+        apprunner.tags(ARN).await.unwrap(),
         [
             ("env".to_string(), "prod".to_string()),
             ("team".to_string(), "web".to_string())
@@ -277,16 +279,19 @@ async fn failed_sections_keep_the_page_and_a_failed_service_fails_it() {
     });
     let d = apprunner.service_details(ARN).await.unwrap();
     assert_eq!(d.service.name, "web");
-    assert!(d
-        .operations
+    assert!(apprunner
+        .operations(ARN)
+        .await
         .unwrap_err()
         .starts_with("App Runner ListOperations"));
-    assert!(d
-        .domains
+    assert!(apprunner
+        .custom_domains(ARN)
+        .await
         .unwrap_err()
         .starts_with("App Runner DescribeCustomDomains"));
-    assert!(d
-        .tags
+    assert!(apprunner
+        .tags(ARN)
+        .await
         .unwrap_err()
         .starts_with("App Runner ListTagsForResource"));
 

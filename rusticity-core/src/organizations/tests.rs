@@ -1,4 +1,4 @@
-use super::{Account, AttachedPolicy};
+use super::{Account, AccountDetail, AttachedPolicy};
 use crate::config::AwsConfig;
 use crate::OrganizationsClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -181,10 +181,28 @@ async fn a_partition_reads_its_organization_from_its_own_home_region() {
     assert!(seen.iter().all(|c| c.contains("us-gov-west-1")), "{seen:?}");
 }
 
+/// The page of the account `id`, then the own read of each of its tabs.
+async fn with_tabs(organizations: &OrganizationsClient, id: &str) -> AccountDetail {
+    let mut detail = organizations.account_details(id).await.unwrap();
+    detail.policies = Some(organizations.policies(id).await);
+    detail.tags = Some(organizations.tags(id).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_page_reads_where_it_sits_its_policies_of_each_type_and_its_tags() {
+async fn a_page_reads_where_it_sits_and_each_tab_its_policies_of_each_type_and_tags() {
     let (organizations, seen) = client(answer);
     let detail = organizations.account_details(PROD).await.unwrap();
+    assert_eq!((&detail.policies, &detail.tags), (&None, &None));
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains(" ListPoliciesForTarget ") || c.contains(" ListTagsForResource ")),
+        "no tab is read with the page"
+    );
+    let detail = with_tabs(&organizations, PROD).await;
     assert_eq!(detail.account.arn, PROD_ARN);
     assert_eq!(detail.parent, Ok(("Workloads".into(), OU.into())));
     assert_eq!(
@@ -194,7 +212,7 @@ async fn a_page_reads_where_it_sits_its_policies_of_each_type_and_its_tags() {
             "ssm.amazonaws.com".into()
         ])
     );
-    let policies = detail.policies.unwrap();
+    let policies = detail.policies.unwrap().unwrap();
     let names: Vec<&str> = policies.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(
         names,
@@ -216,10 +234,10 @@ async fn a_page_reads_where_it_sits_its_policies_of_each_type_and_its_tags() {
     assert_eq!(policies[2].kind, "TAG_POLICY");
     assert_eq!(
         detail.tags,
-        Ok(vec![
+        Some(Ok(vec![
             ("env".into(), "prod".into()),
             ("team".into(), "core".into())
-        ])
+        ]))
     );
     let seen = seen.lock().unwrap().clone();
     let tags = seen
@@ -263,16 +281,16 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
         "ListPoliciesForTarget" if body.contains("TAG_POLICY") => denied(operation),
         _ => answer(operation, body),
     });
-    let detail = organizations.account_details(PROD).await.unwrap();
+    let detail = with_tabs(&organizations, PROD).await;
     assert_eq!(detail.account.name, "prod", "the rest stays");
     let error = detail.parent.unwrap_err();
     assert!(error.starts_with("Organizations ListParents"), "{error}");
-    let error = detail.policies.unwrap_err();
+    let error = detail.policies.unwrap().unwrap_err();
     assert!(
         error.starts_with("Organizations ListPoliciesForTarget") && error.contains("permissions"),
         "a type that is on but unreadable fails the tab: {error}"
     );
-    let error = detail.tags.unwrap_err();
+    let error = detail.tags.unwrap().unwrap_err();
     assert!(
         error.starts_with("Organizations ListTagsForResource"),
         "{error}"

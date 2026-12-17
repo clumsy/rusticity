@@ -3,6 +3,7 @@
 //! DescribeTransitGatewayAttachments and DescribeTransitGatewayRouteTables
 //! for the gateway, each failing on its own. Nothing is changed.
 use super::{name_tag, resource_arn, VpcClient};
+use crate::call::Lazy;
 use crate::ec2::detail::Section;
 use anyhow::{anyhow, Result};
 use aws_sdk_ec2::types::{
@@ -66,8 +67,9 @@ pub struct TransitGatewayDetail {
     pub gateway: TransitGateway,
     /// By attachment ID, or why they are unavailable.
     pub attachments: Section<TransitGatewayAttachment>,
-    /// By route table ID, or why they are unavailable.
-    pub route_tables: Section<TransitGatewayRouteTable>,
+    /// By route table ID, or why they are unavailable; read when its tab
+    /// is first shown.
+    pub route_tables: Lazy<Vec<TransitGatewayRouteTable>>,
     /// Sorted by key.
     pub tags: Vec<(String, String)>,
 }
@@ -92,9 +94,9 @@ impl VpcClient {
     }
 
     /// One transit gateway with what its page shows: DescribeTransitGateways
-    /// for the gateway and its tags, then its attachments and route tables
-    /// in parallel. A gateway that is not in this Region is an error; the
-    /// attachments or route tables failing only marks their tab.
+    /// for the gateway and its tags, then its attachments. A gateway that is
+    /// not in this Region is an error; the attachments failing only marks
+    /// their tab. Its route tables are read when their tab is first shown.
     pub async fn transit_gateway_details(
         &self,
         transit_gateway_id: &str,
@@ -138,32 +140,41 @@ impl VpcClient {
                     rows
                 })
         };
-        let route_tables = async {
-            let read = client
-                .describe_transit_gateway_route_tables()
-                .filters(of_gateway())
-                .into_paginator()
-                .items()
-                .send()
-                .collect::<Result<Vec<_>, _>>();
-            crate::call::section("EC2 DescribeTransitGatewayRouteTables", read)
-                .await
-                .map(|rows| {
-                    let mut rows: Vec<TransitGatewayRouteTable> = rows
-                        .iter()
-                        .map(TransitGatewayRouteTable::from_sdk)
-                        .collect();
-                    rows.sort_by(|a, b| a.route_table_id.cmp(&b.route_table_id));
-                    rows
-                })
-        };
-        let (attachments, route_tables) = tokio::join!(attachments, route_tables);
         Ok(TransitGatewayDetail {
             gateway: TransitGateway::from_sdk(sdk, region, partition),
-            attachments,
-            route_tables,
+            attachments: attachments.await,
+            route_tables: None,
             tags: crate::tags::sorted(sdk.tags().iter().map(|t| (t.key(), t.value()))),
         })
+    }
+
+    /// The route tables of the transit gateway `transit_gateway_id`, by
+    /// route table ID.
+    pub async fn transit_gateway_route_tables(
+        &self,
+        transit_gateway_id: &str,
+    ) -> Section<TransitGatewayRouteTable> {
+        let read = self
+            .config
+            .ec2_client()
+            .describe_transit_gateway_route_tables()
+            .filters(
+                Filter::builder()
+                    .name("transit-gateway-id")
+                    .values(transit_gateway_id)
+                    .build(),
+            )
+            .into_paginator()
+            .items()
+            .send()
+            .collect::<Result<Vec<_>, _>>();
+        let rows = crate::call::section("EC2 DescribeTransitGatewayRouteTables", read).await?;
+        let mut rows: Vec<TransitGatewayRouteTable> = rows
+            .iter()
+            .map(TransitGatewayRouteTable::from_sdk)
+            .collect();
+        rows.sort_by(|a, b| a.route_table_id.cmp(&b.route_table_id));
+        Ok(rows)
     }
 }
 

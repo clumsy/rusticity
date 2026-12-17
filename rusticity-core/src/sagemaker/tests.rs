@@ -128,9 +128,15 @@ async fn endpoints_are_every_page_by_name() {
 }
 
 #[tokio::test]
-async fn a_page_reads_its_variants_configuration_and_tags() {
+async fn a_page_reads_its_variants_and_configuration_and_its_tab_the_tags() {
     let (sagemaker, seen) = client(answer);
     let detail = sagemaker.endpoint_details("churn").await.unwrap();
+    assert_eq!(detail.tags, None, "read by its tab");
+    assert!(!seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| c.starts_with("ListTags")));
     assert_eq!(detail.endpoint.status, "InService");
     assert_eq!(detail.config_name, "churn-config");
     assert_eq!(detail.data_capture, Some(true));
@@ -198,7 +204,7 @@ async fn a_page_reads_its_variants_configuration_and_tags() {
     assert_eq!(detail.shadow_variants[0].model, "churn-xgb-v3");
     assert_eq!(detail.shadow_variants[0].instance_type, "ml.m5.xlarge");
     let tags = vec![("app".into(), "shop".into()), ("team".into(), "ml".into())];
-    assert_eq!(detail.tags, Ok(tags));
+    assert_eq!(sagemaker.tags(&detail.endpoint.arn).await, Ok(tags));
     let seen = seen.lock().unwrap().clone();
     let read = seen
         .iter()
@@ -230,7 +236,7 @@ async fn failed_sections_keep_the_page_and_a_denied_read_fails_it() {
         error.starts_with("SageMaker DescribeEndpointConfig"),
         "{error}"
     );
-    let error = detail.tags.unwrap_err();
+    let error = sagemaker.tags(&detail.endpoint.arn).await.unwrap_err();
     assert!(error.starts_with("SageMaker ListTags"), "{error}");
 
     let (sagemaker, _) = client(|operation, _| denied(operation));

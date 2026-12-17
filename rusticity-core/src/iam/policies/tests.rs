@@ -1,5 +1,5 @@
 //! IAM managed policy reads against a canned IAM (query protocol, XML).
-use super::{Entity, EntityKind, ManagedPolicy, Version};
+use super::{Entity, EntityKind, ManagedPolicy, PolicyDetail, Version};
 use crate::iam::tests::{client, error, ok, param, DATE};
 
 const MINE: &str = "arn:aws:iam::123456789012:policy/team/deploy";
@@ -114,8 +114,11 @@ async fn a_page_reads_each_part_and_keeps_a_failed_part_apart() {
     }
     });
     let detail = client.policy_details(MINE).await.unwrap();
+    assert_eq!(calls.lock().unwrap().len(), 1, "the policy alone");
+    assert_eq!((&detail.statements, &detail.tags), (&None, &None));
+    let detail = with_tabs(&client, MINE).await;
     assert_eq!(detail.policy.description, "Ships it");
-    let statements = detail.statements.unwrap();
+    let statements = detail.statements.unwrap().unwrap();
     assert_eq!(
         (statements[0].sid.as_str(), statements[0].action.as_str()),
         ("s", "s3:GetObject")
@@ -126,7 +129,7 @@ async fn a_page_reads_each_part_and_keeps_a_failed_part_apart() {
         boundary,
     };
     assert_eq!(
-        detail.entities.unwrap(),
+        detail.entities.unwrap().unwrap(),
         [
             entity("alice", EntityKind::User, false),
             entity("devs", EntityKind::Group, false),
@@ -134,7 +137,7 @@ async fn a_page_reads_each_part_and_keeps_a_failed_part_apart() {
             entity("ci", EntityKind::Role, true),
         ]
     );
-    let versions = detail.versions.unwrap();
+    let versions = detail.versions.unwrap().unwrap();
     assert_eq!(
         versions[0],
         Version {
@@ -144,7 +147,7 @@ async fn a_page_reads_each_part_and_keeps_a_failed_part_apart() {
         }
     );
     assert_eq!(versions[1].id, "v9");
-    let tags = detail.tags.unwrap_err();
+    let tags = detail.tags.unwrap().unwrap_err();
     assert!(tags.starts_with("IAM ListPolicyTags"), "{tags}");
     assert!(calls
         .lock()
@@ -166,13 +169,24 @@ async fn an_aws_managed_policy_reads_no_tags_and_a_missing_one_fails() {
         ),
         _ => error(403, "AccessDenied"),
     });
-    let detail = aws.policy_details(AWS).await.unwrap();
-    assert_eq!(detail.tags, Ok(Vec::new()));
-    assert!(detail.entities.is_err() && detail.versions.is_err());
+    let detail = with_tabs(&aws, AWS).await;
+    assert_eq!(detail.tags, Some(Ok(Vec::new())));
+    assert!(detail.entities.unwrap().is_err() && detail.versions.unwrap().is_err());
     assert!(!calls
         .lock()
         .unwrap()
         .contains(&"ListPolicyTags".to_string()));
     let (missing, _) = client(|_, _| error(404, "NoSuchEntity"));
     assert!(missing.policy_details(MINE).await.is_err());
+}
+
+/// The page of the policy `arn`, then the own read of each of its tabs.
+async fn with_tabs(client: &crate::IamClient, arn: &str) -> PolicyDetail {
+    let mut detail = client.policy_details(arn).await.unwrap();
+    let version = detail.policy.default_version.clone();
+    detail.statements = Some(client.statements(arn, &version).await);
+    detail.entities = Some(client.entities(arn).await);
+    detail.versions = Some(client.versions(arn).await);
+    detail.tags = Some(client.tags_of(&detail.policy).await);
+    detail
 }

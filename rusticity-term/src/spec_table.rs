@@ -120,15 +120,16 @@ impl<T: 'static> Table<T> {
         self
     }
 
-    /// The rows of a tab read that may stop at a cap, none when it failed;
+    /// The rows of a tab read that may stop at a cap, none until it is read
+    /// or when it failed;
     /// the title shows `+` after the count when it stopped early.
-    pub(crate) fn show_capped(&mut self, read: &Result<Capped<T>, String>)
+    pub(crate) fn show_capped(&mut self, read: &rusticity_core::call::Lazy<Capped<T>>)
     where
         T: Clone,
     {
         let (rows, complete) = match read {
-            Ok(found) => (found.rows.clone(), found.complete),
-            Err(_) => (Vec::new(), true),
+            Some(Ok(found)) => (found.rows.clone(), found.complete),
+            _ => (Vec::new(), true),
         };
         self.partial = !complete;
         self.rows.items = rows.into();

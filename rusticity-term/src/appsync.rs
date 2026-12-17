@@ -216,8 +216,8 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ApiDetail) {
-        self.data_sources.rows.items = d.data_sources.clone().unwrap_or_default().into();
-        self.functions.rows.items = d.functions.clone().unwrap_or_default().into();
+        self.data_sources.rows.items = page::lazy_rows(&d.data_sources).into();
+        self.functions.rows.items = page::lazy_rows(&d.functions).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -233,11 +233,35 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a ApiDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::DataSources => d.data_sources.as_ref().err(),
-            Tab::Functions => d.functions.as_ref().err(),
+            Tab::DataSources => page::lazy_error(&d.data_sources),
+            Tab::Functions => page::lazy_error(&d.functions),
             Tab::Tags => None,
         };
         error.map(String::as_str)
+    }
+
+    /// Data sources and Functions each read the first time they are shown; Tags come with the API.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &Api,
+        d: &ApiDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ApiDetail>> {
+        let c = AppSyncClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::DataSources if d.data_sources.is_none() => {
+                page::tab_read(async move { c.data_sources(&id).await }, |d, rows| {
+                    d.data_sources = Some(rows)
+                })
+            }
+            Tab::Functions if d.functions.is_none() => {
+                page::tab_read(async move { c.functions(&id).await }, |d, rows| {
+                    d.functions = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn fields(

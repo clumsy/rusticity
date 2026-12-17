@@ -214,18 +214,18 @@ fn detail() -> ProjectDetail {
             },
             ..project("web-build", "GITHUB", "https://github.com/acme/web.git")
         },
-        builds: Ok(vec![
+        builds: Some(Ok(vec![
             build(9, "SUCCEEDED", Some(125)),
             build(10, "IN_PROGRESS", None),
-        ]),
-        batches: Ok(vec![rusticity_core::codebuild::ProjectBatch {
+        ])),
+        batches: Some(Ok(vec![rusticity_core::codebuild::ProjectBatch {
             id: "web-build:x1".into(),
             number: Some(3),
             status: "FAILED".into(),
             initiator: "alice".into(),
             duration: Some(300),
             ..Default::default()
-        }]),
+        }])),
         builds_next: None,
         batches_next: None,
     }
@@ -351,7 +351,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_builds_leave_the_page_and_a_failed_read_fails_it() {
     let app = entered(Ok(ProjectDetail {
-        builds: Err("CodeBuild ListBuildsForProject: AccessDenied".into()),
+        builds: Some(Err("CodeBuild ListBuildsForProject: AccessDenied".into())),
         ..detail()
     }))
     .await;

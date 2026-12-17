@@ -196,14 +196,14 @@ fn detail() -> LayerDetail {
             signing_profile_version_arn: String::new(),
             signing_job_arn: String::new(),
         }),
-        policy: Ok(vec![Statement {
+        policy: Some(Ok(vec![Statement {
             sid: "share".into(),
             effect: "Allow".into(),
             principal: "111111111111".into(),
             action: "lambda:GetLayerVersion".into(),
             resource: format!("{DEPS_ARN}:3"),
             ..Default::default()
-        }]),
+        }])),
     }
 }
 
@@ -266,7 +266,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(LayerDetail {
         content: Err("Lambda GetLayerVersion: AccessDenied".into()),
-        policy: Err("Lambda GetLayerVersionPolicy: AccessDenied".into()),
+        policy: Some(Err("Lambda GetLayerVersionPolicy: AccessDenied".into())),
         ..detail()
     }))
     .await;

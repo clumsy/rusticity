@@ -4,7 +4,7 @@
 //! page), its bootstrap servers (GetBootstrapBrokers) and its operations
 //! (ListClusterOperationsV2), each failing on its own. No topic, message or
 //! secret value is read, and nothing is ever created, changed or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -111,10 +111,10 @@ pub struct ClusterDetail {
     pub tags: Vec<(String, String)>,
     /// By broker ID; empty for a serverless cluster, which has none. The
     /// error alone when the read failed.
-    pub brokers: std::result::Result<Vec<Broker>, String>,
-    pub bootstrap: std::result::Result<Vec<BootstrapServers>, String>,
+    pub brokers: Lazy<Vec<Broker>>,
+    pub bootstrap: Lazy<Vec<BootstrapServers>>,
     /// Newest first.
-    pub operations: std::result::Result<Vec<Operation>, String>,
+    pub operations: Lazy<Vec<Operation>>,
 }
 
 fn cluster(c: &SdkCluster) -> Cluster {
@@ -173,9 +173,9 @@ fn detail(c: &SdkCluster) -> ClusterDetail {
         configuration_revision: None,
         subnets: Vec::new(),
         security_groups: Vec::new(),
-        brokers: Ok(Vec::new()),
-        bootstrap: Ok(Vec::new()),
-        operations: Ok(Vec::new()),
+        brokers: None,
+        bootstrap: None,
+        operations: None,
     };
     if let Some(p) = c.provisioned() {
         let group = p.broker_node_group_info();
@@ -364,25 +364,20 @@ impl MskClient {
         Ok((d, arns))
     }
 
-    /// The page of the cluster `arn`: the cluster, then its brokers,
-    /// bootstrap servers and operations at once.
+    /// The page of the cluster `arn`: the cluster. Its brokers, bootstrap
+    /// servers and operations are each read when their tab is first shown.
     pub async fn cluster_details(&self, arn: &str) -> Result<ClusterDetail> {
-        let mut d = self.cluster(arn).await?;
-        let provisioned = d.cluster.cluster_type != ClusterType::Serverless.as_str();
-        let (brokers, bootstrap, operations) = tokio::join!(
-            self.brokers(arn, provisioned),
-            self.bootstrap(arn),
-            self.operations(arn)
-        );
-        d.brokers = brokers;
-        d.bootstrap = bootstrap;
-        d.operations = operations;
-        Ok(d)
+        self.cluster(arn).await
+    }
+
+    /// Whether the cluster `d` is provisioned, so has brokers to list.
+    pub fn provisioned(d: &ClusterDetail) -> bool {
+        d.cluster.cluster_type != ClusterType::Serverless.as_str()
     }
 
     /// The brokers of a provisioned cluster; a serverless one has none and
     /// is not asked.
-    async fn brokers(
+    pub async fn brokers(
         &self,
         arn: &str,
         provisioned: bool,
@@ -427,7 +422,7 @@ impl MskClient {
     }
 
     /// One row for each bootstrap string the cluster returns.
-    async fn bootstrap(&self, arn: &str) -> std::result::Result<Vec<BootstrapServers>, String> {
+    pub async fn bootstrap(&self, arn: &str) -> std::result::Result<Vec<BootstrapServers>, String> {
         let call = self
             .config
             .kafka_client()
@@ -482,7 +477,7 @@ impl MskClient {
 
     /// The cluster's operations, newest first: the first
     /// [`OPERATION_PAGES`] pages.
-    async fn operations(&self, arn: &str) -> std::result::Result<Vec<Operation>, String> {
+    pub async fn operations(&self, arn: &str) -> std::result::Result<Vec<Operation>, String> {
         let client = self.config.kafka_client();
         let mut rows = Vec::new();
         let mut token = None;

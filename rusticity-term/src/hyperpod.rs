@@ -268,8 +268,8 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &HyperPodClusterDetail) {
         self.groups.rows.items = d.groups.clone().into();
         self.restricted.rows.items = d.restricted_groups.clone().into();
-        self.nodes.rows.items = d.nodes.clone().unwrap_or_default().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        self.nodes.rows.items = page::lazy_rows(&d.nodes).into();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -286,11 +286,36 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a HyperPodClusterDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Nodes => d.nodes.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Nodes => page::lazy_error(&d.nodes),
+            Tab::Tags => page::lazy_error(&d.tags),
             Tab::Groups | Tab::Restricted => None,
         };
         error.map(String::as_str)
+    }
+
+    /// Nodes and Tags each read the first time they are shown; the instance groups come with the cluster.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &HyperPodCluster,
+        d: &HyperPodClusterDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<HyperPodClusterDetail>> {
+        let c = SageMakerClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Nodes if d.nodes.is_none() => {
+                page::tab_read(async move { c.cluster_nodes(&id).await }, |d, rows| {
+                    d.nodes = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                let arn = d.cluster.arn.clone();
+                page::tab_read(async move { c.tags(&arn).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

@@ -218,9 +218,11 @@ async fn clusters_are_every_page_by_identifier() {
 }
 
 #[tokio::test]
-async fn a_page_reads_its_cluster_and_audit_logging() {
+async fn a_page_reads_its_cluster_and_audit_logging_and_each_tab_on_its_own() {
     let (redshift, seen) = client(answer);
     let detail = redshift.cluster_details("warehouse").await.unwrap();
+    assert_eq!((&detail.snapshots, &detail.datashares), (&None, &None));
+    assert_eq!(seen.lock().unwrap().len(), 2, "the cluster and its logging");
     assert_eq!(detail.cluster.id, "warehouse");
     assert_eq!(
         detail.logging,
@@ -234,12 +236,15 @@ async fn a_page_reads_its_cluster_and_audit_logging() {
             ..Default::default()
         })
     );
-    let snapshots = detail.snapshots.unwrap();
+    let snapshots = redshift.snapshots("warehouse").await.unwrap();
     let ids: Vec<&str> = snapshots.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["new", "old"], "newest first");
     assert_eq!(snapshots[1].size_mb, Some(2048));
     assert_eq!(snapshots[0].encrypted, Some(true));
-    let shares = detail.datashares.unwrap();
+    let shares = redshift
+        .datashares(&detail.cluster.namespace_arn)
+        .await
+        .unwrap();
     assert_eq!(shares[0].name, "ns-uuid-1/sales");
     assert_eq!(shares[0].consumers, ["999999999999"]);
     assert_eq!(shares[0].status, "ACTIVE");
@@ -264,7 +269,6 @@ async fn failed_logging_keeps_the_page_and_a_denied_read_fails_it() {
     let detail = redshift.cluster_details("warehouse").await.unwrap();
     assert_eq!(detail.cluster.node_type, "ra3.xlplus", "the rest stays");
     let error = detail.logging.unwrap_err();
-    assert!(detail.snapshots.is_ok() && detail.datashares.is_ok());
     assert!(
         error.starts_with("Redshift DescribeLoggingStatus"),
         "{error}"

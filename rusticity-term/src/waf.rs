@@ -275,12 +275,13 @@ impl page::Page for Tables {
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &WebAclDetail) {
         self.rules.rows.items = d.rules.clone().into();
-        self.resources.rows.items = d.resources.clone().unwrap_or_default().into();
+        self.resources.rows.items = page::lazy_rows(&d.resources).into();
         self.firewall_manager.rows.items = d.firewall_manager_groups.clone().into();
         self.bodies.rows.items = d.custom_response_bodies.clone().into();
-        let logging = d.logging.as_ref().map(logging_rows).unwrap_or_default();
+        let logging = d.logging.as_ref().and_then(|l| l.as_ref().ok());
+        let logging = logging.map(logging_rows).unwrap_or_default();
         crate::ui::settings::fill(&mut self.logging, logging);
-        let tags = d.tags.as_deref().unwrap_or_default();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -299,12 +300,41 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a WebAclDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Resources => d.resources.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
-            Tab::Logging => d.logging.as_ref().err(),
+            Tab::Resources => page::lazy_error(&d.resources),
+            Tab::Tags => page::lazy_error(&d.tags),
+            Tab::Logging => page::lazy_error(&d.logging),
             Tab::Rules | Tab::FirewallManager | Tab::Bodies => None,
         };
         error.map(String::as_str)
+    }
+
+    /// Resources, Logging and Tags each read the first time they are shown; the other tabs come with the web ACL.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &WebAcl,
+        d: &WebAclDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<WebAclDetail>> {
+        let c = WafClient::new(config.clone());
+        let id = row.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Resources if d.resources.is_none() => {
+                page::tab_read(async move { c.resources(&id).await }, |d, rows| {
+                    d.resources = Some(rows)
+                })
+            }
+            Tab::Logging if d.logging.is_none() => {
+                page::tab_read(async move { c.logging_config(&id).await }, |d, rows| {
+                    d.logging = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

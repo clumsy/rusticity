@@ -362,6 +362,41 @@ impl page::Page for Tables {
         section.map(String::as_str)
     }
 
+    /// Hooks, Warm pool, Activity and Refreshes each read the first time they are shown; Instances and Tags come with the group.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &AutoScalingGroup,
+        d: &AutoScalingGroup,
+        tab: usize,
+    ) -> Option<page::TabRead<AutoScalingGroup>> {
+        let c = AutoScalingClient::new(config.clone());
+        let id = row.name.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Hooks if d.hooks.is_none() => {
+                page::tab_read(async move { c.hooks(&id).await }, |d, rows| {
+                    d.hooks = Some(rows)
+                })
+            }
+            Tab::WarmPool if d.warm_pool.is_none() => {
+                let has = d.has_warm_pool;
+                page::tab_read(async move { c.warm_pool(&id, has).await }, |d, rows| {
+                    d.warm_pool = Some(rows)
+                })
+            }
+            Tab::Activity if d.activities.is_none() => {
+                page::tab_read(async move { c.activities(&id).await }, |d, rows| {
+                    d.activities = Some(rows)
+                })
+            }
+            Tab::Refreshes if d.refreshes.is_none() => {
+                page::tab_read(async move { c.refreshes(&id).await }, |d, rows| {
+                    d.refreshes = Some(rows)
+                })
+            }
+            _ => return None,
+        })
+    }
+
     fn list_style(text: &str) -> Style {
         style(text)
     }

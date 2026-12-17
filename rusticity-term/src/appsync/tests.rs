@@ -185,19 +185,19 @@ fn detail() -> ApiDetail {
         user_pools: vec![],
         authorizers: vec![],
         tags: vec![("team".into(), "web".into())],
-        data_sources: Ok(vec![DataSource {
+        data_sources: Some(Ok(vec![DataSource {
             name: "Posts".into(),
             source_type: "AMAZON_DYNAMODB".into(),
             resource: "posts-table".into(),
             resource_arn: "arn:aws:dynamodb:us-east-2:999999999999:table/posts-table".into(),
             service_role: "arn:aws:iam::999999999999:role/ddb".into(),
             description: String::new(),
-        }]),
-        functions: Ok(vec![Function {
+        }])),
+        functions: Some(Ok(vec![Function {
             name: "getPost".into(),
             data_source: "Posts".into(),
             runtime: "APPSYNC_JS 1.0.0".into(),
-        }]),
+        }])),
     }
 }
 
@@ -266,7 +266,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(ApiDetail {
-        data_sources: Err("AppSync ListDataSources: AccessDeniedException".into()),
+        data_sources: Some(Err("AppSync ListDataSources: AccessDeniedException".into())),
         ..detail()
     }))
     .await;

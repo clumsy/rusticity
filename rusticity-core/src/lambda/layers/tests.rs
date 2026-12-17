@@ -129,7 +129,7 @@ async fn a_failed_list_fails() {
 }
 
 #[tokio::test]
-async fn a_page_reads_the_versions_and_the_newest_one_content_and_policy() {
+async fn a_page_reads_the_versions_and_the_newest_one_content_and_its_tab_the_policy() {
     let (lambda, _) = client(answer);
     let d = lambda.layer_details("web").await.unwrap();
     assert_eq!(d.layer.name, "web");
@@ -148,7 +148,8 @@ async fn a_page_reads_the_versions_and_the_newest_one_content_and_policy() {
             signing_job_arn: "arn:aws:signer:us-east-2:999999999999:/signing-jobs/j1".into(),
         })
     );
-    let statements = d.policy.unwrap();
+    assert_eq!(d.policy, None, "read by its tab");
+    let statements = lambda.policy("web", 3).await.unwrap();
     assert_eq!(statements.len(), 1);
     assert_eq!(statements[0].sid, "share");
 }
@@ -157,7 +158,10 @@ async fn a_page_reads_the_versions_and_the_newest_one_content_and_policy() {
 async fn a_layer_without_a_policy_has_none_and_a_failed_part_fails_alone() {
     let (lambda, _) = client(answer);
     let d = lambda.layer_details("solo").await.unwrap();
-    assert_eq!(d.policy, Ok(Vec::new()));
+    assert_eq!(
+        lambda.policy("solo", d.versions[0].version).await,
+        Ok(Vec::new())
+    );
     let content = d.content.unwrap();
     assert_eq!(content.code_size, None, "no content returned");
 
@@ -170,8 +174,9 @@ async fn a_layer_without_a_policy_has_none_and_a_failed_part_fails_alone() {
     });
     let d = lambda.layer_details("web").await.unwrap();
     assert!(d.content.unwrap_err().starts_with("Lambda GetLayerVersion"));
-    assert!(d
-        .policy
+    assert!(lambda
+        .policy("web", 3)
+        .await
         .unwrap_err()
         .starts_with("Lambda GetLayerVersionPolicy"));
     assert_eq!(d.versions.len(), 2);

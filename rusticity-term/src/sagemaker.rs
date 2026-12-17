@@ -217,7 +217,7 @@ impl page::Page for Tables {
     fn fill(&mut self, d: &EndpointDetail) {
         self.variants.rows.items = d.variants.clone().into();
         self.shadow.rows.items = d.shadow_variants.clone().into();
-        let tags = d.tags.as_deref().unwrap_or_default();
+        let tags = &page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(tags).into();
     }
 
@@ -236,9 +236,28 @@ impl page::Page for Tables {
     fn section_error<'a>(&self, d: &'a EndpointDetail) -> Option<&'a str> {
         let error = match self.tab {
             Tab::Variants | Tab::Shadow => d.config.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Tags read the first time they are shown; the variants come with the endpoint.
+    fn read_tab(
+        config: &AwsConfig,
+        _row: &Endpoint,
+        d: &EndpointDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<EndpointDetail>> {
+        let c = SageMakerClient::new(config.clone());
+        let id = d.endpoint.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

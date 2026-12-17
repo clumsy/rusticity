@@ -210,9 +210,9 @@ impl page::Page for Tables {
 
     /// A failed section fills no rows: its error shows instead.
     fn fill(&mut self, d: &ServiceDetail) {
-        self.operations.rows.items = d.operations.clone().unwrap_or_default().into();
-        self.domains.rows.items = d.domains.clone().unwrap_or_default().into();
-        let tags = d.tags.clone().unwrap_or_default();
+        self.operations.rows.items = page::lazy_rows(&d.operations).into();
+        self.domains.rows.items = page::lazy_rows(&d.domains).into();
+        let tags = page::lazy_rows(&d.tags);
         self.tags.rows.items = crate::elb::tag_rows(&tags).into();
     }
 
@@ -228,11 +228,40 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a ServiceDetail) -> Option<&'a str> {
         let error = match self.tab {
-            Tab::Operations => d.operations.as_ref().err(),
-            Tab::CustomDomains => d.domains.as_ref().err(),
-            Tab::Tags => d.tags.as_ref().err(),
+            Tab::Operations => page::lazy_error(&d.operations),
+            Tab::CustomDomains => page::lazy_error(&d.domains),
+            Tab::Tags => page::lazy_error(&d.tags),
         };
         error.map(String::as_str)
+    }
+
+    /// Each tab reads the first time it is shown.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &AppService,
+        d: &ServiceDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<ServiceDetail>> {
+        let c = AppRunnerClient::new(config.clone());
+        let id = row.arn.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::Operations if d.operations.is_none() => {
+                page::tab_read(async move { c.operations(&id).await }, |d, rows| {
+                    d.operations = Some(rows)
+                })
+            }
+            Tab::CustomDomains if d.domains.is_none() => {
+                page::tab_read(async move { c.custom_domains(&id).await }, |d, rows| {
+                    d.domains = Some(rows)
+                })
+            }
+            Tab::Tags if d.tags.is_none() => {
+                page::tab_read(async move { c.tags(&id).await }, |d, rows| {
+                    d.tags = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(text: &str) -> Style {

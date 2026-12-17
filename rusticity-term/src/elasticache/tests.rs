@@ -262,19 +262,19 @@ fn detail() -> CacheDetail {
             }],
             ..web()
         },
-        tags: Ok(vec![("team".into(), "web".into())]),
-        subnet_group: Ok(SubnetGroup {
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
+        subnet_group: Some(Ok(SubnetGroup {
             vpc_id: "vpc-1".into(),
             subnet_ids: vec!["subnet-a".into(), "subnet-b".into()],
-        }),
-        backups: Ok(vec![Backup {
+        })),
+        backups: Some(Ok(vec![Backup {
             name: "web-daily".into(),
             status: "available".into(),
             source: "automated".into(),
             created: "2026-12-02 03:00:00 (UTC)".into(),
             shards: Some(1),
-        }]),
-        service_updates: Err("ElastiCache DescribeUpdateActions: AccessDenied".into()),
+        }])),
+        service_updates: Some(Err("ElastiCache DescribeUpdateActions: AccessDenied".into())),
     }
 }
 
@@ -391,7 +391,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_tags_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(CacheDetail {
-        tags: Err("ElastiCache ListTagsForResource: AccessDenied".into()),
+        tags: Some(Err("ElastiCache ListTagsForResource: AccessDenied".into())),
         ..detail()
     }))
     .await;

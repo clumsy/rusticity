@@ -121,7 +121,7 @@ const NO_NOTIFICATIONS: &str = "<DescribeVpcEndpointConnectionNotificationsRespo
 
 #[tokio::test]
 async fn an_endpoint_page_reads_the_endpoint_and_its_interfaces() {
-    let detail = client(|body| {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeVpcEndpointConnectionNotifications&") {
             assert!(body.contains("Filter.1.Name=vpc-endpoint-id"), "{body}");
             assert!(body.contains("Filter.1.Value.1=vpce-i"), "{body}");
@@ -136,10 +136,9 @@ async fn an_endpoint_page_reads_the_endpoint_and_its_interfaces() {
             assert!(body.contains("NetworkInterfaceId.2=eni-1"), "{body}");
             (200, INTERFACES)
         }
-    })
-    .vpc_endpoint_details("vpce-i")
-    .await
-    .unwrap();
+    });
+    let detail = vpc.vpc_endpoint_details("vpce-i").await.unwrap();
+    assert_eq!(detail.notifications, None, "read by its tab");
     let e = &detail.endpoint;
     assert_eq!(e.state_message, "quota exceeded");
     assert_eq!(e.private_dns_enabled, Some(true));
@@ -154,7 +153,8 @@ async fn an_endpoint_page_reads_the_endpoint_and_its_interfaces() {
     assert_eq!(e.groups, [("sg-1".to_string(), "endpoints".to_string())]);
     assert_eq!(e.policy, "{\"Statement\":[]}");
     assert_eq!(detail.tags, [("Name".to_string(), "ssm".to_string())]);
-    let n = &detail.notifications.as_ref().unwrap()[0];
+    let notifications = vpc.endpoint_notifications("vpce-i").await.unwrap();
+    let n = &notifications[0];
     assert_eq!(n.notification_id, "vpce-nfn-2");
     assert_eq!(n.topic_arn, "arn:aws:sns:us-east-1:123456789012:endpoints");
     assert_eq!(n.notification_type, "Topic");
@@ -198,37 +198,34 @@ async fn an_endpoint_page_reads_the_endpoint_and_its_interfaces() {
 
 #[tokio::test]
 async fn denied_interfaces_fail_only_the_subnets_and_a_gateway_reads_none() {
-    let detail = client(|body| {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeVpcEndpoints&") {
             (200, INTERFACE)
         } else {
             (403, DENIED)
         }
-    })
-    .vpc_endpoint_details("vpce-i")
-    .await
-    .unwrap();
+    });
+    let detail = vpc.vpc_endpoint_details("vpce-i").await.unwrap();
     assert!(detail
         .interfaces
         .unwrap_err()
         .contains("DescribeNetworkInterfaces"));
     assert_eq!(detail.endpoint.vpc_id, "vpc-a");
-    assert!(detail
-        .notifications
+    assert!(vpc
+        .endpoint_notifications("vpce-i")
+        .await
         .unwrap_err()
         .contains("DescribeVpcEndpointConnectionNotifications"));
-    let gateway = client(|body| {
+    let vpc = client(|body| {
         if body.contains("Action=DescribeVpcEndpointConnectionNotifications&") {
             return (200, NO_NOTIFICATIONS);
         }
         assert!(body.contains("Action=DescribeVpcEndpoints&"), "{body}");
         (200, PAGE_2)
-    })
-    .vpc_endpoint_details("vpce-a")
-    .await
-    .unwrap();
+    });
+    let gateway = vpc.vpc_endpoint_details("vpce-a").await.unwrap();
     assert_eq!(gateway.interfaces, Ok(Vec::new()));
-    assert_eq!(gateway.notifications, Ok(Vec::new()));
+    assert_eq!(vpc.endpoint_notifications("vpce-a").await, Ok(Vec::new()));
     let gone = client(|_| (200, PAGE_2))
         .vpc_endpoint_details("vpce-gone")
         .await

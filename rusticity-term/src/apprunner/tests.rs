@@ -210,19 +210,19 @@ fn detail() -> ServiceDetail {
         access_role: String::new(),
         environment_variables: vec!["API_URL".into(), "STAGE".into()],
         environment_secrets: vec!["DB_PASSWORD".into()],
-        operations: Ok(vec![Operation {
+        operations: Some(Ok(vec![Operation {
             id: "op-1".into(),
             operation_type: "START_DEPLOYMENT".into(),
             status: "SUCCEEDED".into(),
             started: "2026-12-01 10:00:00 (UTC)".into(),
             ended: "2026-12-01 10:05:00 (UTC)".into(),
-        }]),
-        domains: Ok(vec![CustomDomain {
+        }])),
+        domains: Some(Ok(vec![CustomDomain {
             domain: "www.example.com".into(),
             status: "PENDING_CERTIFICATE_DNS_VALIDATION".into(),
             validation_records: vec!["_a.example.com".into()],
-        }]),
-        tags: Ok(vec![("team".into(), "web".into())]),
+        }])),
+        tags: Some(Ok(vec![("team".into(), "web".into())])),
     }
 }
 
@@ -303,7 +303,7 @@ async fn a_page_shows_only_the_name_until_its_read_is_in() {
 #[tokio::test]
 async fn failed_sections_leave_the_page_and_a_failed_read_fails_it() {
     let mut app = entered(Ok(ServiceDetail {
-        operations: Err("App Runner ListOperations: AccessDenied".into()),
+        operations: Some(Err("App Runner ListOperations: AccessDenied".into())),
         ..detail()
     }))
     .await;

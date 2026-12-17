@@ -4,7 +4,7 @@
 //! (DescribeCustomDomains) and its tags (ListTagsForResource), each failing
 //! on its own. Environment variables and secrets are read by name only,
 //! never a value, and nothing is ever deployed, paused, changed or deleted.
-use crate::call::{bounded, section};
+use crate::call::{bounded, section, Lazy};
 use crate::config::AwsConfig;
 use crate::pagination::every_page;
 use crate::text::text;
@@ -104,10 +104,10 @@ pub struct ServiceDetail {
     /// Names only, sorted.
     pub environment_secrets: Vec<String>,
     /// Newest first.
-    pub operations: std::result::Result<Vec<Operation>, String>,
-    pub domains: std::result::Result<Vec<CustomDomain>, String>,
+    pub operations: Lazy<Vec<Operation>>,
+    pub domains: Lazy<Vec<CustomDomain>>,
     /// Sorted by key.
-    pub tags: std::result::Result<Vec<(String, String)>, String>,
+    pub tags: Lazy<Vec<(String, String)>>,
 }
 
 fn row(
@@ -182,9 +182,9 @@ fn detail(s: &SdkService) -> ServiceDetail {
         access_role: String::new(),
         environment_variables: Vec::new(),
         environment_secrets: Vec::new(),
-        operations: Ok(Vec::new()),
-        domains: Ok(Vec::new()),
-        tags: Ok(Vec::new()),
+        operations: None,
+        domains: None,
+        tags: None,
     };
     if let Some(source) = s.source_configuration() {
         d.auto_deployments = source.auto_deployments_enabled();
@@ -339,24 +339,15 @@ impl AppRunnerClient {
         Ok(arns)
     }
 
-    /// The page of the service `arn`: the service, then its operations,
-    /// custom domains and tags at once.
+    /// The page of the service `arn`: the service. Its operations, custom
+    /// domains and tags are each read when their tab is first shown.
     pub async fn service_details(&self, arn: &str) -> Result<ServiceDetail> {
-        let mut d = self.service(arn).await?;
-        let (operations, domains, tags) = tokio::join!(
-            self.operations(arn),
-            self.custom_domains(arn),
-            self.tags(arn)
-        );
-        d.operations = operations;
-        d.domains = domains;
-        d.tags = tags;
-        Ok(d)
+        self.service(arn).await
     }
 
     /// The service's operations, newest first: the first
     /// [`OPERATION_PAGES`] pages.
-    async fn operations(&self, arn: &str) -> std::result::Result<Vec<Operation>, String> {
+    pub async fn operations(&self, arn: &str) -> std::result::Result<Vec<Operation>, String> {
         let client = self.config.apprunner_client();
         let mut rows = Vec::new();
         let mut token = None;
@@ -391,7 +382,10 @@ impl AppRunnerClient {
 
     /// The custom domains of the service, by name, with the names of their
     /// certificate validation records.
-    async fn custom_domains(&self, arn: &str) -> std::result::Result<Vec<CustomDomain>, String> {
+    pub async fn custom_domains(
+        &self,
+        arn: &str,
+    ) -> std::result::Result<Vec<CustomDomain>, String> {
         let client = self.config.apprunner_client();
         let what = "App Runner DescribeCustomDomains";
         let mut domains: Vec<CustomDomain> = every_page(what, PAGES, String::from, |token| {
@@ -424,7 +418,7 @@ impl AppRunnerClient {
         Ok(domains)
     }
 
-    async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
+    pub async fn tags(&self, arn: &str) -> std::result::Result<Vec<(String, String)>, String> {
         let call = self
             .config
             .apprunner_client()

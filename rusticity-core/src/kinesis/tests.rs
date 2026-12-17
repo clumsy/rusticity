@@ -1,5 +1,5 @@
 use crate::config::AwsConfig;
-use crate::kinesis::{DataStream, StreamConsumer, StreamShard};
+use crate::kinesis::{DataStream, StreamConsumer, StreamDetail, StreamShard};
 use crate::policy::Statement;
 use crate::KinesisClient;
 use aws_smithy_http_client::test_util::infallible_client_fn;
@@ -170,10 +170,23 @@ async fn streams_are_every_page_by_name() {
     assert!(seen[0].contains(r#""Limit":100"#), "{seen:?}");
 }
 
+/// The page of the stream `arn`, then the own read of each of its tabs.
+async fn with_tabs(kinesis: &KinesisClient, arn: &str) -> StreamDetail {
+    let mut detail = kinesis.stream_details(arn).await.unwrap();
+    detail.shards = Some(kinesis.shards(arn).await);
+    detail.consumers = Some(kinesis.consumers(arn).await);
+    detail.sharing = Some(kinesis.sharing(arn).await);
+    detail.tags = Some(kinesis.tags(arn).await);
+    detail
+}
+
 #[tokio::test]
-async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
+async fn a_stream_page_reads_the_summary_and_each_tab_its_shards_consumers_and_tags() {
     let (kinesis, seen) = client(answer);
     let detail = kinesis.stream_details(ORDERS).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1, "the summary alone");
+    assert_eq!((&detail.shards, &detail.tags), (&None, &None));
+    let detail = with_tabs(&kinesis, ORDERS).await;
     assert_eq!(detail.stream.name, "orders");
     assert_eq!(detail.stream.mode, "PROVISIONED");
     assert_eq!(detail.retention_hours, 168);
@@ -187,16 +200,16 @@ async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
     assert_eq!(detail.warm_throughput, Some((Some(10), Some(20))));
     assert_eq!(
         detail.sharing,
-        Ok(vec![Statement {
+        Some(Ok(vec![Statement {
             sid: "share".into(),
             effect: "Allow".into(),
             principal: "AWS: arn:aws:iam::210987654321:root".into(),
             action: "kinesis:GetRecords, kinesis:ListShards".into(),
             resource: "*".into(),
             condition: String::new(),
-        }])
+        }]))
     );
-    let shards = detail.shards.unwrap();
+    let shards = detail.shards.unwrap().unwrap();
     let ids: Vec<&str> = shards.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -221,23 +234,24 @@ async fn a_stream_page_reads_the_summary_shards_consumers_and_tags() {
     assert_eq!(shards[2].parent, "shardId-000000000000");
     assert_eq!(
         detail.consumers,
-        Ok(vec![StreamConsumer {
+        Some(Ok(vec![StreamConsumer {
             name: "analytics".into(),
             arn: format!("{ORDERS}/consumer/analytics:1700000000"),
             status: "ACTIVE".into(),
             created: "2023-11-14 22:13:20 (UTC)".into(),
-        }])
+        }]))
     );
     let tags = vec![
         ("app".into(), "shop".into()),
         ("team".into(), "orders".into()),
     ];
-    assert_eq!(detail.tags, Ok(tags), "by key");
+    assert_eq!(detail.tags, Some(Ok(tags)), "by key");
 
     let seen = seen.lock().unwrap().clone();
     assert_eq!(
         operations(&seen),
         [
+            "DescribeStreamSummary",
             "DescribeStreamSummary",
             "GetResourcePolicy",
             "ListShards",
@@ -266,13 +280,16 @@ async fn a_failed_section_keeps_the_rest_of_the_page() {
         }
         _ => answer(operation, body),
     });
-    let detail = kinesis.stream_details(ORDERS).await.unwrap();
+    let detail = with_tabs(&kinesis, ORDERS).await;
     assert_eq!(detail.open_shards, 2, "the details stay");
     for (error, call) in [
-        (detail.shards.unwrap_err(), "ListShards"),
-        (detail.consumers.unwrap_err(), "ListStreamConsumers"),
-        (detail.tags.unwrap_err(), "ListTagsForResource"),
-        (detail.sharing.unwrap_err(), "GetResourcePolicy"),
+        (detail.shards.unwrap().unwrap_err(), "ListShards"),
+        (
+            detail.consumers.unwrap().unwrap_err(),
+            "ListStreamConsumers",
+        ),
+        (detail.tags.unwrap().unwrap_err(), "ListTagsForResource"),
+        (detail.sharing.unwrap().unwrap_err(), "GetResourcePolicy"),
     ] {
         assert!(error.starts_with(&format!("Kinesis {call}")), "{error}");
     }
@@ -290,8 +307,7 @@ async fn a_repeated_shard_token_stops_the_shards_read() {
         ),
         _ => answer(operation, body),
     });
-    let detail = kinesis.stream_details(ORDERS).await.unwrap();
-    let error = detail.shards.unwrap_err();
+    let error = kinesis.shards(ORDERS).await.unwrap_err();
     assert!(error.contains("repeated pagination token"), "{error}");
     let calls = seen.lock().unwrap().clone();
     let pages = calls.iter().filter(|c| c.starts_with("ListShards")).count();

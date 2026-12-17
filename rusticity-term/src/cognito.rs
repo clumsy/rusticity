@@ -307,11 +307,11 @@ impl page::Page for Tables {
     /// A failed clients or groups read fills no rows: its error shows
     /// instead.
     fn fill(&mut self, d: &UserPoolDetail) {
-        self.clients.rows.items = d.clients.clone().unwrap_or_default().into();
-        self.groups.rows.items = d.groups.clone().unwrap_or_default().into();
-        self.providers.rows.items = d.identity_providers.clone().unwrap_or_default().into();
-        self.resource_servers.rows.items = d.resource_servers.clone().unwrap_or_default().into();
-        self.mfa.rows.items = d.mfa_methods.clone().unwrap_or_default().into();
+        self.clients.rows.items = page::lazy_rows(&d.clients).into();
+        self.groups.rows.items = page::lazy_rows(&d.groups).into();
+        self.providers.rows.items = page::lazy_rows(&d.identity_providers).into();
+        self.resource_servers.rows.items = page::lazy_rows(&d.resource_servers).into();
+        self.mfa.rows.items = page::lazy_rows(&d.mfa_methods).into();
         self.tags.rows.items = crate::elb::tag_rows(&d.tags).into();
     }
 
@@ -330,13 +330,52 @@ impl page::Page for Tables {
 
     fn section_error<'a>(&self, d: &'a UserPoolDetail) -> Option<&'a str> {
         match self.tab {
-            Tab::AppClients => d.clients.as_ref().err().map(String::as_str),
-            Tab::Groups => d.groups.as_ref().err().map(String::as_str),
-            Tab::IdentityProviders => d.identity_providers.as_ref().err().map(String::as_str),
-            Tab::ResourceServers => d.resource_servers.as_ref().err().map(String::as_str),
-            Tab::Mfa => d.mfa_methods.as_ref().err().map(String::as_str),
+            Tab::AppClients => page::lazy_error(&d.clients).map(String::as_str),
+            Tab::Groups => page::lazy_error(&d.groups).map(String::as_str),
+            Tab::IdentityProviders => page::lazy_error(&d.identity_providers).map(String::as_str),
+            Tab::ResourceServers => page::lazy_error(&d.resource_servers).map(String::as_str),
+            Tab::Mfa => page::lazy_error(&d.mfa_methods).map(String::as_str),
             Tab::Tags => None,
         }
+    }
+
+    /// Each tab reads the first time it is shown; Tags come with the pool.
+    fn read_tab(
+        config: &AwsConfig,
+        row: &UserPool,
+        d: &UserPoolDetail,
+        tab: usize,
+    ) -> Option<page::TabRead<UserPoolDetail>> {
+        let c = CognitoClient::new(config.clone());
+        let id = row.id.clone();
+        Some(match Tab::ALL.get(tab)? {
+            Tab::AppClients if d.clients.is_none() => {
+                page::tab_read(async move { c.clients(&id).await }, |d, rows| {
+                    d.clients = Some(rows)
+                })
+            }
+            Tab::Groups if d.groups.is_none() => {
+                page::tab_read(async move { c.groups(&id).await }, |d, rows| {
+                    d.groups = Some(rows)
+                })
+            }
+            Tab::IdentityProviders if d.identity_providers.is_none() => {
+                page::tab_read(async move { c.identity_providers(&id).await }, |d, rows| {
+                    d.identity_providers = Some(rows)
+                })
+            }
+            Tab::ResourceServers if d.resource_servers.is_none() => {
+                page::tab_read(async move { c.resource_servers(&id).await }, |d, rows| {
+                    d.resource_servers = Some(rows)
+                })
+            }
+            Tab::Mfa if d.mfa_methods.is_none() => {
+                page::tab_read(async move { c.mfa_methods(&id).await }, |d, rows| {
+                    d.mfa_methods = Some(rows)
+                })
+            }
+            _ => return None,
+        })
     }
 
     fn list_style(_text: &str) -> Style {

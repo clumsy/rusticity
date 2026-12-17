@@ -423,46 +423,46 @@ fn detail() -> EksClusterDetail {
         enabled_logs: vec!["api".into(), "controllerManager".into()],
         health_issues: vec!["VPC_NOT_FOUND: the VPC was deleted".into()],
         tags: vec![("team".into(), "web".into())],
-        node_groups: Ok(vec![NodeGroup {
+        node_groups: Some(Ok(vec![NodeGroup {
             name: "general".into(),
             desired_size: Some(3),
             release_version: "1.32.0-20250101".into(),
             launch_template: "lt-web (2)".into(),
             status: "ACTIVE".into(),
-        }]),
-        fargate_profiles: Ok(vec![FargateProfile {
+        }])),
+        fargate_profiles: Some(Ok(vec![FargateProfile {
             name: "kube-system".into(),
             namespaces: vec!["kube-system".into(), "default".into()],
             status: "CREATE_FAILED".into(),
-        }]),
-        addons: Ok(vec![Addon {
+        }])),
+        addons: Some(Ok(vec![Addon {
             name: "vpc-cni".into(),
             version: "v1.19.0-eksbuild.1".into(),
             status: "UPDATING".into(),
             role_arn: "arn:aws:iam::123456789012:role/cni".into(),
             pod_identities: vec!["a-123".into()],
-        }]),
-        access_entries: Err("AccessDeniedException: eks:ListAccessEntries".into()),
-        pod_identities: Ok(vec![PodIdentity {
+        }])),
+        access_entries: Some(Err("AccessDeniedException: eks:ListAccessEntries".into())),
+        pod_identities: Some(Ok(vec![PodIdentity {
             id: "a-123".into(),
             namespace: "kube-system".into(),
             service_account: "aws-node".into(),
             role_arn: "arn:aws:iam::123456789012:role/pod".into(),
-        }]),
-        insights: Ok(vec![Insight {
+        }])),
+        insights: Some(Ok(vec![Insight {
             name: "Deprecated APIs".into(),
             status: "PASSING".into(),
             category: "UPGRADE_READINESS".into(),
             kubernetes_version: "1.33".into(),
             description: "Checks for removed APIs".into(),
             last_refresh: "2026-02-01T00:00:00Z".into(),
-        }]),
-        updates: Ok(vec![ClusterUpdate {
+        }])),
+        updates: Some(Ok(vec![ClusterUpdate {
             id: "upd-1".into(),
             status: "InProgress".into(),
             kind: "VersionUpdate".into(),
             created: "2026-02-01T00:00:00Z".into(),
-        }]),
+        }])),
         ..Default::default()
     }
 }
